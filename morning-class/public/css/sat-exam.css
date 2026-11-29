@@ -6,7 +6,7 @@
   --line-soft: #e2e8f0;
   --paper: #ffffff;
   --wash: #f4f6fb;
-  --blue: #0a58ca;
+  --blue: #1F4A98;
   --blue-dark: #08439b;
   --blue-soft: #e6effc;
   --navy: #0d2748;
@@ -376,7 +376,7 @@ textarea.notes { width: 100%; min-height: 160px; resize: vertical; border: 1.5px
 .rv-tag { display: inline-block; font-family: var(--sans); font-size: 12.5px; font-weight: 700; border-radius: 999px; padding: 3px 12px; background: var(--blue-soft); color: var(--blue-dark); margin-bottom: 10px; }
 
 .rv-progress { height: 10px; border-radius: 999px; background: #e4ebf5; overflow: hidden; margin: 6px 0 4px; }
-.rv-progress span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #0a58ca, #3d8bff); transition: width .4s; }
+.rv-progress span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #1F4A98, #3d8bff); transition: width .4s; }
 .rv-how { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 18px 0 8px; }
 .rv-how > div { border: 1.5px solid var(--line); border-radius: 14px; padding: 14px 16px; font-size: 14.5px; color: #334155; line-height: 1.5; }
 .rv-how b { display: block; color: var(--navy); margin-bottom: 2px; }
