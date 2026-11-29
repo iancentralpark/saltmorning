@@ -659,7 +659,7 @@
     const meta = a.status === 'completed'
       ? 'Completed' + (a.total != null ? ' · estimated score ' + a.total : '')
       : a.questions + ' questions · ' + a.minutes + ' min' + (a.dueAt ? ' · due ' + satDue(a.dueAt) : '');
-    const action = closed ? 'Closed' : a.status === 'completed' ? 'View results' : a.status === 'in_progress' ? 'Continue' : 'Start';
+    const action = closed ? 'Closed' : a.status === 'completed' ? 'View results' : a.status === 'in_progress' ? 'Resume' : 'Start';
     const inner = '<div><div><strong>' + escapeHtml(a.setName) + '</strong></div><div class="meta">' + escapeHtml(meta) + '</div></div>' +
       '<span class="stu-sat-go' + (a.status === 'completed' ? ' done' : '') + '">' + action + '</span>';
     if (closed) return '<div class="stu-lesson-card locked">' + inner + '</div>';
