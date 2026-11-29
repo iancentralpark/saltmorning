@@ -100,7 +100,6 @@
     S.sel = '';
     S.result = null;
     S.notice = '';
-    history.replaceState(null, '', '/sat-review.html?note=' + encodeURIComponent(id));
     try {
       S.task = await api('/review/notes/' + encodeURIComponent(id));
     } catch (e) {
@@ -322,6 +321,5 @@
     } catch (e) { showList(); }
   }
 
-  var note = params.get('note');
-  if (note) openNote(note); else showList();
+  showList();
 })();

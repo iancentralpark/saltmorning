@@ -9,6 +9,7 @@
   var sid = '';
 
   var S = {
+    gate: false,
     data: null,
     offset: 0,
     view: 'loading',
@@ -210,6 +211,7 @@
     clearInterval(S.timerId);
     clearInterval(S.flushId);
     S.timerId = S.flushId = null;
+    if (S.view === 'module' && S.gate) return renderGate();
     if (S.view === 'module') return renderModule();
     closeWindows();
     if (S.view === 'intro') return renderIntro();
@@ -238,6 +240,43 @@
       return '<tr class="' + (m.step === curStep ? 'cur' : '') + '"><td>' + esc(name) + '</td><td class="num">' + detail + '</td><td class="num">' + m.minutes + ' min</td></tr>';
     }).join('');
     return '<table class="mods"><thead><tr><th>Part</th><th style="text-align:right">Questions</th><th style="text-align:right">Time</th></tr></thead><tbody>' + rows + '</tbody></table>';
+  }
+
+  function renderGate() {
+    var d = S.data;
+    var qs = questions();
+    var done = qs.filter(function (q) { var a = d.answers[q.id]; return a && a.answer; }).length;
+    closeWindows();
+    app.innerHTML = previewBar() +
+      '<div class="screen"><div class="sheet center">' +
+      '<div class="brand" style="justify-content:center"><span class="logo">S</span>Salt Academy · SAT Practice Test</div>' +
+      '<h1>Resume Test</h1>' +
+      '<div class="sub">' + esc(d.session.setName) + ' · ' + esc(d.module.title) + '</div>' +
+      '<div class="break-clock" id="gateClock">--:--</div>' +
+      '<p class="fine" style="margin-top:0">Time left in this module</p>' +
+      '<div class="note" style="text-align:left;max-width:560px;margin:22px auto">The module timer kept running while you were away. ' +
+      'You have answered <b>' + done + ' of ' + qs.length + '</b> questions. Press the button when you are ready to continue.</div>' +
+      '<button class="btn big" id="resumeTestBtn">Resume Test</button>' +
+      '<p class="fine"><a href="' + homeUrl() + '">Leave for now</a></p>' +
+      '</div></div>';
+    document.getElementById('resumeTestBtn').onclick = function () {
+      S.gate = false;
+      clearInterval(S.timerId);
+      render();
+    };
+    var tick = function () {
+      var el = document.getElementById('gateClock');
+      if (!el) return;
+      var left = remaining();
+      el.textContent = fmtClock(left);
+      if (left <= 0) {
+        clearInterval(S.timerId);
+        S.gate = false;
+        refresh().catch(function () {});
+      }
+    };
+    tick();
+    S.timerId = setInterval(tick, 500);
   }
 
   function renderIntro() {
@@ -1075,6 +1114,7 @@
         history.replaceState(null, '', '/sat-exam.html?session=' + encodeURIComponent(sid));
       }
       if (!sid) { errorScreen('This link is missing the test it belongs to.'); return; }
+      S.gate = !assignment;
       await refresh();
     } catch (e) {
       errorScreen(e.message || 'Something went wrong.');
