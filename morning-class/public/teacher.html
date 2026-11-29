@@ -16,7 +16,7 @@
   <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png?v=20260818">
   <link rel="shortcut icon" href="/favicon.ico?v=20260818">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="stylesheet" href="/css/app.css?v=20261124salty1">
+  <link rel="stylesheet" href="/css/app.css?v=20261129tools1">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
   <link href="https://cdn.jsdelivr.net/npm/ag-grid-community@31.3.4/styles/ag-grid.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/ag-grid-community@31.3.4/styles/ag-theme-quartz.css" rel="stylesheet">
@@ -50,17 +50,63 @@
       <button type="button" class="btn btn-ghost teacher-nav-btn" data-nav="lostFound" data-i18n="nav.lostAndFound">Lost &amp; Found</button>
       <div class="teacher-nav-dropdown" id="classToolsMenu">
         <button type="button" class="btn btn-ghost teacher-nav-btn" id="classToolsMenuBtn" aria-expanded="false" aria-haspopup="true" data-i18n="nav.classTools">Class tools</button>
-        <div class="teacher-nav-dropdown-panel hidden" id="classToolsMenuPanel" role="menu">
-          <button type="button" class="teacher-nav-dropdown-item" id="openJeopardyBtn" role="menuitem">AI Jeopardy</button>
-          <button type="button" class="teacher-nav-dropdown-item" id="openItemBankBtn" role="menuitem">Item Bank</button>
-          <button type="button" class="teacher-nav-dropdown-item" id="openGrammarClinicBtn" role="menuitem">내신 문법 Generator</button>
-          <button type="button" class="teacher-nav-dropdown-item" id="openMathWorkbookBtn" role="menuitem">Math Workbook</button>
-          <button type="button" class="teacher-nav-dropdown-item" id="openSatBankBtn" role="menuitem">SAT 문제은행</button>
-          <button type="button" class="teacher-nav-dropdown-item" id="openSatTestsBtn" role="menuitem">SAT 모의고사</button>
-          <button type="button" class="teacher-nav-dropdown-item" id="openNovelStudyBtn" role="menuitem">Novel Study Workbook</button>
-          <button type="button" class="teacher-nav-dropdown-item" id="openDebriefBooksBtn" role="menuitem">Oral Debrief Books</button>
-          <button type="button" class="teacher-nav-dropdown-item" id="openLmsLessonsBtn" role="menuitem">Video Library (영상 라이브러리)</button>
-          <button type="button" class="teacher-nav-dropdown-item" id="openBibleSlidesBtn" role="menuitem">어린이 설교 슬라이드</button>
+        <div class="teacher-nav-dropdown-panel tools-mega hidden" id="classToolsMenuPanel" role="menu">
+          <div class="tools-mega-col">
+          <section class="tools-group" data-tone="make">
+            <h4 class="tools-group-title" data-i18n="tools.group.make">Create materials</h4>
+            <button type="button" class="teacher-nav-dropdown-item tools-item" id="openGrammarClinicBtn" role="menuitem">
+              <span class="tools-ico" aria-hidden="true"><i class="fa-solid fa-spell-check"></i></span>
+              <span class="tools-txt"><strong data-i18n="tools.grammar.name">Grammar Generator</strong><small data-i18n="tools.grammar.desc">Worksheets, lectures and answer keys</small></span>
+            </button>
+            <button type="button" class="teacher-nav-dropdown-item tools-item" id="openMathWorkbookBtn" role="menuitem">
+              <span class="tools-ico" aria-hidden="true"><i class="fa-solid fa-square-root-variable"></i></span>
+              <span class="tools-txt"><strong data-i18n="tools.math.name">Math Workbook</strong><small data-i18n="tools.math.desc">Chapter workbooks, ready to print</small></span>
+            </button>
+            <button type="button" class="teacher-nav-dropdown-item tools-item" id="openNovelStudyBtn" role="menuitem">
+              <span class="tools-ico" aria-hidden="true"><i class="fa-solid fa-book-open"></i></span>
+              <span class="tools-txt"><strong data-i18n="tools.novel.name">Novel Study Workbook</strong><small data-i18n="tools.novel.desc">Turn a novel into a study workbook</small></span>
+            </button>
+            <button type="button" class="teacher-nav-dropdown-item tools-item" id="openBibleSlidesBtn" role="menuitem">
+              <span class="tools-ico" aria-hidden="true"><i class="fa-solid fa-church"></i></span>
+              <span class="tools-txt"><strong data-i18n="tools.bible.name">Children’s Sermon Slides</strong><small data-i18n="tools.bible.desc">Slides for the children’s sermon</small></span>
+            </button>
+          </section>
+          <section class="tools-group" data-tone="play">
+            <h4 class="tools-group-title" data-i18n="tools.group.play">Class activities</h4>
+            <button type="button" class="teacher-nav-dropdown-item tools-item" id="openJeopardyBtn" role="menuitem">
+              <span class="tools-ico" aria-hidden="true"><i class="fa-solid fa-trophy"></i></span>
+              <span class="tools-txt"><strong data-i18n="tools.jeopardy.name">AI Jeopardy</strong><small data-i18n="tools.jeopardy.desc">Quiz game board made with AI</small></span>
+            </button>
+          </section>
+          </div>
+          <div class="tools-mega-col">
+          <section class="tools-group" data-tone="assess">
+            <h4 class="tools-group-title" data-i18n="tools.group.assess">Tests & assessment</h4>
+            <button type="button" class="teacher-nav-dropdown-item tools-item" id="openSatTestsBtn" role="menuitem">
+              <span class="tools-ico" aria-hidden="true"><i class="fa-solid fa-clipboard-check"></i></span>
+              <span class="tools-txt"><strong data-i18n="tools.satTests.name">SAT Mock Tests</strong><small data-i18n="tools.satTests.desc">Build, assign and review results</small></span>
+            </button>
+            <button type="button" class="teacher-nav-dropdown-item tools-item" id="openSatBankBtn" role="menuitem">
+              <span class="tools-ico" aria-hidden="true"><i class="fa-solid fa-database"></i></span>
+              <span class="tools-txt"><strong data-i18n="tools.satBank.name">SAT Question Bank</strong><small data-i18n="tools.satBank.desc">Import PDFs and review questions</small></span>
+            </button>
+            <button type="button" class="teacher-nav-dropdown-item tools-item" id="openItemBankBtn" role="menuitem">
+              <span class="tools-ico" aria-hidden="true"><i class="fa-solid fa-layer-group"></i></span>
+              <span class="tools-txt"><strong data-i18n="tools.itemBank.name">Item Bank</strong><small data-i18n="tools.itemBank.desc">AI questions, exam papers, answer keys</small></span>
+            </button>
+          </section>
+          <section class="tools-group" data-tone="share">
+            <h4 class="tools-group-title" data-i18n="tools.group.share">For students</h4>
+            <button type="button" class="teacher-nav-dropdown-item tools-item" id="openDebriefBooksBtn" role="menuitem">
+              <span class="tools-ico" aria-hidden="true"><i class="fa-solid fa-microphone-lines"></i></span>
+              <span class="tools-txt"><strong data-i18n="tools.debrief.name">Oral Debrief Books</strong><small data-i18n="tools.debrief.desc">Upload books and build profiles</small></span>
+            </button>
+            <button type="button" class="teacher-nav-dropdown-item tools-item" id="openLmsLessonsBtn" role="menuitem">
+              <span class="tools-ico" aria-hidden="true"><i class="fa-solid fa-circle-play"></i></span>
+              <span class="tools-txt"><strong data-i18n="tools.video.name">Video Library</strong><small data-i18n="tools.video.desc">Lesson videos and assignments</small></span>
+            </button>
+          </section>
+          </div>
         </div>
       </div>
       <button type="button" class="btn btn-ghost" id="langToggleBtn" data-i18n="lang.toggle" data-i18n-title="lang.toggle.title">한국어</button>
@@ -726,7 +772,7 @@
 <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/js/app.js?v=20260917session1"></script>
-<script src="/js/i18n.js?v=20260910msg1"></script>
+<script src="/js/i18n.js?v=20261129tools1"></script>
 <script src="/js/change-password.js?v=20260813gap27"></script>
 <script src="/js/material-requests.js?v=20260813ux1"></script>
 <script src="/js/conferences.js?v=20260814ux4"></script>
@@ -3248,6 +3294,9 @@
   document.addEventListener('click', (e) => {
     const menu = $('classToolsMenu');
     if (menu && !menu.contains(e.target)) closeClassToolsMenu();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeClassToolsMenu();
   });
 
   const openJeopardyBtn = $('openJeopardyBtn');
