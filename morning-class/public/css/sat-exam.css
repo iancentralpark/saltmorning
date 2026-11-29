@@ -399,3 +399,49 @@ textarea.notes { width: 100%; min-height: 160px; resize: vertical; border: 1.5px
 .rv-chip.verify { background: var(--blue-soft); color: var(--blue-dark); }
 .rv-chip.done { background: #dcfce7; color: #146c3a; }
 @media (max-width: 700px) { .rv-how { grid-template-columns: 1fr; } .rv-card { grid-template-columns: 1fr auto; } .rv-card .loc { grid-column: 1 / -1; } .rv-steps { display: none; } }
+
+/* ---- opening animation ---- */
+@font-face {
+  font-family: 'Caprasimo';
+  src: url('/fonts/Caprasimo-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-display: block;
+}
+.sat-intro { display: none; }
+html.sat-intro-on .sat-intro {
+  position: fixed; inset: 0; z-index: 10000; display: block; overflow: hidden;
+  background: #fff; animation: siOut .5s ease 2.35s forwards;
+}
+.sat-intro .si-video {
+  position: absolute; left: 50%; top: 0; height: 100%; aspect-ratio: 16 / 9; width: auto; translate: -50% 0;
+  mix-blend-mode: multiply; animation: siVideoIn .6s ease-out both, siFloat 2.9s linear both;
+}
+.sat-intro .si-text { position: absolute; left: 0; right: 0; top: 73%; text-align: center; padding: 0 1rem; }
+.sat-intro .si-brand {
+  font-family: 'Caprasimo', 'Noto Serif', Georgia, serif; font-size: clamp(1.6rem, min(7.2vh, 10.5vw), 4.8rem); line-height: 1.05; white-space: nowrap;
+  color: #034EA1; letter-spacing: .015em; text-transform: uppercase; animation: siUp .7s cubic-bezier(.2, .7, .2, 1) .35s both;
+}
+.sat-intro .si-sub { display: flex; align-items: center; justify-content: center; gap: clamp(.7rem, 2vh, 1.2rem); margin-top: clamp(.7rem, 2.2vh, 1.3rem); }
+.sat-intro .si-sub i { display: block; height: 3px; width: clamp(1.6rem, 6vh, 3.4rem); background: #FFCC01; border-radius: 2px; transform: scaleX(0); animation: siRule .5s ease .85s forwards; }
+.sat-intro .si-sub i:first-child { transform-origin: right center; }
+.sat-intro .si-sub i:last-child { transform-origin: left center; }
+.sat-intro .si-sub span {
+  font-family: 'Noto Sans', system-ui, sans-serif; font-weight: 700; font-size: clamp(.85rem, 2.1vh, 1.15rem); letter-spacing: .34em;
+  text-indent: .34em; color: #0D2748; text-transform: uppercase; animation: siUp .6s ease .75s both;
+}
+.sat-intro .si-skip {
+  position: absolute; right: 22px; bottom: 20px; border: 0; background: transparent; color: #6b7a90; font: 600 13px/1 'Noto Sans', system-ui, sans-serif;
+  padding: 8px 10px; border-radius: 8px; opacity: 0; animation: siFade .4s ease .9s forwards;
+}
+.sat-intro .si-skip:hover { background: #eef2f7; color: #0D2748; }
+@keyframes siUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes siRule { to { transform: scaleX(1); } }
+@keyframes siFade { to { opacity: 1; } }
+@keyframes siVideoIn { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: scale(1); } }
+@keyframes siFloat { from { translate: -50% 0; } to { translate: -50% -7.5%; } }
+@keyframes siOut { to { opacity: 0; visibility: hidden; } }
+@media (max-aspect-ratio: 6 / 5) {
+  .sat-intro .si-video { top: 6vh; height: auto; width: 250vw; }
+  .sat-intro .si-text { top: 54vh; }
+}
+@media (prefers-reduced-motion: reduce) { html.sat-intro-on .sat-intro { display: none; } }
