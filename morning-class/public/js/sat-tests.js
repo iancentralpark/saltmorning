@@ -542,9 +542,12 @@
       var a = d.assignment;
       var pill = function (st) { return st === 'completed' ? '<span class="pill ok">완료</span>' : st === 'in_progress' ? '<span class="pill blue">진행 중</span>' : '<span class="pill">시작 전</span>'; };
       var rows = d.students.map(function (s) {
+        var acts = '';
+        if (s.status === 'completed') acts += '<button class="btn sm" data-res="' + esc(s.sessionId) + '">결과 보기</button> ';
+        if (s.sessionId) acts += '<button class="btn sm danger" data-del-sess="' + esc(s.sessionId) + '">응시 삭제</button>';
         return '<tr><td><b>' + esc(s.name) + '</b></td><td>' + pill(s.status) + '</td><td class="num">' + (s.total != null ? '<b>' + s.total + '</b>' : '—') + '</td>' +
           '<td class="num">' + (s.rw != null ? s.rw : '—') + '</td><td class="num">' + (s.math != null ? s.math : '—') + '</td><td>' + fmt(s.completedAt || s.startedAt) + '</td>' +
-          '<td>' + (s.status === 'completed' ? '<button class="btn sm" data-res="' + esc(s.sessionId) + '">결과 보기</button>' : '') + '</td></tr>';
+          '<td>' + acts + '</td></tr>';
       }).join('');
       var done = d.students.filter(function (s) { return s.status === 'completed'; });
       var avg = done.length ? Math.round(done.reduce(function (t, s) { return t + (s.total || 0); }, 0) / done.length) : null;
@@ -552,9 +555,20 @@
         '<div class="row" style="margin-bottom:.6rem"><div><b style="font-size:1.05rem">' + esc(a.setName) + '</b><div class="small muted">' + assignTarget(a) + ' · ' + fmt(a.availableFrom) + ' ~ ' + fmt(a.dueAt) + '</div></div><span class="grow"></span>' +
         '<span class="pill blue">완료 ' + done.length + ' / ' + d.students.length + '</span>' + (avg != null ? '<span class="pill ok">평균 ' + avg + '</span>' : '') +
         '<button class="btn danger sm" id="rmAssign">배정 취소</button></div>' +
-        '<div class="small muted" style="margin-bottom:.4rem">점수는 College Board 환산표가 공개되지 않아 추정한 값입니다.</div>' +
+        '<div class="small muted" style="margin-bottom:.4rem">점수는 College Board 환산표가 공개되지 않아 추정한 값입니다. 응시 삭제는 점수·답안·복습까지 지우고 학생이 다시 볼 수 있게 합니다.</div>' +
         '<table class="tbl"><thead><tr><th>학생</th><th>상태</th><th class="num">총점</th><th class="num">R&amp;W</th><th class="num">Math</th><th>최근</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>';
       m.querySelectorAll('[data-res]').forEach(function (b) { b.onclick = function () { openResult(b.getAttribute('data-res'), id); }; });
+      m.querySelectorAll('[data-del-sess]').forEach(function (b) {
+        b.onclick = function () {
+          if (!confirm('이 응시 기록을 삭제할까요? 점수·답안·복습이 지워지고, 학생은 다시 응시할 수 있습니다.')) return;
+          run(b, function () {
+            return api('/sessions/' + encodeURIComponent(b.getAttribute('data-del-sess')), { method: 'DELETE' }).then(function () {
+              toast('응시 기록을 삭제했습니다.');
+              openAssignment(id);
+            });
+          });
+        };
+      });
       $('rmAssign').onclick = function () {
         if (!confirm('이 배정을 취소할까요? 학생 화면에서 사라집니다. 이미 응시한 기록은 남습니다.')) return;
         run(this, function () {
@@ -569,11 +583,29 @@
   }
 
   function openResult(sessionId, backId) {
-    var m = openModal({ title: '응시 결과', wide: true, body: '<p class="muted">불러오는 중…</p>', footer: backId ? '<button class="btn" id="resBack">← 학생 목록</button>' : '' });
+    var m = openModal({
+      title: '응시 결과',
+      wide: true,
+      body: '<p class="muted">불러오는 중…</p>',
+      footer: (backId ? '<button class="btn" id="resBack">← 학생 목록</button>' : '') +
+        '<span class="grow"></span><button class="btn danger" id="resDel">응시 기록 삭제</button>'
+    });
     if (backId) $('resBack').onclick = function () { openAssignment(backId); };
+    if ($('resDel')) {
+      $('resDel').onclick = function () {
+        if (!confirm('이 응시 기록을 삭제할까요? 점수·답안·복습이 지워지고, 학생은 다시 응시할 수 있습니다.')) return;
+        run($('resDel'), function () {
+          return api('/sessions/' + encodeURIComponent(sessionId), { method: 'DELETE' }).then(function () {
+            toast('응시 기록을 삭제했습니다.');
+            if (backId) openAssignment(backId);
+            else { closeModal(); if (S.view === 'stats') renderStats(); }
+          });
+        });
+      };
+    }
     api('/sessions/' + encodeURIComponent(sessionId) + '/result').then(function (d) {
       var r = d.result;
-      if (!r) { m.querySelector('.body').innerHTML = '<p class="muted">아직 끝내지 않은 응시입니다.</p>'; return; }
+      if (!r) { m.querySelector('.body').innerHTML = '<p class="muted">아직 끝내지 않은 응시입니다. 아래에서 응시 기록을 삭제할 수 있습니다.</p>'; return; }
       var sum = r.summary || {};
       var route = function (x) { return x === 'hard' ? '상위 난이도' : '표준 난이도'; };
       var domains = (sum.domains || []).slice().sort(function (a, b) { return a.section === b.section ? a.domain.localeCompare(b.domain) : (a.section === 'rw' ? -1 : 1); });
@@ -721,9 +753,17 @@
   }
 
   function openStudentStats(studentId) {
-    var m = openModal({ title: '학생 통계', wide: true, body: '<p class="muted">불러오는 중…</p>', footer: '<button class="btn" data-close>닫기</button>' });
+    var m = openModal({
+      title: '학생 통계',
+      wide: true,
+      body: '<p class="muted">불러오는 중…</p>',
+      footer: '<button class="btn" data-close>닫기</button><span class="grow"></span><button class="btn danger" id="delAllSess">이 학생 응시 전부 삭제</button>'
+    });
     m.querySelectorAll('[data-close]').forEach(function (b) { b.onclick = closeModal; });
-    var qs = S.statsFilter.classId ? '?classId=' + encodeURIComponent(S.statsFilter.classId) : '';
+    var qsParts = [];
+    if (S.statsFilter.classId) qsParts.push('classId=' + encodeURIComponent(S.statsFilter.classId));
+    if (S.statsFilter.setId) qsParts.push('setId=' + encodeURIComponent(S.statsFilter.setId));
+    var qs = qsParts.length ? '?' + qsParts.join('&') : '';
     function paint(d) {
       m.querySelector('header h3').textContent = d.student.name + (d.student.className ? ' · ' + d.student.className : '');
       var rows = d.sessions.map(function (s) {
@@ -734,8 +774,9 @@
           '<td class="num">' + (s.rw != null ? s.rw : '—') + '</td><td class="num">' + (s.math != null ? s.math : '—') + '</td>' +
           '<td class="num">' + (s.reviewTotal ? s.reviewDone + '/' + s.reviewTotal : '—') + '</td>' +
           '<td>' + fmt(s.completedAt || s.startedAt) + '</td>' +
-          '<td>' + (s.status === 'completed' ? '<button class="btn sm" data-res="' + esc(s.sessionId) + '">결과</button>' : '') +
-          (s.reviewTotal ? ' <button class="btn sm danger" data-clr-sess="' + esc(s.sessionId) + '" title="이 응시의 복습 과제 전부 삭제">복습 삭제</button>' : '') +
+          '<td>' + (s.status === 'completed' ? '<button class="btn sm" data-res="' + esc(s.sessionId) + '">결과</button> ' : '') +
+          '<button class="btn sm danger" data-del-sess="' + esc(s.sessionId) + '">응시 삭제</button>' +
+          (s.reviewTotal ? ' <button class="btn sm danger" data-clr-sess="' + esc(s.sessionId) + '" title="이 응시의 복습 과제 전부 삭제">복습만</button>' : '') +
           '</td></tr>';
       }).join('');
       var rv = d.review;
@@ -753,10 +794,24 @@
         '<div class="grid2" style="margin:.4rem 0"><div><h3>취약 유형</h3>' + skillBars(d.skills.filter(function (k) { return k.attempts >= 1; }), 7) + '</div>' +
         '<div><h3>오답 복습 <span class="small muted" style="font-weight:400">' + (rv.total ? rv.done + ' / ' + rv.total + ' 완료' : '') + '</span></h3>' +
         (rv.total ? '<div class="btrack" style="margin:.2rem 0 .8rem"><span style="width:' + Math.round(rv.done / rv.total * 100) + '%"></span></div>' + (open ? '<div class="small muted">남은 문항 (유형별)</div>' + open : '<div class="small" style="color:var(--ok);font-weight:700">모두 복습 완료</div>') : '<div class="empty">복습할 오답이 없습니다.</div>') + '</div></div>' +
-        '<h3 style="margin-top:1rem">응시 기록</h3><table class="tbl"><thead><tr><th>시험</th><th>상태</th><th class="num">총점</th><th class="num">정답</th><th class="num">오답</th><th class="num">무응답</th><th class="num">R&amp;W</th><th class="num">Math</th><th class="num">복습</th><th>일시</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>' +
+        '<h3 style="margin-top:1rem">응시 기록 <span class="small muted" style="font-weight:400">테스트 기록은 「응시 삭제」로 지울 수 있습니다</span></h3><table class="tbl"><thead><tr><th>시험</th><th>상태</th><th class="num">총점</th><th class="num">정답</th><th class="num">오답</th><th class="num">무응답</th><th class="num">R&amp;W</th><th class="num">Math</th><th class="num">복습</th><th>일시</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>' +
         '<h3 style="margin-top:1.2rem">복습 과제 목록 <span class="small muted" style="font-weight:400">삭제하면 학생 복습 목록에서 사라집니다</span></h3>' +
         (noteRows ? '<table class="tbl"><thead><tr><th>상태</th><th>시험</th><th>문항</th><th>내용</th><th></th></tr></thead><tbody>' + noteRows + '</tbody></table>' : '<div class="empty">복습 과제가 없습니다.</div>');
       m.querySelectorAll('[data-res]').forEach(function (b) { b.onclick = function () { openResult(b.getAttribute('data-res')); }; });
+      m.querySelectorAll('[data-del-sess]').forEach(function (b) {
+        b.onclick = function () {
+          if (!confirm('이 응시 기록을 삭제할까요? 점수·답안·복습이 지워지고, 학생은 다시 응시할 수 있습니다.')) return;
+          run(b, function () {
+            return api('/sessions/' + encodeURIComponent(b.getAttribute('data-del-sess')), { method: 'DELETE' }).then(function () {
+              toast('응시 기록을 삭제했습니다.');
+              return api('/stats/students/' + encodeURIComponent(studentId) + qs).then(function (next) {
+                if (!next.sessions || !next.sessions.length) { closeModal(); renderStats(); return; }
+                paint(next);
+              }).catch(function () { closeModal(); renderStats(); });
+            });
+          });
+        };
+      });
       m.querySelectorAll('[data-del-note]').forEach(function (b) {
         b.onclick = function () {
           if (!confirm('이 복습 과제를 삭제할까요? 학생 화면에서 사라집니다.')) return;
@@ -779,6 +834,18 @@
           });
         };
       });
+    }
+    if ($('delAllSess')) {
+      $('delAllSess').onclick = function () {
+        if (!confirm('이 학생의 응시 기록을 모두 삭제할까요? (현재 필터: 반/시험)\n점수·답안·복습이 전부 지워집니다.')) return;
+        run($('delAllSess'), function () {
+          return api('/stats/students/' + encodeURIComponent(studentId) + '/sessions' + qs, { method: 'DELETE' }).then(function (r) {
+            toast('응시 ' + (r.deleted || 0) + '건을 삭제했습니다.');
+            closeModal();
+            renderStats();
+          });
+        });
+      };
     }
     api('/stats/students/' + encodeURIComponent(studentId) + qs).then(paint)
       .catch(function (e) { m.querySelector('.body').innerHTML = '<div class="banner bad">' + esc(e.message) + '</div>'; });
