@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vocab Test Generator — Salt Morning</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560;9..144,700&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --ink: #1d3148;
+      --muted: #5d6d80;
+      --line: #d5e2ee;
+      --paper: #fffdf8;
+      --sky: #e7f4fb;
+      --sea: #1f6fbf;
+      --leaf: #1f8a62;
+      --sun: #f4b942;
+      --coral: #e36a57;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      color: var(--ink);
+      font-family: Nunito, "Trebuchet MS", sans-serif;
+      background:
+        radial-gradient(circle at 8% 0%, #fff 0 8%, transparent 9%),
+        linear-gradient(160deg, #e7f6ff 0%, #fff8ec 48%, #e7f8f1 100%);
+    }
+    button, input, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    .app {
+      display: grid;
+      grid-template-columns: 340px minmax(0, 1fr);
+      gap: 1.25rem;
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 1.25rem;
+    }
+    .panel, .stage {
+      background: rgba(255, 255, 255, 0.86);
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      border-radius: 28px;
+      box-shadow: 0 18px 40px rgba(31, 79, 120, 0.08);
+    }
+    .panel { padding: 1.15rem 1.15rem 1.25rem; }
+    .kicker {
+      margin: 0 0 0.2rem;
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--sea);
+    }
+    h1 {
+      margin: 0 0 0.35rem;
+      font-family: Fraunces, Georgia, serif;
+      font-size: 1.7rem;
+      line-height: 1.1;
+    }
+    .lede { margin: 0 0 1rem; color: var(--muted); line-height: 1.4; }
+    label { display: block; font-weight: 800; margin: 0.85rem 0 0.35rem; }
+    textarea {
+      width: 100%;
+      min-height: 180px;
+      resize: vertical;
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      padding: 0.75rem 0.8rem;
+      background: #fff;
+      line-height: 1.45;
+    }
+    textarea:focus, input[type="text"]:focus { outline: 3px solid rgba(31, 111, 191, 0.25); border-color: var(--sea); }
+    .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem; }
+    .mode {
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 14px;
+      padding: 0.65rem 0.55rem;
+      text-align: left;
+    }
+    .mode strong { display: block; font-size: 0.92rem; }
+    .mode span { display: block; color: var(--muted); font-size: 0.75rem; font-weight: 700; line-height: 1.3; margin-top: 0.15rem; }
+    .mode.is-on { border-color: var(--sea); background: #f3f9ff; box-shadow: inset 0 0 0 1px var(--sea); }
+    .slider-row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+    .count-pill {
+      background: #fff6db;
+      border-radius: 999px;
+      padding: 0.1rem 0.55rem;
+      font-weight: 800;
+    }
+    input[type="range"] { width: 100%; accent-color: var(--sea); }
+    .hint { margin: 0.35rem 0 0; color: var(--muted); font-size: 0.82rem; font-weight: 700; }
+    .saved { margin-top: 1.1rem; }
+    .saved-head { font-weight: 800; margin-bottom: 0.35rem; }
+    .saved-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      max-height: 240px;
+      overflow: auto;
+    }
+    .saved-empty { margin: 0; color: var(--muted); font-size: 0.82rem; font-weight: 700; }
+    .saved-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 0.35rem;
+      align-items: center;
+    }
+    .saved-open, .saved-del {
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 12px;
+    }
+    .saved-open {
+      text-align: left;
+      padding: 0.45rem 0.6rem;
+      min-width: 0;
+    }
+    .saved-open.is-on { border-color: var(--sea); background: #f3f9ff; }
+    .saved-open strong, .saved-open span { display: block; }
+    .saved-open strong {
+      font-size: 0.86rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .saved-open span { color: var(--muted); font-size: 0.75rem; font-weight: 700; }
+    .saved-del {
+      width: 2rem;
+      height: 2rem;
+      font-weight: 800;
+      color: var(--muted);
+    }
+    .actions { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 1rem; }
+    .btn {
+      border: 0;
+      border-radius: 999px;
+      padding: 0.75rem 1rem;
+      font-weight: 800;
+    }
+    .btn-go { background: var(--sea); color: #fff; }
+    .btn-go:disabled { opacity: 0.65; cursor: progress; }
+    .btn-soft { background: #fff; border: 1px solid var(--line); }
+    .class-line { display: flex; gap: 0.45rem; align-items: center; }
+    .class-line input {
+      flex: 1;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      padding: 0.55rem 0.7rem;
+      background: #fff;
+    }
+    .stage { padding: 1rem; min-width: 0; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; margin-bottom: 0.8rem; }
+    .tabs { display: flex; gap: 0.35rem; background: var(--sky); border-radius: 999px; padding: 0.2rem; }
+    .tab {
+      border: 0;
+      background: transparent;
+      border-radius: 999px;
+      padding: 0.45rem 0.8rem;
+      font-weight: 800;
+    }
+    .tab.is-on { background: #fff; color: var(--sea); }
+    .toolbar .btn { padding: 0.45rem 0.8rem; }
+    .note {
+      display: none;
+      margin: 0 0 0.75rem;
+      padding: 0.65rem 0.75rem;
+      border-radius: 14px;
+      background: #fff6db;
+      color: #6b4b08;
+      font-weight: 800;
+      line-height: 1.35;
+    }
+    .note.show { display: block; }
+    .sheet {
+      background: var(--paper);
+      border-radius: 22px;
+      border: 1px solid #efe4cf;
+      box-shadow: 0 10px 0 rgba(244, 185, 66, 0.18);
+      overflow: hidden;
+      min-height: 520px;
+    }
+    .banner {
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 1.15rem 1.3rem 1rem;
+      background: linear-gradient(135deg, #1f4f86, #2f86c5 58%, #67b7d6);
+      color: #fff;
+    }
+    .banner h2 {
+      margin: 0;
+      font-family: Fraunces, Georgia, serif;
+      font-size: 1.85rem;
+      line-height: 1.05;
+    }
+    .banner p { margin: 0.35rem 0 0; max-width: 38rem; line-height: 1.35; }
+    .mark {
+      width: 64px;
+      height: 64px;
+      flex: 0 0 auto;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.16);
+      display: grid;
+      place-items: center;
+    }
+    .sheet-body { padding: 1rem 1.2rem 1.3rem; }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem 1.4rem;
+      margin-bottom: 0.9rem;
+      font-weight: 800;
+    }
+    .meta span { border-bottom: 2px solid #d7c7a4; min-width: 9rem; display: inline-block; }
+    .empty {
+      padding: 3rem 1.5rem;
+      text-align: center;
+      color: var(--muted);
+      font-weight: 800;
+      line-height: 1.45;
+    }
+    .word-bank {
+      margin: 0 0 1rem;
+      padding: 0.75rem 0.85rem 0.85rem;
+      border: 2px dashed #8dca9b;
+      border-radius: 16px;
+      background: #f3fbf5;
+    }
+    .bank-label {
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--leaf);
+      margin-bottom: 0.35rem;
+    }
+    .bank-words { display: flex; flex-wrap: wrap; gap: 0.35rem 0.45rem; }
+    .bank-words b {
+      background: #fff;
+      border-radius: 999px;
+      padding: 0.2rem 0.65rem;
+      border: 1px solid #cfe8d4;
+    }
+    .bank-words b.is-extra { text-decoration: line-through; opacity: 0.7; }
+    .bank-note { margin: 0.35rem 0 0; font-size: 0.82rem; font-weight: 800; color: #5d6d80; }
+    .q { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.65rem; margin: 0 0 0.95rem; }
+    .q-num {
+      width: 1.8rem;
+      height: 1.8rem;
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+      background: #ffe8e2;
+      color: #9d3b2c;
+      font-weight: 800;
+    }
+    .passage { margin: 0; line-height: 1.55; font-size: 1.02rem; }
+    .blank {
+      display: inline-block;
+      min-width: 6.2rem;
+      border-bottom: 2px solid #1d3148;
+      transform: translateY(-0.05rem);
+      margin: 0 0.15rem;
+    }
+    .blank-num { font-weight: 800; margin-right: 0.2rem; }
+    .filled {
+      background: #fff3bf;
+      border-radius: 6px;
+      padding: 0 0.25rem;
+    }
+    .choices { display: flex; flex-wrap: wrap; gap: 0.4rem 0.9rem; margin-top: 0.45rem; }
+    .choice { font-weight: 800; }
+    .choice i { font-style: normal; color: var(--muted); margin-right: 0.2rem; }
+    .choice.is-key { color: var(--leaf); }
+    .why { margin: 0.35rem 0 0; color: #3e5a46; font-weight: 700; }
+    .key-banner {
+      display: none;
+      margin: 0 0 0.8rem;
+      font-family: Fraunces, Georgia, serif;
+      font-size: 1.15rem;
+    }
+    .sheet.is-key .key-banner { display: block; }
+    .part {
+      margin: 1.05rem 0 0.55rem;
+      font-family: Fraunces, Georgia, serif;
+      font-size: 1.2rem;
+      line-height: 1.2;
+    }
+    .story-title { margin: 0 0 0.55rem; font-weight: 800; }
+    .write-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+    .write-word { margin: 0; font-size: 1.12rem; font-weight: 800; }
+    .write-pos {
+      display: flex;
+      align-items: flex-end;
+      gap: 0.4rem;
+      margin: 0;
+      font-size: 0.82rem;
+      font-weight: 800;
+      color: #5d6d80;
+      white-space: nowrap;
+    }
+    .pos-blank {
+      display: inline-block;
+      width: 7.2rem;
+      height: 1.05rem;
+      border-bottom: 2px solid #1d3148;
+    }
+    .write-label { margin: 0.28rem 0 0; font-weight: 800; font-size: 0.82rem; color: #5d6d80; }
+    .write-line {
+      display: block;
+      border-bottom: 2px solid #1d3148;
+      height: 1.35rem;
+      margin-top: 0.08rem;
+    }
+    .write-line.long { height: 1.45rem; }
+    .story p { margin: 0 0 0.8rem; line-height: 1.6; font-size: 1.05rem; }
+    .key-list { margin: 0.4rem 0 0; padding-left: 1.2rem; }
+    .key-list li { margin: 0.28rem 0; line-height: 1.4; }
+    @media (max-width: 860px) {
+      .app { grid-template-columns: 1fr; padding: 0.75rem; }
+      .banner h2 { font-size: 1.5rem; }
+    }
+    @media print {
+      * {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      body { background: #fff; }
+      .no-print { display: none !important; }
+      .app { display: block; max-width: none; margin: 0; padding: 0; }
+      .stage { background: transparent; border: none; box-shadow: none; padding: 0; }
+      .sheet { box-shadow: none; }
+      .sheet { overflow: visible; border: none; border-radius: 0; }
+      .q, .write-item, .word-bank, .banner { break-inside: avoid; page-break-inside: avoid; }
+      .part { break-after: avoid; page-break-after: avoid; }
+      .sheet.is-set:not(.is-key) .part-b { break-before: page; page-break-before: always; }
+      .sheet.is-set .banner { padding: 0.65rem 0.8rem 0.55rem; gap: 0.65rem; }
+      .sheet.is-set .banner h2 { font-size: 1.58rem; }
+      .sheet.is-set .banner p { margin-top: 0.16rem; font-size: 0.84rem; line-height: 1.28; }
+      .sheet.is-set .mark { width: 40px; height: 40px; border-radius: 12px; }
+      .sheet.is-set .mark svg { width: 26px; height: 26px; }
+      .sheet.is-set .sheet-body { padding: 0.42rem 0.1rem 0; }
+      .sheet.is-set .meta { margin-bottom: 0.4rem; gap: 0.35rem 1rem; font-size: 0.9rem; }
+      .sheet.is-set .meta span { min-width: 6.8rem; border-bottom-width: 1.5px; }
+      .sheet.is-set .part { margin: 0.36rem 0 0.28rem; font-size: 1.18rem; }
+      .sheet.is-set .q { gap: 0.38rem; margin: 0 0 0.58rem; }
+      .sheet.is-set .q-num { width: 1.35rem; height: 1.35rem; font-size: 0.74rem; }
+      .sheet.is-set .passage { font-size: 0.98rem; line-height: 1.4; }
+      .sheet.is-set .choices { margin-top: 0.2rem; gap: 0.12rem 0.65rem; font-size: 0.92rem; }
+      .sheet.is-set .blank { min-width: 4.8rem; border-bottom-width: 1.5px; }
+      .sheet.is-set .story-title { margin: 0 0 0.32rem; font-size: 1.05rem; }
+      .sheet.is-set .word-bank { margin: 0 0 0.5rem; padding: 0.45rem 0.65rem 0.52rem; border-radius: 12px; }
+      .sheet.is-set .bank-label { margin-bottom: 0.2rem; font-size: 0.74rem; }
+      .sheet.is-set .bank-words b { padding: 0.1rem 0.5rem; font-size: 0.9rem; }
+      .sheet.is-set .bank-note { margin-top: 0.12rem; font-size: 0.72rem; }
+      .sheet.is-set .story p { margin: 0 0 0.62rem; font-size: 1.05rem; line-height: 1.48; }
+      .sheet.is-set .write-item { margin: 0 0 0.62rem; }
+      .sheet.is-set .write-word { font-size: 1.16rem; }
+      .sheet.is-set .write-pos { font-size: 0.9rem; }
+      .sheet.is-set .pos-blank { width: 7.6rem; height: 1.2rem; border-bottom-width: 1.5px; }
+      .sheet.is-set .write-label { margin-top: 0.22rem; font-size: 0.86rem; }
+      .sheet.is-set .write-line,
+      .sheet.is-set .write-line.long { height: 1.85rem; margin-top: 0.08rem; border-bottom-width: 1.5px; }
+      .sheet.is-set .why { margin-top: 0.12rem; font-size: 0.72rem; line-height: 1.25; }
+      @page { margin: 0.38in 0.46in; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="panel no-print">
+      <p class="kicker">Admin</p>
+      <h1>Vocab Test Generator</h1>
+      <p class="lede">Paste a word list and print a 20-question set (same tool as Mr. Park Online). Fewer than 20 words is fine — some words are used twice.</p>
+      <label for="className">Class name on the sheet</label>
+      <div class="class-line">
+        <input id="className" type="text" maxlength="40" placeholder="Optional">
+      </div>
+      <label for="words">Word list</label>
+      <textarea id="words" placeholder="Paste words separated by commas, spaces, or new lines"></textarea>
+      <p class="hint" id="wordHint">Paste at least 5 words. A set is always 20 questions. Extra words are used twice when the list is shorter than 20.</p>
+      <div class="actions">
+        <button type="button" class="btn btn-go" id="generateBtn">Generate 20-Question Set</button>
+        <button type="button" class="btn btn-soft" id="sampleBtn">Load Grade 4–5 Sample Words</button>
+      </div>
+      <div class="saved">
+        <div class="saved-head">Saved sheets</div>
+        <div id="savedList" class="saved-list"></div>
+      </div>
+    </aside>
+    <main class="stage">
+      <div class="toolbar no-print">
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab is-on" id="tabStudent" role="tab" aria-selected="true">Student Worksheet</button>
+          <button type="button" class="tab" id="tabKey" role="tab" aria-selected="false">Teacher Answer Key</button>
+        </div>
+        <button type="button" class="btn btn-soft" id="copyBtn">Copy</button>
+        <button type="button" class="btn btn-soft" id="printBtn">Print / Save as PDF</button>
+      </div>
+      <p class="note no-print" id="note"></p>
+      <article class="sheet" id="sheet" aria-live="polite">
+        <div class="empty" id="empty">Paste a word list, then generate a 20-question set.</div>
+      </article>
+    </main>
+  </div>
+  <script src="/js/vocab-worksheet.js?v=20261130a"></script>
+  <script>
+    (function () {
+      var view = 'student';
+      var sheet = null;
+      var savedId = '';
+      var params = new URLSearchParams(location.search);
+      var classId = params.get('classId') || '';
+      var classInput = document.getElementById('className');
+      if (params.get('className')) classInput.value = params.get('className');
+
+      var wordsEl = document.getElementById('words');
+      var wordHint = document.getElementById('wordHint');
+      var noteEl = document.getElementById('note');
+      var sheetEl = document.getElementById('sheet');
+      var generateBtn = document.getElementById('generateBtn');
+
+      function token() {
+        try {
+          return localStorage.getItem('salt_teacher_token') ||
+            sessionStorage.getItem('salt_teacher_token') ||
+            localStorage.getItem('salt_admin_token') ||
+            sessionStorage.getItem('salt_admin_token') ||
+            localStorage.getItem('mrpark_teacher_token') || '';
+        } catch (e) { return ''; }
+      }
+
+      function authHeaders(extra) {
+        var headers = Object.assign({ Accept: 'application/json' }, extra || {});
+        var t = token();
+        if (t) headers.Authorization = 'Bearer ' + t;
+        return headers;
+      }
+
+      function esc(value) {
+        return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+          return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch];
+        });
+      }
+
+      function cleanClassName() {
+        var text = classInput.value.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+        if (/[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(text)) return '';
+        return text;
+      }
+
+      function selectedWords() {
+        if (!window.VocabWorksheet) return [];
+        return VocabWorksheet.parseWords(wordsEl.value).slice(0, 20);
+      }
+
+      function refreshHint() {
+        var all = window.VocabWorksheet ? VocabWorksheet.parseWords(wordsEl.value) : [];
+        if (!all.length) {
+          wordHint.textContent = 'Paste at least 5 words. A set is always 20 questions. Extra words are used twice when the list is shorter than 20.';
+          return;
+        }
+        if (all.length < 5) {
+          wordHint.textContent = all.length + ' of 5 words so far.';
+          return;
+        }
+        if (all.length < 20) {
+          wordHint.textContent = all.length + ' words. Some will be used twice so the set still has 20 questions.';
+          return;
+        }
+        if (all.length > 20) {
+          wordHint.textContent = 'Using the first 20 of ' + all.length + ' words.';
+          return;
+        }
+        wordHint.textContent = '20 words ready: 10 multiple choice, 5 story blanks, 5 part of speech and example sentences.';
+      }
+
+      function setView(next) {
+        view = next === 'key' ? 'key' : 'student';
+        document.getElementById('tabStudent').classList.toggle('is-on', view === 'student');
+        document.getElementById('tabKey').classList.toggle('is-on', view === 'key');
+        document.getElementById('tabStudent').setAttribute('aria-selected', view === 'student' ? 'true' : 'false');
+        document.getElementById('tabKey').setAttribute('aria-selected', view === 'key' ? 'true' : 'false');
+        document.getElementById('printBtn').textContent = view === 'key' ? 'Print answer key' : 'Print / Save as PDF';
+        render();
+      }
+
+      function showNote(text) {
+        noteEl.textContent = text || '';
+        noteEl.classList.toggle('show', !!text);
+      }
+
+      function withBlanks(text, answers, start) {
+        var html = esc(text);
+        var origin = start || 1;
+        if (answers) {
+          html = html.replace(/(\d+)\s*[\.\)]\s*_{3,}/g, function (_all, num) {
+            var word = answers[Number(num) - origin] || '';
+            return '<strong class="filled">' + esc(word) + '</strong>';
+          });
+        } else {
+          html = html.replace(/(\d+)\s*[\.\)]\s*_{3,}/g, '<span class="blank"><span class="blank-num">$1.</span></span>');
+        }
+        html = html.replace(/_{3,}/g, answers ? '<strong class="filled">&nbsp;</strong>' : '<span class="blank"></span>');
+        return html;
+      }
+
+      function prettyPos(value) {
+        var text = String(value || '');
+        if (!text) return '';
+        return text.charAt(0).toUpperCase() + text.slice(1);
+      }
+
+      function metaLine() {
+        var cls = sheet && sheet.className ? esc(sheet.className) : '';
+        return '<div class="meta">Name <span></span> Date <span></span>' + (cls ? ' Class <span>' + cls + '</span>' : ' Class <span></span>') + '</div>';
+      }
+
+      function banner(title, instructions) {
+        return '<header class="banner"><div><p class="kicker" style="color:#d7ecff">Grade 4–5</p><h2>' + esc(title) + '</h2><p>' + esc(instructions) + '</p></div>' +
+          '<div class="mark" aria-hidden="true"><svg width="42" height="42" viewBox="0 0 42 42" fill="none"><circle cx="21" cy="21" r="8" fill="#ffe08a"/><path d="M21 4v6M21 32v6M4 21h6M32 21h6M8.5 8.5l4 4M29.5 29.5l4 4M8.5 33.5l4-4M29.5 12.5l4-4" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg></div></header>';
+      }
+
+      function renderStory() {
+        var key = view === 'key';
+        var bankWords = (sheet.wordBank || []).map(function (word) {
+          return '<b>' + esc(word) + '</b>';
+        }).join('');
+        var paragraphs = (sheet.paragraphs || []).map(function (paragraph) {
+          return '<p>' + withBlanks(paragraph, key ? sheet.answers : null) + '</p>';
+        }).join('');
+        var list = '';
+        if (key) {
+          list = '<ol class="key-list">' + (sheet.answers || []).map(function (word, i) {
+            var why = (sheet.rationales && sheet.rationales[i]) ? ' — ' + esc(sheet.rationales[i]) : '';
+            return '<li><strong>' + esc(word) + '</strong>' + why + '</li>';
+          }).join('') + '</ol>';
+        }
+        return banner(sheet.title, sheet.instructions) + '<div class="sheet-body"><div class="key-banner">Teacher Answer Key</div>' + metaLine() +
+          '<div class="word-bank"><div class="bank-label">Word Bank</div><div class="bank-words">' + bankWords + '</div></div>' +
+          '<div class="story">' + paragraphs + '</div>' + list + '</div>';
+      }
+
+      function questionBlocks(questions) {
+        var key = view === 'key';
+        return (questions || []).map(function (q) {
+          var passage = esc(q.passage).replace(/_{3,}/g, key
+            ? '<strong class="filled">' + esc(q.word) + '</strong>'
+            : '<span class="blank"></span>');
+          var choices = (q.choices || []).map(function (choice, i) {
+            var letter = 'ABCD'.charAt(i);
+            var marked = key && letter === q.answer;
+            return '<span class="choice' + (marked ? ' is-key' : '') + '"><i>(' + letter + ')</i> ' + (marked ? '<strong>' + esc(choice) + '</strong>' : esc(choice)) + (marked ? ' ✓' : '') + '</span>';
+          }).join('');
+          var why = key ? '<p class="why">' + esc(q.rationale || '') + '</p>' : '';
+          return '<section class="q"><div class="q-num">' + q.n + '</div><div><p class="passage">' + passage + '</p><div class="choices">' + choices + '</div>' + why + '</div></section>';
+        }).join('');
+      }
+
+      function renderContext() {
+        return banner(sheet.title, sheet.instructions) + '<div class="sheet-body"><div class="key-banner">Teacher Answer Key</div>' + metaLine() + questionBlocks(sheet.questions) + '</div>';
+      }
+
+      function renderSet() {
+        var key = view === 'key';
+        var answerSet = {};
+        (sheet.answers || []).forEach(function (word) { answerSet[String(word).toLowerCase()] = true; });
+        var bankWords = (sheet.wordBank || []).map(function (word) {
+          var extra = key && !answerSet[String(word).toLowerCase()];
+          return '<b' + (extra ? ' class="is-extra"' : '') + '>' + esc(word) + '</b>';
+        }).join('');
+        var bankNote = (sheet.wordBank || []).length > (sheet.answers || []).length
+          ? '<p class="bank-note">Use five words. Three are not used.</p>'
+          : '';
+        var paragraphs = (sheet.paragraphs || []).map(function (paragraph) {
+          return '<p>' + withBlanks(paragraph, key ? sheet.answers : null, 11) + '</p>';
+        }).join('');
+        var storyKey = '';
+        if (key) {
+          storyKey = '<ol class="key-list" start="11">' + (sheet.answers || []).map(function (word, i) {
+            var why = (sheet.rationales && sheet.rationales[i]) ? ' — ' + esc(sheet.rationales[i]) : '';
+            return '<li><strong>' + esc(word) + '</strong>' + why + '</li>';
+          }).join('') + '</ol>';
+        }
+        var sentences = (sheet.sentences || []).map(function (item) {
+          if (key) {
+            return '<section class="q write-item"><div class="q-num">' + item.n + '</div><div>' +
+              '<p class="write-word">' + esc(item.word) + '</p>' +
+              '<p class="why"><strong>Part of speech:</strong> ' + esc(prettyPos(item.partOfSpeech)) + '</p>' +
+              '<p class="why"><strong>Sample sentence:</strong> ' + esc(item.sample) + '</p>' +
+              '<p class="why">' + esc(item.rationale || 'Other correct sentences are fine.') + '</p></div></section>';
+          }
+          return '<section class="q write-item"><div class="q-num">' + item.n + '</div><div>' +
+            '<div class="write-head"><p class="write-word">' + esc(item.word) + '</p>' +
+            '<p class="write-pos"><span>Part of speech</span><span class="pos-blank"></span></p></div>' +
+            '<p class="write-label">Example sentence</p><span class="write-line long"></span>' +
+            '</div></section>';
+        }).join('');
+        return banner(sheet.title, sheet.instructions) + '<div class="sheet-body"><div class="key-banner">Teacher Answer Key</div>' + metaLine() +
+          '<h3 class="part">Part A · Multiple Choice</h3>' + questionBlocks(sheet.questions) +
+          '<h3 class="part part-b">Part B · Fill in the Story</h3>' +
+          (sheet.storyTitle ? '<p class="story-title">' + esc(sheet.storyTitle) + '</p>' : '') +
+          '<div class="word-bank"><div class="bank-label">Word Bank</div><div class="bank-words">' + bankWords + '</div>' + bankNote + '</div>' +
+          '<div class="story">' + paragraphs + '</div>' + storyKey +
+          '<h3 class="part">Part C · Part of Speech and Example Sentence</h3>' + sentences +
+          '</div>';
+      }
+
+      function render() {
+        if (!sheet) return;
+        sheetEl.classList.toggle('is-key', view === 'key');
+        sheetEl.classList.toggle('is-set', sheet.mode === 'set');
+        if (sheet.mode === 'story') sheetEl.innerHTML = renderStory();
+        else if (sheet.mode === 'set') sheetEl.innerHTML = renderSet();
+        else sheetEl.innerHTML = renderContext();
+      }
+
+      function markdown() {
+        if (!sheet) return '';
+        var lines = ['# ' + sheet.title, '', sheet.instructions, '', 'Name ________    Date ________    Class ________', ''];
+        if (view === 'key') lines.splice(1, 0, '', 'Teacher Answer Key');
+        if (sheet.mode === 'story' || sheet.mode === 'set') {
+          if (sheet.mode === 'set') lines.push('## Part A · Multiple Choice', '');
+          if (sheet.mode === 'set') {
+            (sheet.questions || []).forEach(function (q) {
+              var passage = view === 'key' ? q.passage.replace(/_{3,}/, '**' + q.word + '**') : q.passage;
+              lines.push(q.n + '. ' + passage);
+              lines.push((q.choices || []).map(function (choice, i) {
+                var letter = 'ABCD'.charAt(i);
+                var mark = view === 'key' && letter === q.answer ? ' **' + choice + '**' : ' ' + choice;
+                return '(' + letter + ')' + mark;
+              }).join('    '));
+              if (view === 'key' && q.rationale) lines.push(q.rationale);
+              lines.push('');
+            });
+            lines.push('## Part B · Fill in the Story', '');
+            if (sheet.storyTitle) lines.push(sheet.storyTitle, '');
+          }
+          var blankStart = sheet.mode === 'set' ? 11 : 1;
+          lines.push('Word Bank: ' + (sheet.wordBank || []).join('   '), '');
+          if (sheet.mode === 'set' && (sheet.wordBank || []).length > (sheet.answers || []).length) {
+            lines.push('Use five words. Three are not used.', '');
+          }
+          (sheet.paragraphs || []).forEach(function (paragraph) {
+            var text = paragraph;
+            if (view === 'key') {
+              text = text.replace(/(\d+)\s*[\.\)]\s*_{3,}/g, function (_all, num) {
+                return '**' + (sheet.answers[Number(num) - blankStart] || '') + '**';
+              });
+            }
+            lines.push(text, '');
+          });
+          if (view === 'key') {
+            lines.push('Answers', '');
+            (sheet.answers || []).forEach(function (word, i) {
+              lines.push((blankStart + i) + '. ' + word + ((sheet.rationales && sheet.rationales[i]) ? ' — ' + sheet.rationales[i] : ''));
+            });
+            lines.push('');
+          }
+          if (sheet.mode === 'set') {
+            lines.push('## Part C · Part of Speech and Example Sentence', '');
+            (sheet.sentences || []).forEach(function (item) {
+              lines.push(item.n + '. ' + item.word);
+              if (view === 'key') {
+                lines.push('Part of speech: ' + prettyPos(item.partOfSpeech));
+                lines.push('Sample sentence: ' + item.sample);
+                if (item.rationale) lines.push(item.rationale);
+              } else {
+                lines.push('Part of speech: ________');
+                lines.push('Example sentence: ________________________________');
+              }
+              lines.push('');
+            });
+          }
+          return lines.join('\n');
+        }
+        (sheet.questions || []).forEach(function (q) {
+          var passage = view === 'key' ? q.passage.replace(/_{3,}/, '**' + q.word + '**') : q.passage;
+          lines.push(q.n + '. ' + passage);
+          lines.push(q.choices.map(function (choice, i) {
+            var letter = 'ABCD'.charAt(i);
+            var mark = view === 'key' && letter === q.answer ? ' **' + choice + '**' : ' ' + choice;
+            return '(' + letter + ')' + mark;
+          }).join('    '));
+          if (view === 'key' && q.rationale) lines.push(q.rationale);
+          lines.push('');
+        });
+        return lines.join('\n');
+      }
+
+      function applySheet(next, extraNote) {
+        sheet = next;
+        var bits = [];
+        if (extraNote) bits.push(extraNote);
+        if (sheet && sheet.notice) bits.push(sheet.notice);
+        showNote(bits.join(' '));
+        render();
+      }
+
+      async function generate() {
+        var words = selectedWords();
+        if (!window.VocabWorksheet) {
+          showNote('The worksheet writer did not load. Refresh the page.');
+          return;
+        }
+        if (VocabWorksheet.parseWords(wordsEl.value).length < 5) {
+          showNote('Paste at least 5 English words. Shorter lists are reused so the set still has 20 questions.');
+          return;
+        }
+        generateBtn.disabled = true;
+        generateBtn.textContent = 'Writing your set…';
+        showNote('');
+        var payload = {
+          words: words,
+          mode: 'set',
+          count: 20,
+          className: cleanClassName()
+        };
+        if (classId) payload.classId = classId;
+        try {
+          var res = await fetch('/api/vocab-test/generate', {
+            method: 'POST',
+            headers: authHeaders({ 'Content-Type': 'application/json' }),
+            credentials: 'same-origin',
+            body: JSON.stringify(payload)
+          });
+          var data = {};
+          try { data = await res.json(); } catch (e) { data = {}; }
+          if (res.status === 401) throw new Error('Log in on the teacher portal, then open Vocab Test Generator from Class Tools.');
+          if (!res.ok || !data.worksheet) throw new Error(data.error || 'The writer could not finish.');
+          var check = VocabWorksheet.validateWorksheet(data.worksheet, data.worksheet.words || words);
+          if (!check.ok) throw new Error('The worksheet did not pass its checks.');
+          applySheet(data.worksheet, data.saved ? 'Saved. Open it again any day from Saved sheets.' : 'This sheet is ready to print.');
+          if (data.saved && data.saved.id) savedId = data.saved.id;
+          loadSaved();
+        } catch (error) {
+          try {
+            var offline = VocabWorksheet.generateMock({
+              mode: 'set',
+              words: words,
+              count: 20,
+              className: cleanClassName()
+            });
+            var msg = error && error.message ? error.message : '';
+            var extra = /log in|at least 5/i.test(msg) ? msg : '';
+            applySheet(offline, extra);
+          } catch (inner) {
+            showNote(inner && inner.message ? inner.message : 'Could not build a worksheet.');
+          }
+        } finally {
+          generateBtn.disabled = false;
+          generateBtn.textContent = 'Generate 20-Question Set';
+        }
+      }
+
+      document.getElementById('tabStudent').addEventListener('click', function () { setView('student'); });
+      document.getElementById('tabKey').addEventListener('click', function () { setView('key'); });
+      wordsEl.addEventListener('input', refreshHint);
+      document.getElementById('sampleBtn').addEventListener('click', function () {
+        wordsEl.value = VocabWorksheet.SAMPLE_WORDS.join('\n');
+        refreshHint();
+      });
+      generateBtn.addEventListener('click', generate);
+      document.getElementById('printBtn').addEventListener('click', function () {
+        if (!sheet) return;
+        window.print();
+      });
+      document.getElementById('copyBtn').addEventListener('click', async function () {
+        if (!sheet) return;
+        var text = markdown();
+        try {
+          await navigator.clipboard.writeText(text);
+          showNote('Copied. You can paste it into a document.');
+        } catch (e) {
+          var area = document.createElement('textarea');
+          area.value = text;
+          document.body.appendChild(area);
+          area.select();
+          document.execCommand('copy');
+          area.remove();
+          showNote('Copied. You can paste it into a document.');
+        }
+      });
+
+      function formatWhen(iso) {
+        var d = new Date(iso);
+        if (isNaN(d.getTime())) return '';
+        return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      }
+
+      function renderSaved(list) {
+        var box = document.getElementById('savedList');
+        if (!list.length) {
+          box.innerHTML = '<p class="saved-empty">Sheets you generate stay here, so you can print them again later.</p>';
+          return;
+        }
+        box.innerHTML = list.map(function (item) {
+          var when = formatWhen(item.createdAt);
+          var kind = item.mode === 'set' ? '20-question set' : (item.mode === 'story' ? 'Story' : 'Context');
+          var bits = [kind, item.wordCount + ' words'];
+          if (item.className) bits.push(item.className);
+          if (when) bits.push(when);
+          var sub = bits.join(' · ');
+          if (item.preview) sub += ' · ' + item.preview;
+          return '<div class="saved-row">' +
+            '<button type="button" class="saved-open' + (item.id === savedId ? ' is-on' : '') + '" data-id="' + esc(item.id) + '">' +
+              '<strong>' + esc(item.title) + '</strong><span>' + esc(sub) + '</span>' +
+            '</button>' +
+            '<button type="button" class="saved-del" data-del="' + esc(item.id) + '" aria-label="Remove saved sheet">×</button>' +
+          '</div>';
+        }).join('');
+      }
+
+      async function loadSaved() {
+        try {
+          var res = await fetch('/api/vocab-test/sheets', {
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: authHeaders()
+          });
+          if (!res.ok) throw new Error('load');
+          var data = await res.json();
+          renderSaved(data.sheets || []);
+        } catch (e) {
+          renderSaved([]);
+        }
+      }
+
+      async function openSaved(id) {
+        var res = await fetch('/api/vocab-test/sheets/' + encodeURIComponent(id), {
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: authHeaders()
+        });
+        var data = {};
+        try { data = await res.json(); } catch (e) { data = {}; }
+        if (!res.ok || !data.worksheet) {
+          showNote(data.error || 'That saved sheet could not be opened.');
+          return;
+        }
+        savedId = id;
+        var next = data.worksheet;
+        if (next.className) classInput.value = next.className;
+        if (Array.isArray(next.words) && next.words.length) {
+          wordsEl.value = next.words.join('\n');
+        }
+        refreshHint();
+        applySheet(next, 'Opened a saved sheet. You can print it again.');
+        loadSaved();
+      }
+
+      document.getElementById('savedList').addEventListener('click', function (event) {
+        var openBtn = event.target.closest('[data-id]');
+        var delBtn = event.target.closest('[data-del]');
+        if (delBtn) {
+          event.preventDefault();
+          var id = delBtn.getAttribute('data-del');
+          fetch('/api/vocab-test/sheets/' + encodeURIComponent(id), {
+            method: 'DELETE',
+            credentials: 'same-origin',
+            headers: authHeaders()
+          })
+            .then(function () {
+              if (savedId === id) savedId = '';
+              loadSaved();
+            });
+          return;
+        }
+        if (openBtn) openSaved(openBtn.getAttribute('data-id'));
+      });
+
+      if (!token()) {
+        showNote('Log in on the teacher portal, then open this tool from Class Tools.');
+      }
+      refreshHint();
+      loadSaved();
+    })();
+  </script>
+</body>
+</html>

@@ -4668,6 +4668,44 @@ router.delete('/item-bank/exams/:id', requireRole('teacher', 'admin'), async (re
   }
 });
 
+/* ── Vocab Test Sheets (Class Tools · Mr. Park Vocab Test Generator) ── */
+const vocabTestSheets = require('./services/vocabTestSheetService');
+
+router.post('/vocab-test/generate', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    res.json(await vocabTestSheets.generate(req.body || {}, req.session));
+  } catch (e) {
+    console.error('POST /vocab-test/generate', e);
+    res.status(e.statusCode || 500).json({
+      error: e.statusCode ? e.message : (vocabTestSheets.formatGeminiClientError(e) || e.message || 'Could not generate worksheet.')
+    });
+  }
+});
+
+router.get('/vocab-test/sheets', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    res.json(await vocabTestSheets.listSheets(req.session));
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not list sheets.' });
+  }
+});
+
+router.get('/vocab-test/sheets/:id', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    res.json(await vocabTestSheets.getSheet(req.params.id, req.session));
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not open sheet.' });
+  }
+});
+
+router.delete('/vocab-test/sheets/:id', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    res.json(await vocabTestSheets.deleteSheet(req.params.id, req.session));
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not delete sheet.' });
+  }
+});
+
 /* ── Novel Study Workbook (class tool) ───────────────────────── */
 const {
   createJobFromPdf,
