@@ -16,7 +16,7 @@
   <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png?v=20261129mark2">
   <link rel="shortcut icon" href="/favicon.ico?v=20261129mark2">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="stylesheet" href="/css/app.css?v=20261130head1">
+  <link rel="stylesheet" href="/css/app.css?v=20261130acct1">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
   <link href="https://cdn.jsdelivr.net/npm/ag-grid-community@31.3.4/styles/ag-grid.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/ag-grid-community@31.3.4/styles/ag-theme-quartz.css" rel="stylesheet">
@@ -101,9 +101,14 @@
           </div>
         </div>
       </div>
-      <button type="button" class="btn btn-ghost" id="langToggleBtn" data-i18n="lang.toggle" data-i18n-title="lang.toggle.title">한국어</button>
-      <button class="btn btn-ghost" id="changePasswordBtn" type="button" data-change-password data-i18n="nav.password">Password</button>
-      <button class="btn btn-ghost teacher-nav-logout" id="shellLogoutBtn" type="button" data-i18n="nav.logout">Log out</button>
+      <div class="teacher-nav-dropdown teacher-account-menu" id="teacherAccountMenu">
+        <button type="button" class="btn btn-ghost teacher-nav-btn teacher-account-btn" id="teacherAccountBtn" aria-expanded="false" aria-haspopup="true" data-i18n="nav.account">Account</button>
+        <div class="teacher-nav-dropdown-panel teacher-account-panel hidden" id="teacherAccountPanel" role="menu">
+          <button type="button" class="teacher-nav-dropdown-item" id="langToggleBtn" role="menuitem" data-i18n="lang.toggle" data-i18n-title="lang.toggle.title">한국어</button>
+          <button type="button" class="teacher-nav-dropdown-item" id="changePasswordBtn" role="menuitem" data-change-password data-i18n="nav.password">Password</button>
+          <button type="button" class="teacher-nav-dropdown-item teacher-nav-logout" id="shellLogoutBtn" role="menuitem" data-i18n="nav.logout">Log out</button>
+        </div>
+      </div>
     </nav>
   </header>
 
@@ -762,7 +767,7 @@
 <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/js/app.js?v=20260917session1"></script>
-<script src="/js/i18n.js?v=20261130content1"></script>
+<script src="/js/i18n.js?v=20261130acct1"></script>
 <script src="/js/change-password.js?v=20260813gap27"></script>
 <script src="/js/material-requests.js?v=20260813ux1"></script>
 <script src="/js/conferences.js?v=20260814ux4"></script>
@@ -3270,10 +3275,18 @@
     if (btn) btn.setAttribute('aria-expanded', 'false');
   }
 
+  function closeAccountMenu() {
+    const panel = $('teacherAccountPanel');
+    const btn = $('teacherAccountBtn');
+    if (panel) panel.classList.add('hidden');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
   const classToolsMenuBtn = $('classToolsMenuBtn');
   if (classToolsMenuBtn) {
     classToolsMenuBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      closeAccountMenu();
       const panel = $('classToolsMenuPanel');
       if (!panel) return;
       const open = panel.classList.contains('hidden');
@@ -3281,12 +3294,29 @@
       classToolsMenuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
     });
   }
+  const teacherAccountBtn = $('teacherAccountBtn');
+  if (teacherAccountBtn) {
+    teacherAccountBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeClassToolsMenu();
+      const panel = $('teacherAccountPanel');
+      if (!panel) return;
+      const open = panel.classList.contains('hidden');
+      panel.classList.toggle('hidden', !open);
+      teacherAccountBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+  }
   document.addEventListener('click', (e) => {
     const menu = $('classToolsMenu');
     if (menu && !menu.contains(e.target)) closeClassToolsMenu();
+    const acct = $('teacherAccountMenu');
+    if (acct && !acct.contains(e.target)) closeAccountMenu();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeClassToolsMenu();
+    if (e.key === 'Escape') {
+      closeClassToolsMenu();
+      closeAccountMenu();
+    }
   });
 
   const openJeopardyBtn = $('openJeopardyBtn');
@@ -3510,7 +3540,7 @@
     });
     shellNav.addEventListener('click', (e) => {
       const btn = e.target.closest('button');
-      if (!btn || btn.id === 'classToolsMenuBtn') return;
+      if (!btn || btn.id === 'classToolsMenuBtn' || btn.id === 'teacherAccountBtn') return;
       shellNav.classList.remove('is-open');
       navToggle.setAttribute('aria-expanded', 'false');
     });

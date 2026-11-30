@@ -178,16 +178,35 @@ function apportion(total, weights) {
   return base;
 }
 
+function canonicalDomain(section, domain) {
+  const hit = taxonomy.matchDomain(section, domain);
+  return hit.domain || domain || '';
+}
+
+/**
+ * Official RW skill order inside each domain. Words in Context (vocab-in-context)
+ * is first in Craft and Structure — that is why vocabulary items lead a real SAT module.
+ */
 function skillRank(section, domain, skill) {
-  const list = (taxonomy.SECTIONS[section] && taxonomy.SECTIONS[section].domains[domain]) || [];
-  const i = list.indexOf(skill);
-  return i >= 0 ? i : 100 + String(skill || '').localeCompare('');
+  const dom = canonicalDomain(section, domain) || domain;
+  const list = (taxonomy.SECTIONS[section] && taxonomy.SECTIONS[section].domains[dom]) || [];
+  const matched = taxonomy.matchSkill(section, dom, skill) || String(skill || '');
+  const i = list.indexOf(matched);
+  if (i >= 0) return i;
+  // Loose aliases from imports / older labels so vocab still leads Craft.
+  const k = matched.toLowerCase();
+  if (dom === 'Craft and Structure' &&
+      (k.indexOf('word') >= 0 || k.indexOf('vocab') >= 0 || k.indexOf('context') >= 0)) {
+    return 0;
+  }
+  return 100 + matched.localeCompare('');
 }
 
 /**
  * Arrange picked questions the way College Board presents them on the Digital SAT:
  *   RW  — Craft → Information → Conventions → Expression; within domain group by skill
  *         then easiest→hardest (Conventions: difficulty only).
+ *         Craft starts with Words in Context (the “vocab” items students notice first).
  *   Math — easiest→hardest across the module (domains mixed).
  */
 function orderModuleItems(section, questions) {
@@ -201,16 +220,18 @@ function orderModuleItems(section, questions) {
   }
   const domainOrder = DOMAIN_WEIGHTS.rw.map((d) => d[0]);
   return list.sort((a, b) => {
-    const da = domainOrder.indexOf(a.domain);
-    const db = domainOrder.indexOf(b.domain);
+    const aDom = canonicalDomain('rw', a.domain);
+    const bDom = canonicalDomain('rw', b.domain);
+    const da = domainOrder.indexOf(aDom);
+    const db = domainOrder.indexOf(bDom);
     const di = (da < 0 ? 99 : da) - (db < 0 ? 99 : db);
     if (di) return di;
-    if (a.domain === 'Standard English Conventions') {
+    if (aDom === 'Standard English Conventions') {
       const d = (DIFF_RANK[a.difficulty] ?? 9) - (DIFF_RANK[b.difficulty] ?? 9);
       if (d) return d;
       return String(a.id).localeCompare(String(b.id));
     }
-    const sk = skillRank('rw', a.domain, a.skill) - skillRank('rw', b.domain, b.skill);
+    const sk = skillRank('rw', aDom, a.skill) - skillRank('rw', bDom, b.skill);
     if (sk) return sk;
     const d = (DIFF_RANK[a.difficulty] ?? 9) - (DIFF_RANK[b.difficulty] ?? 9);
     if (d) return d;
