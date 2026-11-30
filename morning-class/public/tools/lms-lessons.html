@@ -198,8 +198,7 @@
 
   function token() {
     try {
-      return localStorage.getItem('salt_teacher_token') || sessionStorage.getItem('salt_teacher_token') ||
-        localStorage.getItem('salt_admin_token') || sessionStorage.getItem('salt_admin_token') || '';
+      return localStorage.getItem('salt_admin_token') || sessionStorage.getItem('salt_admin_token') || '';
     } catch (e) { return ''; }
   }
   function esc(s) {
@@ -828,7 +827,7 @@
   $('qInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') loadVideos(); });
 
   if (!token()) {
-    setStatus('교사/관리자 로그인이 필요합니다.', 'error');
+    setStatus('관리자 로그인이 필요합니다.', 'error');
   } else {
     api('/api/lms/meta').then(function (m) {
       if (m.postMaxBytes) POST_MAX = m.postMaxBytes;

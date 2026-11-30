@@ -1,6 +1,6 @@
 'use strict';
 
-/** /api/sat — SAT question bank: PDF import and review. Mounted behind requireRole('teacher', 'admin'). */
+/** /api/sat — bank (admin) + mock tests/assign/stats (teacher + admin). Mounted behind requireRole('teacher', 'admin'). */
 
 const express = require('express');
 const satImport = require('./services/sat/satImportService');
@@ -30,6 +30,14 @@ function sendImage(res, image) {
   res.send(image.data);
 }
 
+/** Question bank import/review — Admin portal roles only. */
+function requireAdminPortal(req, res, next) {
+  if (!isAdminPortalRole(req.session && req.session.role)) {
+    return res.status(403).json({ error: '관리자만 문제은행을 사용할 수 있습니다.' });
+  }
+  next();
+}
+
 router.get('/meta', (req, res) => {
   res.json({
     taxonomy: taxonomy.publicTaxonomy(),
@@ -42,15 +50,15 @@ router.get('/meta', (req, res) => {
   });
 });
 
-// --- imports ---------------------------------------------------------------
+// --- imports (admin) -------------------------------------------------------
 
-router.get('/imports', async (req, res) => {
+router.get('/imports', requireAdminPortal, async (req, res) => {
   try {
     res.json({ jobs: await satImport.listJobs() });
   } catch (e) { fail(res, e, '가져오기 목록을 불러오지 못했습니다.'); }
 });
 
-router.post('/imports', async (req, res) => {
+router.post('/imports', requireAdminPortal, async (req, res) => {
   try {
     res.json(await satImport.createJob(req.body || {}, userKey(req)));
   } catch (e) { fail(res, e, '업로드를 시작하지 못했습니다.'); }
@@ -58,6 +66,7 @@ router.post('/imports', async (req, res) => {
 
 router.put(
   '/imports/:id/chunks/:idx',
+  requireAdminPortal,
   express.raw({ type: () => true, limit: satImport.CHUNK_BYTES + 1024 }),
   async (req, res) => {
     try {
@@ -66,104 +75,99 @@ router.put(
   }
 );
 
-router.post('/imports/:id/complete', async (req, res) => {
+router.post('/imports/:id/complete', requireAdminPortal, async (req, res) => {
   try {
     res.json(await satImport.completeUpload(req.params.id));
   } catch (e) { fail(res, e, '업로드를 마치지 못했습니다.'); }
 });
 
-router.get('/imports/:id', async (req, res) => {
+router.get('/imports/:id', requireAdminPortal, async (req, res) => {
   try {
     res.json(await satImport.publicJob(req.params.id));
   } catch (e) { fail(res, e); }
 });
 
-router.post('/imports/:id/start', async (req, res) => {
+router.post('/imports/:id/start', requireAdminPortal, async (req, res) => {
   try {
     res.json(await satImport.startJob(req.params.id));
   } catch (e) { fail(res, e, '변환을 시작하지 못했습니다.'); }
 });
 
-router.post('/imports/:id/pause', async (req, res) => {
+router.post('/imports/:id/pause', requireAdminPortal, async (req, res) => {
   try {
     res.json(await satImport.pauseJob(req.params.id));
   } catch (e) { fail(res, e); }
 });
 
-router.post('/imports/:id/retry-failed', async (req, res) => {
+router.post('/imports/:id/retry-failed', requireAdminPortal, async (req, res) => {
   try {
     res.json(await satImport.retryFailed(req.params.id));
   } catch (e) { fail(res, e); }
 });
 
-router.get('/imports/:id/failed', async (req, res) => {
+router.get('/imports/:id/failed', requireAdminPortal, async (req, res) => {
   try {
     res.json({ units: await satImport.failedUnits(req.params.id) });
   } catch (e) { fail(res, e); }
 });
 
-router.delete('/imports/:id', async (req, res) => {
+router.delete('/imports/:id', requireAdminPortal, async (req, res) => {
   try {
-    const job = await satImport.publicJob(req.params.id);
-    const role = req.session && req.session.role;
-    if (!isAdminPortalRole(role) && job.createdBy !== userKey(req)) {
-      return res.status(403).json({ error: '올린 사람이나 관리자만 삭제할 수 있습니다.' });
-    }
     res.json(await satImport.deleteJob(req.params.id));
   } catch (e) { fail(res, e, '삭제하지 못했습니다.'); }
 });
 
-router.get('/imports/:id/pages/:page', async (req, res) => {
+router.get('/imports/:id/pages/:page', requireAdminPortal, async (req, res) => {
   try {
     sendImage(res, await satImport.pageImage(req.params.id, req.params.page, req.query.edge));
   } catch (e) { fail(res, e, '원본 쪽을 불러오지 못했습니다.'); }
 });
 
-// --- questions -------------------------------------------------------------
+// --- questions (admin bank review) -----------------------------------------
 
-router.get('/questions', async (req, res) => {
+router.get('/questions', requireAdminPortal, async (req, res) => {
   try {
     res.json(await satQuestions.listQuestions(req.query || {}));
   } catch (e) { fail(res, e, '문항 목록을 불러오지 못했습니다.'); }
 });
 
-router.post('/questions/approve-clean', async (req, res) => {
+router.post('/questions/approve-clean', requireAdminPortal, async (req, res) => {
   try {
     res.json(await satQuestions.approveClean(req.body || {}, userKey(req)));
   } catch (e) { fail(res, e); }
 });
 
-router.get('/questions/:id', async (req, res) => {
+router.get('/questions/:id', requireAdminPortal, async (req, res) => {
   try {
     res.json(await satQuestions.getQuestion(req.params.id));
   } catch (e) { fail(res, e); }
 });
 
-router.put('/questions/:id', async (req, res) => {
+router.put('/questions/:id', requireAdminPortal, async (req, res) => {
   try {
     res.json(await satQuestions.updateQuestion(req.params.id, req.body || {}));
   } catch (e) { fail(res, e, '저장하지 못했습니다.'); }
 });
 
-router.post('/questions/:id/status', async (req, res) => {
+router.post('/questions/:id/status', requireAdminPortal, async (req, res) => {
   try {
     res.json(await satQuestions.setStatus(req.params.id, String((req.body || {}).status || ''), userKey(req)));
   } catch (e) { fail(res, e); }
 });
 
-router.post('/questions/:id/reconvert', async (req, res) => {
+router.post('/questions/:id/reconvert', requireAdminPortal, async (req, res) => {
   try {
     res.json(await satImport.reconvertQuestion(req.params.id));
   } catch (e) { fail(res, e, '다시 변환하지 못했습니다.'); }
 });
 
-router.post('/questions/:id/assets', async (req, res) => {
+router.post('/questions/:id/assets', requireAdminPortal, async (req, res) => {
   try {
     res.json(await satQuestions.cropAsset(req.params.id, req.body || {}));
   } catch (e) { fail(res, e, '그림을 저장하지 못했습니다.'); }
 });
 
-router.delete('/questions/:id/assets/:ref', async (req, res) => {
+router.delete('/questions/:id/assets/:ref', requireAdminPortal, async (req, res) => {
   try {
     res.json(await satQuestions.deleteAsset(req.params.id, req.params.ref));
   } catch (e) { fail(res, e); }

@@ -87,24 +87,9 @@
               <span class="tools-ico" aria-hidden="true"><i class="fa-solid fa-clipboard-check"></i></span>
               <span class="tools-txt"><strong data-i18n="tools.satTests.name">SAT Mock Tests</strong><small data-i18n="tools.satTests.desc">Build, assign and review results</small></span>
             </button>
-            <button type="button" class="teacher-nav-dropdown-item tools-item" id="openSatBankBtn" role="menuitem">
-              <span class="tools-ico" aria-hidden="true"><i class="fa-solid fa-database"></i></span>
-              <span class="tools-txt"><strong data-i18n="tools.satBank.name">SAT Question Bank</strong><small data-i18n="tools.satBank.desc">Import PDFs and review questions</small></span>
-            </button>
             <button type="button" class="teacher-nav-dropdown-item tools-item" id="openItemBankBtn" role="menuitem">
               <span class="tools-ico" aria-hidden="true"><i class="fa-solid fa-layer-group"></i></span>
               <span class="tools-txt"><strong data-i18n="tools.itemBank.name">Item Bank</strong><small data-i18n="tools.itemBank.desc">AI questions, exam papers, answer keys</small></span>
-            </button>
-          </section>
-          <section class="tools-group" data-tone="share">
-            <h4 class="tools-group-title" data-i18n="tools.group.share">For students</h4>
-            <button type="button" class="teacher-nav-dropdown-item tools-item" id="openDebriefBooksBtn" role="menuitem">
-              <span class="tools-ico" aria-hidden="true"><i class="fa-solid fa-microphone-lines"></i></span>
-              <span class="tools-txt"><strong data-i18n="tools.debrief.name">Oral Debrief Books</strong><small data-i18n="tools.debrief.desc">Upload books and build profiles</small></span>
-            </button>
-            <button type="button" class="teacher-nav-dropdown-item tools-item" id="openLmsLessonsBtn" role="menuitem">
-              <span class="tools-ico" aria-hidden="true"><i class="fa-solid fa-circle-play"></i></span>
-              <span class="tools-txt"><strong data-i18n="tools.video.name">Video Library</strong><small data-i18n="tools.video.desc">Lesson videos and assignments</small></span>
             </button>
           </section>
           </div>
@@ -516,11 +501,10 @@
       <div class="dbm-head">
         <div>
           <h3>Oral Debrief</h3>
-          <p class="muted small">Assign verified books, review each student's conversation, grade, and release results. Upload books and build profiles in Class Tools &rarr; Debrief Books.</p>
+          <p class="muted small">Assign verified books, review each student's conversation, grade, and release results. New books are uploaded by Admin.</p>
         </div>
         <div class="dbm-head-actions">
           <button type="button" class="btn btn-ghost btn-sm" id="contentRefreshDebriefBtn">Refresh</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="contentOpenDebriefBtn">Manage books &#8599;</button>
           <button type="button" class="btn btn-primary btn-sm" id="contentNewAssignToggle">+ New assignment</button>
         </div>
       </div>
@@ -575,7 +559,6 @@
         </div>
         <div class="dbm-head-actions">
           <button type="button" class="btn btn-ghost btn-sm" id="contentRefreshLmsBtn">Refresh</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="contentOpenLmsBtn">Video Library &#8599;</button>
           <button type="button" class="btn btn-primary btn-sm" id="contentNewLmsToggle">+ Assign videos</button>
         </div>
       </div>
@@ -1729,7 +1712,7 @@
     if ($('olmHideHave')) $('olmHideHave').checked = !!olmFilter.hideHave;
 
     if (!all.length) {
-      mount.innerHTML = '<p class="muted small" style="padding:.7rem">No ready videos yet. Upload one in Video Library.</p>';
+      mount.innerHTML = '<p class="muted small" style="padding:.7rem">No ready videos yet. Ask an admin to upload videos.</p>';
       return;
     }
 
@@ -3328,13 +3311,6 @@
       window.open('/tools/math-workbook', 'saltMathWorkbook', 'noopener,width=1440,height=900');
     });
   }
-  const openSatBankBtn = $('openSatBankBtn');
-  if (openSatBankBtn) {
-    openSatBankBtn.addEventListener('click', () => {
-      closeClassToolsMenu();
-      window.open('/tools/sat-bank', 'saltSatBank', 'noopener,width=1500,height=950');
-    });
-  }
   const openSatTestsBtn = $('openSatTestsBtn');
   if (openSatTestsBtn) {
     openSatTestsBtn.addEventListener('click', () => {
@@ -3348,30 +3324,6 @@
       closeClassToolsMenu();
       window.open('/tools/novel-study', 'saltNovelStudy', 'noopener,width=1280,height=900');
     });
-  }
-  const openDebriefBooksBtn = $('openDebriefBooksBtn');
-  if (openDebriefBooksBtn) {
-    openDebriefBooksBtn.addEventListener('click', () => {
-      closeClassToolsMenu();
-      window.open('/tools/debrief-books', 'saltDebriefBooks', 'noopener,width=1280,height=900');
-    });
-  }
-  const openLmsLessonsBtn = $('openLmsLessonsBtn');
-  if (openLmsLessonsBtn) {
-    openLmsLessonsBtn.addEventListener('click', () => {
-      closeClassToolsMenu();
-      window.open('/tools/lms-lessons', 'saltLmsLessons', 'noopener,width=1280,height=900');
-    });
-  }
-  function openContentTool(path) {
-    if (!currentClass) return;
-    window.open(path + '?class=' + encodeURIComponent(currentClass.classId), '_blank', 'noopener,width=1280,height=900');
-  }
-  if ($('contentOpenDebriefBtn')) {
-    $('contentOpenDebriefBtn').addEventListener('click', () => openContentTool('/tools/debrief-books'));
-  }
-  if ($('contentOpenLmsBtn')) {
-    $('contentOpenLmsBtn').addEventListener('click', () => openContentTool('/tools/lms-lessons'));
   }
   if ($('contentOverviewRefresh')) {
     $('contentOverviewRefresh').addEventListener('click', () => loadContentOverview());

@@ -149,9 +149,7 @@
 
   function token() {
     try {
-      return localStorage.getItem('salt_teacher_token') ||
-        sessionStorage.getItem('salt_teacher_token') ||
-        localStorage.getItem('salt_admin_token') ||
+      return localStorage.getItem('salt_admin_token') ||
         sessionStorage.getItem('salt_admin_token') || '';
     } catch (e) { return ''; }
   }
@@ -430,7 +428,7 @@
 
   loadList().catch(function (e) {
     setStatus(e.message || '목록을 불러오지 못했습니다. 로그인 상태를 확인하세요.', 'error');
-    $('bookList').innerHTML = '<p class="hint">교사 계정으로 로그인한 뒤 다시 열어 주세요.</p>';
+    $('bookList').innerHTML = '<p class="hint">관리자 계정으로 로그인한 뒤 다시 열어 주세요.</p>';
   });
 })();
   </script>

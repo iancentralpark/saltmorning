@@ -67,6 +67,7 @@
             <button class="portal-nav-group-item" data-tab="analytics" type="button" data-perm="admin.analytics" data-i18n="nav.analytics" role="menuitem">Analytics</button>
             <button class="portal-nav-group-item" data-tab="reportCards" type="button" data-perm="admin.reportCards" data-i18n="nav.reportCards" role="menuitem">Reports</button>
             <button class="portal-nav-group-item" data-tab="vocabPlatform" type="button" data-perm="admin.vocabPlatform" data-i18n="nav.vocabPlatform" role="menuitem">Vocab</button>
+            <button class="portal-nav-group-item" data-tab="contentTools" type="button" data-perm="admin.contentTools" data-i18n="nav.contentTools" role="menuitem">Content</button>
           </div>
         </div>
 
@@ -633,6 +634,25 @@
       </p>
     </div>
 
+    <div id="panelContentTools" class="card hidden">
+      <h3 data-i18n="admin.content.title">Content libraries</h3>
+      <p class="muted" data-i18n="admin.content.help">Admin-only tools for building shared libraries. Teachers assign from class portals after content is ready.</p>
+      <div style="display:flex;flex-direction:column;gap:.85rem;margin-top:1.1rem;max-width:28rem">
+        <div>
+          <button type="button" class="btn btn-primary" id="openAdminSatBankBtn" data-i18n="admin.content.satBank">Open SAT Question Bank</button>
+          <p class="muted small" style="margin:.35rem 0 0" data-i18n="admin.content.satBankHelp">Import PDFs and review questions for mock tests.</p>
+        </div>
+        <div>
+          <button type="button" class="btn btn-primary" id="openAdminDebriefBooksBtn" data-i18n="admin.content.debrief">Open Oral Debrief Books</button>
+          <p class="muted small" style="margin:.35rem 0 0" data-i18n="admin.content.debriefHelp">Upload books and build conversation profiles.</p>
+        </div>
+        <div>
+          <button type="button" class="btn btn-primary" id="openAdminLmsBtn" data-i18n="admin.content.video">Open Video Library</button>
+          <p class="muted small" style="margin:.35rem 0 0" data-i18n="admin.content.videoHelp">Upload lesson videos and run fact-checks.</p>
+        </div>
+      </div>
+    </div>
+
     <div id="panelConsents" class="card hidden">
       <div class="teacher-panel-head" style="margin-bottom:1rem">
         <div>
@@ -898,7 +918,8 @@
     reportCards: 'admin.page.reportCards',
     lostFound: 'admin.page.lostFound',
     materials: 'admin.page.materials',
-    vocabPlatform: 'admin.page.vocabPlatform'
+    vocabPlatform: 'admin.page.vocabPlatform',
+    contentTools: 'admin.page.contentTools'
   };
   const TAB_PERM = {
     monitor: 'admin.monitor',
@@ -916,7 +937,8 @@
     reportCards: 'admin.reportCards',
     lostFound: 'admin.lostFound',
     materials: 'admin.materials',
-    vocabPlatform: 'admin.vocabPlatform'
+    vocabPlatform: 'admin.vocabPlatform',
+    contentTools: 'admin.contentTools'
   };
 
   function canAccessTab(tab) {
@@ -1040,7 +1062,7 @@
     currentAdminTab = name;
     syncAdminNavActive(name);
     closeAdminNavGroups();
-    ['panelMonitor','panelLearning','panelLessons','panelTeachers','panelClasses','panelStudents','panelAnalytics','panelTimetables','panelSchoolCal','panelBus','panelConsents','panelAnnouncements','panelReportCards','panelLostFound','panelMaterials','panelVocabPlatform'].forEach(id => hide($(id)));
+    ['panelMonitor','panelLearning','panelLessons','panelTeachers','panelClasses','panelStudents','panelAnalytics','panelTimetables','panelSchoolCal','panelBus','panelConsents','panelAnnouncements','panelReportCards','panelLostFound','panelMaterials','panelVocabPlatform','panelContentTools'].forEach(id => hide($(id)));
     const map = {
       monitor: 'panelMonitor', learning: 'panelLearning', lessons: 'panelLessons', teachers: 'panelTeachers',
       classes: 'panelClasses', students: 'panelStudents', analytics: 'panelAnalytics',
@@ -1050,7 +1072,8 @@
       reportCards: 'panelReportCards',
       lostFound: 'panelLostFound',
       materials: 'panelMaterials',
-      vocabPlatform: 'panelVocabPlatform'
+      vocabPlatform: 'panelVocabPlatform',
+      contentTools: 'panelContentTools'
     };
     show($(map[name]));
     if ($('adminPageTitle')) {
@@ -1170,6 +1193,21 @@
       switchTab(btn.dataset.tab);
     });
   });
+  if ($('openAdminSatBankBtn')) {
+    $('openAdminSatBankBtn').addEventListener('click', () => {
+      window.open('/tools/sat-bank', 'saltSatBank', 'noopener,width=1500,height=950');
+    });
+  }
+  if ($('openAdminDebriefBooksBtn')) {
+    $('openAdminDebriefBooksBtn').addEventListener('click', () => {
+      window.open('/tools/debrief-books', 'saltDebriefBooks', 'noopener,width=1280,height=900');
+    });
+  }
+  if ($('openAdminLmsBtn')) {
+    $('openAdminLmsBtn').addEventListener('click', () => {
+      window.open('/tools/lms-lessons', 'saltLmsLessons', 'noopener,width=1280,height=900');
+    });
+  }
   window.addEventListener('hashchange', () => applyAdminRoute());
   window.addEventListener('salt:langchange', () => {
     const active = document.querySelector('#adminNav [data-tab].active');
@@ -1402,7 +1440,8 @@
           { key: 'admin.announcements', label: 'News' },
           { key: 'admin.reportCards', label: 'Reports' },
           { key: 'admin.materials', label: 'Materials' },
-          { key: 'admin.vocabPlatform', label: 'Vocab' }
+          { key: 'admin.vocabPlatform', label: 'Vocab' },
+          { key: 'admin.contentTools', label: 'Content libraries' }
         ],
         teacherPermissions: [
           { key: 'teacher.home', label: 'Teacher home' },

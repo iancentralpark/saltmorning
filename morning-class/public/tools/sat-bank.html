@@ -122,7 +122,7 @@
       <button type="button" id="tabImport" class="on" role="tab">PDF 가져오기</button>
       <button type="button" id="tabReview" role="tab">문항 검수</button>
     </div>
-    <a href="/teacher">선생님 포털</a>
+    <a href="/admin">관리자 포털</a>
   </header>
 
   <main>
@@ -193,9 +193,7 @@
 
   function token() {
     try {
-      return localStorage.getItem('salt_teacher_token') ||
-        sessionStorage.getItem('salt_teacher_token') ||
-        localStorage.getItem('salt_admin_token') ||
+      return localStorage.getItem('salt_admin_token') ||
         sessionStorage.getItem('salt_admin_token') || '';
     } catch (e) { return ''; }
   }
@@ -208,7 +206,7 @@
     else if (body !== undefined) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(body); }
     return fetch('/api/sat' + url, { method: opts.method || 'GET', headers: headers, body: body }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) {
-        if (res.status === 401) throw new Error('로그인이 필요합니다. 선생님 포털에서 로그인한 뒤 이 창을 새로고침해 주세요.');
+        if (res.status === 401 || res.status === 403) throw new Error('관리자 로그인이 필요합니다. 관리자 포털에서 로그인한 뒤 이 창을 새로고침해 주세요.');
         if (!res.ok) throw new Error((data && data.error) || '요청에 실패했습니다.');
         return data;
       });
@@ -1045,7 +1043,7 @@
 
   function start() {
     if (!token()) {
-      showPageError('로그인이 필요합니다. 선생님 포털에서 로그인한 뒤 이 창을 새로고침해 주세요.');
+      showPageError('관리자 로그인이 필요합니다. 관리자 포털에서 로그인한 뒤 이 창을 새로고침해 주세요.');
       return;
     }
     api('/meta').then(function (meta) {
