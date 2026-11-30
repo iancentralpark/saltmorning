@@ -198,8 +198,8 @@ a:hover { color: var(--gold); }
 .topbar .btn-ghost:hover { background: rgba(255, 204, 1, 0.22); color: #fff; }
 .teacher-shell-nav {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
+  flex-wrap: nowrap;
+  gap: 0.28rem;
   align-items: center;
   justify-content: flex-end;
   position: relative;
@@ -406,14 +406,26 @@ a:hover { color: var(--gold); }
 .teacher-shell-row {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.65rem;
   min-width: 0;
-  flex: 1 1 auto;
+  /* Prefer brand width over stretching into the nav */
+  flex: 0 1 auto;
+  max-width: min(18rem, 42%);
 }
 .teacher-shell-identity {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
   min-width: 0;
   flex: 1 1 auto;
   overflow: hidden;
+}
+.teacher-shell-identity-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 .teacher-nav-toggle {
   display: none;
@@ -432,19 +444,17 @@ a:hover { color: var(--gold); }
 .teacher-nav-toggle svg { width: 1.3rem; height: 1.3rem; display: block; }
 .teacher-shell-identity .brand {
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .teacher-shell-identity .brand,
 .teacher-shell-identity .brand-link,
 #teacherNameBrand {
-  font-size: 1.85rem;
+  font-size: 1.65rem;
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: 0.01em;
 }
 .brand-link {
-  display: inline-block;
+  display: block;
   margin: 0;
   padding: 0;
   border: none;
@@ -469,25 +479,27 @@ a:hover { color: var(--gold); }
   outline: none;
 }
 .teacher-shell-page {
-  margin: 0.15rem 0 0;
-  font-size: 0.86rem;
+  margin: 0.1rem 0 0;
+  font-size: 0.8rem;
+  line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .teacher-shell-nav {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
+  flex-wrap: nowrap;
+  gap: 0.28rem;
   align-items: center;
   justify-content: flex-end;
-  flex: 0 1 auto;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .teacher-shell-nav .btn {
   text-decoration: none;
   white-space: nowrap;
-  padding: 0.45rem 0.7rem;
-  font-size: 0.84rem;
+  padding: 0.4rem 0.58rem;
+  font-size: 0.8rem;
 }
 .teacher-nav-btn.is-active {
   background: rgba(255, 204, 1, 0.28);
@@ -554,11 +566,16 @@ a:hover { color: var(--gold); }
   background: transparent;
   box-shadow: none;
 }
-@media (max-width: 720px) {
+/* Teacher menu is long — collapse earlier so brand + Log out never wrap. */
+@media (max-width: 1120px) {
   .teacher-shell-identity .brand,
   .teacher-shell-identity .brand-link,
   #teacherNameBrand {
-    font-size: 1.3rem;
+    font-size: 1.35rem;
+  }
+  .teacher-shell-row {
+    max-width: none;
+    flex: 1 1 auto;
   }
   .teacher-topbar.teacher-shell-topbar {
     flex-direction: column;
@@ -577,6 +594,7 @@ a:hover { color: var(--gold); }
     width: 100%;
     flex-direction: column;
     align-items: stretch;
+    flex-wrap: nowrap;
     gap: 0.3rem;
     margin-top: 0.65rem;
     padding-top: 0.65rem;
@@ -7297,11 +7315,6 @@ body.salty-panel-open .msg-fab {
 }
 .topbar .btn-ghost:hover {
   background: rgba(255, 204, 1, 0.18) !important;
-}
-.teacher-shell-identity {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
 }
 .btn-gold {
   background: linear-gradient(135deg, #FFCC01 0%, #E6B800 100%) !important;
