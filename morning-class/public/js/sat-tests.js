@@ -19,8 +19,21 @@
   };
   var DIFF = { easy: '쉬움', medium: '보통', hard: '어려움' };
   var STEP_OF = { rw1: 'rw1', rw2e: 'rw2', rw2h: 'rw2', m1: 'm1', m2e: 'm2', m2h: 'm2' };
+  var SCOPE_LABEL = { full: '전체 (R&W + Math)', rw: 'Reading & Writing만', math: 'Math만' };
+  var SCOPE_KEYS = {
+    full: KEYS.slice(),
+    rw: ['rw1', 'rw2e', 'rw2h'],
+    math: ['m1', 'm2e', 'm2h']
+  };
 
   var S = { stats: null, statsFilter: { setId: '', classId: '' }, view: 'sets', sets: null, pool: null, detail: null, key: 'rw1', assignments: [], busy: false };
+
+  function setScope(set) {
+    return (set && set.structure && set.structure.scope) || set.scope || 'full';
+  }
+  function keysForSet(set) {
+    return SCOPE_KEYS[setScope(set)] || KEYS;
+  }
 
   // ------------------------------------------------------------- plumbing
 
@@ -123,14 +136,15 @@
     var cards = S.sets.map(function (s) {
       var pct = s.itemTarget ? Math.round((s.itemCount / s.itemTarget) * 100) : 0;
       return '<article class="set-card" data-open="' + esc(s.id) + '">' +
-        '<div class="top"><h3>' + esc(s.name) + '</h3>' + statusPill(s.status) + '</div>' +
+        '<div class="top"><h3>' + esc(s.name) + '</h3>' + statusPill(s.status) +
+        ' <span class="pill blue">' + esc(SCOPE_LABEL[setScope(s)] || '전체') + '</span></div>' +
         '<div class="facts"><div><b>' + s.studentQuestions + '</b>학생이 푸는 문항</div><div><b>' + s.studentMinutes + '분</b>총 시간</div><div><b>' + s.assignmentCount + '</b>배정</div><div><b>' + s.sessionCount + '</b>응시</div></div>' +
         '<div><div class="meter ' + (pct >= 100 ? 'full' : '') + '"><span style="width:' + Math.min(100, pct) + '%"></span></div>' +
         '<div class="small muted" style="margin-top:.3rem">문항 채움 ' + s.itemCount + ' / ' + s.itemTarget + '</div></div>' +
         '<div class="foot"><span class="small muted">' + esc(fmt(s.updatedAt)) + ' 수정</span><span class="grow"></span><button class="btn sm" data-open="' + esc(s.id) + '">열기</button></div></article>';
     }).join('');
     main.innerHTML =
-      '<div class="toolbar"><div><h2>시험 세트</h2><div class="small muted" style="margin-top:.2rem">한 세트는 실제 Digital SAT처럼 R&amp;W 2모듈 + Math 2모듈로 이루어지고, 모듈 1 성적에 따라 모듈 2 난이도가 정해집니다.</div></div>' +
+      '<div class="toolbar"><div><h2>시험 세트</h2><div class="small muted" style="margin-top:.2rem">전체 · Reading만 · Math만 세트를 만들 수 있습니다. 모듈 1 성적에 따라 모듈 2 난이도가 정해집니다.</div></div>' +
       '<span class="grow"></span><button class="btn primary" id="newSet">+ 새 세트 만들기</button></div>' +
       '<div class="pool" style="margin-bottom:1.2rem"><span class="pill blue">승인된 R&amp;W ' + (pool.bySection.rw || 0) + '문항</span><span class="pill blue">승인된 Math ' + (pool.bySection.math || 0) + '문항</span>' +
       '<span class="small muted" style="align-self:center">문제은행에서 “승인”한 문항만 시험에 들어갑니다.</span></div>' +
@@ -147,9 +161,13 @@
     var m = openModal({
       title: '새 시험 세트',
       body: '<label class="f" style="margin-top:.4rem">세트 이름</label><input id="cName" style="width:100%" placeholder="예: SAT Practice Test 1" maxlength="120">' +
-        '<label class="f">구성</label>' +
-        '<label class="opt"><input type="radio" name="preset" value="full" checked><b>정식 (실제 시험 구성)</b><div class="small muted">R&amp;W 27+27문항 · Math 22+22문항 · 총 134분 · 문제은행에 R&amp;W 약 81개, Math 약 66개 이상 필요</div></label>' +
-        '<label class="opt"><input type="radio" name="preset" value="mini"><b>미니 (연습용)</b><div class="small muted">R&amp;W 9+9문항 · Math 8+8문항 · 총 48분</div></label>' +
+        '<label class="f">영역</label>' +
+        '<label class="opt"><input type="radio" name="scope" value="full" checked><b>전체 (R&amp;W + Math)</b><div class="small muted">실제 Digital SAT처럼 두 영역을 이어서 봅니다.</div></label>' +
+        '<label class="opt"><input type="radio" name="scope" value="rw"><b>Reading &amp; Writing만</b><div class="small muted">R&amp;W 모듈 1·2만 응시합니다. Math는 포함되지 않습니다.</div></label>' +
+        '<label class="opt"><input type="radio" name="scope" value="math"><b>Math만</b><div class="small muted">Math 모듈 1·2만 응시합니다. Reading은 포함되지 않습니다.</div></label>' +
+        '<label class="f">길이</label>' +
+        '<label class="opt"><input type="radio" name="preset" value="full" checked><b>정식 (실제 시험 구성)</b><div class="small muted">모듈당 R&amp;W 27문항 / Math 22문항</div></label>' +
+        '<label class="opt"><input type="radio" name="preset" value="mini"><b>미니 (연습용)</b><div class="small muted">모듈당 R&amp;W 9문항 / Math 8문항</div></label>' +
         '<div class="banner info small">현재 승인된 문항: R&amp;W ' + (pool.rw || 0) + '개, Math ' + (pool.math || 0) + '개. 모자라면 가능한 만큼만 채우고 알려 드립니다.</div>',
       footer: '<button class="btn" data-close>취소</button><button class="btn primary" id="cGo">만들기</button>'
     });
@@ -158,9 +176,10 @@
     m.querySelectorAll('[data-close]').forEach(function (b) { b.onclick = closeModal; });
     $('cGo').onclick = function () {
       var preset = m.querySelector('input[name=preset]:checked').value;
+      var scope = m.querySelector('input[name=scope]:checked').value;
       if (!name.value.trim()) { name.focus(); return; }
       run($('cGo'), function () {
-        return api('/sets', { method: 'POST', body: { name: name.value.trim(), preset: preset } }).then(function (r) {
+        return api('/sets', { method: 'POST', body: { name: name.value.trim(), preset: preset, scope: scope } }).then(function (r) {
           closeModal();
           S.sets = null;
           var notes = r.composed || {};
@@ -193,7 +212,10 @@
     var set = d.set;
     var editable = set.status === 'draft';
     var main = $('main');
-    var tabs = KEYS.map(function (k) {
+    var scope = setScope(set);
+    var activeKeys = keysForSet(set);
+    if (activeKeys.indexOf(S.key) < 0) S.key = activeKeys[0];
+    var tabs = activeKeys.map(function (k) {
       var have = (d.items[k] || []).length;
       var want = keyTarget(set, k);
       return '<button class="tab ' + (k === S.key ? 'on' : '') + (have < want ? ' short' : '') + '" data-key="' + k + '"><b>' + KEY_LABEL[k][0] + '</b><small>' + KEY_LABEL[k][1] + ' · ' + have + ' / ' + want + '</small></button>';
@@ -203,11 +225,14 @@
     var publishBtn = set.status === 'published'
       ? '<button class="btn" id="unpub">초안으로 되돌리기</button>'
       : '<button class="btn primary" id="pub"' + (d.problems.length ? ' disabled title="먼저 위의 문제를 해결해 주세요"' : '') + '>학생에게 배포 가능하게 하기</button>';
+    var breakNote = scope === 'full' ? ' (+ 쉬는 시간 ' + set.structure.breakMinutes + '분)' : '';
     main.innerHTML =
       '<div class="crumb"><button id="back">← 세트 목록</button></div>' +
-      '<div class="head"><div class="title"><h2><span class="name" id="rename" title="이름 바꾸기">' + esc(set.name) + '</span>' + statusPill(set.status) + '</h2>' +
-      '<div class="small muted" style="margin-top:.3rem">' + set.studentQuestions + '문항 · ' + set.studentMinutes + '분 (+ 쉬는 시간 ' + set.structure.breakMinutes + '분) · 응시 ' + set.sessionCount + '명</div></div>' +
+      '<div class="head"><div class="title"><h2><span class="name" id="rename" title="이름 바꾸기">' + esc(set.name) + '</span>' + statusPill(set.status) +
+      ' <span class="pill blue">' + esc(SCOPE_LABEL[scope] || scope) + '</span></h2>' +
+      '<div class="small muted" style="margin-top:.3rem">' + set.studentQuestions + '문항 · ' + set.studentMinutes + '분' + breakNote + ' · 응시 ' + set.sessionCount + '명</div></div>' +
       '<div class="actions"><button class="btn" id="preview">미리보기</button>' + publishBtn +
+      (editable ? '<button class="btn" id="reorder" title="College Board 순서 규칙으로 다시 정렬">문항 순서 정비</button>' : '') +
       '<button class="btn primary" id="assign"' + (set.status === 'published' ? '' : ' disabled title="배포 가능 상태로 바꾼 뒤에 부여할 수 있습니다"') + '>시험 부여</button>' +
       '<button class="btn" id="dup">복제</button><button class="btn danger" id="del">삭제</button></div></div>' +
       problems +
@@ -217,6 +242,17 @@
       '<div class="card" style="margin-top:1.2rem"><h3>이 세트의 배정</h3><div id="assigns"></div></div>';
     $('back').onclick = function () { S.view = 'sets'; S.sets = null; render(); };
     main.querySelectorAll('[data-key]').forEach(function (b) { b.onclick = function () { S.key = b.getAttribute('data-key'); renderSet(); }; });
+    if ($('reorder')) {
+      $('reorder').onclick = function () {
+        run($('reorder'), function () {
+          return api('/sets/' + encodeURIComponent(set.id) + '/reorder', { method: 'POST' }).then(function (r) {
+            S.detail = r;
+            renderSet();
+            toast('College Board 규칙(R&W 도메인→스킬→난이도 / Math 난이도순)으로 정렬했습니다.');
+          });
+        });
+      };
+    }
     $('rename').onclick = renameSet;
     $('preview').onclick = function () { runPreview(this); };
     var pub = $('pub'); if (pub) pub.onclick = function () { setStatus(this, 'publish'); };
@@ -553,10 +589,16 @@
         }).join('') + '</div>';
       }).join('');
       m.querySelector('header h3').textContent = '응시 결과 — ' + d.session.studentName;
+      var scope = sum.scope || (sum.rw && sum.math ? 'full' : sum.rw ? 'rw' : sum.math ? 'math' : 'full');
+      var scaleHint = scope === 'full' ? '400–1600' : '200–800 (섹션 전용)';
+      var asked = (sum.rw ? sum.rw.total : 0) + (sum.math ? sum.math.total : 0);
+      var correctN = (sum.rw ? sum.rw.correct : 0) + (sum.math ? sum.math.correct : 0);
       m.querySelector('.body').innerHTML =
-        '<div class="scores"><div class="sc main"><div class="l">총점 (추정)</div><div class="v">' + (sum.total != null ? sum.total : '—') + '</div><div class="s">400–1600</div></div>' +
-        '<div class="sc"><div class="l">Reading &amp; Writing</div><div class="v">' + (sum.rw ? sum.rw.scaled : '—') + '</div><div class="s">' + (sum.rw ? sum.rw.correct + '/' + sum.rw.total + ' 정답 · 모듈 2 ' + route(sum.rw.route) : '') + '</div></div>' +
-        '<div class="sc"><div class="l">Math</div><div class="v">' + (sum.math ? sum.math.scaled : '—') + '</div><div class="s">' + (sum.math ? sum.math.correct + '/' + sum.math.total + ' 정답 · 모듈 2 ' + route(sum.math.route) : '') + '</div></div></div>' +
+        (scope !== 'full' ? '<div class="banner info small" style="margin-bottom:.8rem">이 응시는 <b>' + esc(SCOPE_LABEL[scope] || scope) + '</b> 세트입니다.</div>' : '') +
+        '<div class="scores"><div class="sc main"><div class="l">총점 (추정)</div><div class="v">' + (sum.total != null ? sum.total : '—') + '</div><div class="s">' + scaleHint + (asked ? ' · 정답 ' + correctN + '/' + asked : '') + '</div></div>' +
+        (sum.rw || scope !== 'math' ? '<div class="sc"><div class="l">Reading &amp; Writing</div><div class="v">' + (sum.rw ? sum.rw.scaled : '—') + '</div><div class="s">' + (sum.rw ? sum.rw.correct + '/' + sum.rw.total + ' 정답 · 모듈 2 ' + route(sum.rw.route) : '') + '</div></div>' : '') +
+        (sum.math || scope !== 'rw' ? '<div class="sc"><div class="l">Math</div><div class="v">' + (sum.math ? sum.math.scaled : '—') + '</div><div class="s">' + (sum.math ? sum.math.correct + '/' + sum.math.total + ' 정답 · 모듈 2 ' + route(sum.math.route) : '') + '</div></div>' : '') +
+        '</div>' +
         '<h3 style="margin-top:1rem">영역별 정답률</h3>' + bars +
         '<h3 style="margin-top:1.2rem">문항별 결과 <span class="small muted" style="font-weight:400">(초록 정답 · 빨강 오답 · 회색 무응답, 마우스를 올리면 문항 정보)</span></h3>' + maps +
         '<div class="small muted">풀이에 쓴 시간 약 ' + Math.max(1, Math.round((sum.timeMs || 0) / 60000)) + '분</div>';
@@ -631,11 +673,14 @@
           '<td class="num">' + h.attempts + '</td><td class="num"><b style="color:' + (h.wrongRate >= 60 ? 'var(--bad)' : 'inherit') + '">' + h.wrongRate + '%</b></td>' +
           '<td>' + (h.topWrong ? esc(h.topWrong.answer) + ' <span class="small muted">(' + h.topWrong.n + '명)</span>' : '—') + (h.blank ? ' <span class="small muted">· 무응답 ' + h.blank + '</span>' : '') + '</td><td class="num">' + h.avgSec + '초</td></tr>';
       }).join('') + '</tbody></table>' : '<div class="empty">아직 데이터가 없습니다.</div>') + '</div>';
-    var st = '<div class="panel" style="margin-top:1rem"><h3>학생별 현황 <span class="small muted" style="font-weight:400">(이름을 누르면 상세 추이)</span></h3><table class="tbl"><thead><tr><th>학생</th><th>반</th><th>시험</th><th>상태</th><th class="num">총점</th><th class="num">R&amp;W</th><th class="num">Math</th><th>일시</th><th class="num">오답 복습</th></tr></thead><tbody>' +
+    var st = '<div class="panel" style="margin-top:1rem"><h3>학생별 현황 <span class="small muted" style="font-weight:400">(이름을 누르면 상세 · 복습 관리)</span></h3><table class="tbl"><thead><tr><th>학생</th><th>반</th><th>시험</th><th>상태</th><th class="num">총점</th><th class="num">정답</th><th class="num">오답</th><th class="num">R&amp;W</th><th class="num">Math</th><th>일시</th><th class="num">오답 복습</th></tr></thead><tbody>' +
       d.students.map(function (s) {
         var pill = s.status === 'completed' ? '<span class="pill ok">완료</span>' : '<span class="pill warn">응시 중</span>';
-        return '<tr class="click" data-st="' + esc(s.studentId) + '"><td><b>' + esc(s.name) + '</b></td><td>' + esc(s.className || '') + '</td><td>' + esc(s.setName) + '</td><td>' + pill + '</td>' +
-          '<td class="num"><b>' + (s.total != null ? s.total : '—') + '</b></td><td class="num">' + (s.rw != null ? s.rw : '—') + '</td><td class="num">' + (s.math != null ? s.math : '—') + '</td>' +
+        var scopeTag = s.scope && s.scope !== 'full' ? ' <span class="pill">' + esc(s.scope === 'rw' ? 'R&W' : 'Math') + '</span>' : '';
+        return '<tr class="click" data-st="' + esc(s.studentId) + '"><td><b>' + esc(s.name) + '</b></td><td>' + esc(s.className || '') + '</td><td>' + esc(s.setName) + scopeTag + '</td><td>' + pill + '</td>' +
+          '<td class="num"><b>' + (s.total != null ? s.total : '—') + '</b></td>' +
+          '<td class="num">' + (s.correct != null ? s.correct : '—') + '</td><td class="num">' + (s.wrong != null ? s.wrong : '—') + '</td>' +
+          '<td class="num">' + (s.rw != null ? s.rw : '—') + '</td><td class="num">' + (s.math != null ? s.math : '—') + '</td>' +
           '<td>' + fmt(s.completedAt || s.startedAt) + '</td><td class="num">' + (s.reviewTotal ? s.reviewDone + ' / ' + s.reviewTotal : '—') + '</td></tr>';
       }).join('') + '</tbody></table></div>';
     $('main').innerHTML = head + kpis + grids + hard + st;
@@ -668,29 +713,75 @@
     return '<svg class="trend" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="점수 추이">' + grid + (pts.length > 1 ? '<path d="' + line + '" fill="none" stroke="#0a58ca" stroke-width="2.5"/>' : '') + dots + '</svg>';
   }
 
+  function reviewStatusPill(st) {
+    if (st === 'done') return '<span class="pill ok">완료</span>';
+    if (st === 'verify') return '<span class="pill blue">새 문항</span>';
+    if (st === 'blind_started') return '<span class="pill warn">재시도 중</span>';
+    return '<span class="pill">미시작</span>';
+  }
+
   function openStudentStats(studentId) {
     var m = openModal({ title: '학생 통계', wide: true, body: '<p class="muted">불러오는 중…</p>', footer: '<button class="btn" data-close>닫기</button>' });
     m.querySelectorAll('[data-close]').forEach(function (b) { b.onclick = closeModal; });
     var qs = S.statsFilter.classId ? '?classId=' + encodeURIComponent(S.statsFilter.classId) : '';
-    api('/stats/students/' + encodeURIComponent(studentId) + qs).then(function (d) {
+    function paint(d) {
       m.querySelector('header h3').textContent = d.student.name + (d.student.className ? ' · ' + d.student.className : '');
       var rows = d.sessions.map(function (s) {
-        return '<tr><td>' + esc(s.setName) + '</td><td>' + (s.status === 'completed' ? '<span class="pill ok">완료</span>' : '<span class="pill warn">응시 중</span>') + '</td>' +
-          '<td class="num"><b>' + (s.total != null ? s.total : '—') + '</b></td><td class="num">' + (s.rw != null ? s.rw : '—') + '</td><td class="num">' + (s.math != null ? s.math : '—') + '</td><td>' + fmt(s.completedAt || s.startedAt) + '</td>' +
-          '<td>' + (s.status === 'completed' ? '<button class="btn sm" data-res="' + esc(s.sessionId) + '">결과</button>' : '') + '</td></tr>';
+        var scopeTag = s.scope && s.scope !== 'full' ? ' <span class="pill">' + esc(s.scope === 'rw' ? 'R&W' : 'Math') + '</span>' : '';
+        return '<tr><td>' + esc(s.setName) + scopeTag + '</td><td>' + (s.status === 'completed' ? '<span class="pill ok">완료</span>' : '<span class="pill warn">응시 중</span>') + '</td>' +
+          '<td class="num"><b>' + (s.total != null ? s.total : '—') + '</b></td>' +
+          '<td class="num">' + (s.correct != null ? s.correct : '—') + '</td><td class="num">' + (s.wrong != null ? s.wrong : '—') + '</td><td class="num">' + (s.blank != null ? s.blank : '—') + '</td>' +
+          '<td class="num">' + (s.rw != null ? s.rw : '—') + '</td><td class="num">' + (s.math != null ? s.math : '—') + '</td>' +
+          '<td class="num">' + (s.reviewTotal ? s.reviewDone + '/' + s.reviewTotal : '—') + '</td>' +
+          '<td>' + fmt(s.completedAt || s.startedAt) + '</td>' +
+          '<td>' + (s.status === 'completed' ? '<button class="btn sm" data-res="' + esc(s.sessionId) + '">결과</button>' : '') +
+          (s.reviewTotal ? ' <button class="btn sm danger" data-clr-sess="' + esc(s.sessionId) + '" title="이 응시의 복습 과제 전부 삭제">복습 삭제</button>' : '') +
+          '</td></tr>';
       }).join('');
       var rv = d.review;
       var open = (rv.openBySkill || []).slice(0, 6).map(function (k) {
         return '<div class="sk"><div class="n">' + esc(k.skill) + ' <small>' + (k.section === 'rw' ? 'R&amp;W' : 'Math') + '</small></div><div></div><div style="text-align:right"><b>' + k.open + '</b></div></div>';
+      }).join('');
+      var noteRows = (rv.notes || []).map(function (n) {
+        return '<tr><td>' + reviewStatusPill(n.status) + '</td><td>' + esc(n.setName) + '</td>' +
+          '<td>' + esc((n.section === 'rw' ? 'R&W' : 'Math') + ' · Q' + n.position) + '<div class="small muted">' + esc(n.skill) + '</div></td>' +
+          '<td><span class="small muted" style="font-family:ui-monospace,monospace">' + esc(n.sourceId || '') + '</span><div class="small muted" style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(n.snippet) + '</div></td>' +
+          '<td><button class="btn sm danger" data-del-note="' + esc(n.id) + '">삭제</button></td></tr>';
       }).join('');
       m.querySelector('.body').innerHTML =
         '<h3>점수 추이</h3>' + trendSvg(d.sessions) +
         '<div class="grid2" style="margin:.4rem 0"><div><h3>취약 유형</h3>' + skillBars(d.skills.filter(function (k) { return k.attempts >= 1; }), 7) + '</div>' +
         '<div><h3>오답 복습 <span class="small muted" style="font-weight:400">' + (rv.total ? rv.done + ' / ' + rv.total + ' 완료' : '') + '</span></h3>' +
         (rv.total ? '<div class="btrack" style="margin:.2rem 0 .8rem"><span style="width:' + Math.round(rv.done / rv.total * 100) + '%"></span></div>' + (open ? '<div class="small muted">남은 문항 (유형별)</div>' + open : '<div class="small" style="color:var(--ok);font-weight:700">모두 복습 완료</div>') : '<div class="empty">복습할 오답이 없습니다.</div>') + '</div></div>' +
-        '<h3 style="margin-top:1rem">응시 기록</h3><table class="tbl"><thead><tr><th>시험</th><th>상태</th><th class="num">총점</th><th class="num">R&amp;W</th><th class="num">Math</th><th>일시</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>';
+        '<h3 style="margin-top:1rem">응시 기록</h3><table class="tbl"><thead><tr><th>시험</th><th>상태</th><th class="num">총점</th><th class="num">정답</th><th class="num">오답</th><th class="num">무응답</th><th class="num">R&amp;W</th><th class="num">Math</th><th class="num">복습</th><th>일시</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>' +
+        '<h3 style="margin-top:1.2rem">복습 과제 목록 <span class="small muted" style="font-weight:400">삭제하면 학생 복습 목록에서 사라집니다</span></h3>' +
+        (noteRows ? '<table class="tbl"><thead><tr><th>상태</th><th>시험</th><th>문항</th><th>내용</th><th></th></tr></thead><tbody>' + noteRows + '</tbody></table>' : '<div class="empty">복습 과제가 없습니다.</div>');
       m.querySelectorAll('[data-res]').forEach(function (b) { b.onclick = function () { openResult(b.getAttribute('data-res')); }; });
-    }).catch(function (e) { m.querySelector('.body').innerHTML = '<div class="banner bad">' + esc(e.message) + '</div>'; });
+      m.querySelectorAll('[data-del-note]').forEach(function (b) {
+        b.onclick = function () {
+          if (!confirm('이 복습 과제를 삭제할까요? 학생 화면에서 사라집니다.')) return;
+          run(b, function () {
+            return api('/review/notes/' + encodeURIComponent(b.getAttribute('data-del-note')), { method: 'DELETE' }).then(function () {
+              toast('복습 과제를 삭제했습니다.');
+              return api('/stats/students/' + encodeURIComponent(studentId) + qs).then(paint);
+            });
+          });
+        };
+      });
+      m.querySelectorAll('[data-clr-sess]').forEach(function (b) {
+        b.onclick = function () {
+          if (!confirm('이 응시에서 생긴 복습 과제를 모두 삭제할까요?')) return;
+          run(b, function () {
+            return api('/sessions/' + encodeURIComponent(b.getAttribute('data-clr-sess')) + '/reviews', { method: 'DELETE' }).then(function (r) {
+              toast('복습 ' + (r.deleted || 0) + '건을 삭제했습니다.');
+              return api('/stats/students/' + encodeURIComponent(studentId) + qs).then(paint);
+            });
+          });
+        };
+      });
+    }
+    api('/stats/students/' + encodeURIComponent(studentId) + qs).then(paint)
+      .catch(function (e) { m.querySelector('.body').innerHTML = '<div class="banner bad">' + esc(e.message) + '</div>'; });
   }
 
   render();
