@@ -21,7 +21,8 @@ const ADMIN_PERMS = [
   { key: 'admin.reportCards', label: 'Reports' },
   { key: 'admin.materials', label: 'Materials' },
   { key: 'admin.lostFound', label: 'Lost & Found' },
-  { key: 'admin.vocabPlatform', label: 'Vocab' }
+  { key: 'admin.vocabPlatform', label: 'Vocab' },
+  { key: 'admin.contentTools', label: 'Content libraries' }
 ];
 
 const TEACHER_PERMS = [

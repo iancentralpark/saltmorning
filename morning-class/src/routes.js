@@ -4972,7 +4972,7 @@ router.get('/debrief/books', requireRole('teacher', 'admin'), async (req, res) =
   }
 });
 
-router.post('/debrief/books/generate', requireRole('teacher', 'admin'), novelStudyJobLimiter, (req, res) => {
+router.post('/debrief/books/generate', requireRole('admin'), novelStudyJobLimiter, (req, res) => {
   try {
     const body = req.body || {};
     const started = debriefBooks.startGenerateJob({
@@ -4992,7 +4992,7 @@ router.post('/debrief/books/generate', requireRole('teacher', 'admin'), novelStu
 
 router.post(
   '/debrief/books/generate-pdf',
-  requireRole('teacher', 'admin'),
+  requireRole('admin'),
   novelStudyJobLimiter,
   (req, res) => {
     debriefPdfUpload.single('pdf')(req, res, async (err) => {
@@ -5031,7 +5031,7 @@ router.get('/debrief/books/:id', requireRole('teacher', 'admin'), async (req, re
   }
 });
 
-router.post('/debrief/books/:id/verify', requireRole('teacher', 'admin'), async (req, res) => {
+router.post('/debrief/books/:id/verify', requireRole('admin'), async (req, res) => {
   try {
     const verified = !!(req.body && (req.body.verified === true || req.body.verified === '1' || req.body.verified === 1));
     const book = await debriefBooks.setVerified(req.params.id, verified, debriefTeacherId(req));
@@ -5041,7 +5041,7 @@ router.post('/debrief/books/:id/verify', requireRole('teacher', 'admin'), async 
   }
 });
 
-router.patch('/debrief/books/:id/profile', requireRole('teacher', 'admin'), async (req, res) => {
+router.patch('/debrief/books/:id/profile', requireRole('admin'), async (req, res) => {
   try {
     const book = await debriefBooks.updateProfile(req.params.id, (req.body && req.body.profile) || req.body || {}, debriefTeacherId(req));
     res.json(book);
@@ -5050,7 +5050,7 @@ router.patch('/debrief/books/:id/profile', requireRole('teacher', 'admin'), asyn
   }
 });
 
-router.post('/debrief/books/:id/resume', requireRole('teacher', 'admin'), async (req, res) => {
+router.post('/debrief/books/:id/resume', requireRole('admin'), async (req, res) => {
   try {
     res.json(await debriefBooks.resumeBook(req.params.id));
   } catch (e) {
@@ -5058,7 +5058,7 @@ router.post('/debrief/books/:id/resume', requireRole('teacher', 'admin'), async 
   }
 });
 
-router.delete('/debrief/books/:id', requireRole('teacher', 'admin'), async (req, res) => {
+router.delete('/debrief/books/:id', requireRole('admin'), async (req, res) => {
   try {
     res.json(await debriefBooks.deleteBook(req.params.id, debriefTeacherId(req)));
   } catch (e) {
@@ -6312,7 +6312,7 @@ router.get('/lms/library', requireRole('teacher', 'admin'), async (req, res) => 
   }
 });
 
-router.post('/lms/library', requireRole('teacher', 'admin'), lmsCreateLimiter, async (req, res) => {
+router.post('/lms/library', requireRole('admin'), lmsCreateLimiter, async (req, res) => {
   try {
     res.status(201).json(await lmsLibrary.createUpload(req.body || {}, debriefTeacherId(req)));
   } catch (e) {
@@ -6320,7 +6320,7 @@ router.post('/lms/library', requireRole('teacher', 'admin'), lmsCreateLimiter, a
   }
 });
 
-router.post('/lms/library/:videoId/replace', requireRole('teacher', 'admin'), lmsCreateLimiter, async (req, res) => {
+router.post('/lms/library/:videoId/replace', requireRole('admin'), lmsCreateLimiter, async (req, res) => {
   try {
     res.status(201).json(await lmsLibrary.startReplace(req.params.videoId, req.body || {}, debriefTeacherId(req)));
   } catch (e) {
@@ -6328,7 +6328,7 @@ router.post('/lms/library/:videoId/replace', requireRole('teacher', 'admin'), lm
   }
 });
 
-router.post('/lms/library/:videoId/replace/cancel', requireRole('teacher', 'admin'), async (req, res) => {
+router.post('/lms/library/:videoId/replace/cancel', requireRole('admin'), async (req, res) => {
   try {
     res.json(await lmsLibrary.cancelReplace(req.params.videoId));
   } catch (e) {
@@ -6336,7 +6336,7 @@ router.post('/lms/library/:videoId/replace/cancel', requireRole('teacher', 'admi
   }
 });
 
-router.patch('/lms/library/:videoId', requireRole('teacher', 'admin'), async (req, res) => {
+router.patch('/lms/library/:videoId', requireRole('admin'), async (req, res) => {
   try {
     res.json(await lmsLibrary.updateVideo(req.params.videoId, req.body || {}));
   } catch (e) {
@@ -6344,7 +6344,7 @@ router.patch('/lms/library/:videoId', requireRole('teacher', 'admin'), async (re
   }
 });
 
-router.delete('/lms/library/:videoId', requireRole('teacher', 'admin'), async (req, res) => {
+router.delete('/lms/library/:videoId', requireRole('admin'), async (req, res) => {
   try {
     res.json(await lmsLibrary.deleteVideo(req.params.videoId));
   } catch (e) {
@@ -6359,7 +6359,7 @@ const lmsFactcheckLimiter = createRateLimiter({
   message: '강의 검수 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.'
 });
 
-router.post('/lms/library/factcheck/batch', requireRole('teacher', 'admin'), lmsFactcheckLimiter, async (req, res) => {
+router.post('/lms/library/factcheck/batch', requireRole('admin'), lmsFactcheckLimiter, async (req, res) => {
   try {
     res.status(202).json(await lmsFactcheck.startBatchFactcheck({
       mode: (req.body && req.body.mode) || req.query.mode || 'smart',
@@ -6370,7 +6370,7 @@ router.post('/lms/library/factcheck/batch', requireRole('teacher', 'admin'), lms
   }
 });
 
-router.get('/lms/library/factcheck/batch', requireRole('teacher', 'admin'), async (req, res) => {
+router.get('/lms/library/factcheck/batch', requireRole('admin'), async (req, res) => {
   try {
     const active = lmsFactcheck.getActiveBatch();
     if (!active) return res.status(404).json({ error: '진행 중인 일괄 검수가 없습니다.' });
@@ -6380,7 +6380,7 @@ router.get('/lms/library/factcheck/batch', requireRole('teacher', 'admin'), asyn
   }
 });
 
-router.get('/lms/factcheck/batches/:batchId', requireRole('teacher', 'admin'), async (req, res) => {
+router.get('/lms/factcheck/batches/:batchId', requireRole('admin'), async (req, res) => {
   try {
     const batch = await lmsFactcheck.getBatch(req.params.batchId);
     if (!batch) return res.status(404).json({ error: 'Batch not found.' });
@@ -6390,7 +6390,7 @@ router.get('/lms/factcheck/batches/:batchId', requireRole('teacher', 'admin'), a
   }
 });
 
-router.post('/lms/library/:videoId/factcheck', requireRole('teacher', 'admin'), lmsFactcheckLimiter, async (req, res) => {
+router.post('/lms/library/:videoId/factcheck', requireRole('admin'), lmsFactcheckLimiter, async (req, res) => {
   try {
     res.status(202).json(await lmsFactcheck.startFactcheck(req.params.videoId, {
       mode: (req.body && req.body.mode) || req.query.mode || 'smart'
@@ -6400,7 +6400,7 @@ router.post('/lms/library/:videoId/factcheck', requireRole('teacher', 'admin'), 
   }
 });
 
-router.get('/lms/library/:videoId/factcheck', requireRole('teacher', 'admin'), async (req, res) => {
+router.get('/lms/library/:videoId/factcheck', requireRole('admin'), async (req, res) => {
   try {
     const latest = await lmsFactcheck.getLatestForVideo(req.params.videoId);
     if (!latest) return res.status(404).json({ error: '아직 검수 결과가 없습니다.' });
@@ -6410,7 +6410,7 @@ router.get('/lms/library/:videoId/factcheck', requireRole('teacher', 'admin'), a
   }
 });
 
-router.get('/lms/factcheck/jobs/:jobId', requireRole('teacher', 'admin'), async (req, res) => {
+router.get('/lms/factcheck/jobs/:jobId', requireRole('admin'), async (req, res) => {
   try {
     const job = lmsFactcheck.getJob(req.params.jobId);
     if (!job) return res.status(404).json({ error: 'Job not found.' });
