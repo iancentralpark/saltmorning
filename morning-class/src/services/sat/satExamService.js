@@ -61,7 +61,7 @@ function publicSet(row, extra) {
   const structure = logic.normalizeStructure(row.structure);
   let total = 0;
   let minutes = 0;
-  logic.MODULE_STEPS.forEach((s) => {
+  logic.moduleStepsForScope(structure.scope).forEach((s) => {
     total += structure.modules[s].count;
     minutes += structure.modules[s].minutes;
   });
@@ -71,6 +71,7 @@ function publicSet(row, extra) {
     description: row.description,
     status: row.archived_at ? 'archived' : row.status,
     structure: structure,
+    scope: structure.scope,
     studentQuestions: total,
     studentMinutes: minutes,
     createdBy: row.created_by,
@@ -106,8 +107,7 @@ async function listSets() {
 }
 
 function setItemTarget(structure) {
-  const m = structure.modules;
-  return m.rw1.count + 2 * m.rw2.count + m.m1.count + 2 * m.m2.count;
+  return logic.keysForScope(structure.scope).reduce((n, key) => n + logic.structureKeyCount(structure, key), 0);
 }
 
 function questionBrief(row) {
@@ -144,7 +144,7 @@ async function loadItems(setId) {
 function setProblems(set, items) {
   const problems = [];
   const seen = new Set();
-  logic.MODULE_KEYS.forEach((key) => {
+  logic.keysForScope(set.structure.scope).forEach((key) => {
     const want = logic.structureKeyCount(set.structure, key);
     const list = items[key] || [];
     if (list.length < want) problems.push(key + ' 모듈에 문항이 ' + (want - list.length) + '개 모자랍니다.');
@@ -174,7 +174,7 @@ async function getSet(id) {
 
 async function approvedPool() {
   const r = await query(
-    'SELECT id, section, domain, difficulty FROM ' + Q() + " WHERE status = 'approved' AND qtype IN ('mcq','spr')"
+    'SELECT id, section, domain, skill, difficulty FROM ' + Q() + " WHERE status = 'approved' AND qtype IN ('mcq','spr')"
   );
   return r.rows;
 }
@@ -193,8 +193,10 @@ async function createSet(input, user) {
   requireDb();
   const name = String((input && input.name) || '').trim().slice(0, 120);
   if (!name) throw httpError(400, '세트 이름을 입력해 주세요.');
+  const scope = logic.normalizeScope(input && input.scope);
   const preset = input && input.preset === 'mini' ? logic.MINI_STRUCTURE : logic.FULL_STRUCTURE;
-  const structure = logic.normalizeStructure(input && input.structure ? input.structure : preset);
+  const base = input && input.structure ? input.structure : preset;
+  const structure = logic.normalizeStructure(Object.assign({}, base, { scope: scope }));
   const id = newId('ss');
   await query(
     'INSERT INTO ' + SETS() + ' (id, name, description, status, structure, created_by) VALUES ($1,$2,$3,$4,$5,$6)',
@@ -218,8 +220,9 @@ async function composeSet(setId, onlyKey) {
   const structure = logic.normalizeStructure(row.structure);
   const pool = await approvedPool();
   const existing = await loadItems(row.id);
-  const keys = onlyKey ? [onlyKey] : logic.MODULE_KEYS;
-  if (onlyKey && logic.MODULE_KEYS.indexOf(onlyKey) < 0) throw httpError(400, '알 수 없는 모듈입니다.');
+  const scopeKeys = logic.keysForScope(structure.scope);
+  const keys = onlyKey ? [onlyKey] : scopeKeys;
+  if (onlyKey && scopeKeys.indexOf(onlyKey) < 0) throw httpError(400, '이 세트 범위에 없는 모듈입니다.');
 
   const used = [];
   logic.MODULE_KEYS.forEach((k) => {
@@ -585,11 +588,12 @@ async function startAssignment(assignmentId, user) {
   if (existing.rows[0]) return { sessionId: existing.rows[0].id };
   if (new Date(a.available_from) > new Date()) throw httpError(403, '아직 시작할 수 없는 시험입니다.');
   if (a.due_at && new Date(a.due_at) < new Date()) throw httpError(403, '마감이 지난 시험입니다. 선생님께 말씀해 주세요.');
+  const structure = logic.normalizeStructure(setRow.structure);
   const id = newId('sx');
   await query(
     'INSERT INTO ' + SESS() + ' (id, set_id, assignment_id, student_id, student_name, class_id, step)' +
-      " VALUES ($1,$2,$3,$4,$5,$6,'rw1') ON CONFLICT DO NOTHING",
-    [id, a.set_id, a.id, String(user.studentId), String(user.name || ''), String(user.classId || '')]
+      ' VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING',
+    [id, a.set_id, a.id, String(user.studentId), String(user.name || ''), String(user.classId || ''), logic.firstStep(structure.scope)]
   );
   const again = await query(
     'SELECT id FROM ' + SESS() + ' WHERE assignment_id = $1 AND student_id = $2',
@@ -613,10 +617,11 @@ async function startPreview(setId, user, fresh) {
     );
     if (open.rows[0]) return { sessionId: open.rows[0].id };
   }
+  const structure = logic.normalizeStructure(row.structure);
   const id = newId('sx');
   await query(
     'INSERT INTO ' + SESS() + ' (id, set_id, student_id, student_name, is_preview, step) VALUES ($1,$2,$3,$4,true,$5)',
-    [id, row.id, pid, String(user.name || '선생님'), 'rw1']
+    [id, row.id, pid, String(user.name || '선생님'), logic.firstStep(structure.scope)]
   );
   return { sessionId: id };
 }
@@ -672,8 +677,18 @@ async function loadScoreOverride(section, route) {
 async function buildResult(client, session) {
   const structure = await setStructure(session.set_id);
   const mr = session.module_results || {};
-  const result = { estimated: true, rw: null, math: null, total: null, domains: [], difficulties: [], timeMs: 0 };
+  const result = {
+    estimated: true,
+    scope: structure.scope,
+    rw: null,
+    math: null,
+    total: null,
+    domains: [],
+    difficulties: [],
+    timeMs: 0
+  };
   for (const sec of ['rw', 'math']) {
+    if (structure.scope !== 'full' && structure.scope !== sec) continue;
     const steps = sec === 'rw' ? ['rw1', 'rw2'] : ['m1', 'm2'];
     if (!mr[steps[0]] || !mr[steps[1]]) continue;
     const correct = mr[steps[0]].correct + mr[steps[1]].correct;
@@ -691,6 +706,8 @@ async function buildResult(client, session) {
     };
   }
   if (result.rw && result.math) result.total = result.rw.scaled + result.math.scaled;
+  else if (result.rw) result.total = result.rw.scaled;
+  else if (result.math) result.total = result.math.scaled;
   const detail = await client.query(
     'SELECT q.section, q.domain, q.difficulty, a.is_correct, a.time_ms FROM ' + ANS() + ' a' +
       ' JOIN ' + Q() + ' q ON q.id = a.question_id WHERE a.session_id = $1',
@@ -718,8 +735,9 @@ async function buildResult(client, session) {
 
 /** Close the module that is running: grade it, decide the route, and move to the next step. */
 async function closeStep(client, session) {
+  const structure = await setStructure(session.set_id);
   const step = session.step;
-  const upd = { step: logic.nextStep(step), started: null, deadline: null };
+  const upd = { step: logic.nextStep(step, structure.scope), started: null, deadline: null };
   let moduleResults = session.module_results || {};
   let routeRw = session.route_rw;
   let routeMath = session.route_math;
@@ -931,20 +949,22 @@ async function getSessionState(sessionId, user) {
       dueAt: null
     },
     info: s.step === 'done' ? null : stepInfo(structure, s.step),
-    overview: logic.STEPS.map((st) => stepInfo(structure, st)),
+    overview: logic.stepsForScope(structure.scope).map((st) => stepInfo(structure, st)),
     module: null,
     answers: {},
     result: null,
     config: {
-      desmosKey: process.env.DESMOS_API_KEY || '1908e1fbec2148d28cd7a298c66877aa'
+      desmosKey: process.env.DESMOS_API_KEY || '1908e1fbec2148d28cd7a298c66877aa',
+      scope: structure.scope
     }
   };
+  state.session.scope = structure.scope;
   if (s.assignment_id) {
     const a = await query('SELECT due_at FROM ' + ASSIGN() + ' WHERE id = $1', [s.assignment_id]);
     if (a.rows[0] && a.rows[0].due_at) state.session.dueAt = new Date(a.rows[0].due_at).getTime();
   }
 
-  const upcoming = logic.nextStep(s.step);
+  const upcoming = logic.nextStep(s.step, structure.scope);
   if (upcoming !== 'done' && s.step === 'break') state.next = stepInfo(structure, upcoming);
 
   if (logic.MODULE_STEPS.indexOf(s.step) >= 0 && s.step_started_at) {
@@ -1049,15 +1069,18 @@ async function myAssignments(user) {
     const structure = logic.normalizeStructure(row.structure);
     let total = 0;
     let minutes = 0;
-    logic.MODULE_STEPS.forEach((st) => {
+    logic.moduleStepsForScope(structure.scope).forEach((st) => {
       total += structure.modules[st].count;
       minutes += structure.modules[st].minutes;
     });
     const status = !row.session_id ? 'not_started' : row.step === 'done' ? 'completed' : 'in_progress';
     const due = row.due_at ? new Date(row.due_at).getTime() : null;
+    const scopeLabel = structure.scope === 'rw' ? 'Reading & Writing' : structure.scope === 'math' ? 'Math' : 'Full';
     return {
       id: row.id,
       setName: row.set_name,
+      scope: structure.scope,
+      scopeLabel: scopeLabel,
       questions: total,
       minutes: minutes,
       dueAt: due,
@@ -1106,6 +1129,41 @@ async function assetForSession(sessionId, assetId, user) {
   return { mime: r.rows[0].mime, data: r.rows[0].data };
 }
 
+/**
+ * Re-order questions already in a draft set to match Digital SAT presentation rules
+ * without changing which questions are used.
+ */
+async function reorderSet(setId) {
+  requireDb();
+  const row = await loadSetRow(setId);
+  await assertEditable(row);
+  const structure = logic.normalizeStructure(row.structure);
+  const keys = logic.keysForScope(structure.scope);
+  const changed = {};
+  await withTransaction(async (client) => {
+    for (const key of keys) {
+      const section = key.indexOf('rw') === 0 ? 'rw' : 'math';
+      const r = await client.query(
+        'SELECT i.question_id AS id, q.section, q.domain, q.skill, q.difficulty FROM ' + ITEMS() + ' i' +
+          ' JOIN ' + Q() + ' q ON q.id = i.question_id WHERE i.set_id = $1 AND i.module_key = $2',
+        [row.id, key]
+      );
+      if (!r.rows.length) continue;
+      const ordered = logic.orderModuleItems(section, r.rows);
+      await client.query('DELETE FROM ' + ITEMS() + ' WHERE set_id = $1 AND module_key = $2', [row.id, key]);
+      for (let i = 0; i < ordered.length; i++) {
+        await client.query(
+          'INSERT INTO ' + ITEMS() + ' (set_id, module_key, position, question_id) VALUES ($1,$2,$3,$4)',
+          [row.id, key, i + 1, ordered[i].id]
+        );
+      }
+      changed[key] = ordered.length;
+    }
+    await client.query('UPDATE ' + SETS() + ' SET updated_at = now() WHERE id = $1', [row.id]);
+  });
+  return { changed: changed };
+}
+
 module.exports = {
   studentQuestion,
   listSets,
@@ -1113,6 +1171,7 @@ module.exports = {
   poolSummary,
   createSet,
   composeSet,
+  reorderSet,
   updateSet,
   publishSet,
   unpublishSet,

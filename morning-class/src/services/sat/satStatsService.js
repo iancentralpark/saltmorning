@@ -62,6 +62,23 @@ function scoresOf(rows) {
   };
 }
 
+/** Correct / wrong / blank counts from a finished session result (module totals + domain blanks when available). */
+function answerTallies(result) {
+  if (!result) return { correct: null, wrong: null, blank: null, asked: null };
+  let correct = 0;
+  let asked = 0;
+  ['rw', 'math'].forEach((sec) => {
+    if (result[sec]) {
+      correct += Number(result[sec].correct) || 0;
+      asked += Number(result[sec].total) || 0;
+    }
+  });
+  if (!asked) return { correct: null, wrong: null, blank: null, asked: null };
+  // Blank is not stored on the aggregate — treat non-correct as wrong+blank combined for overview,
+  // and fill exact blanks in studentReport from answers.
+  return { correct: correct, wrong: asked - correct, blank: null, asked: asked };
+}
+
 function distribution(totals) {
   const bins = [];
   for (let lo = 400; lo < 1600; lo += 100) bins.push({ from: lo, to: lo + 99, n: 0 });
@@ -218,6 +235,7 @@ async function overview(filter) {
     hardest: hardest,
     students: rows.slice(0, 300).map((r) => {
       const rv = reviewBySession.get(r.id);
+      const tallies = answerTallies(r.result);
       return {
         sessionId: r.id,
         studentId: r.student_id,
@@ -225,10 +243,15 @@ async function overview(filter) {
         classId: r.class_id,
         className: r.class_name || r.class_id,
         setName: r.set_name,
+        scope: (r.result && r.result.scope) || 'full',
         status: r.step === 'done' ? 'completed' : 'in_progress',
         total: r.result ? r.result.total : null,
         rw: r.result && r.result.rw ? r.result.rw.scaled : null,
         math: r.result && r.result.math ? r.result.math.scaled : null,
+        correct: tallies.correct,
+        wrong: tallies.wrong,
+        blank: tallies.blank,
+        asked: tallies.asked,
         startedAt: r.started_at,
         completedAt: r.completed_at,
         reviewTotal: rv ? rv.total : 0,
@@ -246,46 +269,106 @@ async function studentReport(studentId, filter) {
   requireDb();
   const sc = scope(Object.assign({}, filter, { studentId: studentId }));
   const sessions = await query(
-    'SELECT s.id, s.student_name, s.class_id, s.step, s.result, s.started_at, s.completed_at, st.name AS set_name, a.class_name' +
+    'SELECT s.id, s.student_name, s.class_id, s.step, s.result, s.started_at, s.completed_at, st.name AS set_name, st.structure, a.class_name' +
       ' FROM ' + SESS() + ' s JOIN ' + SETS() + ' st ON st.id = s.set_id LEFT JOIN ' + ASSIGN() + ' a ON a.id = s.assignment_id' +
       ' WHERE ' + sc.sql + ' ORDER BY s.started_at ASC',
     sc.params
   );
   if (!sessions.rows.length) throw httpError(404, '이 학생의 응시 기록이 없습니다.');
   const skills = groupSkills(await skillRows(sc));
-  const notes = await query(
-    'SELECT n.stage, q.section, q.domain, q.skill, count(*)::int AS n FROM ' + NOTES() + ' n JOIN ' + Q() + ' q ON q.id = n.question_id' +
-      ' JOIN ' + SESS() + ' s ON s.id = n.session_id WHERE ' + sc.sql + ' GROUP BY n.stage, q.section, q.domain, q.skill',
+
+  const sessionIds = sessions.rows.map((r) => r.id);
+  const ans = await query(
+    'SELECT a.session_id,' +
+      ' count(*)::int AS asked,' +
+      ' count(*) FILTER (WHERE a.is_correct IS TRUE)::int AS correct,' +
+      " count(*) FILTER (WHERE COALESCE(a.answer, '') = '')::int AS blank," +
+      ' count(*) FILTER (WHERE a.is_correct IS FALSE AND COALESCE(a.answer, \'\') <> \'\')::int AS wrong' +
+      ' FROM ' + ANS() + ' a WHERE a.session_id = ANY($1::text[]) GROUP BY a.session_id',
+    [sessionIds]
+  );
+  const ansBy = new Map();
+  ans.rows.forEach((x) => ansBy.set(x.session_id, x));
+
+  const noteRows = await query(
+    'SELECT n.id, n.session_id, n.stage, n.blind_attempts, n.module_key, n.position, n.exhausted, n.completed_at,' +
+      ' q.section, q.domain, q.skill, q.difficulty, q.source_id, q.stem, q.passage, st.name AS set_name' +
+      ' FROM ' + NOTES() + ' n JOIN ' + Q() + ' q ON q.id = n.question_id' +
+      ' JOIN ' + SESS() + ' s ON s.id = n.session_id JOIN ' + SETS() + ' st ON st.id = s.set_id' +
+      ' WHERE ' + sc.sql + ' ORDER BY (n.stage = \'done\'), n.module_key, n.position',
     sc.params
   );
   let total = 0;
   let done = 0;
   const openBySkill = new Map();
-  notes.rows.forEach((x) => {
-    total += x.n;
-    if (x.stage === 'done') done += x.n;
+  const reviewNotes = noteRows.rows.map((row) => {
+    total += 1;
+    const status = row.stage === 'done' ? 'done' : row.stage === 'verify' ? 'verify' : (row.blind_attempts > 0 ? 'blind_started' : 'new');
+    if (status === 'done') done += 1;
     else {
-      const k = x.section + '|' + x.domain + '|' + x.skill;
-      const g = openBySkill.get(k) || { section: x.section, domain: x.domain, skill: x.skill, open: 0 };
-      g.open += x.n;
+      const k = row.section + '|' + row.domain + '|' + row.skill;
+      const g = openBySkill.get(k) || { section: row.section, domain: row.domain, skill: row.skill, open: 0 };
+      g.open += 1;
       openBySkill.set(k, g);
     }
+    return {
+      id: row.id,
+      sessionId: row.session_id,
+      status: status,
+      setName: row.set_name,
+      section: row.section,
+      domain: row.domain,
+      skill: row.skill,
+      difficulty: row.difficulty,
+      sourceId: row.source_id,
+      moduleKey: row.module_key,
+      position: row.position,
+      exhausted: row.exhausted,
+      completedAt: row.completed_at,
+      snippet: snippet(row.stem || row.passage)
+    };
   });
+  const reviewBySession = new Map();
+  reviewNotes.forEach((n) => {
+    const g = reviewBySession.get(n.sessionId) || { total: 0, done: 0 };
+    g.total += 1;
+    if (n.status === 'done') g.done += 1;
+    reviewBySession.set(n.sessionId, g);
+  });
+
   const first = sessions.rows[0];
   return {
     student: { studentId: studentId, name: first.student_name, className: first.class_name || first.class_id },
-    sessions: sessions.rows.map((r) => ({
-      sessionId: r.id,
-      setName: r.set_name,
-      status: r.step === 'done' ? 'completed' : 'in_progress',
-      total: r.result ? r.result.total : null,
-      rw: r.result && r.result.rw ? r.result.rw.scaled : null,
-      math: r.result && r.result.math ? r.result.math.scaled : null,
-      startedAt: r.started_at,
-      completedAt: r.completed_at
-    })),
+    sessions: sessions.rows.map((r) => {
+      const a = ansBy.get(r.id);
+      const rv = reviewBySession.get(r.id);
+      const scope = (r.result && r.result.scope) || (r.structure && r.structure.scope) || 'full';
+      return {
+        sessionId: r.id,
+        setName: r.set_name,
+        scope: scope,
+        status: r.step === 'done' ? 'completed' : 'in_progress',
+        total: r.result ? r.result.total : null,
+        rw: r.result && r.result.rw ? r.result.rw.scaled : null,
+        math: r.result && r.result.math ? r.result.math.scaled : null,
+        correct: a ? a.correct : null,
+        wrong: a ? a.wrong : null,
+        blank: a ? a.blank : null,
+        asked: a ? a.asked : null,
+        startedAt: r.started_at,
+        completedAt: r.completed_at,
+        reviewTotal: rv ? rv.total : 0,
+        reviewDone: rv ? rv.done : 0
+      };
+    }),
     skills: skills,
-    review: { total: total, done: done, open: total - done, openBySkill: Array.from(openBySkill.values()).sort((a, b) => b.open - a.open).slice(0, 8) }
+    review: {
+      total: total,
+      done: done,
+      open: total - done,
+      openBySkill: Array.from(openBySkill.values()).sort((a, b) => b.open - a.open).slice(0, 8),
+      notes: reviewNotes
+    }
   };
 }
 

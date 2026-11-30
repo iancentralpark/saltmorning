@@ -8,6 +8,7 @@ const satQuestions = require('./services/sat/satQuestionService');
 const satExtract = require('./services/sat/satExtract');
 const satExam = require('./services/sat/satExamService');
 const satStats = require('./services/sat/satStatsService');
+const satReview = require('./services/sat/satReviewService');
 const taxonomy = require('./services/sat/satTaxonomy');
 const { isAdminPortalRole } = require('./auth/tokenAuth');
 
@@ -239,6 +240,13 @@ router.delete('/sets/:id', async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
+router.post('/sets/:id/reorder', async (req, res) => {
+  try {
+    const changed = (await satExam.reorderSet(req.params.id)).changed;
+    res.json(Object.assign(await satExam.getSet(req.params.id), { changed: changed }));
+  } catch (e) { fail(res, e); }
+});
+
 router.post('/sets/:id/compose', async (req, res) => {
   try {
     const notes = await satExam.composeSet(req.params.id, (req.body && req.body.module) || null);
@@ -427,6 +435,27 @@ router.get('/stats/students/:studentId', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     res.json(await satStats.studentReport(req.params.studentId, await statsFilter(req)));
   } catch (e) { fail(res, e, '학생 통계를 불러오지 못했습니다.'); }
+});
+
+router.get('/stats/students/:studentId/reviews', async (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    res.json(await satReview.teacherListForStudent(req.params.studentId, await statsFilter(req)));
+  } catch (e) { fail(res, e, '복습 목록을 불러오지 못했습니다.'); }
+});
+
+router.delete('/review/notes/:id', async (req, res) => {
+  try {
+    const filter = await statsFilter(req);
+    res.json(await satReview.teacherDeleteNote(req.params.id, filter));
+  } catch (e) { fail(res, e, '복습 항목을 지우지 못했습니다.'); }
+});
+
+router.delete('/sessions/:id/reviews', async (req, res) => {
+  try {
+    const filter = await statsFilter(req);
+    res.json(await satReview.teacherDeleteSessionNotes(req.params.id, filter));
+  } catch (e) { fail(res, e, '복습 기록을 지우지 못했습니다.'); }
 });
 
 module.exports = router;

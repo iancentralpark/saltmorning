@@ -338,4 +338,99 @@ async function assetForNote(noteId, assetId, user) {
   return { mime: r.rows[0].mime, data: r.rows[0].data };
 }
 
-module.exports = { list, summary, getNote: buildView, answer, next, assetForNote, BLIND_TRIES };
+/** Teacher view: all review notes for one student (optional class/set filter). */
+async function teacherListForStudent(studentId, filter) {
+  requireDb();
+  await ensureNotes(String(studentId));
+  const where = ['n.student_id = $1', 'NOT s.is_preview'];
+  const params = [String(studentId)];
+  if (filter && filter.classId) {
+    params.push(String(filter.classId));
+    where.push('s.class_id = $' + params.length);
+  }
+  if (filter && Array.isArray(filter.classIds)) {
+    params.push(filter.classIds.map(String));
+    where.push('s.class_id = ANY($' + params.length + '::text[])');
+  }
+  if (filter && filter.setId) {
+    params.push(String(filter.setId));
+    where.push('s.set_id = $' + params.length);
+  }
+  const r = await query(
+    'SELECT n.id, n.stage, n.blind_attempts, n.module_key, n.position, n.exhausted, n.completed_at, n.created_at,' +
+      ' n.session_id, q.section, q.domain, q.skill, q.difficulty, q.qtype, q.source_id, q.stem, q.passage,' +
+      ' st.name AS set_name, s.completed_at AS taken_at, s.class_id, s.student_name' +
+      ' FROM ' + NOTES() + ' n JOIN ' + Q() + ' q ON q.id = n.question_id' +
+      ' JOIN ' + SESS() + ' s ON s.id = n.session_id JOIN ' + SETS() + ' st ON st.id = s.set_id' +
+      ' WHERE ' + where.join(' AND ') +
+      " ORDER BY (n.stage = 'done'), s.completed_at DESC NULLS LAST, n.module_key, n.position",
+    params
+  );
+  const notes = r.rows.map((row) => ({
+    id: row.id,
+    status: noteStatus(row),
+    sessionId: row.session_id,
+    setName: row.set_name,
+    takenAt: row.taken_at,
+    classId: row.class_id,
+    studentName: row.student_name,
+    section: row.section,
+    domain: row.domain,
+    skill: row.skill,
+    difficulty: row.difficulty,
+    qtype: row.qtype,
+    sourceId: row.source_id,
+    position: row.position,
+    moduleKey: row.module_key,
+    exhausted: row.exhausted,
+    completedAt: row.completed_at,
+    snippet: snippet(row.stem || row.passage)
+  }));
+  const done = notes.filter((n) => n.status === 'done').length;
+  return {
+    studentId: String(studentId),
+    notes: notes,
+    summary: { total: notes.length, done: done, open: notes.length - done }
+  };
+}
+
+async function teacherDeleteNote(noteId, filter) {
+  requireDb();
+  const r = await query(
+    'SELECT n.id, s.class_id, s.student_id, s.is_preview FROM ' + NOTES() + ' n' +
+      ' JOIN ' + SESS() + ' s ON s.id = n.session_id WHERE n.id = $1',
+    [String(noteId || '')]
+  );
+  const row = r.rows[0];
+  if (!row || row.is_preview) throw httpError(404, '복습 항목을 찾을 수 없습니다.');
+  if (filter && Array.isArray(filter.classIds) && filter.classIds.indexOf(String(row.class_id)) < 0) {
+    throw httpError(403, '이 학생의 복습을 지울 권한이 없습니다.');
+  }
+  await query('DELETE FROM ' + NOTES() + ' WHERE id = $1', [row.id]);
+  return { ok: true, id: row.id, studentId: row.student_id };
+}
+
+async function teacherDeleteSessionNotes(sessionId, filter) {
+  requireDb();
+  const s = await query('SELECT id, class_id, student_id, is_preview FROM ' + SESS() + ' WHERE id = $1', [String(sessionId || '')]);
+  const row = s.rows[0];
+  if (!row || row.is_preview) throw httpError(404, '응시를 찾을 수 없습니다.');
+  if (filter && Array.isArray(filter.classIds) && filter.classIds.indexOf(String(row.class_id)) < 0) {
+    throw httpError(403, '이 응시의 복습을 지울 권한이 없습니다.');
+  }
+  const del = await query('DELETE FROM ' + NOTES() + ' WHERE session_id = $1 RETURNING id', [row.id]);
+  return { ok: true, sessionId: row.id, studentId: row.student_id, deleted: del.rows.length };
+}
+
+module.exports = {
+  list,
+  summary,
+  getNote: buildView,
+  answer,
+  next,
+  assetForNote,
+  teacherListForStudent,
+  teacherDeleteNote,
+  teacherDeleteSessionNotes,
+  BLIND_TRIES
+};

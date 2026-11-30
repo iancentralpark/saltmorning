@@ -3,12 +3,15 @@
 /** Pure rules of the SAT mock test: structure, set composition, grading, routing and score estimate. */
 
 const crypto = require('crypto');
+const taxonomy = require('./satTaxonomy');
 
-const STEPS = ['rw1', 'rw2', 'break', 'm1', 'm2'];
+const STEPS_FULL = ['rw1', 'rw2', 'break', 'm1', 'm2'];
+const STEPS = STEPS_FULL; // legacy alias — prefer stepsForScope()
 const MODULE_STEPS = ['rw1', 'rw2', 'm1', 'm2'];
 // Keys of the module lists stored in a set. The second module of each section has two versions.
 const MODULE_KEYS = ['rw1', 'rw2e', 'rw2h', 'm1', 'm2e', 'm2h'];
 const ROUTE_THRESHOLD = 0.65;
+const SCOPES = ['full', 'rw', 'math'];
 
 const FULL_STRUCTURE = {
   modules: {
@@ -17,7 +20,8 @@ const FULL_STRUCTURE = {
     m1: { count: 22, minutes: 35 },
     m2: { count: 22, minutes: 35 }
   },
-  breakMinutes: 10
+  breakMinutes: 10,
+  scope: 'full'
 };
 
 const MINI_STRUCTURE = {
@@ -27,10 +31,12 @@ const MINI_STRUCTURE = {
     m1: { count: 8, minutes: 13 },
     m2: { count: 8, minutes: 13 }
   },
-  breakMinutes: 2
+  breakMinutes: 2,
+  scope: 'full'
 };
 
 // Share of each content domain in a section, from the Digital SAT test specification.
+// Reading and Writing modules present domains in this fixed order on the real exam.
 const DOMAIN_WEIGHTS = {
   rw: [
     ['Craft and Structure', 0.28],
@@ -56,6 +62,7 @@ const DIFFICULTY_ORDER = {
   medium: ['medium', 'easy', 'hard'],
   hard: ['hard', 'medium', 'easy']
 };
+const DIFF_RANK = { easy: 0, medium: 1, hard: 2 };
 
 function clampInt(value, min, max, fallback) {
   const n = Math.round(Number(value));
@@ -63,18 +70,53 @@ function clampInt(value, min, max, fallback) {
   return Math.max(min, Math.min(max, n));
 }
 
+function normalizeScope(value) {
+  const s = String(value || '').toLowerCase();
+  return SCOPES.indexOf(s) >= 0 ? s : 'full';
+}
+
 function normalizeStructure(input) {
   const src = (input && input.modules) || {};
-  const out = { modules: {}, breakMinutes: clampInt(input && input.breakMinutes, 0, 30, 10) };
+  const scope = normalizeScope(input && input.scope);
+  const out = {
+    modules: {},
+    breakMinutes: scope === 'full' ? clampInt(input && input.breakMinutes, 0, 30, 10) : 0,
+    scope: scope
+  };
   MODULE_STEPS.forEach((step) => {
     const base = FULL_STRUCTURE.modules[step];
     const given = src[step] || {};
+    const inScope = scope === 'full' ||
+      (scope === 'rw' && (step === 'rw1' || step === 'rw2')) ||
+      (scope === 'math' && (step === 'm1' || step === 'm2'));
     out.modules[step] = {
-      count: clampInt(given.count, 1, 60, base.count),
-      minutes: clampInt(given.minutes, 1, 120, base.minutes)
+      count: inScope ? clampInt(given.count, 1, 60, base.count) : 0,
+      minutes: inScope ? clampInt(given.minutes, 1, 120, base.minutes) : 0
     };
   });
   return out;
+}
+
+function stepsForScope(scope) {
+  const s = normalizeScope(scope);
+  if (s === 'rw') return ['rw1', 'rw2'];
+  if (s === 'math') return ['m1', 'm2'];
+  return STEPS_FULL.slice();
+}
+
+function moduleStepsForScope(scope) {
+  return stepsForScope(scope).filter((st) => st !== 'break');
+}
+
+function keysForScope(scope) {
+  const s = normalizeScope(scope);
+  if (s === 'rw') return ['rw1', 'rw2e', 'rw2h'];
+  if (s === 'math') return ['m1', 'm2e', 'm2h'];
+  return MODULE_KEYS.slice();
+}
+
+function firstStep(scope) {
+  return normalizeScope(scope) === 'math' ? 'm1' : 'rw1';
 }
 
 function sectionOfStep(step) {
@@ -94,9 +136,10 @@ function structureKeyCount(structure, key) {
   return structure.modules[step].count;
 }
 
-function nextStep(step) {
-  const i = STEPS.indexOf(step);
-  return i >= 0 && i < STEPS.length - 1 ? STEPS[i + 1] : 'done';
+function nextStep(step, scope) {
+  const steps = stepsForScope(scope);
+  const i = steps.indexOf(step);
+  return i >= 0 && i < steps.length - 1 ? steps[i + 1] : 'done';
 }
 
 function routeFor(correct, total) {
@@ -135,9 +178,49 @@ function apportion(total, weights) {
   return base;
 }
 
+function skillRank(section, domain, skill) {
+  const list = (taxonomy.SECTIONS[section] && taxonomy.SECTIONS[section].domains[domain]) || [];
+  const i = list.indexOf(skill);
+  return i >= 0 ? i : 100 + String(skill || '').localeCompare('');
+}
+
+/**
+ * Arrange picked questions the way College Board presents them on the Digital SAT:
+ *   RW  — Craft → Information → Conventions → Expression; within domain group by skill
+ *         then easiest→hardest (Conventions: difficulty only).
+ *   Math — easiest→hardest across the module (domains mixed).
+ */
+function orderModuleItems(section, questions) {
+  const list = (questions || []).slice();
+  if (section === 'math') {
+    return list.sort((a, b) => {
+      const d = (DIFF_RANK[a.difficulty] ?? 9) - (DIFF_RANK[b.difficulty] ?? 9);
+      if (d) return d;
+      return String(a.id).localeCompare(String(b.id));
+    });
+  }
+  const domainOrder = DOMAIN_WEIGHTS.rw.map((d) => d[0]);
+  return list.sort((a, b) => {
+    const da = domainOrder.indexOf(a.domain);
+    const db = domainOrder.indexOf(b.domain);
+    const di = (da < 0 ? 99 : da) - (db < 0 ? 99 : db);
+    if (di) return di;
+    if (a.domain === 'Standard English Conventions') {
+      const d = (DIFF_RANK[a.difficulty] ?? 9) - (DIFF_RANK[b.difficulty] ?? 9);
+      if (d) return d;
+      return String(a.id).localeCompare(String(b.id));
+    }
+    const sk = skillRank('rw', a.domain, a.skill) - skillRank('rw', b.domain, b.skill);
+    if (sk) return sk;
+    const d = (DIFF_RANK[a.difficulty] ?? 9) - (DIFF_RANK[b.difficulty] ?? 9);
+    if (d) return d;
+    return String(a.id).localeCompare(String(b.id));
+  });
+}
+
 /**
  * Pick questions for the requested module lists.
- * pool: approved questions [{ id, section, domain, difficulty }]; used: ids already in the set.
+ * pool: approved questions [{ id, section, domain, skill, difficulty }]; used: ids already in the set.
  * Returns { items: { key: [questionId] }, notes: { key: { relaxed, short } } }.
  */
 function composeModules(pool, structure, keys, used) {
@@ -162,7 +245,7 @@ function composeModules(pool, structure, keys, used) {
       const q = bySection[section].find((x) => !taken.has(x.id) && filter(x));
       if (!q) return null;
       taken.add(q.id);
-      picked.push(q.id);
+      picked.push(q);
       return q;
     };
 
@@ -183,7 +266,6 @@ function composeModules(pool, structure, keys, used) {
       });
     });
 
-    let short = 0;
     while (picked.length < count) {
       let q = null;
       for (const diff of ['medium', 'easy', 'hard']) {
@@ -194,9 +276,9 @@ function composeModules(pool, structure, keys, used) {
       if (!q) break;
       relaxed++;
     }
-    short = count - picked.length;
-    items[key] = picked;
-    notes[key] = { relaxed: relaxed, short: short };
+    const ordered = orderModuleItems(section, picked);
+    items[key] = ordered.map((q) => q.id);
+    notes[key] = { relaxed: relaxed, short: count - ordered.length };
   });
   return { items: items, notes: notes };
 }
@@ -267,19 +349,27 @@ function scoreFromTable(points, correct) {
 
 module.exports = {
   STEPS,
+  STEPS_FULL,
   MODULE_STEPS,
   MODULE_KEYS,
+  SCOPES,
   ROUTE_THRESHOLD,
   FULL_STRUCTURE,
   MINI_STRUCTURE,
   DOMAIN_WEIGHTS,
+  normalizeScope,
   normalizeStructure,
+  stepsForScope,
+  moduleStepsForScope,
+  keysForScope,
+  firstStep,
   sectionOfStep,
   moduleKeyFor,
   structureKeyCount,
   nextStep,
   routeFor,
   apportion,
+  orderModuleItems,
   composeModules,
   gradeAnswer,
   cleanSprInput,
