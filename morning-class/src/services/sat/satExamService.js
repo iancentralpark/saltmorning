@@ -1053,6 +1053,58 @@ async function sessionResult(sessionId) {
   };
 }
 
+function assertSessionClassAccess(row, filter) {
+  if (!filter || !Array.isArray(filter.classIds)) return;
+  if (row.is_preview) return;
+  if (!row.class_id || filter.classIds.indexOf(String(row.class_id)) < 0) {
+    throw httpError(403, '이 응시를 지울 권한이 없습니다.');
+  }
+}
+
+/** Teacher/admin: permanently remove a sitting (answers + review notes cascade). */
+async function deleteSession(sessionId, filter) {
+  requireDb();
+  const r = await query(
+    'SELECT id, class_id, student_id, student_name, is_preview, set_id FROM ' + SESS() + ' WHERE id = $1',
+    [String(sessionId || '')]
+  );
+  const row = r.rows[0];
+  if (!row) throw httpError(404, '응시 기록을 찾을 수 없습니다.');
+  assertSessionClassAccess(row, filter);
+  await query('DELETE FROM ' + SESS() + ' WHERE id = $1', [row.id]);
+  return {
+    ok: true,
+    id: row.id,
+    studentId: row.student_id,
+    studentName: row.student_name,
+    setId: row.set_id
+  };
+}
+
+/** Teacher/admin: wipe every non-preview sitting for one student (optional class/set filter). */
+async function deleteStudentSessions(studentId, filter) {
+  requireDb();
+  const where = ['student_id = $1', 'NOT is_preview'];
+  const params = [String(studentId || '')];
+  if (filter && filter.classId) {
+    params.push(String(filter.classId));
+    where.push('class_id = $' + params.length);
+  }
+  if (filter && Array.isArray(filter.classIds)) {
+    params.push(filter.classIds.map(String));
+    where.push('class_id = ANY($' + params.length + '::text[])');
+  }
+  if (filter && filter.setId) {
+    params.push(String(filter.setId));
+    where.push('set_id = $' + params.length);
+  }
+  const del = await query(
+    'DELETE FROM ' + SESS() + ' WHERE ' + where.join(' AND ') + ' RETURNING id',
+    params
+  );
+  return { ok: true, studentId: String(studentId), deleted: del.rows.length };
+}
+
 async function myAssignments(user) {
   requireDb();
   const r = await query(
@@ -1188,6 +1240,8 @@ module.exports = {
   startAssignment,
   startPreview,
   startStep,
+  deleteSession,
+  deleteStudentSessions,
   saveAnswers,
   submitModule,
   getSessionState,

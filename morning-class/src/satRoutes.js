@@ -396,6 +396,18 @@ router.get('/sessions/:id/result', async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
+router.delete('/sessions/:id', async (req, res) => {
+  try {
+    res.json(await satExam.deleteSession(req.params.id, await statsFilter(req)));
+  } catch (e) { fail(res, e, '응시 기록을 지우지 못했습니다.'); }
+});
+
+router.delete('/stats/students/:studentId/sessions', async (req, res) => {
+  try {
+    res.json(await satExam.deleteStudentSessions(req.params.studentId, await statsFilter(req)));
+  } catch (e) { fail(res, e, '응시 기록을 지우지 못했습니다.'); }
+});
+
 router.get('/score-tables', async (req, res) => {
   try {
     res.json({ tables: await satExam.getScoreTables() });
