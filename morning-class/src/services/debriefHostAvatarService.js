@@ -17,25 +17,37 @@ const { isOpsDbEnabled, query, table } = require('../db/pool');
 const higgs = require('./higgsfieldClient');
 
 const STYLE_LOCK =
-  'Cute vintage rubber-hose storybook cartoon mascot character, single figure, ' +
-  'centered portrait, plain white background, locked camera, soft friendly expression, ' +
-  'school-safe, no realistic human, no 3d render, no text, no watermark, no logo, no slogan.';
+  'Cute vintage rubber-hose storybook cartoon mascot character, single full-body figure, ' +
+  'centered, locked camera, soft friendly expression, school-safe, ' +
+  'no realistic human, no 3d render, no text, no watermark, no logo, no slogan.';
+
+/** Must win over Claude appearance / Higgsfield prompt enhance — same look as Salty buddy. */
+const BG_LOCK =
+  'CRITICAL BACKGROUND: solid pure seamless white studio backdrop only (#FFFFFF). ' +
+  'No ground, no floor, no shadow cast on scenery, no sky, no clouds, no desert, no dirt, ' +
+  'no landscape, no room, no props behind the character, no environment, no horizon. ' +
+  'Character floats on empty white. Do not invent a setting.';
+
+const MOOD_BG_LOCK =
+  'CRITICAL: keep or replace the backdrop with solid pure white only. ' +
+  'Remove any desert, landscape, sky, ground, room, or scenery from the source image. ' +
+  'White background every frame. Do not add a new environment.';
 
 const MOODS = ['talking', 'listening', 'thinking', 'happy'];
 
 const MOOD_PROMPTS = {
   talking:
-    'Locked camera, plain white background. The same cartoon character talks to the viewer: ' +
+    MOOD_BG_LOCK + ' Locked camera. The same cartoon character talks to the viewer: ' +
     'mouth opens and closes in a clear speaking loop, slight head bob, subtle hand gesture. ' +
-    'Keep the exact same character design and colors. No text. Loop-friendly motion.',
+    'Keep the exact same character design and costume colors. No text. Loop-friendly motion.',
   listening:
-    'Locked camera, plain white background. Same cartoon character listening: leans slightly forward, ' +
+    MOOD_BG_LOCK + ' Locked camera. Same cartoon character listening: leans slightly forward, ' +
     'eyes widen attentively, soft blink, small nod. Mouth mostly closed with a tiny smile. No text. Loop-friendly.',
   thinking:
-    'Locked camera, plain white background. Same cartoon character thinking: eyes glance up, ' +
+    MOOD_BG_LOCK + ' Locked camera. Same cartoon character thinking: eyes glance up, ' +
     'light eyebrow knit, small head tilt, hand near chin, gentle idle sway. Mouth closed. No text. Loop-friendly.',
   happy:
-    'Locked camera, plain white background. Same cartoon character happy: big open smile, cheerful bounce, ' +
+    MOOD_BG_LOCK + ' Locked camera. Same cartoon character happy: big open smile, cheerful bounce, ' +
     'friendly wave. Keep character identity. No text. Loop-friendly.'
 };
 
@@ -59,19 +71,34 @@ function publicBase() {
   return 'https://' + domain.replace(/^https?:\/\//, '');
 }
 
+/** Drop scene/setting words so Claude appearance cannot force a desert/room backdrop. */
+function sanitizeAppearance(raw) {
+  let s = String(raw || '').trim();
+  if (!s) return '';
+  s = s
+    .replace(/\b(in|on|at|against|before|under|over)\s+(a|an|the)\s+[^,.!;]{0,80}/gi, '')
+    .replace(/\b(desert|dirt|hole|holes|camp|yard|forest|jungle|ocean|beach|sky|clouds?|mountain|room|classroom|stage|street|city|sunset|sunrise|landscape|background|backdrop|scenery|environment)\b/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+,/g, ',')
+    .trim();
+  return s.slice(0, 500);
+}
+
 function buildStillPrompt(book) {
   const host = book && book.debriefProfile && book.debriefProfile.host;
   if (!host || !host.name) return '';
-  const appearance = String(host.appearancePrompt || '').trim()
+  const appearance = sanitizeAppearance(host.appearancePrompt)
     || (host.name + ', a ' + (host.ageBand || 'teen').replace(/_/g, ' ')
       + ' ' + (host.gender === 'ambiguous' ? 'character' : host.gender)
-      + ' from a children\'s novel');
+      + ' costume and colors only');
+  // BG_LOCK last so it outweighs appearance + model enhance.
   return [
     STYLE_LOCK,
     'Character name vibe: ' + host.name + '.',
     'Kind: ' + (host.kind || 'main') + '.',
-    'Look: ' + appearance + '.',
-    'Keep an original stylized design inspired by the role — not a film-accurate copyrighted likeness.'
+    'Costume / species / colors only (no setting): ' + appearance + '.',
+    'Original stylized design inspired by the role — not a film-accurate copyrighted likeness.',
+    BG_LOCK
   ].join(' ');
 }
 
@@ -362,8 +389,10 @@ async function generateForBook(bookId, opts) {
         prompt: prompt.slice(0, 500),
         loops: { status: 'pending', moods: {}, error: '' }
       });
+      // enhance_prompt often invents scenery (desert/room) from the book role — keep off by default.
+      const enhance = String(process.env.HF_ENHANCE_PROMPT || '').trim() === '1';
       const result = await higgs.generateSoulStill(prompt, {
-        enhancePrompt: true,
+        enhancePrompt: enhance,
         aspectRatio: '1:1',
         resolution: '720p'
       });

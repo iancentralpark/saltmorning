@@ -146,7 +146,7 @@ function buildProfilePrompt({ title, author, gradeBand, text }) {
     '- Rubric anchors must be book-specific, not generic.',
     '- Keep questions speakable aloud (short stems).',
     '- host: pick ONE character students will love hearing from (main protagonist OR a symbolic/iconic figure). Prefer distinctive personality over a bland narrator.',
-    '- host.appearancePrompt: cute original storybook/cartoon look (not a copyrighted film likeness).',
+    '- host.appearancePrompt: cute original storybook/cartoon costume/colors/held props only (NOT a setting or landscape; avatar uses white background). Not a copyrighted film likeness.',
     '- host.voice: match gender/age; pick OpenAI + Gemini voice ids from the allowed lists only.',
     '- interviewOpening / interviewClosing: written in the host\'s first-person voice.',
     '',
@@ -836,7 +836,7 @@ function buildHostRegenPrompt(book, preferredName) {
       interviewClosing: 'How the host wraps up warmly'
     }, null, 2),
     'Requirements:',
-    '- host.appearancePrompt: cute original storybook/cartoon look (not a film-accurate likeness).',
+    '- host.appearancePrompt: costume/colors/held props only — no landscape or room (avatar is on white). Not a film-accurate likeness.',
     '- host.voice: OpenAI + Gemini ids from the schema allowlists only.',
     '- interviewOpening / interviewClosing in the host\'s first-person voice.'
   ].join('\n');
