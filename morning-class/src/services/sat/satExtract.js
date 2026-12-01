@@ -221,12 +221,15 @@ async function extractQuestions(unit, pages) {
   const body = {
     model: modelName,
     max_tokens: MAX_TOKENS,
-    temperature: 0,
     system: SYSTEM_PROMPT,
     tools: [TOOL],
     tool_choice: { type: 'tool', name: TOOL.name },
     messages: [{ role: 'user', content: buildContent(unit, pages) }]
   };
+  // Claude 5.x+ rejects temperature (400). Keep for older models only.
+  if (!/claude-(sonnet|opus|haiku)-5|claude-(fable|mythos)/i.test(modelName)) {
+    body.temperature = 0;
+  }
 
   let tokensIn = 0;
   let tokensOut = 0;

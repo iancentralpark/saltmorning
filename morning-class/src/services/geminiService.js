@@ -255,6 +255,16 @@ function packResult(text, model, provider) {
   };
 }
 
+/** Claude 5.x+ reject temperature / top_p / top_k (400). Older 4.x still accept them. */
+function claudeAllowsSamplingParams(model) {
+  const m = String(model || '').toLowerCase();
+  if (!m) return false;
+  if (/claude-(sonnet|opus|haiku)-5/.test(m)) return false;
+  if (/claude-(fable|mythos)/.test(m)) return false;
+  if (/claude-opus-4-[7-9]/.test(m)) return false;
+  return true;
+}
+
 async function askClaudeOnce(promptOrParts, options, model, apiKey) {
   let system = systemText(options);
   if (wantsJson(options)) {
@@ -267,26 +277,52 @@ async function askClaudeOnce(promptOrParts, options, model, apiKey) {
     messages: [{ role: 'user', content: claudeContentFromPrompt(promptOrParts, options) }]
   };
   if (system) body.system = system;
-  if (options.temperature != null) body.temperature = Number(options.temperature);
+  // Sonnet/Opus/Haiku 5.5+: sending temperature returns 400 even on anthropic-version 2023-06-01.
+  if (claudeAllowsSamplingParams(model)) {
+    if (options.temperature != null) body.temperature = Number(options.temperature);
+    if (options.topP != null) body.top_p = Number(options.topP);
+    if (options.topK != null) body.top_k = Number(options.topK);
+  }
 
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01'
-    },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(Number(options.timeoutMs) || 150000)
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const errMsg = (data.error && data.error.message) || res.statusText || 'Claude request failed';
-    const err = new Error(errMsg);
-    err.status = res.status;
-    err.capacity = isCapacityError(errMsg, res.status);
-    err.modelUnavailable = isModelUnavailableError(errMsg, res.status);
-    throw err;
+  async function postOnce(payload) {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01'
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(Number(options.timeoutMs) || 150000)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const errMsg = (data.error && data.error.message) || res.statusText || 'Claude request failed';
+      const err = new Error(errMsg);
+      err.status = res.status;
+      err.capacity = isCapacityError(errMsg, res.status);
+      err.modelUnavailable = isModelUnavailableError(errMsg, res.status);
+      throw err;
+    }
+    return data;
+  }
+
+  let data;
+  try {
+    data = await postOnce(body);
+  } catch (err) {
+    if (
+      err && err.status === 400
+      && /temperature|top_p|top_k/i.test(err.message || '')
+      && (body.temperature != null || body.top_p != null || body.top_k != null)
+    ) {
+      delete body.temperature;
+      delete body.top_p;
+      delete body.top_k;
+      data = await postOnce(body);
+    } else {
+      throw err;
+    }
   }
   const blocks = Array.isArray(data.content) ? data.content : [];
   const reply = blocks.map((b) => (b && b.type === 'text' ? b.text : '')).join('');
