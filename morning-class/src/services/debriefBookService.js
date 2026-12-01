@@ -220,6 +220,7 @@ function touch(book, patch) {
 
 function publicBook(book, opts) {
   opts = opts || {};
+  const hostAvatar = require('./debriefHostAvatarService');
   const out = {
     id: book.id,
     title: book.title,
@@ -237,7 +238,8 @@ function publicBook(book, opts) {
     canResume: book.status === 'error' && !!(book._sourceText || book.sourceText),
     createdBy: book.createdBy,
     createdAt: book.createdAt,
-    updatedAt: book.updatedAt
+    updatedAt: book.updatedAt,
+    hostAssets: hostAvatar.publicAssets(book)
   };
   if (opts.includeProfile !== false && book.debriefProfile) {
     out.debriefProfile = book.debriefProfile;
@@ -252,9 +254,9 @@ async function persistBook(book) {
     'INSERT INTO ' + table('debrief_books') + ' (' +
       'id, title, author, grade_band, lexile_level, source_type, source_excerpt, novel_study_job_id, ' +
       'debrief_profile, is_verified, status, progress, message, error, created_by, created_at, updated_at, ' +
-      'source_text, auto_retries' +
+      'source_text, auto_retries, host_assets, host_still, host_still_mime' +
     ') VALUES (' +
-      '$1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13,$14,$15,to_timestamp($16/1000.0),to_timestamp($17/1000.0),$18,$19' +
+      '$1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13,$14,$15,to_timestamp($16/1000.0),to_timestamp($17/1000.0),$18,$19,$20::jsonb,$21,$22' +
     ') ON CONFLICT (id) DO UPDATE SET ' +
       'title = EXCLUDED.title, author = EXCLUDED.author, grade_band = EXCLUDED.grade_band, ' +
       'lexile_level = EXCLUDED.lexile_level, source_type = EXCLUDED.source_type, ' +
@@ -262,7 +264,9 @@ async function persistBook(book) {
       'debrief_profile = EXCLUDED.debrief_profile, is_verified = EXCLUDED.is_verified, ' +
       'status = EXCLUDED.status, progress = EXCLUDED.progress, message = EXCLUDED.message, ' +
       'error = EXCLUDED.error, updated_at = EXCLUDED.updated_at, ' +
-      'source_text = EXCLUDED.source_text, auto_retries = EXCLUDED.auto_retries',
+      'source_text = EXCLUDED.source_text, auto_retries = EXCLUDED.auto_retries, ' +
+      'host_assets = EXCLUDED.host_assets, host_still = EXCLUDED.host_still, ' +
+      'host_still_mime = EXCLUDED.host_still_mime',
     [
       book.id,
       book.title,
@@ -282,7 +286,10 @@ async function persistBook(book) {
       book.createdAt || Date.now(),
       book.updatedAt || Date.now(),
       book._cancelled ? '' : String(book._sourceText || book.sourceText || ''),
-      Number(book.autoRetries) || 0
+      Number(book.autoRetries) || 0,
+      JSON.stringify(book.hostAssets || {}),
+      book.hostStill || null,
+      book.hostStillMime || null
     ]
   );
 }
@@ -306,10 +313,22 @@ function rowToBook(row) {
     sourceText: row.source_text || '',
     _sourceText: row.source_text || '',
     autoRetries: Number(row.auto_retries) || 0,
+    hostAssets: row.host_assets || {},
+    hostStill: row.host_still || null,
+    hostStillMime: row.host_still_mime || null,
     createdBy: row.created_by || '',
     createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
     updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : Date.now()
   };
+}
+
+function touchHostAssets(id, hostAssets, hostStill, hostStillMime) {
+  const book = books.get(String(id));
+  if (!book) return;
+  book.hostAssets = hostAssets || {};
+  if (hostStill != null) book.hostStill = hostStill;
+  if (hostStillMime != null) book.hostStillMime = hostStillMime;
+  book.updatedAt = Date.now();
 }
 
 async function loadBookFromDb(id) {
@@ -408,6 +427,11 @@ async function runGenerate(book) {
       error: null
     });
     await persistBook(book);
+    try {
+      require('./debriefHostAvatarService').queueGenerate(book.id);
+    } catch (avatarErr) {
+      console.warn('[debrief] host avatar queue failed', avatarErr.message);
+    }
   } catch (e) {
     if (book._cancelled || !books.has(book.id)) return;
     if (canAutoRetry(book, e)) {
@@ -688,6 +712,13 @@ async function updateProfile(id, profilePatch, ownerKey) {
   if (profilePatch && profilePatch.author != null) book.author = String(profilePatch.author).trim();
   books.set(book.id, book);
   await persistBook(book);
+  if (next.host && next.host.name) {
+    try {
+      require('./debriefHostAvatarService').queueGenerate(book.id, { force: true });
+    } catch (avatarErr) {
+      console.warn('[debrief] host avatar requeue failed', avatarErr.message);
+    }
+  }
   return publicBook(book);
 }
 
@@ -745,5 +776,6 @@ module.exports = {
   deleteBook,
   setAskForTests,
   extractPdfText,
-  askClaudeJson
+  askClaudeJson,
+  touchHostAssets
 };

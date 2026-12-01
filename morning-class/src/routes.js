@@ -4990,9 +4990,11 @@ function debriefTeacherId(req) {
 }
 
 router.get('/debrief/books/meta', requireRole('teacher', 'admin'), (req, res) => {
+  const hostAvatar = require('./services/debriefHostAvatarService');
   res.json({
     gradeBands: Object.keys(debriefBooks.GRADE_BANDS),
     aiConfigured: debriefBooks.isClaudeConfigured(),
+    higgsfieldConfigured: hostAvatar.isConfigured(),
     opsDb: !!(process.env.DATABASE_URL || process.env.OPS_DATABASE_URL)
   });
 });
@@ -5066,6 +5068,34 @@ router.get('/debrief/books/:id', requireRole('teacher', 'admin'), async (req, re
     res.json(debriefBooks.publicBook(book));
   } catch (e) {
     res.status(e.statusCode || 500).json({ error: e.message || 'Could not load book.' });
+  }
+});
+
+router.get(
+  '/debrief/books/:id/host-still',
+  requireRole('student', 'teacher', 'admin', 'principal', 'staff'),
+  async (req, res) => {
+    try {
+      const hostAvatar = require('./services/debriefHostAvatarService');
+      const still = await hostAvatar.getStill(req.params.id);
+      if (!still) return res.status(404).json({ error: 'Host still not ready.' });
+      res.set('Content-Type', still.mimeType || 'image/png');
+      res.set('Cache-Control', 'public, max-age=3600');
+      res.send(still.buffer);
+    } catch (e) {
+      res.status(e.statusCode || 500).json({ error: e.message || 'Could not load host still.' });
+    }
+  }
+);
+
+router.post('/debrief/books/:id/host-avatar', requireRole('admin'), async (req, res) => {
+  try {
+    const hostAvatar = require('./services/debriefHostAvatarService');
+    const out = await hostAvatar.generateForBook(req.params.id, { force: true });
+    const book = await debriefBooks.getBook(req.params.id, null);
+    res.json({ generation: out, book: book ? debriefBooks.publicBook(book) : null });
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not generate host avatar.' });
   }
 });
 

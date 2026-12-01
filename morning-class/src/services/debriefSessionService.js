@@ -111,8 +111,9 @@ function publicSession(s, opts) {
 async function sessionExtras(bookId) {
   try {
     const book = await getBook(bookId, null);
+    const assets = require('./debriefHostAvatarService').publicAssets(book);
     return {
-      host: publicHost(book && book.debriefProfile),
+      host: publicHost(book && book.debriefProfile, assets),
       bookTitle: (book && book.title) || ''
     };
   } catch (_) {
@@ -291,8 +292,9 @@ async function startSession(assignmentId, student) {
     updatedAt: now
   };
   await persist(s);
+  const assets = require('./debriefHostAvatarService').publicAssets(book);
   return publicSession(s, {
-    host: publicHost(profile),
+    host: publicHost(profile, assets),
     bookTitle: book.title || ''
   });
 }

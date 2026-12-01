@@ -210,6 +210,34 @@
   var buddyTalkTimer = null;
   var buddyVideoBase = '/img/salt-buddy/listening-loop';
   var buddyVideoOk = { idle: true, speaking: true, listening: true, thinking: true, happy: true };
+  var hostStillUrl = '';
+
+  function useHostStill() {
+    return !!(hostStillUrl && session && session.host && session.host.assets
+      && session.host.assets.status === 'ready' && session.host.assets.hasStill);
+  }
+
+  function applyHostStillFromSession() {
+    var a = session && session.host && session.host.assets;
+    hostStillUrl = (a && a.status === 'ready' && a.hasStill && a.stillUrl)
+      ? (a.stillUrl + (a.stillUrl.indexOf('?') >= 0 ? '&' : '?') + 'v=' + (a.updatedAt || Date.now()))
+      : '';
+  }
+
+  function showHostStill(mood) {
+    var img = $('buddyImg');
+    var vid = $('buddyVideo');
+    var frame = $('buddyFrame');
+    if (!img || !vid || !frame || !hostStillUrl) return false;
+    try { vid.pause(); } catch (e) {}
+    vid.classList.add('hidden');
+    img.classList.remove('hidden');
+    if (img.getAttribute('src') !== hostStillUrl) img.src = hostStillUrl;
+    img.alt = hostDisplayName();
+    if (mood === 'speaking') frame.classList.add('is-speaking');
+    else frame.classList.remove('is-speaking');
+    return true;
+  }
 
   function probeBuddyVideos() {
     ['listening', 'thinking', 'happy'].forEach(function (mood) {
@@ -284,6 +312,9 @@
     buddyMood = mood;
     if (cap && caption != null) cap.textContent = caption;
     if (buddyTalkTimer) { clearInterval(buddyTalkTimer); buddyTalkTimer = null; }
+
+    // Phase 1: when a book host still is ready, show that portrait (Salty loops stay as fallback).
+    if (useHostStill() && showHostStill(mood)) return;
 
     if (mood === 'speaking') {
       playBuddyVideo('speaking', 'talking');
@@ -1280,11 +1311,14 @@
       ttsConfigured = !!meta.ttsConfigured;
       session = await api('/api/student/debrief/assignments/' + encodeURIComponent(assignmentId) + '/session',
         { method: 'POST' }, role);
+      applyHostStillFromSession();
       if (session.host && session.host.name) {
         $('titleText').textContent = 'Interview with ' + session.host.name;
         setBuddy('idle', session.host.name + ' is ready');
       } else if (session.bookTitle) {
         $('titleText').textContent = session.bookTitle;
+      } else {
+        setBuddy('idle', 'Ready when you are');
       }
       if (!sttConfigured) {
         setHint('Voice recognition is not available right now. Please try again later.', true);
