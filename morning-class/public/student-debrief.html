@@ -227,23 +227,31 @@
       && (hostLoopUrl.speaking || hostLoopUrl.listening || hostLoopUrl.thinking || hostLoopUrl.happy));
   }
 
+  function mediaUrlWithAuth(url, bust) {
+    if (!url) return '';
+    var out = String(url);
+    var t = getToken(role);
+    // <img>/<video> cannot send Authorization — query token (same pattern as SSE).
+    if (t) out += (out.indexOf('?') >= 0 ? '&' : '?') + 'access_token=' + encodeURIComponent(t);
+    if (bust != null && bust !== '') {
+      out += (out.indexOf('?') >= 0 ? '&' : '?') + 'v=' + encodeURIComponent(bust);
+    }
+    return out;
+  }
+
   function applyHostStillFromSession() {
     var a = session && session.host && session.host.assets;
     hostStillUrl = (a && a.status === 'ready' && a.hasStill && a.stillUrl)
-      ? (a.stillUrl + (a.stillUrl.indexOf('?') >= 0 ? '&' : '?') + 'v=' + (a.updatedAt || Date.now()))
+      ? mediaUrlWithAuth(a.stillUrl, a.updatedAt || Date.now())
       : '';
     hostLoopUrl = { idle: '', speaking: '', listening: '', thinking: '', happy: '' };
     var urls = a && a.loops && a.loops.urls;
     if (urls) {
       var bust = (a.updatedAt || Date.now());
-      function withV(u) {
-        if (!u) return '';
-        return u + (u.indexOf('?') >= 0 ? '&' : '?') + 'v=' + bust;
-      }
-      hostLoopUrl.speaking = withV(urls.talking || '');
-      hostLoopUrl.listening = withV(urls.listening || '');
-      hostLoopUrl.thinking = withV(urls.thinking || '');
-      hostLoopUrl.happy = withV(urls.happy || '');
+      hostLoopUrl.speaking = mediaUrlWithAuth(urls.talking || '', bust);
+      hostLoopUrl.listening = mediaUrlWithAuth(urls.listening || '', bust);
+      hostLoopUrl.thinking = mediaUrlWithAuth(urls.thinking || '', bust);
+      hostLoopUrl.happy = mediaUrlWithAuth(urls.happy || '', bust);
       hostLoopUrl.idle = hostLoopUrl.listening || hostLoopUrl.happy || hostLoopUrl.thinking || '';
     }
   }

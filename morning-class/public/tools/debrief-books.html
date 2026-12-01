@@ -237,6 +237,18 @@
     } catch (e) { return ''; }
   }
 
+  /** <img>/<video> cannot send Authorization — use access_token query (same as SSE). */
+  function mediaUrl(url, bust) {
+    if (!url) return '';
+    var out = String(url);
+    var t = token();
+    if (t) out += (out.indexOf('?') >= 0 ? '&' : '?') + 'access_token=' + encodeURIComponent(t);
+    if (bust != null && bust !== '') {
+      out += (out.indexOf('?') >= 0 ? '&' : '?') + 't=' + encodeURIComponent(bust);
+    }
+    return out;
+  }
+
   function setStatus(msg, kind) {
     var el = $('status');
     el.textContent = msg || '';
@@ -429,8 +441,7 @@
       var loops = ha.loops || {};
       var stillHtml = '';
       if (ha.hasStill && ha.stillUrl) {
-        stillHtml = '<div style="margin:.55rem 0"><img src="' + escapeHtml(ha.stillUrl) +
-          '?t=' + encodeURIComponent(ha.updatedAt || Date.now()) +
+        stillHtml = '<div style="margin:.55rem 0"><img src="' + escapeHtml(mediaUrl(ha.stillUrl, ha.updatedAt || Date.now())) +
           '" alt="' + escapeHtml((host && host.name) || 'host') +
           '" style="width:140px;height:140px;object-fit:contain;border-radius:14px;border:1px solid var(--line);background:#fff"></div>';
       } else if (ha.status === 'generating') {
@@ -439,7 +450,7 @@
         stillHtml = '<p class="hint">아바타: ' + escapeHtml(ha.status) +
           (ha.error ? ' — ' + escapeHtml(ha.error) : '') + '</p>';
       } else if (host && host.name) {
-        stillHtml = '<p class="hint">아바타 스틸 없음 — 아래 버튼으로 생성할 수 있습니다.</p>';
+        stillHtml = '<p class="hint">아바타 스틸 없음 — 아래 「아바타 생성/재생성」을 누르세요. 호스트 저장은 필수가 아닙니다.</p>';
       }
       var loopHtml = '';
       var moodKeys = ['talking', 'listening', 'thinking', 'happy'];
@@ -450,19 +461,24 @@
         moodKeys.forEach(function (m) {
           if (!urls[m]) return;
           loopHtml += '<figure style="margin:0;text-align:center">' +
-            '<video src="' + escapeHtml(urls[m]) + '?t=' + encodeURIComponent(ha.updatedAt || Date.now()) +
+            '<video src="' + escapeHtml(mediaUrl(urls[m], ha.updatedAt || Date.now())) +
             '" muted loop playsinline autoplay ' +
             'style="width:96px;height:96px;object-fit:contain;border-radius:12px;border:1px solid var(--line);background:#fff"></video>' +
             '<figcaption class="hint" style="margin-top:.2rem">' + escapeHtml(m) + '</figcaption></figure>';
         });
         loopHtml += '</div>';
+        if (loops.status === 'partial' || loops.status === 'generating') {
+          loopHtml += '<p class="hint">루프 상태: ' + escapeHtml(loops.status) +
+            (loops.error ? ' — ' + escapeHtml(loops.error) : '') +
+            '. 비어 있는 무드는 「무드 루프만 재생성」으로 이어서 만들 수 있습니다.</p>';
+        }
       } else if (loops.status === 'generating' || loops.status === 'pending') {
-        loopHtml = '<p class="hint">무드 루프 생성 중… (' + escapeHtml(loops.status) + ')</p>';
+        loopHtml = '<p class="hint">무드 루프 생성 중… (' + escapeHtml(loops.status) + ') — 호스트 저장을 다시 누를 필요 없습니다. 잠시 후 새로고침하세요.</p>';
       } else if (loops.status === 'failed' || loops.status === 'skipped') {
         loopHtml = '<p class="hint">루프: ' + escapeHtml(loops.status) +
           (loops.error ? ' — ' + escapeHtml(loops.error) : '') + '</p>';
       } else if (ha.hasStill) {
-        loopHtml = '<p class="hint">무드 루프 없음 — 스틸만 준비됨. 루프만 재생성할 수 있습니다.</p>';
+        loopHtml = '<p class="hint">무드 루프 없음 — 스틸만 준비됨. 「무드 루프만 재생성」을 누르세요.</p>';
       }
       var charOpts = '<option value="">— characters[]에서 고르기 —</option>' +
         (p.characters || []).map(function (c) {
