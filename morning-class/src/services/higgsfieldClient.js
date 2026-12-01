@@ -9,8 +9,12 @@
 const crypto = require('crypto');
 
 const SOUL_V2_URL = 'https://api.higgsfield.ai/higgsfield-ai/soul/v2/standard';
+const I2V_URL = String(
+  process.env.HF_I2V_URL || 'https://api.higgsfield.ai/minimax/hailuo-2.3/standard/image-to-video'
+).trim();
 const DEFAULT_POLL_MS = 4000;
 const DEFAULT_MAX_POLLS = 90;
+const DEFAULT_I2V_DURATION = Number(process.env.HF_DURATION || 6) || 6;
 
 function authKey() {
   const cred = String(process.env.HF_CREDENTIALS || process.env.HIGGSFIELD_CREDENTIALS || '').trim();
@@ -122,10 +126,63 @@ async function generateSoulStill(prompt, opts) {
   };
 }
 
+async function submitImageToVideo(prompt, imageUrl, opts) {
+  opts = opts || {};
+  const key = authKey();
+  if (!key) throw httpError(503, 'Higgsfield is not configured.');
+  const body = {
+    prompt: String(prompt || '').trim(),
+    image_url: String(imageUrl || '').trim(),
+    duration: Number(opts.duration) || DEFAULT_I2V_DURATION,
+    prompt_optimizer: opts.promptOptimizer !== false
+  };
+  if (!body.prompt) throw httpError(400, 'Video prompt is empty.');
+  if (!body.image_url) throw httpError(400, 'image_url is required for I2V.');
+  const res = await fetch(opts.endpoint || I2V_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: 'Key ' + key,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': opts.idempotencyKey || crypto.randomUUID()
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(Number(opts.submitTimeoutMs) || 60000)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = (data && data.detail) || (data && data.error && data.error.message)
+      || data.message || ('Higgsfield I2V HTTP ' + res.status);
+    throw httpError(res.status >= 400 && res.status < 600 ? res.status : 502, String(msg));
+  }
+  if (!data.status_url) throw httpError(502, 'Higgsfield I2V did not return status_url.');
+  return data;
+}
+
+/** Image URL + prompt → muted-ish loop video buffer. */
+async function generateImageToVideo(prompt, imageUrl, opts) {
+  const submitted = await submitImageToVideo(prompt, imageUrl, opts);
+  const done = await pollUntilDone(submitted.status_url, Object.assign({
+    pollMs: 8000,
+    maxPolls: 90
+  }, opts || {}));
+  const videoUrl = (done.video && done.video.url) || '';
+  if (!videoUrl) throw httpError(502, 'Higgsfield I2V completed without a video URL.');
+  const file = await downloadBinary(videoUrl);
+  return {
+    requestId: submitted.request_id || done.request_id || '',
+    videoUrl,
+    buffer: file.buffer,
+    mimeType: file.mimeType || 'video/mp4'
+  };
+}
+
 module.exports = {
   isConfigured,
   generateSoulStill,
+  generateImageToVideo,
   submitSoulV2,
+  submitImageToVideo,
   pollUntilDone,
-  SOUL_V2_URL
+  SOUL_V2_URL,
+  I2V_URL
 };
