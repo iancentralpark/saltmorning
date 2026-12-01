@@ -174,6 +174,13 @@
             </select>
           </div>
           <div class="chips" id="libChips" role="tablist" aria-label="상태 필터"></div>
+          <div id="hostBackfillBar" class="actions" style="margin-top:.55rem;align-items:center">
+            <button type="button" class="btn btn-ghost btn-sm" id="btnHostBackfill" disabled>호스트 없는 책 일괄 생성</button>
+            <label style="flex-direction:row;align-items:center;gap:.35rem;margin:0;font-weight:600;font-size:.78rem;color:var(--muted)">
+              <input type="checkbox" id="backfillAvatar" checked> 아바타도 생성
+            </label>
+            <span class="hint" id="hostMissingHint" style="margin:0">확인 중…</span>
+          </div>
           <div id="libraryMount" style="margin-top:.65rem"><p class="hint">불러오는 중…</p></div>
           <p class="hint" style="margin-top:.85rem;margin-bottom:0">반 배정 · 진행 관리 · 채점 · 리포트 공개는 <strong>클래스 관리 → Oral Debrief</strong> 탭에서 합니다.</p>
         </div>
@@ -251,7 +258,11 @@
     opts.headers = headers;
     return fetch(url, opts).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (data) {
-        if (!r.ok) throw new Error((data && data.error) || ('HTTP ' + r.status));
+        if (!r.ok) {
+          var err = new Error((data && data.error) || ('HTTP ' + r.status));
+          if (data && data.job) err.job = data.job;
+          throw err;
+        }
         return data;
       });
     });
@@ -863,12 +874,90 @@
     }).catch(function (e) { setStatus(e.message, 'error'); });
   });
 
+  var missingHosts = [];
+  var backfillPollTimer = null;
+
+  function refreshHostMissing() {
+    return api('/api/debrief/books/host-missing').then(function (data) {
+      missingHosts = data.books || [];
+      var n = Number(data.count) || missingHosts.length;
+      var hint = $('hostMissingHint');
+      var btn = $('btnHostBackfill');
+      if (hint) {
+        hint.textContent = n
+          ? ('호스트 없는 책 ' + n + '권 — Phase 0 이전 프로필도 AI로 붙일 수 있습니다.')
+          : '모든 ready 프로필에 호스트가 있습니다.';
+      }
+      if (btn) btn.disabled = !n;
+      return n;
+    }).catch(function () {
+      var hint = $('hostMissingHint');
+      if (hint) hint.textContent = '호스트 누락 목록을 불러오지 못했습니다.';
+      if ($('btnHostBackfill')) $('btnHostBackfill').disabled = true;
+      return 0;
+    });
+  }
+
+  function pollBackfill(jobId) {
+    if (backfillPollTimer) clearInterval(backfillPollTimer);
+    backfillPollTimer = setInterval(function () {
+      api('/api/debrief/books/host-backfill/' + encodeURIComponent(jobId)).then(function (data) {
+        var job = data.job || {};
+        var label = '일괄 생성 ' + (job.done || 0) + '/' + (job.total || 0);
+        if (job.currentTitle) label += ' · ' + job.currentTitle;
+        if (job.failed) label += ' · 실패 ' + job.failed;
+        setStatus(label);
+        if (job.status === 'done' || job.status === 'error') {
+          clearInterval(backfillPollTimer); backfillPollTimer = null;
+          if ($('btnHostBackfill')) $('btnHostBackfill').disabled = false;
+          setStatus(
+            job.status === 'done'
+              ? ('호스트 일괄 생성 완료 — 성공 ' + (job.done || 0) +
+                (job.failed ? ', 실패 ' + job.failed : '') +
+                '. Verified가 풀린 책은 다시 검수하세요.')
+              : '호스트 일괄 생성 실패',
+            job.status === 'done' ? 'ok' : 'error'
+          );
+          refreshHostMissing();
+          loadList();
+        }
+      }).catch(function () { /* keep polling */ });
+    }, 2500);
+  }
+
+  if ($('btnHostBackfill')) {
+    $('btnHostBackfill').addEventListener('click', function () {
+      var n = missingHosts.length;
+      if (!n) return;
+      var withAvatar = !!($('backfillAvatar') && $('backfillAvatar').checked);
+      var msg = '호스트 없는 책 ' + n + '권에 AI 호스트(페르소나·오프닝)를 만들까요?' +
+        (withAvatar ? '\n아바타(스틸+루프)도 이어서 생성합니다 — 시간이 꽤 걸릴 수 있습니다.' : '\n아바타는 나중에 책마다 만들 수 있습니다.') +
+        '\nVerified 표시는 자동으로 해제됩니다.';
+      if (!confirm(msg)) return;
+      $('btnHostBackfill').disabled = true;
+      api('/api/debrief/books/host-backfill', {
+        method: 'POST',
+        body: { regenAvatar: withAvatar }
+      }).then(function (out) {
+        var job = out.job || {};
+        setStatus('호스트 일괄 생성 시작…', 'ok');
+        if (job.id) pollBackfill(job.id);
+      }).catch(function (e) {
+        setStatus(e.message || '일괄 생성 시작 실패', 'error');
+        $('btnHostBackfill').disabled = false;
+        if (e && e.job && e.job.id) pollBackfill(e.job.id);
+      });
+    });
+  }
+
   api('/api/debrief/books/meta').then(function (meta) {
     if (meta.hostOptions) hostOptions = Object.assign(hostOptions, meta.hostOptions);
     if (!meta.aiConfigured) setStatus('Claude API 키가 없습니다. 서버에 ANTHROPIC_API_KEY를 설정하세요.', 'error');
   }).catch(function () {});
 
-  loadList().catch(function (e) {
+  loadList().then(function () {
+    return refreshHostMissing();
+  }).catch(function (e) {
     setStatus(e.message || '목록을 불러오지 못했습니다. 로그인 상태를 확인하세요.', 'error');
     $('libraryMount').innerHTML = '<p class="hint">관리자 계정으로 로그인한 뒤 다시 열어 주세요.</p>';
   });
