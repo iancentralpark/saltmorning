@@ -115,11 +115,11 @@ function pcmToWav(pcm, sampleRate) {
   return buffer;
 }
 
-function geminiPrompt(model, text) {
+function geminiPrompt(model, text, opts) {
   if (!GEMINI_STYLE_PROMPT_MODELS.test(model)) return text;
-  return 'Speak the following lines aloud as a warm, friendly middle-school English teacher ' +
-    'having a natural conversation with a student. Sound encouraging and clear, not robotic. ' +
-    'Do not add extra words. Only speak this text:\n\n' + text;
+  const style = resolveStyle(opts);
+  return style +
+    ' Do not add extra words. Only speak this text:\n\n' + text;
 }
 
 function retryDelayMs(data, fallbackMs) {
@@ -167,7 +167,29 @@ function attachAbort(outerSignal, ctrl) {
   };
 }
 
-async function streamOpenAi(model, text, onChunk, outerSignal) {
+const OPENAI_VOICE_SET = new Set([
+  'alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'onyx', 'nova',
+  'sage', 'shimmer', 'verse', 'marin', 'cedar'
+]);
+
+function resolveOpenAiVoice(opts) {
+  const v = String((opts && opts.voice) || '').trim().toLowerCase();
+  if (OPENAI_VOICE_SET.has(v)) return v;
+  return openaiVoice();
+}
+
+function resolveGeminiVoiceName(opts) {
+  const v = String((opts && (opts.geminiVoice || opts.voiceGemini)) || '').trim();
+  if (v) return v;
+  return geminiVoice();
+}
+
+function resolveStyle(opts) {
+  const s = String((opts && opts.style) || '').trim();
+  return s || TEACHER_STYLE;
+}
+
+async function streamOpenAi(model, text, onChunk, outerSignal, opts) {
   const ctrl = new AbortController();
   const detach = attachAbort(outerSignal, ctrl);
   const timers = { first: null, total: null, timedOut: false };
@@ -181,14 +203,14 @@ async function streamOpenAi(model, text, onChunk, outerSignal) {
 
   const body = {
     model,
-    voice: openaiVoice(),
+    voice: resolveOpenAiVoice(opts),
     input: text,
     response_format: 'pcm',
     speed: 1.0
   };
   // Style instructions and SSE audio deltas are supported on gpt-4o-mini-tts, not tts-1.
   if (model.startsWith('gpt-4o-mini-tts') || model.includes('gpt-4o-mini-tts')) {
-    body.instructions = TEACHER_STYLE;
+    body.instructions = resolveStyle(opts);
     body.stream_format = 'audio';
   }
 
@@ -232,7 +254,7 @@ async function streamOpenAi(model, text, onChunk, outerSignal) {
   }
 }
 
-async function streamGemini(model, text, onChunk, outerSignal) {
+async function streamGemini(model, text, onChunk, outerSignal, opts) {
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/' +
     encodeURIComponent(model) + ':streamGenerateContent?alt=sse&key=' + encodeURIComponent(geminiKey());
   const ctrl = new AbortController();
@@ -253,10 +275,14 @@ async function streamGemini(model, text, onChunk, outerSignal) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: geminiPrompt(model, text) }] }],
+          contents: [{ role: 'user', parts: [{ text: geminiPrompt(model, text, opts) }] }],
           generationConfig: {
             responseModalities: ['AUDIO'],
-            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: geminiVoice() } } }
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: resolveGeminiVoiceName(opts) }
+              }
+            }
           }
         }),
         signal: ctrl.signal
@@ -316,10 +342,11 @@ async function streamGemini(model, text, onChunk, outerSignal) {
  * @returns {Promise<{model: string, bytes: number, sampleRate: number, provider: string}>}
  */
 async function synthesizeStream(text, onChunk, opts) {
+  opts = opts || {};
   const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, MAX_CHARS);
   if (!clean) throw httpError(400, '읽을 문장이 없습니다.');
   if (!isConfigured()) throw httpError(503, '자연스러운 TTS가 설정되지 않았습니다.');
-  const signal = opts && opts.signal;
+  const signal = opts.signal;
 
   const targets = []
     .concat(openaiModels().map((model) => ({ provider: 'openai', model })))
@@ -335,8 +362,8 @@ async function synthesizeStream(text, onChunk, opts) {
   for (const t of order) {
     try {
       const bytes = t.provider === 'openai'
-        ? await streamOpenAi(t.model, clean, onChunk, signal)
-        : await streamGemini(t.model, clean, onChunk, signal);
+        ? await streamOpenAi(t.model, clean, onChunk, signal, opts)
+        : await streamGemini(t.model, clean, onChunk, signal, opts);
       return { model: t.model, bytes, sampleRate: SAMPLE_RATE, provider: t.provider };
     } catch (e) {
       lastErr = e;
@@ -351,9 +378,9 @@ async function synthesizeStream(text, onChunk, opts) {
  * Whole clip as a WAV file, for clients that do not play a stream.
  * @returns {Promise<{buffer: Buffer, mimeType: string}>}
  */
-async function synthesize(text) {
+async function synthesize(text, opts) {
   const chunks = [];
-  const out = await synthesizeStream(text, (buf) => chunks.push(buf));
+  const out = await synthesizeStream(text, (buf) => chunks.push(buf), opts);
   return { buffer: pcmToWav(Buffer.concat(chunks), out.sampleRate), mimeType: 'audio/wav' };
 }
 

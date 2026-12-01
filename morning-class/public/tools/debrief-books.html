@@ -395,6 +395,23 @@
       escapeHtml(book.author || '') + (book.gradeBand ? ' · ' + escapeHtml(GRADE[book.gradeBand] || book.gradeBand) : '') +
       (book.message ? ' · ' + escapeHtml(book.message) : '') + '</span></div>';
     if (p.oneSentenceHook) html += '<p><em>' + escapeHtml(p.oneSentenceHook) + '</em></p>';
+    if (p.host && p.host.name) {
+      var hv = p.host.voice || {};
+      html += '<h3>Interview host</h3>' +
+        '<p><strong>' + escapeHtml(p.host.name) + '</strong> ' +
+        '<span class="pill">' + escapeHtml(p.host.kind || '') + '</span> ' +
+        '<span class="pill">' + escapeHtml((p.host.gender || '') + ' · ' + (p.host.ageBand || '')) + '</span></p>' +
+        (p.host.whyChosen ? '<p class="hint">' + escapeHtml(p.host.whyChosen) + '</p>' : '') +
+        '<p class="hint">TTS: OpenAI <code>' + escapeHtml(hv.openai || '—') + '</code> · Gemini <code>' +
+        escapeHtml(hv.gemini || '—') + '</code>' +
+        (hv.style ? '<br>' + escapeHtml(hv.style) : '') + '</p>' +
+        (p.host.appearancePrompt
+          ? '<p class="hint">Appearance (for later avatar): ' + escapeHtml(p.host.appearancePrompt) + '</p>'
+          : '') +
+        (p.host.personaHint ? '<p class="hint">Persona: ' + escapeHtml(p.host.personaHint) + '</p>' : '');
+    } else {
+      html += '<h3>Interview host</h3><p class="hint">없음 — 예전 프로필은 Salty 기본. 새로 만들면 호스트가 붙습니다.</p>';
+    }
     html += '<h3>Summary</h3><p>' + escapeHtml(p.summary || '') + '</p>';
     html += '<h3>Themes</h3><p>' + escapeHtml((p.themes || []).join(' · ')) + '</p>';
     html += '<h3>Characters</h3><ul>' + (p.characters || []).map(function (c) {

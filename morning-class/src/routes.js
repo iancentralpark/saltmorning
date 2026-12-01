@@ -5274,6 +5274,15 @@ router.get('/student/debrief/meta', requireRole('student'), (req, res) => {
 
 router.post('/student/debrief/tts', requireRole('student'), debriefTtsLimiter, async (req, res) => {
   const text = req.body && req.body.text;
+  let ttsOpts = {};
+  const sessionId = req.body && req.body.sessionId;
+  if (sessionId) {
+    try {
+      ttsOpts = await debriefSessions.ttsOptsForStudentSession(sessionId, req.session.studentId);
+    } catch (e) {
+      return res.status(e.statusCode || 400).json({ error: e.message || 'Invalid session for TTS.' });
+    }
+  }
   if (req.body && req.body.stream) {
     // Raw PCM is sent as it is generated, so the voice starts before the clip is finished.
     const abort = new AbortController();
@@ -5289,7 +5298,7 @@ router.post('/student/debrief/tts', requireRole('student'), debriefTtsLimiter, a
           res.flushHeaders();
         }
         res.write(chunk);
-      }, { signal: abort.signal });
+      }, Object.assign({}, ttsOpts, { signal: abort.signal }));
       res.end();
     } catch (e) {
       if (res.headersSent) return res.end();
@@ -5299,7 +5308,7 @@ router.post('/student/debrief/tts', requireRole('student'), debriefTtsLimiter, a
     return;
   }
   try {
-    const out = await debriefTts.synthesize(text);
+    const out = await debriefTts.synthesize(text, ttsOpts);
     res.set('Content-Type', out.mimeType);
     res.set('Cache-Control', 'no-store');
     res.send(out.buffer);
