@@ -49,7 +49,7 @@ const HOST_SCHEMA = {
   kind: 'main | symbolic | iconic',
   whyChosen: '1 sentence why this character hosts the interview',
   appearancePrompt:
-    'Cute rubber-hose / storybook cartoon description for later image gen (colors, species, costume). Original stylized look, not a film-accurate likeness.',
+    'Cute rubber-hose / storybook cartoon: species, costume, colors, props the character HOLDS only. No setting, no landscape, no room, no background — white studio later.',
   gender: 'female | male | ambiguous',
   ageBand: 'child | teen | young_adult | adult | elder | creature',
   voice: {
