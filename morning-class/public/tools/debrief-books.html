@@ -397,18 +397,35 @@
     if (p.oneSentenceHook) html += '<p><em>' + escapeHtml(p.oneSentenceHook) + '</em></p>';
     if (p.host && p.host.name) {
       var hv = p.host.voice || {};
-      html += '<h3>Interview host</h3>' +
+      var ha = book.hostAssets || {};
+      var stillHtml = '';
+      if (ha.hasStill && ha.stillUrl) {
+        stillHtml = '<div style="margin:.55rem 0"><img src="' + escapeHtml(ha.stillUrl) +
+          '?t=' + encodeURIComponent(ha.updatedAt || Date.now()) +
+          '" alt="' + escapeHtml(p.host.name) +
+          '" style="width:140px;height:140px;object-fit:contain;border-radius:14px;border:1px solid var(--line);background:#fff"></div>';
+      } else if (ha.status === 'generating') {
+        stillHtml = '<p class="hint">아바타 스틸 생성 중…</p>';
+      } else if (ha.status === 'failed' || ha.status === 'skipped') {
+        stillHtml = '<p class="hint">아바타: ' + escapeHtml(ha.status) +
+          (ha.error ? ' — ' + escapeHtml(ha.error) : '') + '</p>';
+      } else {
+        stillHtml = '<p class="hint">아바타 스틸 없음 — 아래 버튼으로 생성할 수 있습니다.</p>';
+      }
+      html += '<h3>Interview host</h3>' + stillHtml +
         '<p><strong>' + escapeHtml(p.host.name) + '</strong> ' +
         '<span class="pill">' + escapeHtml(p.host.kind || '') + '</span> ' +
-        '<span class="pill">' + escapeHtml((p.host.gender || '') + ' · ' + (p.host.ageBand || '')) + '</span></p>' +
+        '<span class="pill">' + escapeHtml((p.host.gender || '') + ' · ' + (p.host.ageBand || '')) + '</span> ' +
+        (ha.status ? '<span class="pill">' + escapeHtml(ha.status) + '</span>' : '') + '</p>' +
         (p.host.whyChosen ? '<p class="hint">' + escapeHtml(p.host.whyChosen) + '</p>' : '') +
         '<p class="hint">TTS: OpenAI <code>' + escapeHtml(hv.openai || '—') + '</code> · Gemini <code>' +
         escapeHtml(hv.gemini || '—') + '</code>' +
         (hv.style ? '<br>' + escapeHtml(hv.style) : '') + '</p>' +
         (p.host.appearancePrompt
-          ? '<p class="hint">Appearance (for later avatar): ' + escapeHtml(p.host.appearancePrompt) + '</p>'
+          ? '<p class="hint">Appearance: ' + escapeHtml(p.host.appearancePrompt) + '</p>'
           : '') +
-        (p.host.personaHint ? '<p class="hint">Persona: ' + escapeHtml(p.host.personaHint) + '</p>' : '');
+        (p.host.personaHint ? '<p class="hint">Persona: ' + escapeHtml(p.host.personaHint) + '</p>' : '') +
+        '<div class="actions" style="margin:.4rem 0 .8rem"><button type="button" class="btn btn-ghost btn-sm" id="btnHostAvatar">호스트 아바타 생성/재생성</button></div>';
     } else {
       html += '<h3>Interview host</h3><p class="hint">없음 — 예전 프로필은 Salty 기본. 새로 만들면 호스트가 붙습니다.</p>';
     }
@@ -430,6 +447,34 @@
     html += '<h3>Interview opening</h3><p>' + escapeHtml(p.interviewOpening || '') + '</p>';
     html += '<h3>Interview closing</h3><p>' + escapeHtml(p.interviewClosing || '') + '</p>';
     $('detailMount').innerHTML = html;
+    var btnHost = $('btnHostAvatar');
+    if (btnHost) {
+      btnHost.onclick = function () {
+        if (!current) return;
+        btnHost.disabled = true;
+        btnHost.textContent = '생성 중…';
+        api('/api/debrief/books/' + encodeURIComponent(current.id) + '/host-avatar', { method: 'POST', body: {} })
+          .then(function (out) {
+            if (out.book) {
+              var idx = books.findIndex(function (b) { return b.id === out.book.id; });
+              if (idx >= 0) books[idx] = Object.assign({}, books[idx], out.book);
+              renderDetail(out.book);
+            }
+            var st = out.generation && out.generation.status;
+            setStatus(
+              st === 'ready' ? '호스트 아바타 준비됨' :
+                (st === 'skipped' ? ('아바타 건너뜀: ' + ((out.generation && out.generation.error) || 'Higgsfield 미설정')) :
+                  ('아바타: ' + (st || 'done'))),
+              st === 'ready' ? 'ok' : (st === 'failed' ? 'error' : '')
+            );
+          })
+          .catch(function (e) { setStatus(e.message || '아바타 생성 실패', 'error'); })
+          .then(function () {
+            btnHost.disabled = false;
+            btnHost.textContent = '호스트 아바타 생성/재생성';
+          });
+      };
+    }
   }
 
   function loadList() {

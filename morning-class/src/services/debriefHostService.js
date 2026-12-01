@@ -113,7 +113,7 @@ function coerceHost(raw, profile) {
 }
 
 /** Client-safe host summary (includes voice recipe for captions; TTS still resolved server-side). */
-function publicHost(profile) {
+function publicHost(profile, assets) {
   const host = profile && profile.host;
   if (!host || !host.name) return null;
   return {
@@ -129,8 +129,8 @@ function publicHost(profile) {
       style: host.voice.style
     } : null,
     personaHint: host.personaHint || '',
-    // Phase 0: no generated assets yet — student UI keeps Salty visuals.
-    assets: null
+    // Phase 1: still URL when ready; otherwise student UI keeps Salty visuals.
+    assets: assets || null
   };
 }
 
