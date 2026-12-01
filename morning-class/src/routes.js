@@ -5088,10 +5088,54 @@ router.get(
   }
 );
 
+// Tokenized public still for Higgsfield I2V (no session cookie).
+router.get('/debrief/host-still-open/:id/:token', async (req, res) => {
+  try {
+    const hostAvatar = require('./services/debriefHostAvatarService');
+    const still = await hostAvatar.getStillIfToken(req.params.id, req.params.token);
+    if (!still) return res.status(404).json({ error: 'Not found.' });
+    res.set('Content-Type', still.mimeType || 'image/png');
+    res.set('Cache-Control', 'public, max-age=3600');
+    res.send(still.buffer);
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not load still.' });
+  }
+});
+
+router.get(
+  '/debrief/books/:id/host-loop/:mood',
+  requireRole('student', 'teacher', 'admin', 'principal', 'staff'),
+  async (req, res) => {
+    try {
+      const hostAvatar = require('./services/debriefHostAvatarService');
+      const loop = await hostAvatar.getLoop(req.params.id, req.params.mood);
+      if (!loop) return res.status(404).json({ error: 'Host loop not ready.' });
+      res.set('Content-Type', loop.mimeType || 'video/mp4');
+      res.set('Cache-Control', 'public, max-age=3600');
+      res.send(loop.buffer);
+    } catch (e) {
+      res.status(e.statusCode || 500).json({ error: e.message || 'Could not load host loop.' });
+    }
+  }
+);
+
 router.post('/debrief/books/:id/host-avatar', requireRole('admin'), async (req, res) => {
   try {
     const hostAvatar = require('./services/debriefHostAvatarService');
-    const out = await hostAvatar.generateForBook(req.params.id, { force: true });
+    const body = req.body || {};
+    const loopsOnly = !!(body.loopsOnly === true || body.loopsOnly === '1' || body.loopsOnly === 1);
+    const awaitLoops = !!(body.awaitLoops === true || body.awaitLoops === '1');
+    let out;
+    if (loopsOnly) {
+      // Kick off moods in background; UI polls hostAssets.loops.status.
+      hostAvatar.queueLoops(req.params.id);
+      out = { ok: true, status: 'ready', id: req.params.id, loops: 'queued' };
+    } else {
+      out = await hostAvatar.generateForBook(req.params.id, {
+        force: true,
+        awaitLoops
+      });
+    }
     const book = await debriefBooks.getBook(req.params.id, null);
     res.json({ generation: out, book: book ? debriefBooks.publicBook(book) : null });
   } catch (e) {

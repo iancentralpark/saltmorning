@@ -209,12 +209,22 @@
   var buddyMood = 'idle';
   var buddyTalkTimer = null;
   var buddyVideoBase = '/img/salt-buddy/listening-loop';
+  var buddyVideoMode = 'salty'; // 'salty' | 'host-mp4' | 'host-still'
   var buddyVideoOk = { idle: true, speaking: true, listening: true, thinking: true, happy: true };
   var hostStillUrl = '';
+  /* Mood → absolute mp4 URL for book host loops (Phase 2). Empty = use Salty. */
+  var hostLoopUrl = { idle: '', speaking: '', listening: '', thinking: '', happy: '' };
 
   function useHostStill() {
     return !!(hostStillUrl && session && session.host && session.host.assets
       && session.host.assets.status === 'ready' && session.host.assets.hasStill);
+  }
+
+  function useHostLoops() {
+    return !!(session && session.host && session.host.assets
+      && session.host.assets.loops
+      && (session.host.assets.loops.status === 'ready' || session.host.assets.loops.status === 'partial')
+      && (hostLoopUrl.speaking || hostLoopUrl.listening || hostLoopUrl.thinking || hostLoopUrl.happy));
   }
 
   function applyHostStillFromSession() {
@@ -222,6 +232,20 @@
     hostStillUrl = (a && a.status === 'ready' && a.hasStill && a.stillUrl)
       ? (a.stillUrl + (a.stillUrl.indexOf('?') >= 0 ? '&' : '?') + 'v=' + (a.updatedAt || Date.now()))
       : '';
+    hostLoopUrl = { idle: '', speaking: '', listening: '', thinking: '', happy: '' };
+    var urls = a && a.loops && a.loops.urls;
+    if (urls) {
+      var bust = (a.updatedAt || Date.now());
+      function withV(u) {
+        if (!u) return '';
+        return u + (u.indexOf('?') >= 0 ? '&' : '?') + 'v=' + bust;
+      }
+      hostLoopUrl.speaking = withV(urls.talking || '');
+      hostLoopUrl.listening = withV(urls.listening || '');
+      hostLoopUrl.thinking = withV(urls.thinking || '');
+      hostLoopUrl.happy = withV(urls.happy || '');
+      hostLoopUrl.idle = hostLoopUrl.listening || hostLoopUrl.happy || hostLoopUrl.thinking || '';
+    }
   }
 
   function showHostStill(mood) {
@@ -234,6 +258,7 @@
     img.classList.remove('hidden');
     if (img.getAttribute('src') !== hostStillUrl) img.src = hostStillUrl;
     img.alt = hostDisplayName();
+    buddyVideoMode = 'host-still';
     if (mood === 'speaking') frame.classList.add('is-speaking');
     else frame.classList.remove('is-speaking');
     return true;
@@ -252,8 +277,9 @@
 
   function setBuddyVideoSources(base) {
     var vid = $('buddyVideo');
-    if (!vid || !base || base === buddyVideoBase) return;
+    if (!vid || !base || (buddyVideoMode === 'salty' && base === buddyVideoBase)) return;
     buddyVideoBase = base;
+    buddyVideoMode = 'salty';
     try { vid.pause(); } catch (e) {}
     while (vid.firstChild) vid.removeChild(vid.firstChild);
     var webm = document.createElement('source');
@@ -268,12 +294,47 @@
     vid.load();
   }
 
+  function setBuddyVideoMp4(url) {
+    var vid = $('buddyVideo');
+    if (!vid || !url) return;
+    if (buddyVideoMode === 'host-mp4' && buddyVideoBase === url) return;
+    buddyVideoBase = url;
+    buddyVideoMode = 'host-mp4';
+    try { vid.pause(); } catch (e) {}
+    while (vid.firstChild) vid.removeChild(vid.firstChild);
+    var mp4 = document.createElement('source');
+    mp4.src = url;
+    mp4.type = 'video/mp4';
+    vid.appendChild(mp4);
+    if (hostStillUrl) vid.setAttribute('poster', hostStillUrl);
+    else vid.removeAttribute('poster');
+    vid.load();
+  }
+
   function moodForBase(base) {
     if (base.indexOf('talking') >= 0) return 'talking';
     if (base.indexOf('listening') >= 0) return 'listening';
     if (base.indexOf('thinking') >= 0) return 'thinking';
     if (base.indexOf('happy') >= 0) return 'happy';
     return 'idle';
+  }
+
+  function playHostLoop(mood) {
+    var url = hostLoopUrl[mood] || hostLoopUrl.idle || '';
+    if (!url) return false;
+    var img = $('buddyImg');
+    var vid = $('buddyVideo');
+    var frame = $('buddyFrame');
+    setBuddyVideoMp4(url);
+    if (mood === 'speaking') frame.classList.add('is-speaking');
+    else frame.classList.remove('is-speaking');
+    img.classList.add('hidden');
+    vid.classList.remove('hidden');
+    try {
+      var p = vid.play();
+      if (p && p.catch) p.catch(function () {});
+    } catch (e) {}
+    return true;
   }
 
   function playBuddyVideo(mood, fallbackStill) {
@@ -313,7 +374,15 @@
     if (cap && caption != null) cap.textContent = caption;
     if (buddyTalkTimer) { clearInterval(buddyTalkTimer); buddyTalkTimer = null; }
 
-    // Phase 1: when a book host still is ready, show that portrait (Salty loops stay as fallback).
+    // Phase 2: host mood loops when ready.
+    if (useHostLoops()) {
+      var mapMood = mood === 'speaking' ? 'speaking'
+        : (mood === 'listening' || mood === 'thinking' || mood === 'happy') ? mood : 'idle';
+      if (playHostLoop(mapMood)) return;
+      // Missing that mood — fall through to still / Salty.
+    }
+
+    // Phase 1: host still portrait when loops are not available.
     if (useHostStill() && showHostStill(mood)) return;
 
     if (mood === 'speaking') {

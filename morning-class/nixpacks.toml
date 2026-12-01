@@ -3,6 +3,11 @@
 # images have no python3. The app still boots if the solver is missing.
 providers = ["node"]
 
+# ffmpeg: encode host-avatar mood loops (Oral Debrief Phase 2). Optional at runtime —
+# if missing, raw Higgsfield mp4 is stored instead.
+[phases.setup]
+aptPkgs = ["ffmpeg"]
+
 [phases.install]
 cmds = ["npm ci"]
 
