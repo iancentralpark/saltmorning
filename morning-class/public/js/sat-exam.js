@@ -27,7 +27,7 @@
     submitting: false,
     timeUpShown: false,
     saveBad: false,
-    hl: {},
+    ann: {},
     notes: {}
   };
   var calc = { win: null, obj: null, loading: false };
@@ -42,6 +42,7 @@
       calc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h2M12 12h2M16 12h0M8 16h2M12 16h2M16 16h0"/>',
       book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M9 7h6"/>',
       pen: '<path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/>',
+      trash: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v6M14 11v6"/>',
       more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
       down: '<path d="M6 9l6 6 6-6"/>',
       up: '<path d="M6 15l6-6 6 6"/>',
@@ -123,7 +124,7 @@
         if (saved >= 0 && saved < d.module.questions.length) S.qi = saved;
       }
     }
-    S.hl = lsGet('sathl:' + sid) || {};
+    S.ann = lsGet('satann:' + sid) || {};
     S.notes = lsGet('satnotes:' + sid) || {};
     render();
   }
@@ -291,6 +292,7 @@
         '<li>' + icon('save') + '<span>Your answers are saved as you go. When you submit a module — or when time runs out — you can’t go back to it.</span></li>' +
         '<li>' + icon('calc') + '<span>In the Math sections you can use the built-in Desmos graphing calculator and the reference sheet.</span></li>' +
         '<li>' + icon('flag') + '<span>Use <b>Mark for Review</b> to flag a question and the question number button at the bottom to move around the module.</span></li>' +
+        '<li>' + icon('pen') + '<span>Select text to <b>highlight</b>, <b>underline</b>, or <b>add a note</b> (the <b>Annotate</b> button shows them all). Use <b>ABC</b> to cross out answer choices you have ruled out.</span></li>' +
         '<li>' + icon('list') + '<span>Take it on a laptop or tablet in a quiet place. 시험 중에는 다른 창이나 자료를 보지 마세요.</span></li>' +
         '</ul>'
       : '<ul class="rules">' +
@@ -364,10 +366,11 @@
   function renderModule() {
     var d = S.data;
     var isMath = sectionKind() === 'math';
-    var tools = isMath
-      ? '<button class="tool" id="calcBtn" aria-pressed="false">' + icon('calc') + 'Calculator</button>' +
-        '<button class="tool" id="refBtn" aria-pressed="false">' + icon('book') + 'Reference</button>'
-      : '<button class="tool" id="notesBtn">' + icon('pen') + 'Highlights &amp; Notes</button>';
+    var tools = '<button class="tool" id="notesBtn" aria-pressed="false" title="Highlight, underline and add notes">' + icon('pen') + 'Annotate</button>' +
+      (isMath
+        ? '<button class="tool" id="calcBtn" aria-pressed="false">' + icon('calc') + 'Calculator</button>' +
+          '<button class="tool" id="refBtn" aria-pressed="false">' + icon('book') + 'Reference</button>'
+        : '');
     app.innerHTML =
       '<div class="exam">' + previewBar() +
       '<header class="hdr">' +
@@ -386,7 +389,7 @@
     document.getElementById('hideBtn').onclick = toggleTimer;
     document.getElementById('moreBtn').onclick = toggleMore;
     var nb = document.getElementById('notesBtn');
-    if (nb) nb.onclick = openNotes;
+    if (nb) nb.onclick = toggleAnnotWin;
     var cb = document.getElementById('calcBtn');
     if (cb) cb.onclick = toggleCalc;
     var rb = document.getElementById('refBtn');
@@ -450,6 +453,7 @@
     closePops(true);
     if (S.review) renderReview(work); else renderQuestion(work);
     renderFooter();
+    refreshAnnotWin();
   }
 
   function renderQuestion(work) {
@@ -459,15 +463,16 @@
     var head =
       '<div class="q-head"><div class="q-num">' + (S.qi + 1) + '</div>' +
       '<button class="mark-btn' + (a.marked ? ' on' : '') + '" id="markBtn" aria-pressed="' + !!a.marked + '">' + icon('flag', 'sm') + 'Mark for Review</button>' +
-      (q.qtype === 'mcq' ? '<button class="elim-toggle" id="elimBtn" aria-pressed="' + S.elim + '" title="Cross out answer choices">ABC</button>' : '') +
+      (q.qtype === 'mcq' ? '<span class="elim-hint' + (S.elim ? ' on' : '') + '">' + (S.elim ? 'Click ✕ to cross out a choice' : 'Rule out choices') + '</span>' +
+        '<button class="elim-toggle" id="elimBtn" aria-pressed="' + S.elim + '" aria-label="Option eliminator" title="Option eliminator — cross out answer choices">ABC</button>' : '') +
       '</div>';
     var leftHtml = '';
     var rightTop = '';
     if (isRW) {
-      leftHtml = q.passage ? '<div class="passage sat-rich" id="hlRoot">' + (S.hl[q.id] || rich(q.passage)) + '</div>' : '';
-      rightTop = '<div class="stem sat-rich">' + rich(q.stem) + '</div>';
+      leftHtml = q.passage ? '<div class="passage sat-rich" data-annot="p">' + rich(q.passage) + '</div>' : '';
+      rightTop = '<div class="stem sat-rich" data-annot="s">' + rich(q.stem) + '</div>';
     } else {
-      leftHtml = '<div class="stem sat-rich" style="margin-top:0">' + (q.passage ? rich(q.passage) + '<br>' : '') + rich(q.stem) + '</div>';
+      leftHtml = '<div class="stem sat-rich" data-annot="s" style="margin-top:0">' + (q.passage ? rich(q.passage) + '<br>' : '') + rich(q.stem) + '</div>';
     }
     var body = q.qtype === 'spr' ? sprHtml(q, a) : choicesHtml(q, a);
     var right = '<section class="pane right" id="rightPane">' + head + rightTop + body + '</section>';
@@ -480,6 +485,7 @@
       work.innerHTML = '<section class="pane right solo" id="rightPane" style="margin:0 auto">' + head.replace('class="q-head"', 'class="q-head" style="margin-left:-40px;margin-right:-40px"') + rightTop + body + '</section>';
     }
     bindQuestion(q);
+    paintAnnotations();
   }
 
   function choicesHtml(q, a) {
@@ -762,7 +768,8 @@
       S.dirOpen = S.moreOpen = false;
       var db = document.getElementById('dirBtn'); if (db) db.setAttribute('aria-expanded', 'false');
     }
-    var tip = document.getElementById('selTip'); if (tip) tip.remove();
+    removeTip();
+    closeNoteCard();
   }
 
   function closeWindows() {
@@ -828,9 +835,9 @@
     wrap.innerHTML = '<div class="dialog help-card"><h2>Test tools</h2>' +
       '<ul style="line-height:1.8;color:#334155;padding-left:20px;margin:0 0 6px">' +
       '<li><b>Mark for Review</b> flags a question so you can find it on the Check Your Work page.</li>' +
-      '<li><b>ABC</b> lets you cross out answer choices you want to rule out. Click <b>Undo</b> to bring one back.</li>' +
+      '<li><b>ABC</b> (option eliminator) turns on a <b>✕</b> beside each answer choice so you can cross out the ones you have ruled out. Click <b>Undo</b> to bring one back. Your cross-outs are saved.</li>' +
       '<li>The <b>question number</b> button at the bottom opens a map of the module.</li>' +
-      '<li><b>Highlights &amp; Notes</b> (Reading and Writing): select text in a passage to highlight it. Click a highlight to remove it.</li>' +
+      '<li><b>Annotate</b>: select text in the passage or question and choose a yellow, blue, or pink highlight, an underline, or <b>Add note</b>. Click any highlight to change it, edit its note, or remove it. The <b>Annotate</b> button lists everything on the current question and has a scratch-notes box.</li>' +
       '<li><b>Calculator</b> and <b>Reference</b> (Math): drag the title bar to move them; drag the bottom-right corner to resize.</li>' +
       '<li>Drag the vertical bar between the two panels to change how much room each gets.</li></ul>' +
       '<div class="row"><button class="btn" id="helpClose">Close</button></div></div>';
@@ -941,77 +948,242 @@
     setPressed('refBtn', true);
   }
 
-  // ---- highlights and notes (Reading and Writing)
+  // ---- annotations: highlight, underline and notes on the passage and question text
 
-  function saveHighlights() {
-    var root = document.getElementById('hlRoot');
-    var q = cur();
-    if (!root || !q) return;
-    S.hl[q.id] = root.innerHTML;
-    lsSet('sathl:' + sid, S.hl);
+  var annSeq = 0;
+  var noteDirty = false;
+  var ANN_MAX = 80;
+  var SKIP_TAGS = { TABLE: 1, THEAD: 1, TBODY: 1, TFOOT: 1, TR: 1, COLGROUP: 1 };
+
+  function annId() { annSeq += 1; return 'a' + Date.now().toString(36) + annSeq.toString(36); }
+  function annList(qid) { return S.ann[qid] || (S.ann[qid] = []); }
+  function annFind(qid, id) {
+    var list = S.ann[qid] || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function annSave() {
+    Object.keys(S.ann).forEach(function (k) { if (!S.ann[k].length) delete S.ann[k]; });
+    lsSet('satann:' + sid, S.ann);
+  }
+  function annRootOf(node) {
+    var el = node && (node.nodeType === 1 ? node : node.parentElement);
+    return el && el.closest ? el.closest('[data-annot]') : null;
   }
 
-  function highlightRange(root, range, cls) {
-    var nodes = [];
-    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+  /* Offsets are counted over the root's text, skipping rendered math, so they stay valid after re-rendering. */
+  function annTextNodes(root) {
+    var out = [];
+    var pos = 0;
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) {
+        var p = n.parentElement;
+        if (!p || p.closest('.katex') || SKIP_TAGS[p.tagName]) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
     var n;
     while ((n = walker.nextNode())) {
-      if (!range.intersectsNode(n)) continue;
-      if (n.parentElement.closest('.katex') || n.parentElement.closest('mark.hl')) continue;
-      nodes.push(n);
+      out.push({ node: n, start: pos, end: pos + n.nodeValue.length });
+      pos += n.nodeValue.length;
     }
-    nodes.forEach(function (node) {
-      var start = node === range.startContainer ? range.startOffset : 0;
-      var end = node === range.endContainer ? range.endOffset : node.nodeValue.length;
-      if (end <= start) return;
-      var mid = node.splitText(start);
-      mid.splitText(end - start);
+    return out;
+  }
+
+  function annRootText(root) {
+    return root ? annTextNodes(root).map(function (t) { return t.node.nodeValue; }).join('') : '';
+  }
+
+  function annOffsets(root, range) {
+    var s = -1;
+    var e = -1;
+    annTextNodes(root).forEach(function (t) {
+      if (!range.intersectsNode(t.node)) return;
+      var a = t.node === range.startContainer ? range.startOffset : 0;
+      var b = t.node === range.endContainer ? range.endOffset : t.node.nodeValue.length;
+      if (b <= a) return;
+      if (s < 0 || t.start + a < s) s = t.start + a;
+      if (t.start + b > e) e = t.start + b;
+    });
+    return s >= 0 && e > s ? { s: s, e: e } : null;
+  }
+
+  function annUnwrap(root) {
+    root.querySelectorAll('mark.hl').forEach(function (m) {
+      var p = m.parentNode;
+      while (m.firstChild) p.insertBefore(m.firstChild, m);
+      p.removeChild(m);
+    });
+    root.normalize();
+  }
+
+  function annWrap(root, a) {
+    var cls = 'hl' + (a.c ? ' ' + a.c : '') + (a.u ? ' u' : '');
+    var last = null;
+    annTextNodes(root).forEach(function (t) {
+      var s = Math.max(a.s, t.start);
+      var e = Math.min(a.e, t.end);
+      if (e <= s) return;
+      var mid = t.node;
+      if (s > t.start) mid = mid.splitText(s - t.start);
+      if (e - s < mid.nodeValue.length) mid.splitText(e - s);
       var mark = document.createElement('mark');
-      mark.className = 'hl ' + cls;
+      mark.className = cls;
+      mark.setAttribute('data-aid', a.id);
+      if (a.n) mark.title = a.n;
       mid.parentNode.insertBefore(mark, mid);
       mark.appendChild(mid);
+      last = mark;
+    });
+    if (last && a.n) last.classList.add('has-note');
+  }
+
+  function paintAnnotations() {
+    var q = cur();
+    document.querySelectorAll('[data-annot]').forEach(function (root) {
+      annUnwrap(root);
+      if (!q) return;
+      var kind = root.getAttribute('data-annot');
+      (S.ann[q.id] || []).forEach(function (a) { if (a.k === kind) annWrap(root, a); });
     });
   }
 
-  function onSelect() {
-    var tip = document.getElementById('selTip'); if (tip) tip.remove();
-    if (S.view !== 'module' || sectionKind() !== 'rw') return;
-    var root = document.getElementById('hlRoot');
-    var sel = window.getSelection();
-    if (!root || !sel || sel.isCollapsed || !sel.rangeCount) return;
-    var range = sel.getRangeAt(0);
-    if (!root.contains(range.commonAncestorContainer)) return;
-    var rect = range.getBoundingClientRect();
+  function annChanged() {
+    annSave();
+    paintAnnotations();
+    refreshAnnotWin();
+  }
+
+  function annAdd(q, kind, s, e, props) {
+    var out = [];
+    var note = props.n || '';
+    annList(q.id).forEach(function (a) {
+      if (a.k !== kind || a.e <= s || a.s >= e) { out.push(a); return; }
+      var keep = a.n;
+      if (a.s < s) { out.push(Object.assign({}, a, { id: annId(), e: s })); keep = ''; }
+      if (a.e > e) { out.push(Object.assign({}, a, { id: annId(), s: e, n: keep })); keep = ''; }
+      if (keep && a.s >= s && a.e <= e) note = note ? note + '\n' + keep : keep;
+    });
+    var created = { id: annId(), k: kind, s: s, e: e, c: props.c || '', u: !!props.u, n: note.slice(0, 1000) };
+    out.push(created);
+    out.sort(function (x, y) { return x.k === y.k ? x.s - y.s : (x.k < y.k ? -1 : 1); });
+    S.ann[q.id] = out.slice(0, ANN_MAX);
+    annChanged();
+    return created;
+  }
+
+  function annRemove(qid, id) {
+    S.ann[qid] = (S.ann[qid] || []).filter(function (a) { return a.id !== id; });
+    annChanged();
+  }
+
+  // ---- selection toolbar and note card
+
+  function removeTip() { var t = document.getElementById('selTip'); if (t) t.remove(); }
+
+  function closeNoteCard() {
+    var c = document.getElementById('noteCard');
+    if (c) c.remove();
+    if (noteDirty) { noteDirty = false; paintAnnotations(); refreshAnnotWin(); }
+  }
+
+  function placeNear(el, rect, width) {
+    var left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.left + (rect.width || 0) / 2 - width / 2));
+    el.style.left = left + 'px';
+    var below = rect.top < 70;
+    var top = below ? rect.bottom + 8 : rect.top - el.offsetHeight - 8;
+    el.style.top = Math.max(8, Math.min(window.innerHeight - el.offsetHeight - 8, top)) + 'px';
+  }
+
+  function openNoteCard(aid, anchor) {
+    closeNoteCard();
+    var q = cur();
+    var a = q && annFind(q.id, aid);
+    if (!a) return;
+    var el = document.createElement('div');
+    el.className = 'note-card';
+    el.id = 'noteCard';
+    el.innerHTML = '<div class="nc-h">Note</div><textarea maxlength="1000" placeholder="Type your note here."></textarea>' +
+      '<div class="nc-f"><button class="link" id="ncDel">Delete note</button><button class="btn sm" id="ncDone">Done</button></div>';
+    document.body.appendChild(el);
+    var mark = anchor || document.querySelector('mark[data-aid="' + aid + '"]');
+    placeNear(el, mark ? mark.getBoundingClientRect() : { left: 120, top: 120, bottom: 140, width: 0 }, 280);
+    var ta = el.querySelector('textarea');
+    ta.value = a.n || '';
+    ta.oninput = function () { a.n = ta.value; annSave(); noteDirty = true; };
+    el.querySelector('#ncDone').onclick = closeNoteCard;
+    el.querySelector('#ncDel').onclick = function () { a.n = ''; annSave(); noteDirty = true; closeNoteCard(); };
+    ta.focus();
+  }
+
+  function showAnnTip(rect, actions, existing) {
+    removeTip();
     var el = document.createElement('div');
     el.className = 'sel-tip';
     el.id = 'selTip';
-    el.innerHTML = '<button class="y" data-c="y" aria-label="Yellow highlight"></button><button class="b" data-c="b" aria-label="Blue highlight"></button><button class="p" data-c="p" aria-label="Pink highlight"></button><button class="note">Note</button>';
-    el.style.left = Math.max(8, Math.min(window.innerWidth - 190, rect.left + rect.width / 2 - 80)) + 'px';
-    el.style.top = Math.max(8, rect.top - 48) + 'px';
+    el.innerHTML = '<button class="y' + (existing && existing.c === 'y' ? ' on' : '') + '" data-c="y" aria-label="Yellow highlight" title="Yellow highlight"></button>' +
+      '<button class="b' + (existing && existing.c === 'b' ? ' on' : '') + '" data-c="b" aria-label="Blue highlight" title="Blue highlight"></button>' +
+      '<button class="p' + (existing && existing.c === 'p' ? ' on' : '') + '" data-c="p" aria-label="Pink highlight" title="Pink highlight"></button>' +
+      '<button class="u' + (existing && existing.u ? ' on' : '') + '" data-u="1" aria-label="Underline" title="Underline">U</button>' +
+      '<button class="note">' + (existing && existing.n ? 'Edit note' : 'Add note') + '</button>' +
+      (existing ? '<button class="del" aria-label="Remove highlight" title="Remove highlight">' + icon('trash', 'sm') + '</button>' : '');
     el.addEventListener('mousedown', function (e) { e.preventDefault(); });
     document.body.appendChild(el);
-    el.querySelectorAll('[data-c]').forEach(function (b) {
-      b.onclick = function () {
-        highlightRange(root, range, b.getAttribute('data-c'));
-        sel.removeAllRanges();
-        el.remove();
-        saveHighlights();
-      };
-    });
-    el.querySelector('.note').onclick = function () { el.remove(); openNotes(); };
+    placeNear(el, rect, el.offsetWidth);
+    el.querySelectorAll('[data-c]').forEach(function (b) { b.onclick = function () { actions.color(b.getAttribute('data-c')); }; });
+    el.querySelector('[data-u]').onclick = actions.underline;
+    el.querySelector('.note').onclick = actions.note;
+    var del = el.querySelector('.del');
+    if (del) del.onclick = actions.remove;
   }
 
-  document.addEventListener('mouseup', function () { setTimeout(onSelect, 0); });
-  document.addEventListener('touchend', function () { setTimeout(onSelect, 300); });
-  document.addEventListener('click', function (e) {
-    var m = e.target.closest && e.target.closest('mark.hl');
-    if (m && document.getElementById('hlRoot') && document.getElementById('hlRoot').contains(m)) {
-      var parent = m.parentNode;
-      while (m.firstChild) parent.insertBefore(m.firstChild, m);
-      m.remove();
-      parent.normalize();
-      saveHighlights();
+  function onSelect(target) {
+    if (target && target.closest && (target.closest('#selTip') || target.closest('#noteCard'))) return;
+    removeTip();
+    if (!(target && target.closest && target.closest('.float'))) closeNoteCard();
+    if (S.view !== 'module' || S.review || !S.data) return;
+    var q = cur();
+    if (!q) return;
+    var sel = window.getSelection();
+
+    if (sel && !sel.isCollapsed && sel.rangeCount) {
+      var range = sel.getRangeAt(0);
+      var root = annRootOf(range.commonAncestorContainer);
+      var off = root && annOffsets(root, range);
+      if (!off) return;
+      var kind = root.getAttribute('data-annot');
+      var rect = range.getBoundingClientRect();
+      var make = function (props) {
+        var made = annAdd(q, kind, off.s, off.e, props);
+        sel.removeAllRanges();
+        return made;
+      };
+      showAnnTip(rect, {
+        color: function (c) { make({ c: c }); removeTip(); },
+        underline: function () { make({ u: true }); removeTip(); },
+        note: function () { var made = make({ c: 'y' }); removeTip(); openNoteCard(made.id); },
+        remove: function () {}
+      });
+      return;
     }
+
+    var m = target && target.closest && target.closest('mark.hl');
+    if (!m || !annRootOf(m)) return;
+    var a = annFind(q.id, m.getAttribute('data-aid'));
+    if (!a) return;
+    var aid = a.id;
+    var rects = m.getClientRects();
+    showAnnTip(rects.length ? rects[0] : m.getBoundingClientRect(), {
+      color: function (c) { a.c = c; annChanged(); removeTip(); },
+      underline: function () { a.u = !a.u; if (!a.c && !a.u) a.c = 'y'; annChanged(); removeTip(); },
+      note: function () { removeTip(); openNoteCard(aid); },
+      remove: function () { removeTip(); annRemove(q.id, aid); }
+    }, a);
+  }
+
+  document.addEventListener('mouseup', function (e) { var t = e.target; setTimeout(function () { onSelect(t); }, 0); });
+  document.addEventListener('touchend', function (e) { var t = e.target; setTimeout(function () { onSelect(t); }, 300); });
+  document.addEventListener('click', function (e) {
     if (S.navOpen && !e.target.closest('#navPop') && !e.target.closest('#navPill')) {
       S.navOpen = false;
       var np = document.getElementById('navPop'); if (np) np.remove();
@@ -1025,18 +1197,70 @@
   });
   function renderFooterSafe() { if (S.view === 'module') renderFooter(); }
 
-  function openNotes() {
-    var q = cur();
-    if (!q) return;
-    if (notesWin) notesWin.remove();
-    notesWin = makeWindow('notesWin', 'Notes — Question ' + (S.qi + 1), '<div style="padding:12px"><textarea class="notes" id="notesText" placeholder="Type your notes for this question here."></textarea></div>', {
-      w: 360, h: 300, left: 60, top: 140, resizable: true,
-      onClose: function () { notesWin.remove(); notesWin = null; }
+  // ---- Annotate window: every highlight on this question plus free-form scratch notes
+
+  function toggleAnnotWin() {
+    if (notesWin) { closeAnnotWin(); return; }
+    notesWin = makeWindow('notesWin', 'Annotate', '<div class="annot-body" id="annotBody"></div>', {
+      w: 380, h: 460, left: Math.max(8, window.innerWidth - 420), top: 130, resizable: true,
+      onClose: closeAnnotWin
     });
+    setPressed('notesBtn', true);
+    refreshAnnotWin();
+  }
+
+  function closeAnnotWin() {
+    if (notesWin) notesWin.remove();
+    notesWin = null;
+    setPressed('notesBtn', false);
+  }
+
+  function refreshAnnotWin() {
+    if (!notesWin) return;
+    var body = document.getElementById('annotBody');
+    var q = cur();
+    if (!body) return;
+    var title = notesWin.querySelector('.fh span');
+    if (!q || S.review) {
+      if (title) title.textContent = 'Annotate';
+      body.innerHTML = '<p class="annot-empty">Open a question to highlight text and take notes.</p>';
+      return;
+    }
+    if (title) title.textContent = 'Annotate — Question ' + (S.qi + 1);
+    var texts = { p: annRootText(document.querySelector('[data-annot="p"]')), s: annRootText(document.querySelector('[data-annot="s"]')) };
+    var items = S.ann[q.id] || [];
+    var list = items.length
+      ? '<ul class="annot-list">' + items.map(function (a) {
+        var snip = (texts[a.k] || '').slice(a.s, a.e).replace(/\s+/g, ' ').trim();
+        if (snip.length > 90) snip = snip.slice(0, 90) + '…';
+        return '<li><div class="al-top"><button class="snip" data-go="' + a.id + '"><span class="chip ' + (a.c || 'none') + (a.u ? ' u' : '') + '"></span>' + esc(snip || '(highlighted text)') + '</button>' +
+          '<button class="x" data-del="' + a.id + '" aria-label="Remove highlight" title="Remove highlight">' + icon('trash', 'sm') + '</button></div>' +
+          '<textarea data-note="' + a.id + '" maxlength="1000" placeholder="Add a note…">' + esc(a.n || '') + '</textarea></li>';
+      }).join('') + '</ul>'
+      : '<p class="annot-empty">Select text in the passage or question to highlight, underline, or add a note. Click a highlight to change or remove it.</p>';
+    body.innerHTML = list +
+      '<label class="scratch-l" for="notesText">Scratch notes</label>' +
+      '<textarea class="notes" id="notesText" placeholder="Type your notes for this question here."></textarea>';
     var ta = document.getElementById('notesText');
     ta.value = S.notes[q.id] || '';
     ta.oninput = function () { S.notes[q.id] = ta.value; lsSet('satnotes:' + sid, S.notes); };
-    ta.focus();
+    body.querySelectorAll('[data-go]').forEach(function (b) {
+      b.onclick = function () {
+        var m = document.querySelector('mark[data-aid="' + b.getAttribute('data-go') + '"]');
+        if (!m) return;
+        m.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        document.querySelectorAll('mark[data-aid="' + b.getAttribute('data-go') + '"]').forEach(function (x) {
+          x.classList.add('flash');
+          setTimeout(function () { x.classList.remove('flash'); }, 1400);
+        });
+      };
+    });
+    body.querySelectorAll('[data-del]').forEach(function (b) { b.onclick = function () { annRemove(q.id, b.getAttribute('data-del')); }; });
+    body.querySelectorAll('[data-note]').forEach(function (t) {
+      var a = annFind(q.id, t.getAttribute('data-note'));
+      t.oninput = function () { if (a) { a.n = t.value; annSave(); } };
+      t.onchange = function () { paintAnnotations(); };
+    });
   }
 
   document.addEventListener('visibilitychange', function () {
