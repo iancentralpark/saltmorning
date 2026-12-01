@@ -207,6 +207,21 @@
   var hostPollTimer = null;
   var filter = { q: '', status: 'all', grade: '' };
   var GRADE = { elementary: '초등', middle: '중등', high: '고등' };
+  var hostOptions = {
+    kinds: ['main', 'symbolic', 'iconic'],
+    genders: ['female', 'male', 'ambiguous'],
+    ageBands: ['child', 'teen', 'young_adult', 'adult', 'elder', 'creature'],
+    openaiVoices: ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'onyx', 'nova', 'sage', 'shimmer', 'verse', 'marin', 'cedar'],
+    geminiVoices: ['Aoede', 'Charon', 'Fenrir', 'Kore', 'Leda', 'Orus', 'Puck', 'Zephyr']
+  };
+
+  function optList(list, selected) {
+    return (list || []).map(function (v) {
+      return '<option value="' + escapeHtml(v) + '"' +
+        (String(v) === String(selected || '') ? ' selected' : '') + '>' +
+        escapeHtml(v) + '</option>';
+    }).join('');
+  }
 
   function token() {
     try {
@@ -396,22 +411,23 @@
       escapeHtml(book.author || '') + (book.gradeBand ? ' · ' + escapeHtml(GRADE[book.gradeBand] || book.gradeBand) : '') +
       (book.message ? ' · ' + escapeHtml(book.message) : '') + '</span></div>';
     if (p.oneSentenceHook) html += '<p><em>' + escapeHtml(p.oneSentenceHook) + '</em></p>';
-    if (p.host && p.host.name) {
-      var hv = p.host.voice || {};
+    {
+      var host = p.host || null;
+      var hv = (host && host.voice) || {};
       var ha = book.hostAssets || {};
       var loops = ha.loops || {};
       var stillHtml = '';
       if (ha.hasStill && ha.stillUrl) {
         stillHtml = '<div style="margin:.55rem 0"><img src="' + escapeHtml(ha.stillUrl) +
           '?t=' + encodeURIComponent(ha.updatedAt || Date.now()) +
-          '" alt="' + escapeHtml(p.host.name) +
+          '" alt="' + escapeHtml((host && host.name) || 'host') +
           '" style="width:140px;height:140px;object-fit:contain;border-radius:14px;border:1px solid var(--line);background:#fff"></div>';
       } else if (ha.status === 'generating') {
         stillHtml = '<p class="hint">아바타 스틸 생성 중…</p>';
       } else if (ha.status === 'failed' || ha.status === 'skipped') {
         stillHtml = '<p class="hint">아바타: ' + escapeHtml(ha.status) +
           (ha.error ? ' — ' + escapeHtml(ha.error) : '') + '</p>';
-      } else {
+      } else if (host && host.name) {
         stillHtml = '<p class="hint">아바타 스틸 없음 — 아래 버튼으로 생성할 수 있습니다.</p>';
       }
       var loopHtml = '';
@@ -437,26 +453,49 @@
       } else if (ha.hasStill) {
         loopHtml = '<p class="hint">무드 루프 없음 — 스틸만 준비됨. 루프만 재생성할 수 있습니다.</p>';
       }
+      var charOpts = '<option value="">— characters[]에서 고르기 —</option>' +
+        (p.characters || []).map(function (c) {
+          return '<option value="' + escapeHtml(c.name) + '"' +
+            (host && host.name === c.name ? ' selected' : '') + '>' +
+            escapeHtml(c.name) + (c.role ? ' (' + escapeHtml(c.role) + ')' : '') + '</option>';
+        }).join('');
       html += '<h3>Interview host</h3>' + stillHtml + loopHtml +
-        '<p><strong>' + escapeHtml(p.host.name) + '</strong> ' +
-        '<span class="pill">' + escapeHtml(p.host.kind || '') + '</span> ' +
-        '<span class="pill">' + escapeHtml((p.host.gender || '') + ' · ' + (p.host.ageBand || '')) + '</span> ' +
-        (ha.status ? '<span class="pill">still:' + escapeHtml(ha.status) + '</span>' : '') +
-        (loops.status ? ' <span class="pill">loops:' + escapeHtml(loops.status) + '</span>' : '') + '</p>' +
-        (p.host.whyChosen ? '<p class="hint">' + escapeHtml(p.host.whyChosen) + '</p>' : '') +
-        '<p class="hint">TTS: OpenAI <code>' + escapeHtml(hv.openai || '—') + '</code> · Gemini <code>' +
-        escapeHtml(hv.gemini || '—') + '</code>' +
-        (hv.style ? '<br>' + escapeHtml(hv.style) : '') + '</p>' +
-        (p.host.appearancePrompt
-          ? '<p class="hint">Appearance: ' + escapeHtml(p.host.appearancePrompt) + '</p>'
-          : '') +
-        (p.host.personaHint ? '<p class="hint">Persona: ' + escapeHtml(p.host.personaHint) + '</p>' : '') +
-        '<div class="actions" style="margin:.4rem 0 .8rem">' +
-        '<button type="button" class="btn btn-ghost btn-sm" id="btnHostAvatar">호스트 아바타 생성/재생성</button> ' +
+        (host && host.name
+          ? ('<p><strong>' + escapeHtml(host.name) + '</strong> ' +
+            '<span class="pill">' + escapeHtml(host.kind || '') + '</span> ' +
+            '<span class="pill">' + escapeHtml((host.gender || '') + ' · ' + (host.ageBand || '')) + '</span> ' +
+            (ha.status ? '<span class="pill">still:' + escapeHtml(ha.status) + '</span>' : '') +
+            (loops.status ? ' <span class="pill">loops:' + escapeHtml(loops.status) + '</span>' : '') + '</p>')
+          : '<p class="hint">현재 Salty 기본 인터뷰어입니다. 캐릭터 호스트를 고르거나 AI로 다시 고를 수 있습니다.</p>') +
+        '<div style="margin:.55rem 0 .8rem;padding:.75rem;border:1px dashed var(--line);border-radius:12px;background:#fff">' +
+        '<p class="hint" style="margin-top:0">교사 오버라이드 · 페르소나 / 보이스 / 캐릭터 선택</p>' +
+        '<label>캐릭터 빠른 선택 <select id="hostPickChar">' + charOpts + '</select></label>' +
+        '<label>호스트 이름 <input type="text" id="hostName" value="' + escapeHtml((host && host.name) || '') + '" placeholder="예: Charlotte"></label>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:.45rem">' +
+        '<label>Kind <select id="hostKind">' + optList(hostOptions.kinds, (host && host.kind) || 'main') + '</select></label>' +
+        '<label>Gender <select id="hostGender">' + optList(hostOptions.genders, (host && host.gender) || 'ambiguous') + '</select></label>' +
+        '<label>Age <select id="hostAge">' + optList(hostOptions.ageBands, (host && host.ageBand) || 'teen') + '</select></label>' +
+        '</div>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:.45rem">' +
+        '<label>OpenAI voice <select id="hostOpenAi">' + optList(hostOptions.openaiVoices, hv.openai || 'coral') + '</select></label>' +
+        '<label>Gemini voice <select id="hostGemini">' + optList(hostOptions.geminiVoices, hv.gemini || 'Kore') + '</select></label>' +
+        '</div>' +
+        '<label>TTS style <input type="text" id="hostVoiceStyle" value="' + escapeHtml(hv.style || '') + '"></label>' +
+        '<label>Why chosen <input type="text" id="hostWhy" value="' + escapeHtml((host && host.whyChosen) || '') + '"></label>' +
+        '<label>Persona hint <textarea id="hostPersona" style="min-height:3.2rem">' + escapeHtml((host && host.personaHint) || '') + '</textarea></label>' +
+        '<label>Appearance prompt <textarea id="hostAppear" style="min-height:3.2rem">' + escapeHtml((host && host.appearancePrompt) || '') + '</textarea></label>' +
+        '<label>Interview opening <textarea id="hostOpening" style="min-height:2.6rem">' + escapeHtml(p.interviewOpening || '') + '</textarea></label>' +
+        '<label>Interview closing <textarea id="hostClosing" style="min-height:2.6rem">' + escapeHtml(p.interviewClosing || '') + '</textarea></label>' +
+        '<label style="flex-direction:row;align-items:center;gap:.4rem;font-weight:600">' +
+        '<input type="checkbox" id="hostRegenAvatar" checked> 저장/재선정 시 아바타도 다시 생성</label>' +
+        '<div class="actions" style="margin:.35rem 0 0">' +
+        '<button type="button" class="btn btn-primary btn-sm" id="btnHostSave">호스트 저장</button> ' +
+        '<button type="button" class="btn btn-ghost btn-sm" id="btnHostAiRegen">AI로 호스트 다시 고르기</button> ' +
+        '<button type="button" class="btn btn-ghost btn-sm" id="btnHostSalty">Salty로 인터뷰</button> ' +
+        '<button type="button" class="btn btn-ghost btn-sm" id="btnHostAvatar">아바타 생성/재생성</button> ' +
         '<button type="button" class="btn btn-ghost btn-sm" id="btnHostLoops"' +
-        (ha.hasStill ? '' : ' disabled') + '>무드 루프만 재생성</button></div>';
-    } else {
-      html += '<h3>Interview host</h3><p class="hint">없음 — 예전 프로필은 Salty 기본. 새로 만들면 호스트가 붙습니다.</p>';
+        (ha.hasStill ? '' : ' disabled') + '>무드 루프만 재생성</button>' +
+        '</div></div>';
     }
     html += '<h3>Summary</h3><p>' + escapeHtml(p.summary || '') + '</p>';
     html += '<h3>Themes</h3><p>' + escapeHtml((p.themes || []).join(' · ')) + '</p>';
@@ -473,9 +512,107 @@
     html += '<h3>Critical thinking</h3>' + qList(p.questionBank && p.questionBank.criticalThinking);
     html += '<h3>Socratic follow-ups</h3>' + qList(p.questionBank && p.questionBank.socraticFollowups);
     html += '<h3>Proper nouns (STT hints)</h3><p>' + escapeHtml((p.properNouns || []).join(', ')) + '</p>';
-    html += '<h3>Interview opening</h3><p>' + escapeHtml(p.interviewOpening || '') + '</p>';
-    html += '<h3>Interview closing</h3><p>' + escapeHtml(p.interviewClosing || '') + '</p>';
     $('detailMount').innerHTML = html;
+    wireHostControls(book);
+  }
+
+  function applyBookUpdate(book) {
+    if (!book || !book.id) return;
+    var idx = books.findIndex(function (b) { return b.id === book.id; });
+    if (idx >= 0) books[idx] = Object.assign({}, books[idx], book);
+    else books.unshift(book);
+    renderDetail(book);
+  }
+
+  function readHostForm() {
+    return {
+      host: {
+        name: String(($('hostName') && $('hostName').value) || '').trim(),
+        kind: ($('hostKind') && $('hostKind').value) || 'main',
+        gender: ($('hostGender') && $('hostGender').value) || 'ambiguous',
+        ageBand: ($('hostAge') && $('hostAge').value) || 'teen',
+        whyChosen: String(($('hostWhy') && $('hostWhy').value) || '').trim(),
+        personaHint: String(($('hostPersona') && $('hostPersona').value) || '').trim(),
+        appearancePrompt: String(($('hostAppear') && $('hostAppear').value) || '').trim(),
+        voice: {
+          openai: ($('hostOpenAi') && $('hostOpenAi').value) || 'coral',
+          gemini: ($('hostGemini') && $('hostGemini').value) || 'Kore',
+          style: String(($('hostVoiceStyle') && $('hostVoiceStyle').value) || '').trim()
+        }
+      },
+      interviewOpening: String(($('hostOpening') && $('hostOpening').value) || '').trim(),
+      interviewClosing: String(($('hostClosing') && $('hostClosing').value) || '').trim(),
+      regenAvatar: !!($('hostRegenAvatar') && $('hostRegenAvatar').checked)
+    };
+  }
+
+  function wireHostControls(book) {
+    var pick = $('hostPickChar');
+    if (pick) {
+      pick.onchange = function () {
+        if (!pick.value || !$('hostName')) return;
+        $('hostName').value = pick.value;
+      };
+    }
+    var btnSave = $('btnHostSave');
+    if (btnSave) {
+      btnSave.onclick = function () {
+        if (!current) return;
+        var body = readHostForm();
+        if (!body.host.name) { setStatus('호스트 이름을 입력하세요.', 'error'); return; }
+        btnSave.disabled = true;
+        api('/api/debrief/books/' + encodeURIComponent(current.id) + '/host', {
+          method: 'PATCH', body: body
+        }).then(function (updated) {
+          applyBookUpdate(updated);
+          setStatus('호스트 저장됨' + (body.regenAvatar ? ' — 아바타 재생성 중일 수 있음' : ''), 'ok');
+          if (body.regenAvatar) startHostPoll(updated.id);
+        }).catch(function (e) { setStatus(e.message || '호스트 저장 실패', 'error'); })
+          .then(function () { btnSave.disabled = false; });
+      };
+    }
+    var btnAi = $('btnHostAiRegen');
+    if (btnAi) {
+      btnAi.onclick = function () {
+        if (!current) return;
+        btnAi.disabled = true;
+        btnAi.textContent = 'AI 선정 중…';
+        var preferred = String(($('hostName') && $('hostName').value) || '').trim();
+        api('/api/debrief/books/' + encodeURIComponent(current.id) + '/host-regen', {
+          method: 'POST',
+          body: {
+            preferredName: preferred,
+            regenAvatar: !!($('hostRegenAvatar') && $('hostRegenAvatar').checked)
+          }
+        }).then(function (out) {
+          if (out.book) {
+            applyBookUpdate(out.book);
+            startHostPoll(out.book.id);
+          }
+          setStatus('호스트 AI 재선정 완료' + (out.host && out.host.name ? (': ' + out.host.name) : ''), 'ok');
+        }).catch(function (e) { setStatus(e.message || '호스트 재선정 실패', 'error'); })
+          .then(function () {
+            btnAi.disabled = false;
+            btnAi.textContent = 'AI로 호스트 다시 고르기';
+          });
+      };
+    }
+    var btnSalty = $('btnHostSalty');
+    if (btnSalty) {
+      btnSalty.onclick = function () {
+        if (!current) return;
+        if (!confirm('인터뷰어를 Salty(기본)로 돌릴까요? 호스트 캐릭터·아바타는 세션에서 쓰이지 않습니다.')) return;
+        btnSalty.disabled = true;
+        api('/api/debrief/books/' + encodeURIComponent(current.id) + '/host', {
+          method: 'PATCH',
+          body: { useSalty: true }
+        }).then(function (updated) {
+          applyBookUpdate(updated);
+          setStatus('Salty 기본 인터뷰어로 설정됨', 'ok');
+        }).catch(function (e) { setStatus(e.message || '설정 실패', 'error'); })
+          .then(function () { btnSalty.disabled = false; });
+      };
+    }
     var btnHost = $('btnHostAvatar');
     if (btnHost) {
       btnHost.onclick = function () {
@@ -485,9 +622,7 @@
         api('/api/debrief/books/' + encodeURIComponent(current.id) + '/host-avatar', { method: 'POST', body: {} })
           .then(function (out) {
             if (out.book) {
-              var idx = books.findIndex(function (b) { return b.id === out.book.id; });
-              if (idx >= 0) books[idx] = Object.assign({}, books[idx], out.book);
-              renderDetail(out.book);
+              applyBookUpdate(out.book);
               if (out.book.hostAssets && out.book.hostAssets.loops &&
                   (out.book.hostAssets.loops.status === 'pending' || out.generation && out.generation.loops === 'queued')) {
                 startHostPoll(out.book.id);
@@ -504,7 +639,7 @@
           .catch(function (e) { setStatus(e.message || '아바타 생성 실패', 'error'); })
           .then(function () {
             btnHost.disabled = false;
-            btnHost.textContent = '호스트 아바타 생성/재생성';
+            btnHost.textContent = '아바타 생성/재생성';
           });
       };
     }
@@ -519,11 +654,7 @@
           body: { loopsOnly: true }
         })
           .then(function (out) {
-            if (out.book) {
-              var idx = books.findIndex(function (b) { return b.id === out.book.id; });
-              if (idx >= 0) books[idx] = Object.assign({}, books[idx], out.book);
-              renderDetail(out.book);
-            }
+            if (out.book) applyBookUpdate(out.book);
             setStatus('무드 루프 생성 큐에 넣음', 'ok');
             startHostPoll(current.id);
           })
@@ -733,6 +864,7 @@
   });
 
   api('/api/debrief/books/meta').then(function (meta) {
+    if (meta.hostOptions) hostOptions = Object.assign(hostOptions, meta.hostOptions);
     if (!meta.aiConfigured) setStatus('Claude API 키가 없습니다. 서버에 ANTHROPIC_API_KEY를 설정하세요.', 'error');
   }).catch(function () {});
 
