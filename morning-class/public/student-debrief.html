@@ -220,11 +220,11 @@
       && session.host.assets.status === 'ready' && session.host.assets.hasStill);
   }
 
-  function useHostLoops() {
-    return !!(session && session.host && session.host.assets
+  /** Host only needs a talking loop; other moods use the still. */
+  function useHostTalkingLoop() {
+    return !!(hostLoopUrl.speaking && session && session.host && session.host.assets
       && session.host.assets.loops
-      && (session.host.assets.loops.status === 'ready' || session.host.assets.loops.status === 'partial')
-      && (hostLoopUrl.speaking || hostLoopUrl.listening || hostLoopUrl.thinking || hostLoopUrl.happy));
+      && (session.host.assets.loops.status === 'ready' || session.host.assets.loops.status === 'partial'));
   }
 
   function mediaUrlWithAuth(url, bust) {
@@ -248,11 +248,12 @@
     var urls = a && a.loops && a.loops.urls;
     if (urls) {
       var bust = (a.updatedAt || Date.now());
+      // Cost model: only talking is generated going forward; legacy moods still load if present.
       hostLoopUrl.speaking = mediaUrlWithAuth(urls.talking || '', bust);
       hostLoopUrl.listening = mediaUrlWithAuth(urls.listening || '', bust);
       hostLoopUrl.thinking = mediaUrlWithAuth(urls.thinking || '', bust);
       hostLoopUrl.happy = mediaUrlWithAuth(urls.happy || '', bust);
-      hostLoopUrl.idle = hostLoopUrl.listening || hostLoopUrl.happy || hostLoopUrl.thinking || '';
+      hostLoopUrl.idle = '';
     }
   }
 
@@ -382,16 +383,11 @@
     if (cap && caption != null) cap.textContent = caption;
     if (buddyTalkTimer) { clearInterval(buddyTalkTimer); buddyTalkTimer = null; }
 
-    // Phase 2: host mood loops when ready.
-    if (useHostLoops()) {
-      var mapMood = mood === 'speaking' ? 'speaking'
-        : (mood === 'listening' || mood === 'thinking' || mood === 'happy') ? mood : 'idle';
-      if (playHostLoop(mapMood)) return;
-      // Missing that mood — fall through to still / Salty.
+    // Host: talking loop while speaking; still for idle/listening/thinking/happy.
+    if (useHostStill()) {
+      if (mood === 'speaking' && useHostTalkingLoop() && playHostLoop('speaking')) return;
+      if (showHostStill(mood)) return;
     }
-
-    // Phase 1: host still portrait when loops are not available.
-    if (useHostStill() && showHostStill(mood)) return;
 
     if (mood === 'speaking') {
       playBuddyVideo('speaking', 'talking');

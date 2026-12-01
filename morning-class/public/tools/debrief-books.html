@@ -177,7 +177,7 @@
           <div id="hostBackfillBar" class="actions" style="margin-top:.55rem;align-items:center">
             <button type="button" class="btn btn-ghost btn-sm" id="btnHostBackfill" disabled>호스트 없는 책 일괄 생성</button>
             <label style="flex-direction:row;align-items:center;gap:.35rem;margin:0;font-weight:600;font-size:.78rem;color:var(--muted)">
-              <input type="checkbox" id="backfillAvatar" checked> 아바타도 생성
+              <input type="checkbox" id="backfillAvatar" checked> 아바타도 생성 (스틸+talking)
             </label>
             <span class="hint" id="hostMissingHint" style="margin:0">확인 중…</span>
           </div>
@@ -453,8 +453,10 @@
         stillHtml = '<p class="hint">아바타 스틸 없음 — 아래 「아바타 생성/재생성」을 누르세요. 호스트 저장은 필수가 아닙니다.</p>';
       }
       var loopHtml = '';
-      var moodKeys = ['talking', 'listening', 'thinking', 'happy'];
       var urls = loops.urls || {};
+      // New avatars only generate talking; still show any legacy moods if present.
+      var moodKeys = ['talking', 'listening', 'thinking', 'happy'];
+      var hasTalking = !!urls.talking;
       var hasAnyLoop = moodKeys.some(function (m) { return !!urls[m]; });
       if (hasAnyLoop) {
         loopHtml = '<div style="display:flex;flex-wrap:wrap;gap:.55rem;margin:.45rem 0 .7rem">';
@@ -464,21 +466,24 @@
             '<video src="' + escapeHtml(mediaUrl(urls[m], ha.updatedAt || Date.now())) +
             '" muted loop playsinline autoplay ' +
             'style="width:96px;height:96px;object-fit:contain;border-radius:12px;border:1px solid var(--line);background:#fff"></video>' +
-            '<figcaption class="hint" style="margin-top:.2rem">' + escapeHtml(m) + '</figcaption></figure>';
+            '<figcaption class="hint" style="margin-top:.2rem">' + escapeHtml(m) +
+            (m === 'talking' ? ' (말할 때)' : ' · legacy') + '</figcaption></figure>';
         });
         loopHtml += '</div>';
-        if (loops.status === 'partial' || loops.status === 'generating') {
-          loopHtml += '<p class="hint">루프 상태: ' + escapeHtml(loops.status) +
-            (loops.error ? ' — ' + escapeHtml(loops.error) : '') +
-            '. 비어 있는 무드는 「무드 루프만 재생성」으로 이어서 만들 수 있습니다.</p>';
+        if (!hasTalking && (loops.status === 'partial' || loops.status === 'generating' || loops.status === 'pending')) {
+          loopHtml += '<p class="hint">talking 루프 생성 중…</p>';
+        } else if (!hasTalking) {
+          loopHtml += '<p class="hint">talking 루프 없음 — 「talking 루프만 재생성」을 누르세요. 들을 때·생각할 때는 스틸을 씁니다.</p>';
+        } else {
+          loopHtml += '<p class="hint">말할 때만 talking 루프, 그 외 무드는 스틸입니다.</p>';
         }
       } else if (loops.status === 'generating' || loops.status === 'pending') {
-        loopHtml = '<p class="hint">무드 루프 생성 중… (' + escapeHtml(loops.status) + ') — 호스트 저장을 다시 누를 필요 없습니다. 잠시 후 새로고침하세요.</p>';
+        loopHtml = '<p class="hint">talking 루프 생성 중… (' + escapeHtml(loops.status) + ') — 잠시 후 새로고침하세요.</p>';
       } else if (loops.status === 'failed' || loops.status === 'skipped') {
         loopHtml = '<p class="hint">루프: ' + escapeHtml(loops.status) +
           (loops.error ? ' — ' + escapeHtml(loops.error) : '') + '</p>';
       } else if (ha.hasStill) {
-        loopHtml = '<p class="hint">무드 루프 없음 — 스틸만 준비됨. 「무드 루프만 재생성」을 누르세요.</p>';
+        loopHtml = '<p class="hint">talking 루프 없음 — 스틸만 준비됨. 「talking 루프만 재생성」을 누르세요.</p>';
       }
       var charOpts = '<option value="">— characters[]에서 고르기 —</option>' +
         (p.characters || []).map(function (c) {
@@ -521,9 +526,9 @@
         '<button type="button" class="btn btn-ghost btn-sm" id="btnHostSalty">Salty로 인터뷰</button> ' +
         '<button type="button" class="btn btn-ghost btn-sm" id="btnHostAvatar">아바타 생성/재생성</button> ' +
         '<button type="button" class="btn btn-ghost btn-sm" id="btnHostLoops"' +
-        (ha.hasStill ? '' : ' disabled') + '>무드 루프만 재생성</button>' +
+        (ha.hasStill ? '' : ' disabled') + '>talking 루프만 재생성</button>' +
         '</div>' +
-        '<p class="hint" style="margin:.35rem 0 0">아바타는 Salty와 같은 <strong>초등 북버디 스타일 + 흰 배경</strong>이 맞습니다. 스타일/배경이 이상하면 「아바타 생성/재생성」으로 스틸부터 다시 만드세요. 생김새가 소설과 다르면 Appearance를 책 속 특징(머리·옷 색·소품)으로 고친 뒤 저장·재생성하세요.</p>' +
+        '<p class="hint" style="margin:.35rem 0 0">아바타는 <strong>스틸 + talking 루프 1개</strong>(말할 때)입니다. 들을 때·생각할 때는 스틸. Salty급 초등 버디 스타일·흰 배경. 이상하면 「아바타 생성/재생성」으로 스틸부터 다시 만드세요.</p>' +
         '</div>';
     }
     html += '<h3>Summary</h3><p>' + escapeHtml(p.summary || '') + '</p>';
@@ -684,13 +689,13 @@
         })
           .then(function (out) {
             if (out.book) applyBookUpdate(out.book);
-            setStatus('무드 루프 생성 큐에 넣음', 'ok');
+            setStatus('talking 루프 생성 큐에 넣음', 'ok');
             startHostPoll(current.id);
           })
           .catch(function (e) { setStatus(e.message || '루프 생성 실패', 'error'); })
           .then(function () {
             btnLoops.disabled = false;
-            btnLoops.textContent = '무드 루프만 재생성';
+            btnLoops.textContent = 'talking 루프만 재생성';
           });
       };
     }
@@ -731,8 +736,8 @@
         if (ls && ls !== 'generating' && ls !== 'pending') {
           clearInterval(hostPollTimer); hostPollTimer = null;
           setStatus(
-            ls === 'ready' ? '무드 루프 준비됨' :
-              (ls === 'partial' ? '일부 무드 루프 준비됨' : ('루프: ' + ls)),
+            ls === 'ready' ? 'talking 루프 준비됨' :
+              (ls === 'partial' ? '루프 일부 준비됨' : ('루프: ' + ls)),
             (ls === 'ready' || ls === 'partial') ? 'ok' : (ls === 'failed' ? 'error' : '')
           );
         }

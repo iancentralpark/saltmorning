@@ -3,7 +3,8 @@
 /**
  * Book host avatar:
  * Phase 1 — cute still (Higgsfield SOUL V2)
- * Phase 2 — mood loops from still (Hailuo I2V): talking / listening / thinking / happy
+ * Phase 2 — talking loop from still (Hailuo I2V). Cost: still + 1 clip.
+ * Listening / thinking / happy use the host still (Salty keeps full mood set).
  *
  * Student UI falls back to Salty until assets are ready.
  */
@@ -43,22 +44,16 @@ const MOOD_BG_LOCK =
   'White background every frame. Do not add a new environment. ' +
   'Keep the exact same Salt Morning elementary buddy art style as the source still.';
 
-const MOODS = ['talking', 'listening', 'thinking', 'happy'];
+/** Moods we still serve if an older book already generated them. */
+const LEGACY_MOODS = ['talking', 'listening', 'thinking', 'happy'];
+/** Moods generated for new avatars (cost control). */
+const MOODS = ['talking'];
 
 const MOOD_PROMPTS = {
   talking:
     MOOD_BG_LOCK + ' Locked camera. The same cartoon character talks to the viewer: ' +
     'mouth opens and closes in a clear speaking loop, slight head bob, subtle hand gesture. ' +
-    'Keep the exact same character design and costume colors. No text. Loop-friendly motion.',
-  listening:
-    MOOD_BG_LOCK + ' Locked camera. Same cartoon character listening: leans slightly forward, ' +
-    'eyes widen attentively, soft blink, small nod. Mouth mostly closed with a tiny smile. No text. Loop-friendly.',
-  thinking:
-    MOOD_BG_LOCK + ' Locked camera. Same cartoon character thinking: eyes glance up, ' +
-    'light eyebrow knit, small head tilt, hand near chin, gentle idle sway. Mouth closed. No text. Loop-friendly.',
-  happy:
-    MOOD_BG_LOCK + ' Locked camera. Same cartoon character happy: big open smile, cheerful bounce, ' +
-    'friendly wave. Keep character identity. No text. Loop-friendly.'
+    'Keep the exact same character design and costume colors. No text. Loop-friendly motion.'
 };
 
 /** @deprecated alias kept for any older callers */
@@ -197,7 +192,7 @@ function publicAssets(book) {
   if (out.hasStill && book.id) {
     out.stillUrl = '/api/debrief/books/' + encodeURIComponent(book.id) + '/host-still';
   }
-  MOODS.forEach((mood) => {
+  LEGACY_MOODS.forEach((mood) => {
     if (moods[mood]) {
       out.loops.moods[mood] = true;
       out.loops.urls[mood] = '/api/debrief/books/' + encodeURIComponent(book.id) +
@@ -552,12 +547,13 @@ async function getStillIfToken(bookId, token) {
 
 async function getLoop(bookId, mood) {
   const m = String(mood || '').toLowerCase();
-  if (MOODS.indexOf(m) < 0) return null;
+  if (LEGACY_MOODS.indexOf(m) < 0) return null;
   return loadLoop(bookId, m);
 }
 
 module.exports = {
   MOODS,
+  LEGACY_MOODS,
   STYLE_BIBLE,
   STYLE_LOCK,
   isConfigured,
