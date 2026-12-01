@@ -5020,6 +5020,38 @@ router.get('/debrief/books', requireRole('teacher', 'admin'), async (req, res) =
   }
 });
 
+// Static paths must be registered before /debrief/books/:id
+router.get('/debrief/books/host-missing', requireRole('admin'), async (req, res) => {
+  try {
+    const books = await debriefBooks.listBooksNeedingHost({ limit: req.query.limit });
+    res.json({ count: books.length, books });
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not list books needing host.' });
+  }
+});
+
+router.post('/debrief/books/host-backfill', requireRole('admin'), async (req, res) => {
+  try {
+    const body = req.body || {};
+    const job = debriefBooks.startHostBackfill({
+      regenAvatar: body.regenAvatar !== false && body.regenAvatar !== '0',
+      bookIds: body.bookIds,
+      limit: body.limit
+    }, debriefTeacherId(req));
+    res.status(202).json({ job });
+  } catch (e) {
+    const payload = { error: e.message || 'Could not start host backfill.' };
+    if (e.job) payload.job = e.job;
+    res.status(e.statusCode || 500).json(payload);
+  }
+});
+
+router.get('/debrief/books/host-backfill/:jobId', requireRole('admin'), (req, res) => {
+  const job = debriefBooks.getHostBackfillJob(req.params.jobId);
+  if (!job) return res.status(404).json({ error: 'Backfill job not found.' });
+  res.json({ job });
+});
+
 router.post('/debrief/books/generate', requireRole('admin'), novelStudyJobLimiter, (req, res) => {
   try {
     const body = req.body || {};

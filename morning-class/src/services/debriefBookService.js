@@ -895,6 +895,174 @@ async function regenerateHost(id, opts, ownerKey) {
   };
 }
 
+function bookNeedsHost(book) {
+  if (!book || book.status !== 'ready' || !book.debriefProfile) return false;
+  const host = book.debriefProfile.host;
+  return !(host && String(host.name || '').trim());
+}
+
+/** Ready profiles with no interview host (pre–Phase 0 books, or Salty-forced). */
+async function listBooksNeedingHost(opts) {
+  opts = opts || {};
+  const limit = Math.min(200, Math.max(1, Number(opts.limit) || 100));
+  const out = [];
+  if (isOpsDbEnabled()) {
+    const r = await query(
+      'SELECT id, title, author, status, is_verified, debrief_profile, updated_at FROM ' +
+        table('debrief_books') +
+        " WHERE status = 'ready'" +
+        ' AND debrief_profile IS NOT NULL' +
+        " AND (" +
+        "  debrief_profile->'host' IS NULL" +
+        "  OR COALESCE(NULLIF(trim(debrief_profile->'host'->>'name'), ''), '') = ''" +
+        ' )' +
+        ' ORDER BY updated_at DESC LIMIT $1',
+      [limit]
+    );
+    for (const row of r.rows) {
+      out.push({
+        id: row.id,
+        title: row.title || '',
+        author: row.author || '',
+        isVerified: !!row.is_verified,
+        updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : null
+      });
+    }
+    return out;
+  }
+  pruneMemory();
+  return Array.from(books.values())
+    .filter(bookNeedsHost)
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+    .slice(0, limit)
+    .map((b) => ({
+      id: b.id,
+      title: b.title || '',
+      author: b.author || '',
+      isVerified: !!b.isVerified,
+      updatedAt: b.updatedAt || null
+    }));
+}
+
+/** @type {Map<string, object>} */
+const hostBackfillJobs = new Map();
+
+function publicHostBackfillJob(job) {
+  if (!job) return null;
+  return {
+    id: job.id,
+    status: job.status,
+    total: job.total,
+    done: job.done,
+    failed: job.failed.length,
+    errors: job.failed.slice(0, 20),
+    currentId: job.currentId || null,
+    currentTitle: job.currentTitle || '',
+    regenAvatar: !!job.regenAvatar,
+    createdAt: job.createdAt,
+    updatedAt: job.updatedAt,
+    finishedAt: job.finishedAt || null
+  };
+}
+
+function getHostBackfillJob(id) {
+  return publicHostBackfillJob(hostBackfillJobs.get(String(id || '')));
+}
+
+/**
+ * Sequentially create hosts for books missing one.
+ * Avatar regen is optional (default true) — can be slow / costly.
+ */
+function startHostBackfill(opts, ownerKey) {
+  opts = opts || {};
+  if (!isClaudeConfigured()) {
+    const err = new Error('Claude is not configured (set ANTHROPIC_API_KEY).');
+    err.statusCode = 503;
+    throw err;
+  }
+  for (const job of hostBackfillJobs.values()) {
+    if (job.status === 'running') {
+      const err = new Error('이미 호스트 일괄 생성이 진행 중입니다.');
+      err.statusCode = 409;
+      err.job = publicHostBackfillJob(job);
+      throw err;
+    }
+  }
+
+  const jobId = crypto.randomBytes(8).toString('hex');
+  const regenAvatar = opts.regenAvatar !== false && opts.regenAvatar !== '0';
+  const job = {
+    id: jobId,
+    status: 'running',
+    total: 0,
+    done: 0,
+    failed: [],
+    currentId: null,
+    currentTitle: '',
+    regenAvatar,
+    createdBy: ownerKey || '',
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    finishedAt: null,
+    bookIds: Array.isArray(opts.bookIds)
+      ? opts.bookIds.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 100)
+      : null
+  };
+  hostBackfillJobs.set(jobId, job);
+
+  setImmediate(async () => {
+    try {
+      let targets;
+      if (job.bookIds && job.bookIds.length) {
+        targets = [];
+        for (const id of job.bookIds) {
+          const book = await getBook(id, null);
+          if (bookNeedsHost(book)) {
+            targets.push({ id: book.id, title: book.title || '' });
+          }
+        }
+      } else {
+        const missing = await listBooksNeedingHost({ limit: Number(opts.limit) || 100 });
+        targets = missing.map((b) => ({ id: b.id, title: b.title || '' }));
+      }
+      job.total = targets.length;
+      job.updatedAt = Date.now();
+      if (!targets.length) {
+        job.status = 'done';
+        job.finishedAt = Date.now();
+        return;
+      }
+      for (const t of targets) {
+        job.currentId = t.id;
+        job.currentTitle = t.title;
+        job.updatedAt = Date.now();
+        try {
+          await regenerateHost(t.id, { regenAvatar }, ownerKey);
+          job.done += 1;
+        } catch (e) {
+          job.failed.push({
+            id: t.id,
+            title: t.title,
+            error: e.message || 'failed'
+          });
+        }
+      }
+      job.status = 'done';
+      job.currentId = null;
+      job.currentTitle = '';
+      job.finishedAt = Date.now();
+      job.updatedAt = Date.now();
+    } catch (e) {
+      job.status = 'error';
+      job.failed.push({ id: '', title: '', error: e.message || 'backfill failed' });
+      job.finishedAt = Date.now();
+      job.updatedAt = Date.now();
+    }
+  });
+
+  return publicHostBackfillJob(job);
+}
+
 async function deleteBook(id, ownerKey) {
   const book = await getBook(id, null);
   if (!book) {
@@ -948,6 +1116,9 @@ module.exports = {
   updateProfile,
   updateHost,
   regenerateHost,
+  listBooksNeedingHost,
+  startHostBackfill,
+  getHostBackfillJob,
   deleteBook,
   setAskForTests,
   extractPdfText,
