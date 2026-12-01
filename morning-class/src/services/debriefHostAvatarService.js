@@ -16,12 +16,21 @@ const { spawn } = require('child_process');
 const { isOpsDbEnabled, query, table } = require('../db/pool');
 const higgs = require('./higgsfieldClient');
 
-const STYLE_LOCK =
-  'Cute vintage rubber-hose storybook cartoon mascot character, single full-body figure, ' +
-  'centered, locked camera, soft friendly expression, school-safe, ' +
-  'no realistic human, no 3d render, no text, no watermark, no logo, no slogan.';
+/**
+ * Fixed Salt Morning elementary buddy bible — same visual family as Salty.
+ * Identity (who) comes from the novel; STYLE must stay identical across books.
+ */
+const STYLE_BIBLE =
+  'Salt Morning elementary buddy style (LOCKED — same for every book): ' +
+  'Korean academy kids mascot / picture-book cartoon, soft rubber-hose limbs, ' +
+  'big round head (about 1/3 of body height), huge friendly eyes, tiny nose, simple smile, ' +
+  'thick clean outlines, flat soft pastel colors, gentle cel shading, ' +
+  'single full-body character facing camera, centered, locked camera, ' +
+  'school-safe and warm — like a children\'s workbook sticker, NOT anime, NOT semi-realistic, ' +
+  'NOT 3D render, NOT pixar, NOT comic-book ink, NOT dark/gritty, NOT fashion illustration, ' +
+  'no text, no watermark, no logo, no slogan.';
 
-/** Must win over Claude appearance / Higgsfield prompt enhance — same look as Salty buddy. */
+/** Must win over Claude appearance / Higgsfield prompt enhance. */
 const BG_LOCK =
   'CRITICAL BACKGROUND: solid pure seamless white studio backdrop only (#FFFFFF). ' +
   'No ground, no floor, no shadow cast on scenery, no sky, no clouds, no desert, no dirt, ' +
@@ -31,7 +40,8 @@ const BG_LOCK =
 const MOOD_BG_LOCK =
   'CRITICAL: keep or replace the backdrop with solid pure white only. ' +
   'Remove any desert, landscape, sky, ground, room, or scenery from the source image. ' +
-  'White background every frame. Do not add a new environment.';
+  'White background every frame. Do not add a new environment. ' +
+  'Keep the exact same Salt Morning elementary buddy art style as the source still.';
 
 const MOODS = ['talking', 'listening', 'thinking', 'happy'];
 
@@ -50,6 +60,9 @@ const MOOD_PROMPTS = {
     MOOD_BG_LOCK + ' Locked camera. Same cartoon character happy: big open smile, cheerful bounce, ' +
     'friendly wave. Keep character identity. No text. Loop-friendly.'
 };
+
+/** @deprecated alias kept for any older callers */
+const STYLE_LOCK = STYLE_BIBLE;
 
 /** @type {Set<string>} */
 const running = new Set();
@@ -84,20 +97,65 @@ function sanitizeAppearance(raw) {
   return s.slice(0, 500);
 }
 
+function findCharacterCard(book, hostName) {
+  const chars = (book && book.debriefProfile && book.debriefProfile.characters) || [];
+  const want = String(hostName || '').trim().toLowerCase();
+  if (!want) return null;
+  let hit = chars.find((c) => String(c.name || '').trim().toLowerCase() === want);
+  if (hit) return hit;
+  // "August (Auggie) Pullman" ↔ "Auggie"
+  hit = chars.find((c) => {
+    const n = String(c.name || '').trim().toLowerCase();
+    return n && (want.indexOf(n) >= 0 || n.indexOf(want) >= 0);
+  });
+  return hit || null;
+}
+
+/** Novel-grounded identity line so the buddy looks like the book character, not a random mascot. */
+function novelIdentityBlock(book, host) {
+  const card = findCharacterCard(book, host.name);
+  const parts = [];
+  parts.push('This is "' + host.name + '" from the novel "' +
+    ((book && book.title) || (book && book.debriefProfile && book.debriefProfile.title) || 'the book') + '".');
+  if (card) {
+    if (card.role) parts.push('Book role: ' + String(card.role).trim() + '.');
+    const traits = Array.isArray(card.traits) ? card.traits.map((t) => String(t || '').trim()).filter(Boolean) : [];
+    if (traits.length) parts.push('Canonical traits readers know: ' + traits.slice(0, 8).join(', ') + '.');
+    if (card.arc) parts.push('Character arc cue: ' + String(card.arc).trim().slice(0, 180) + '.');
+  }
+  parts.push(
+    'Visual identity must be recognizable to someone who read the book: ' +
+    'signature hair/species, iconic outfit colors, and any famous held prop — ' +
+    'but redrawn as an original cute elementary mascot (NOT a movie/TV likeness or brand costume).'
+  );
+  return parts.join(' ');
+}
+
 function buildStillPrompt(book) {
   const host = book && book.debriefProfile && book.debriefProfile.host;
   if (!host || !host.name) return '';
+  const card = findCharacterCard(book, host.name);
+  const traitFallback = card && Array.isArray(card.traits) && card.traits.length
+    ? ('traits: ' + card.traits.slice(0, 6).join(', '))
+    : '';
   const appearance = sanitizeAppearance(host.appearancePrompt)
-    || (host.name + ', a ' + (host.ageBand || 'teen').replace(/_/g, ' ')
-      + ' ' + (host.gender === 'ambiguous' ? 'character' : host.gender)
-      + ' costume and colors only');
-  // BG_LOCK last so it outweighs appearance + model enhance.
+    || sanitizeAppearance([
+      host.name,
+      card && card.role ? String(card.role) : '',
+      traitFallback,
+      (host.ageBand || 'child').replace(/_/g, ' '),
+      host.gender && host.gender !== 'ambiguous' ? host.gender : ''
+    ].filter(Boolean).join(', '))
+    || (host.name + ' elementary buddy costume colors');
+
+  // STYLE_BIBLE first, novel identity next, appearance cues, BG last.
   return [
-    STYLE_LOCK,
-    'Character name vibe: ' + host.name + '.',
-    'Kind: ' + (host.kind || 'main') + '.',
-    'Costume / species / colors only (no setting): ' + appearance + '.',
-    'Original stylized design inspired by the role — not a film-accurate copyrighted likeness.',
+    STYLE_BIBLE,
+    novelIdentityBlock(book, host),
+    'Host kind: ' + (host.kind || 'main') +
+      '; draw age as a friendly elementary-readable character even if the novel age is older.',
+    'Costume / species / colors / held prop only (no setting): ' + appearance + '.',
+    'Keep one consistent Salt Morning buddy look — do not switch to anime, semi-real, or painterly styles.',
     BG_LOCK
   ].join(' ');
 }
@@ -500,8 +558,12 @@ async function getLoop(bookId, mood) {
 
 module.exports = {
   MOODS,
+  STYLE_BIBLE,
+  STYLE_LOCK,
   isConfigured,
   buildStillPrompt,
+  sanitizeAppearance,
+  findCharacterCard,
   publicAssets,
   generateForBook,
   generateLoopsForBook,

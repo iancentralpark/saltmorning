@@ -49,7 +49,7 @@ const HOST_SCHEMA = {
   kind: 'main | symbolic | iconic',
   whyChosen: '1 sentence why this character hosts the interview',
   appearancePrompt:
-    'Cute rubber-hose / storybook cartoon: species, costume, colors, props the character HOLDS only. No setting, no landscape, no room, no background — white studio later.',
+    '3–6 short BOOK-FAITHFUL visual facts readers would recognize (hair/species, iconic outfit colors, one held prop). Elementary Salt Morning buddy style later. No movie likeness, no setting/landscape/room.',
   gender: 'female | male | ambiguous',
   ageBand: 'child | teen | young_adult | adult | elder | creature',
   voice: {
