@@ -13,7 +13,7 @@ const DEPRECATED_MODELS = new Set([
 ]);
 
 const CURRENT_FLASH_MODEL = 'gemini-3.6-flash';
-const DEFAULT_CLAUDE_MODEL = 'claude-sonnet-4-5';
+const DEFAULT_CLAUDE_MODEL = 'claude-sonnet-5-5';
 
 function anthropicApiKey() {
   return String(process.env.ANTHROPIC_API_KEY || '').trim();
