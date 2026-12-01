@@ -246,8 +246,8 @@ function claudeModel() {
     process.env.TEACHER_CLAUDE_MODEL
     || process.env.CLAUDE_MODEL
     || process.env.ANTHROPIC_MODEL
-    || 'claude-sonnet-4-5'
-  ).trim() || 'claude-sonnet-4-5';
+    || 'claude-sonnet-5-5'
+  ).trim() || 'claude-sonnet-5-5';
 }
 
 const SYSTEM_PROMPT = `당신은 어린이 주일학교(교회학교) 설교와 그림책을 만드는 전문가입니다.

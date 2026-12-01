@@ -78,8 +78,8 @@ function claudeModel() {
   return String(
     process.env.GRAMMAR_WORKSHEET_CLAUDE_MODEL
     || process.env.GRAMMAR_CLINIC_CLAUDE_MODEL
-    || 'claude-sonnet-4-5'
-  ).trim() || 'claude-sonnet-4-5';
+    || 'claude-sonnet-5-5'
+  ).trim() || 'claude-sonnet-5-5';
 }
 
 function normalizeGrade(g) {

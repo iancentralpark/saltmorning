@@ -242,7 +242,7 @@ function lectureClaudeModels() {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-  const defaults = ['claude-opus-5-5', 'claude-opus-4-5', 'claude-sonnet-4-5'];
+  const defaults = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-sonnet-4-6'];
   const seen = new Set();
   const out = [];
   [primary].concat(extras).concat(defaults).forEach((m) => {

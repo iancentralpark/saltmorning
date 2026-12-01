@@ -46,7 +46,7 @@ function newId(prefix) {
 }
 
 function claudeModel() {
-  return String(process.env.MATH_WORKBOOK_CLAUDE_MODEL || 'claude-sonnet-4-5').trim() || 'claude-sonnet-4-5';
+  return String(process.env.MATH_WORKBOOK_CLAUDE_MODEL || 'claude-sonnet-5-5').trim() || 'claude-sonnet-5-5';
 }
 
 function extractJson(text) {
