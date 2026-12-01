@@ -14,6 +14,19 @@ const DEPRECATED_MODELS = new Set([
 
 const CURRENT_FLASH_MODEL = 'gemini-3.6-flash';
 const DEFAULT_CLAUDE_MODEL = 'claude-sonnet-5-5';
+/** Retired Anthropic IDs → current replacements (env overrides can still be stale). */
+const RETIRED_CLAUDE_MODELS = {
+  'claude-sonnet-4-5': DEFAULT_CLAUDE_MODEL,
+  'claude-sonnet-4-5-20250929': DEFAULT_CLAUDE_MODEL,
+  'claude-sonnet-4-20250514': DEFAULT_CLAUDE_MODEL,
+  'claude-3-7-sonnet-20250219': DEFAULT_CLAUDE_MODEL,
+  'claude-3-5-sonnet-20241022': DEFAULT_CLAUDE_MODEL,
+  'claude-3-5-sonnet-latest': DEFAULT_CLAUDE_MODEL,
+  'claude-opus-4-5': 'claude-opus-5-5',
+  'claude-opus-4-5-20251101': 'claude-opus-5-5',
+  'claude-opus-4-1-20250805': 'claude-opus-5-5',
+  'claude-opus-4-20250514': 'claude-opus-5-5'
+};
 
 function anthropicApiKey() {
   return String(process.env.ANTHROPIC_API_KEY || '').trim();
@@ -72,12 +85,12 @@ function resolveGeminiModel(model) {
 }
 
 function defaultClaudeModel() {
-  return String(
+  return resolveClaudeModel(
     process.env.CLAUDE_MODEL
     || process.env.ANTHROPIC_MODEL
     || process.env.TEACHER_CLAUDE_MODEL
     || DEFAULT_CLAUDE_MODEL
-  ).trim() || DEFAULT_CLAUDE_MODEL;
+  );
 }
 
 function defaultGeminiModel() {
@@ -92,10 +105,23 @@ function defaultModel() {
   return preferredProvider() === 'claude' ? defaultClaudeModel() : defaultGeminiModel();
 }
 
+function resolveClaudeModel(model) {
+  const m = String(model || '').trim();
+  if (!m) return DEFAULT_CLAUDE_MODEL;
+  const mapped = RETIRED_CLAUDE_MODELS[m] || RETIRED_CLAUDE_MODELS[m.toLowerCase()];
+  if (mapped) {
+    if (mapped !== m) {
+      console.warn('[claude] retired model remapped:', m, '→', mapped);
+    }
+    return mapped;
+  }
+  return m;
+}
+
 function resolveModel(model) {
   const m = String(model || '').trim();
   if (!m) return defaultModel();
-  if (/^claude/i.test(m)) return m;
+  if (/^claude/i.test(m)) return resolveClaudeModel(m);
   return resolveGeminiModel(m);
 }
 
@@ -399,7 +425,9 @@ module.exports = {
   defaultModel,
   fallbackModels,
   resolveModel,
+  resolveClaudeModel,
   CURRENT_FLASH_MODEL,
   DEFAULT_CLAUDE_MODEL,
-  DEPRECATED_MODELS
+  DEPRECATED_MODELS,
+  RETIRED_CLAUDE_MODELS
 };
