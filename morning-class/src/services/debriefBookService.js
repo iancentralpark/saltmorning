@@ -698,6 +698,7 @@ async function updateProfile(id, profilePatch, ownerKey) {
     err.statusCode = 404;
     throw err;
   }
+  const prevHost = book.debriefProfile && book.debriefProfile.host;
   const next = coerceProfile(
     Object.assign({}, book.debriefProfile || {}, profilePatch || {}),
     { title: book.title, author: book.author }
@@ -712,7 +713,8 @@ async function updateProfile(id, profilePatch, ownerKey) {
   if (profilePatch && profilePatch.author != null) book.author = String(profilePatch.author).trim();
   books.set(book.id, book);
   await persistBook(book);
-  if (next.host && next.host.name) {
+  // Only requeue avatar when visual identity fields change (or host newly appears).
+  if (next.host && next.host.name && hostVisualChanged(prevHost, next.host)) {
     try {
       require('./debriefHostAvatarService').queueGenerate(book.id, { force: true });
     } catch (avatarErr) {
@@ -720,6 +722,177 @@ async function updateProfile(id, profilePatch, ownerKey) {
     }
   }
   return publicBook(book);
+}
+
+function hostVisualChanged(a, b) {
+  if (!b || !b.name) return false;
+  if (!a || !a.name) return true;
+  return a.name !== b.name
+    || a.gender !== b.gender
+    || a.ageBand !== b.ageBand
+    || String(a.appearancePrompt || '') !== String(b.appearancePrompt || '');
+}
+
+function queueHostAvatar(bookId, force) {
+  try {
+    require('./debriefHostAvatarService').queueGenerate(bookId, { force: !!force });
+  } catch (avatarErr) {
+    console.warn('[debrief] host avatar requeue failed', avatarErr.message);
+  }
+}
+
+/**
+ * Teacher override: edit host fields, force Salty, optionally regenerate avatar.
+ * Body: { useSalty?, host?, interviewOpening?, interviewClosing?, regenAvatar? }
+ */
+async function updateHost(id, body, ownerKey) {
+  body = body || {};
+  const book = await getBook(id, null);
+  if (!book) {
+    const err = new Error('책을 찾을 수 없습니다.');
+    err.statusCode = 404;
+    throw err;
+  }
+  if (book.status !== 'ready' || !book.debriefProfile) {
+    const err = new Error('생성이 끝난 초안만 호스트를 수정할 수 있습니다.');
+    err.statusCode = 400;
+    throw err;
+  }
+  const profile = Object.assign({}, book.debriefProfile);
+  const prevHost = profile.host || null;
+  const useSalty = body.useSalty === true || body.clear === true || body.host === null;
+
+  if (useSalty) {
+    profile.host = null;
+    if (body.interviewOpening != null) {
+      profile.interviewOpening = String(body.interviewOpening || '').trim().slice(0, 600);
+    }
+    if (body.interviewClosing != null) {
+      profile.interviewClosing = String(body.interviewClosing || '').trim().slice(0, 600);
+    }
+    touch(book, {
+      debriefProfile: profile,
+      isVerified: false,
+      message: '호스트: Salty (기본) — 다시 검수해 주세요.',
+      status: 'ready'
+    });
+    books.set(book.id, book);
+    await persistBook(book);
+    return publicBook(book);
+  }
+
+  const incoming = body.host && typeof body.host === 'object' ? body.host : body;
+  const host = coerceHost(Object.assign({}, prevHost || {}, incoming || {}), profile);
+  if (!host || !host.name) {
+    const err = new Error('호스트 이름이 필요합니다. characters[]에서 고르거나 직접 입력하세요.');
+    err.statusCode = 400;
+    throw err;
+  }
+  profile.host = host;
+  if (body.interviewOpening != null) {
+    profile.interviewOpening = String(body.interviewOpening || '').trim().slice(0, 600);
+  }
+  if (body.interviewClosing != null) {
+    profile.interviewClosing = String(body.interviewClosing || '').trim().slice(0, 600);
+  }
+
+  touch(book, {
+    debriefProfile: profile,
+    isVerified: false,
+    message: '호스트 수정됨 — 다시 검수해 주세요.',
+    status: 'ready'
+  });
+  books.set(book.id, book);
+  await persistBook(book);
+
+  // Default: regen avatar when look/name changed; skip if teacher set regenAvatar:false.
+  const shouldRegenAvatar = body.regenAvatar === true
+    || (body.regenAvatar !== false && hostVisualChanged(prevHost, host));
+  if (shouldRegenAvatar) queueHostAvatar(book.id, true);
+  return publicBook(book);
+}
+
+const SYSTEM_HOST_REGEN = `You pick one interview HOST character for a middle-school oral debrief about a novel.
+Stay school-safe. Prefer a distinctive main, symbolic, or iconic character students will enjoy.
+Output JSON only with host + first-person interviewOpening + interviewClosing.`;
+
+function buildHostRegenPrompt(book, preferredName) {
+  const p = book.debriefProfile || {};
+  return [
+    'Book: ' + (book.title || p.title || ''),
+    'Author: ' + (book.author || p.author || ''),
+    'Hook: ' + (p.oneSentenceHook || ''),
+    'Themes: ' + ((p.themes || []).join(', ')),
+    'Characters JSON: ' + JSON.stringify(p.characters || []),
+    preferredName
+      ? ('Teacher prefers this character as host: ' + preferredName + '. Use them unless impossible.')
+      : 'Pick the best host (may differ from the current one).',
+    'Current host (may replace): ' + JSON.stringify(p.host || null),
+    '',
+    'Return JSON:',
+    JSON.stringify({
+      host: HOST_SCHEMA,
+      interviewOpening: 'First spoken greeting AS the host (no question mark preferred)',
+      interviewClosing: 'How the host wraps up warmly'
+    }, null, 2),
+    'Requirements:',
+    '- host.appearancePrompt: cute original storybook/cartoon look (not a film-accurate likeness).',
+    '- host.voice: OpenAI + Gemini ids from the schema allowlists only.',
+    '- interviewOpening / interviewClosing in the host\'s first-person voice.'
+  ].join('\n');
+}
+
+/** Claude regenerates host (+ opening/closing). Optionally force a preferred character name. */
+async function regenerateHost(id, opts, ownerKey) {
+  opts = opts || {};
+  const book = await getBook(id, null);
+  if (!book) {
+    const err = new Error('책을 찾을 수 없습니다.');
+    err.statusCode = 404;
+    throw err;
+  }
+  if (book.status !== 'ready' || !book.debriefProfile) {
+    const err = new Error('생성이 끝난 초안만 호스트를 다시 고를 수 있습니다.');
+    err.statusCode = 400;
+    throw err;
+  }
+  const preferred = String(opts.preferredName || opts.name || '').trim();
+  const raw = await askClaudeJson(
+    SYSTEM_HOST_REGEN,
+    buildHostRegenPrompt(book, preferred),
+    { temperature: 0.55, maxOutputTokens: 1800 }
+  );
+  const profile = Object.assign({}, book.debriefProfile);
+  const prevHost = profile.host || null;
+  const host = coerceHost(raw && (raw.host || raw), profile);
+  if (!host || !host.name) {
+    const err = new Error('AI가 유효한 호스트를 만들지 못했습니다.');
+    err.statusCode = 502;
+    throw err;
+  }
+  profile.host = host;
+  if (raw && raw.interviewOpening) {
+    profile.interviewOpening = String(raw.interviewOpening).trim().slice(0, 600);
+  }
+  if (raw && raw.interviewClosing) {
+    profile.interviewClosing = String(raw.interviewClosing).trim().slice(0, 600);
+  }
+  touch(book, {
+    debriefProfile: profile,
+    isVerified: false,
+    message: '호스트 AI 재선정됨 — 다시 검수해 주세요.',
+    status: 'ready'
+  });
+  books.set(book.id, book);
+  await persistBook(book);
+  if (opts.regenAvatar !== false) {
+    queueHostAvatar(book.id, true);
+  }
+  return {
+    book: publicBook(book),
+    changed: hostVisualChanged(prevHost, host) || (prevHost && prevHost.name) !== host.name,
+    host
+  };
 }
 
 async function deleteBook(id, ownerKey) {
@@ -773,6 +946,8 @@ module.exports = {
   publicBook,
   setVerified,
   updateProfile,
+  updateHost,
+  regenerateHost,
   deleteBook,
   setAskForTests,
   extractPdfText,

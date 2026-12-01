@@ -4991,11 +4991,19 @@ function debriefTeacherId(req) {
 
 router.get('/debrief/books/meta', requireRole('teacher', 'admin'), (req, res) => {
   const hostAvatar = require('./services/debriefHostAvatarService');
+  const hostSvc = require('./services/debriefHostService');
   res.json({
     gradeBands: Object.keys(debriefBooks.GRADE_BANDS),
     aiConfigured: debriefBooks.isClaudeConfigured(),
     higgsfieldConfigured: hostAvatar.isConfigured(),
-    opsDb: !!(process.env.DATABASE_URL || process.env.OPS_DATABASE_URL)
+    opsDb: !!(process.env.DATABASE_URL || process.env.OPS_DATABASE_URL),
+    hostOptions: {
+      kinds: [...hostSvc.KINDS],
+      genders: [...hostSvc.GENDERS],
+      ageBands: [...hostSvc.AGE_BANDS],
+      openaiVoices: [...hostSvc.OPENAI_VOICES].sort(),
+      geminiVoices: [...hostSvc.GEMINI_VOICES].sort()
+    }
   });
 });
 
@@ -5159,6 +5167,28 @@ router.patch('/debrief/books/:id/profile', requireRole('admin'), async (req, res
     res.json(book);
   } catch (e) {
     res.status(e.statusCode || 500).json({ error: e.message || 'Could not update profile.' });
+  }
+});
+
+router.patch('/debrief/books/:id/host', requireRole('admin'), async (req, res) => {
+  try {
+    const book = await debriefBooks.updateHost(req.params.id, req.body || {}, debriefTeacherId(req));
+    res.json(book);
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not update host.' });
+  }
+});
+
+router.post('/debrief/books/:id/host-regen', requireRole('admin'), async (req, res) => {
+  try {
+    const body = req.body || {};
+    const out = await debriefBooks.regenerateHost(req.params.id, {
+      preferredName: body.preferredName || body.name || '',
+      regenAvatar: body.regenAvatar !== false && body.regenAvatar !== '0'
+    }, debriefTeacherId(req));
+    res.json(out);
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not regenerate host.' });
   }
 });
 
