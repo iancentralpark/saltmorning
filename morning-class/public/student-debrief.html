@@ -179,6 +179,10 @@
 
   function sessionActive() { return !!session && session.status === 'active'; }
 
+  function hostDisplayName() {
+    return (session && session.host && session.host.name) ? session.host.name : 'Salty';
+  }
+
   function setBusy(v) {
     busy = v;
     if (v && buddyMood !== 'speaking') setBuddy('thinking', 'Thinking…');
@@ -467,7 +471,7 @@
   function speechStarted(gen, text) {
     if (gen !== speechGen) return;
     if (hf.on) setState('speaking');
-    setBuddy('speaking', 'Salt is talking…');
+    setBuddy('speaking', hostDisplayName() + ' is talking…');
     beginSpeechSync(reveal.gen, text);
     if (speechTimer) clearTimeout(speechTimer);
     speechTimer = setTimeout(function () { finishSpeech(gen); }, 8000 + String(text).length * 120);
@@ -651,7 +655,11 @@
         'Content-Type': 'application/json',
         Authorization: token ? ('Bearer ' + token) : ''
       },
-      body: JSON.stringify({ text: text, stream: true }),
+      body: JSON.stringify({
+        text: text,
+        stream: true,
+        sessionId: session && session.id ? session.id : undefined
+      }),
       signal: ttsAbort ? ttsAbort.signal : undefined
     }).then(function (r) {
       if (!r.ok) throw new Error('tts');
@@ -727,7 +735,7 @@
     listening: ['Listening', 'Go ahead — I am listening.'],
     hearing: ['I hear you', 'Pause when you are finished, or tap to send now.'],
     thinking: ['Thinking', 'Understanding your answer…'],
-    speaking: ['Salty is speaking', 'Tap to skip and answer.']
+    speaking: ['Speaking', 'Tap to skip and answer.']
   };
 
   function refreshMic() {
@@ -755,7 +763,7 @@
     if (st === 'listening') setBuddy('listening', 'Listening…');
     else if (st === 'hearing') setBuddy('listening', 'I hear you');
     else if (st === 'thinking') setBuddy('thinking', 'Thinking…');
-    else if (st === 'speaking') setBuddy('speaking', 'Salt is talking…');
+    else if (st === 'speaking') setBuddy('speaking', hostDisplayName() + ' is talking…');
     else if (st === 'off') setBuddy('idle', 'Ready when you are');
     refreshMic();
     if (hint !== undefined) setHint(hint, isError);
@@ -1139,7 +1147,7 @@
         text = waiting ? '…' : reveal.full.slice(0, reveal.shown);
       }
       html += '<div class="msg ' + (isAi ? 'ai' : 'student') + '"><div>' +
-        '<div class="who">' + (isAi ? 'Salty' : 'You') + '</div>' +
+        '<div class="who">' + (isAi ? hostDisplayName() : 'You') + '</div>' +
         '<div class="bubble' + (waiting ? ' waiting' : '') + '"' + (live ? ' id="liveAiBubble"' : '') + '>' +
         esc(text) +
         (live && !waiting && reveal.shown < reveal.full.length ? '<span class="caret"></span>' : '') +
@@ -1219,7 +1227,7 @@
     reveal.hideLastAi = true;
     cancelTypewriter(false);
     render();
-    if (hf.on && sessionActive()) setState('thinking', 'Salty is answering…');
+    if (hf.on && sessionActive()) setState('thinking', hostDisplayName() + ' is answering…');
     else setBuddy('thinking', 'Answering…');
 
     // Tiny beat so the student bubble lands, then start TTS (text syncs when audio starts).
@@ -1272,6 +1280,12 @@
       ttsConfigured = !!meta.ttsConfigured;
       session = await api('/api/student/debrief/assignments/' + encodeURIComponent(assignmentId) + '/session',
         { method: 'POST' }, role);
+      if (session.host && session.host.name) {
+        $('titleText').textContent = 'Interview with ' + session.host.name;
+        setBuddy('idle', session.host.name + ' is ready');
+      } else if (session.bookTitle) {
+        $('titleText').textContent = session.bookTitle;
+      }
       if (!sttConfigured) {
         setHint('Voice recognition is not available right now. Please try again later.', true);
         $('micRow').classList.add('hidden');

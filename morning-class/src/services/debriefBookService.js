@@ -12,6 +12,7 @@ const crypto = require('crypto');
 const pdfParse = require('pdf-parse');
 const { askGemini, isClaudeConfigured, formatGeminiClientError } = require('./geminiService');
 const { isOpsDbEnabled, query, table } = require('../db/pool');
+const { HOST_SCHEMA, coerceHost } = require('./debriefHostService');
 
 const MAX_TEXT_CHARS = 90000;
 const MAX_PDF_BYTES = 100 * 1024 * 1024;
@@ -99,6 +100,7 @@ async function askClaudeJson(system, prompt, opts) {
 const SYSTEM_PROFILE = `You are an expert middle-school English literature coach designing an AI oral debrief interviewer.
 Given book text, produce a Book Debrief Profile JSON used later for Socratic spoken interviews and rubric grading.
 Do NOT invent major plot events that contradict the text. Prefer evidence-grounded questions.
+Also pick one interview HOST character (main, symbolic, or iconic) with a TTS voice recipe.
 Output JSON only.`;
 
 function buildProfilePrompt({ title, author, gradeBand, text }) {
@@ -117,6 +119,7 @@ function buildProfilePrompt({ title, author, gradeBand, text }) {
       summary: '2–4 paragraph plot summary',
       themes: ['theme'],
       characters: [{ name: '', role: '', traits: [], arc: '' }],
+      host: HOST_SCHEMA,
       plotBeats: [{ label: 'Ch.1 / Part', summary: '', keyEvents: [''] }],
       vocabulary: [{ word: '', context: '', glossKo: '' }],
       properNouns: ['names places for STT hints'],
@@ -132,8 +135,8 @@ function buildProfilePrompt({ title, author, gradeBand, text }) {
         criticalThinking: { '4': '', '3': '', '2': '', '1': '' },
         oralFluency: { '4': '', '3': '', '2': '', '1': '' }
       },
-      interviewOpening: 'First spoken prompt to the student',
-      interviewClosing: 'How to wrap up the session'
+      interviewOpening: 'First spoken prompt AS the host character',
+      interviewClosing: 'How the host wraps up the session'
     }, null, 2),
     '',
     'Requirements:',
@@ -142,6 +145,10 @@ function buildProfilePrompt({ title, author, gradeBand, text }) {
     '- properNouns: character/place names that Whisper should hear correctly.',
     '- Rubric anchors must be book-specific, not generic.',
     '- Keep questions speakable aloud (short stems).',
+    '- host: pick ONE character students will love hearing from (main protagonist OR a symbolic/iconic figure). Prefer distinctive personality over a bland narrator.',
+    '- host.appearancePrompt: cute original storybook/cartoon look (not a copyrighted film likeness).',
+    '- host.voice: match gender/age; pick OpenAI + Gemini voice ids from the allowed lists only.',
+    '- interviewOpening / interviewClosing: written in the host\'s first-person voice.',
     '',
     'BOOK TEXT (may be truncated):',
     String(text || '').slice(0, MAX_TEXT_CHARS)
@@ -163,7 +170,7 @@ function coerceProfile(raw, fallback) {
     });
     return out;
   };
-  return {
+  const out = {
     title: String(p.title || fallback.title || '').trim(),
     author: String(p.author || fallback.author || '').trim(),
     oneSentenceHook: String(p.oneSentenceHook || '').trim(),
@@ -202,6 +209,8 @@ function coerceProfile(raw, fallback) {
     interviewOpening: String(p.interviewOpening || '').trim(),
     interviewClosing: String(p.interviewClosing || '').trim()
   };
+  out.host = coerceHost(p.host || p.interviewHost || p.avatarCharacter, out);
+  return out;
 }
 
 function touch(book, patch) {
