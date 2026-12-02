@@ -25,7 +25,10 @@
     layouts: [],
     busy: false,
     abort: null,
-    runId: 0
+    runId: 0,
+    pages: [],
+    pageIndex: 0,
+    addingPage: false
   };
 
   var cropCanvas = document.getElementById('cropCanvas');
@@ -33,6 +36,170 @@
   var viewCanvas = document.getElementById('viewCanvas');
   var viewCtx = viewCanvas.getContext('2d');
   var drag = null;
+
+  function uid(prefix) { return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+  function blankPage() {
+    return {
+      id: uid('p'),
+      source: null,
+      corners: null,
+      croppedUrl: null,
+      croppedImg: null,
+      words: [],
+      fullText: '',
+      annotations: []
+    };
+  }
+
+  function curPage() { return S.pages[S.pageIndex] || null; }
+
+  function saveToPage() {
+    var pg = curPage();
+    if (!pg) return;
+    pg.source = S.source;
+    pg.corners = S.corners ? S.corners.map(function (c) { return { x: c.x, y: c.y }; }) : null;
+    pg.croppedUrl = S.croppedUrl;
+    pg.croppedImg = S.croppedImg;
+    pg.words = S.words;
+    pg.fullText = S.fullText;
+  }
+
+  function loadFromPage() {
+    var pg = curPage();
+    if (!pg) return;
+    S.source = pg.source;
+    S.corners = pg.corners ? pg.corners.map(function (c) { return { x: c.x, y: c.y }; }) : null;
+    S.croppedUrl = pg.croppedUrl;
+    S.croppedImg = pg.croppedImg;
+    S.words = pg.words || [];
+    S.fullText = pg.fullText || '';
+    S.selectedId = null;
+  }
+
+  function pageAnnotations() {
+    return (S.annotations || []).filter(function (a) {
+      var pg = a.page == null ? 0 : a.page;
+      return pg === S.pageIndex && !a.hidden;
+    });
+  }
+
+  function renderPageTabs() {
+    var el = $('pageTabs');
+    if (!el) return;
+    if (!S.pages.length) { el.innerHTML = ''; return; }
+    el.innerHTML = S.pages.map(function (pg, i) {
+      return '<button type="button" class="' + (i === S.pageIndex ? 'on' : '') + '" data-page="' + i + '">Page ' + (i + 1) + '</button>';
+    }).join('');
+  }
+
+  function switchPage(i) {
+    if (i < 0 || i >= S.pages.length || i === S.pageIndex) return;
+    saveToPage();
+    S.pageIndex = i;
+    loadFromPage();
+    renderPageTabs();
+    renderAnnList();
+    if (S.croppedImg) { setStage('view'); fitView(); }
+    else if (S.source) { setStage('crop'); fitCropCanvas(); }
+    else setStage('upload');
+    var anyReady = S.pages.some(function (p) { return !!p.croppedImg; });
+    $('runBtn').disabled = !anyReady || S.busy;
+    syncDownloadEnabled();
+  }
+
+  function syncDownloadEnabled() {
+    var any = S.pages.some(function (p) { return p.croppedImg; }) || !!S.croppedImg;
+    $('downloadBtn').disabled = !S.croppedImg || S.busy;
+    var allBtn = $('downloadAllBtn');
+    if (allBtn) allBtn.disabled = !any || S.busy;
+  }
+
+  /** Bright-paper corner finder (no OpenCV). Returns TL,TR,BR,BL in image pixels or null. */
+  function detectDocumentCorners(img) {
+    try {
+      var maxW = 420;
+      var scale = Math.min(1, maxW / img.width);
+      var w = Math.max(32, Math.round(img.width * scale));
+      var h = Math.max(32, Math.round(img.height * scale));
+      var c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      var ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, w, h);
+      var data = ctx.getImageData(0, 0, w, h).data;
+      var gray = new Float32Array(w * h);
+      var hist = new Uint32Array(256);
+      for (var i = 0, p = 0; i < data.length; i += 4, p++) {
+        var g = (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) | 0;
+        gray[p] = g;
+        hist[g] += 1;
+      }
+      // Otsu threshold
+      var total = w * h;
+      var sumAll = 0;
+      for (i = 0; i < 256; i++) sumAll += i * hist[i];
+      var sumB = 0, wB = 0, maxVar = -1, thr = 128;
+      for (i = 0; i < 256; i++) {
+        wB += hist[i];
+        if (!wB) continue;
+        var wF = total - wB;
+        if (!wF) break;
+        sumB += i * hist[i];
+        var mB = sumB / wB;
+        var mF = (sumAll - sumB) / wF;
+        var v = wB * wF * (mB - mF) * (mB - mF);
+        if (v > maxVar) { maxVar = v; thr = i; }
+      }
+      // Paper is the brighter class
+      var meanBright = 0, nBright = 0, meanDark = 0, nDark = 0;
+      for (p = 0; p < gray.length; p++) {
+        if (gray[p] >= thr) { meanBright += gray[p]; nBright++; }
+        else { meanDark += gray[p]; nDark++; }
+      }
+      if (nBright < total * 0.08 || nBright > total * 0.97) return null;
+      var paperHigh = (meanBright / Math.max(1, nBright)) >= (meanDark / Math.max(1, nDark));
+      var tl = { x: 0, y: 0, s: Infinity };
+      var tr = { x: w - 1, y: 0, s: Infinity };
+      var br = { x: w - 1, y: h - 1, s: -Infinity };
+      var bl = { x: 0, y: h - 1, s: -Infinity };
+      var found = 0;
+      for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+          var on = paperHigh ? (gray[y * w + x] >= thr) : (gray[y * w + x] < thr);
+          if (!on) continue;
+          found++;
+          var s1 = x + y;
+          var s2 = -x + y;
+          if (s1 < tl.s) { tl = { x: x, y: y, s: s1 }; }
+          if (s2 < tr.s) { tr = { x: x, y: y, s: s2 }; }
+          if (s1 > br.s) { br = { x: x, y: y, s: s1 }; }
+          if (s2 > bl.s) { bl = { x: x, y: y, s: s2 }; }
+        }
+      }
+      if (found < total * 0.08) return null;
+      var inv = 1 / scale;
+      var corners = [
+        { x: tl.x * inv, y: tl.y * inv },
+        { x: tr.x * inv, y: tr.y * inv },
+        { x: br.x * inv, y: br.y * inv },
+        { x: bl.x * inv, y: bl.y * inv }
+      ];
+      // Reject degenerate quads
+      var area = Math.abs(
+        (corners[0].x * corners[1].y + corners[1].x * corners[2].y + corners[2].x * corners[3].y + corners[3].x * corners[0].y) -
+        (corners[0].y * corners[1].x + corners[1].y * corners[2].x + corners[2].y * corners[3].x + corners[3].y * corners[0].x)
+      ) / 2;
+      if (area < img.width * img.height * 0.12) return null;
+      corners.forEach(function (c) {
+        c.x = Math.max(0, Math.min(img.width, c.x));
+        c.y = Math.max(0, Math.min(img.height, c.y));
+      });
+      return corners;
+    } catch (e) {
+      return null;
+    }
+  }
+
 
   function token() {
     return localStorage.getItem('salt_teacher_token')
@@ -92,6 +259,7 @@
     $('downloadBtn').disabled = on || !S.croppedImg;
     show($('cancelBtn'), on);
     $('runBtn').textContent = on ? 'Working…' : 'Run OCR & mark';
+    syncDownloadEnabled();
   }
 
   function setStage(name) {
@@ -381,8 +549,7 @@
 
   function buildLayouts() {
     var items = [];
-    S.annotations.forEach(function (a) {
-      if (a.hidden) return;
+    pageAnnotations().forEach(function (a) {
       var box = unionBox(a.target_word_indices);
       if (!box) return;
       var label = (a.code === '^' ? '^ ' : a.code + ' ') + (a.correction || '');
@@ -545,13 +712,16 @@
       return;
     }
     list.innerHTML = S.annotations.map(function (a, i) {
+      var page = a.page == null ? 0 : a.page;
+      var wordSrc = (page === S.pageIndex) ? S.words : ((S.pages[page] && S.pages[page].words) || []);
       var words = a.target_word_indices.map(function (idx) {
-        return (S.words[idx] && S.words[idx].text) || ('#' + idx);
+        return (wordSrc[idx] && wordSrc[idx].text) || ('#' + idx);
       }).join(' ');
       var open = S.selectedId === a.id;
-      return '<li class="' + (open ? 'on ' : '') + (a.hidden ? 'hidden-ann' : '') + '" data-id="' + a.id + '">' +
+      return '<li class="' + (open ? 'on ' : '') + (a.hidden ? 'hidden-ann' : '') + '" data-id="' + a.id + '" data-ann-page="' + page + '">' +
         '<div class="row"><span class="num">' + (i + 1) + '</span><div class="meta">' +
         '<span class="code">' + esc(a.code) + '</span><span class="corr">' + esc(a.correction || words) + '</span>' +
+        '<span class="pg">p' + (page + 1) + '</span>' +
         '<div class="exp">' + esc(a.explanation || '') + (words ? ' · “' + esc(words) + '”' : '') + '</div>' +
         (open ? '<div class="edit-grid" data-edit="' + a.id + '">' +
           '<input data-field="code" maxlength="8" value="' + esc(a.code) + '" placeholder="code (sp, t, ^…)">' +
@@ -572,6 +742,14 @@
   }
 
   function selectAnn(id) {
+    var a = S.annotations.find(function (x) { return x.id === id; });
+    if (a && a.page != null && a.page !== S.pageIndex) {
+      saveToPage();
+      S.pageIndex = a.page;
+      loadFromPage();
+      renderPageTabs();
+      if (S.croppedImg) { setStage('view'); fitView(); }
+    }
     S.selectedId = id;
     renderAnnList();
     redrawView();
@@ -616,7 +794,9 @@
   }
 
   async function runPipeline() {
-    if (!S.croppedImg || S.busy) return;
+    saveToPage();
+    var ready = S.pages.filter(function (p) { return p.croppedImg; });
+    if (!ready.length || S.busy) return;
     var rubrics = Array.prototype.slice.call(document.querySelectorAll('#rubricBox input:checked')).map(function (el) { return el.value; });
     if (!rubrics.length) { setStatus('Pick at least one rubric.', true); return; }
     if (S.abort) S.abort.abort();
@@ -624,44 +804,68 @@
     var signal = S.abort && S.abort.signal;
     var runId = ++S.runId;
     setBusy(true);
-    setStatus('1/2 Reading handwriting (Gemini OCR)…');
     try {
-      var blob = await blobForOcr();
-      if (runId !== S.runId) return;
-      var fd = new FormData();
-      fd.append('image', blob, 'essay.jpg');
-      var ocr = await api('/essay-markup/ocr', { method: 'POST', body: fd, signal: signal });
-      if (runId !== S.runId) return;
-      S.words = ocr.words || [];
-      S.fullText = ocr.full_text || '';
-      setStatus('2/2 Marking like an ELA teacher (Claude)…');
+      var pagePayloads = [];
+      var warn = [];
+      for (var i = 0; i < S.pages.length; i++) {
+        var pg = S.pages[i];
+        if (!pg.croppedImg) continue;
+        setStatus('OCR ' + (pagePayloads.length + 1) + '/' + ready.length + ' — page ' + (i + 1) + '…');
+        S.pageIndex = i;
+        loadFromPage();
+        renderPageTabs();
+        if (S.croppedImg) { setStage('view'); fitView(); }
+        var blob = await blobForOcr();
+        if (runId !== S.runId) return;
+        var fd = new FormData();
+        fd.append('image', blob, 'essay-p' + (i + 1) + '.jpg');
+        var ocr = await api('/essay-markup/ocr', { method: 'POST', body: fd, signal: signal });
+        if (runId !== S.runId) return;
+        pg.words = ocr.words || [];
+        pg.fullText = ocr.full_text || '';
+        pg.annotations = [];
+        if (ocr.warnings && ocr.warnings.length) warn = warn.concat(ocr.warnings.map(function (w) { return 'p' + (i + 1) + ': ' + w; }));
+        pagePayloads.push({
+          full_text: pg.fullText,
+          words: pg.words.map(function (w) { return { index: w.index, text: w.text }; })
+        });
+      }
+      if (!pagePayloads.length) throw new Error('Straighten at least one page first.');
+      setStatus('Marking ' + pagePayloads.length + ' page(s) like an ELA teacher (Claude)…');
       var grade = await api('/essay-markup/grade', {
         method: 'POST',
         signal: signal,
         json: {
-          full_text: S.fullText,
-          words: S.words.map(function (w) { return { index: w.index, text: w.text }; }),
+          pages: pagePayloads,
           grade: Number($('gradeSelect').value),
           rubrics: rubrics
         }
       });
       if (runId !== S.runId) return;
-      S.annotations = (grade.annotations || []).map(function (a, i) {
+      var all = (grade.annotations || []).map(function (a, idx) {
         return Object.assign({}, a, {
-          id: a.id || ('ann' + i),
+          id: a.id || ('ann' + idx),
+          page: a.page == null ? 0 : a.page,
           hidden: !!a.hidden,
           target_word_indices: Array.isArray(a.target_word_indices) ? a.target_word_indices : []
         });
       });
+      all.forEach(function (a) {
+        if (a.page == null || a.page < 0 || a.page >= S.pages.length) a.page = 0;
+      });
+      S.annotations = all;
       S.overall = grade.overall_feedback || '';
       S.improved = grade.improved_version || '';
       $('feedbackBox').value = S.overall;
       $('improvedBox').value = S.improved;
+      S.pageIndex = Math.min(S.pageIndex, S.pages.length - 1);
+      loadFromPage();
       S.selectedId = null;
+      renderPageTabs();
       renderAnnList();
       redrawView();
-      var msg = 'Done — ' + S.annotations.length + ' mark(s).';
-      if (ocr.warnings && ocr.warnings.length) msg += ' ' + ocr.warnings.join(' ');
+      var msg = 'Done — ' + all.length + ' mark(s) across ' + pagePayloads.length + ' page(s).';
+      if (warn.length) msg += ' ' + warn.join(' ');
       if (grade.warnings && grade.warnings.length) msg += ' ' + grade.warnings.join(' ');
       setStatus(msg);
     } catch (e) {
@@ -671,6 +875,7 @@
       if (runId === S.runId) {
         S.abort = null;
         setBusy(false);
+        syncDownloadEnabled();
       }
     }
   }
@@ -682,17 +887,57 @@
     redrawView();
     var a = document.createElement('a');
     a.href = viewCanvas.toDataURL('image/png');
-    a.download = 'essay-red-pen.png';
+    a.download = 'essay-red-pen-p' + (S.pageIndex + 1) + '.png';
     a.click();
     S.selectedId = prev;
     redrawView();
+  }
+
+  async function downloadAllPng() {
+    saveToPage();
+    var ready = S.pages.filter(function (p) { return p.croppedImg; });
+    if (!ready.length) return;
+    var gap = 24;
+    var width = Math.max.apply(null, ready.map(function (p) { return p.croppedImg.width; }));
+    var height = ready.reduce(function (s, p) { return s + p.croppedImg.height; }, 0) + gap * (ready.length - 1);
+    var c = document.createElement('canvas');
+    c.width = width;
+    c.height = height;
+    var ctx = c.getContext('2d');
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, width, height);
+    var y = 0;
+    var prevIdx = S.pageIndex;
+    var prevSel = S.selectedId;
+    S.selectedId = null;
+    for (var i = 0; i < S.pages.length; i++) {
+      if (!S.pages[i].croppedImg) continue;
+      S.pageIndex = i;
+      loadFromPage();
+      redrawView();
+      var x = Math.round((width - S.croppedImg.width) / 2);
+      ctx.drawImage(viewCanvas, x, y);
+      y += S.croppedImg.height + gap;
+    }
+    S.pageIndex = prevIdx;
+    loadFromPage();
+    S.selectedId = prevSel;
+    renderPageTabs();
+    redrawView();
+    var a = document.createElement('a');
+    a.href = c.toDataURL('image/png');
+    a.download = 'essay-red-pen-all.png';
+    a.click();
   }
 
   function resetAll() {
     if (S.abort) S.abort.abort();
     S.abort = null;
     S.runId += 1;
-    if (S.croppedUrl) URL.revokeObjectURL(S.croppedUrl);
+    S.pages.forEach(function (pg) { if (pg.croppedUrl) URL.revokeObjectURL(pg.croppedUrl); });
+    S.pages = [];
+    S.pageIndex = 0;
+    S.addingPage = false;
     S.source = null;
     S.corners = null;
     S.croppedUrl = null;
@@ -704,35 +949,67 @@
     S.selectedId = null;
     $('feedbackBox').value = '';
     $('improvedBox').value = '';
+    renderPageTabs();
     renderAnnList();
     setStatus('');
     $('runBtn').disabled = true;
-    $('downloadBtn').disabled = true;
+    syncDownloadEnabled();
     setStage('upload');
   }
 
   // ---- events ----
 
-  async function startCrop(file) {
+  async function startCrop(file, asNewPage) {
     try {
       var loaded = await loadImageFromFile(file);
-      if (S.croppedUrl) URL.revokeObjectURL(S.croppedUrl);
+      if (asNewPage) {
+        saveToPage();
+        S.pages.push(blankPage());
+        S.pageIndex = S.pages.length - 1;
+      } else if (!S.pages.length) {
+        S.pages = [blankPage()];
+        S.pageIndex = 0;
+      }
       S.source = loaded.img;
-      S.corners = defaultCorners(loaded.img.width, loaded.img.height);
+      var auto = detectDocumentCorners(loaded.img);
+      S.corners = auto || defaultCorners(loaded.img.width, loaded.img.height);
+      S.croppedUrl = null;
+      S.croppedImg = null;
       S.words = [];
-      S.annotations = [];
+      S.fullText = '';
+      S.annotations = S.annotations || [];
+      saveToPage();
+      // Keep other pages' annotations in flat list only after grading; while cropping clear current page marks
+      if (!asNewPage && S.pages.length === 1) S.annotations = [];
+      renderPageTabs();
       renderAnnList();
       setStage('crop');
       fitCropCanvas();
-      setStatus('Adjust the four corners to the page, then straighten.');
+      setStatus(auto
+        ? 'Corners auto-detected — drag to fine-tune, then straighten.'
+        : 'Could not auto-detect the page. Drag the four corners, then straighten.');
+      S.addingPage = false;
     } catch (e) {
       setStatus(e.message, true);
+      S.addingPage = false;
+    }
+  }
+
+  async function startCropMany(fileList) {
+    var files = Array.prototype.slice.call(fileList || []).filter(function (f) { return f && /^image\//.test(f.type); });
+    if (!files.length) return;
+    await startCrop(files[0], false);
+    for (var i = 1; i < files.length; i++) {
+      await startCrop(files[i], true);
+      // leave user on last page crop; they straighten each — better: auto-straighten? For multi-upload, straighten each after crop setup is heavy.
+      // After loading all into pages as crop-ready, stay on last. User straightens one by one OR we auto-straighten.
     }
   }
 
   $('fileInput').addEventListener('change', function (e) {
-    var f = e.target.files && e.target.files[0];
-    if (f) startCrop(f);
+    var files = e.target.files;
+    if (files && files.length > 1) startCropMany(files);
+    else if (files && files[0]) startCrop(files[0], false);
     e.target.value = '';
   });
 
@@ -741,8 +1018,9 @@
   });
   $('dropZone').addEventListener('drop', function (e) {
     e.preventDefault();
-    var f = e.dataTransfer.files && e.dataTransfer.files[0];
-    if (f) startCrop(f);
+    var files = e.dataTransfer.files;
+    if (files && files.length > 1) startCropMany(files);
+    else if (files && files[0]) startCrop(files[0], false);
   });
 
   cropCanvas.addEventListener('pointerdown', function (e) {
@@ -768,6 +1046,14 @@
     S.corners = defaultCorners(S.source.width, S.source.height);
     drawCrop();
   };
+  $('cropAutoBtn').onclick = function () {
+    if (!S.source) return;
+    var auto = detectDocumentCorners(S.source);
+    if (!auto) { setStatus('Auto-detect could not find a page. Drag the corners yourself.', true); return; }
+    S.corners = auto;
+    drawCrop();
+    setStatus('Corners auto-detected — drag to fine-tune if needed.');
+  };
 
   $('cropApplyBtn').onclick = async function () {
     setBusy(true);
@@ -778,13 +1064,16 @@
       S.croppedUrl = out.url;
       S.croppedImg = out.img;
       S.words = [];
-      S.annotations = [];
+      // keep other pages' annotations; clear marks for this page only
+      S.annotations = (S.annotations || []).filter(function (a) { return a.page != null && a.page !== S.pageIndex; });
+      saveToPage();
       renderAnnList();
       setStage('view');
       fitView();
+      renderPageTabs();
       $('runBtn').disabled = false;
-      $('downloadBtn').disabled = false;
-      setStatus('Page ready. Choose grade/rubrics, then Run OCR & mark.');
+      syncDownloadEnabled();
+      setStatus('Page ' + (S.pageIndex + 1) + ' ready. Add more pages or Run OCR & mark.');
     } catch (e) {
       setStatus(e.message || 'Could not straighten the page.', true);
     } finally {
@@ -800,6 +1089,41 @@
   $('newImgBtn').onclick = resetAll;
   $('runBtn').onclick = runPipeline;
   $('downloadBtn').onclick = downloadPng;
+  $('downloadAllBtn').onclick = downloadAllPng;
+  $('pageTabs').addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-page]');
+    if (!btn) return;
+    switchPage(Number(btn.getAttribute('data-page')));
+  });
+  $('addPageInput').addEventListener('change', function (e) {
+    var f = e.target.files && e.target.files[0];
+    if (f) {
+      S.addingPage = true;
+      startCrop(f, true);
+    }
+    e.target.value = '';
+  });
+  $('delPageBtn').onclick = function () {
+    if (S.pages.length <= 1) { resetAll(); return; }
+    var gone = S.pages[S.pageIndex];
+    if (gone && gone.croppedUrl) URL.revokeObjectURL(gone.croppedUrl);
+    S.pages.splice(S.pageIndex, 1);
+    S.annotations = (S.annotations || []).filter(function (a) { return a.page !== S.pageIndex; }).map(function (a) {
+      if (a.page > S.pageIndex) a.page -= 1;
+      return a;
+    });
+    S.pages.forEach(function (pg, i) {
+      pg.annotations = (pg.annotations || []).filter(Boolean);
+    });
+    S.pageIndex = Math.min(S.pageIndex, S.pages.length - 1);
+    loadFromPage();
+    // Rebuild flat annotations from pages if graded per-page stored — use remaining flat list
+    renderPageTabs();
+    renderAnnList();
+    if (S.croppedImg) { setStage('view'); fitView(); }
+    else if (S.source) { setStage('crop'); fitCropCanvas(); }
+    syncDownloadEnabled();
+  };
   $('markupToggle').onchange = function () { S.showMarkup = this.checked; redrawView(); };
   $('boxToggle').onchange = function () { S.showBoxes = this.checked; redrawView(); };
   $('opacityRange').oninput = function () {
@@ -869,10 +1193,18 @@
     if (code && field === 'code') code.textContent = a.code;
     if (corr && field === 'correction') corr.textContent = a.correction;
     if (exp && field === 'explanation') {
+      var page = a.page == null ? S.pageIndex : a.page;
+      var wordSrc = (page === S.pageIndex) ? S.words : ((S.pages[page] && S.pages[page].words) || []);
       var words = a.target_word_indices.map(function (idx) {
-        return (S.words[idx] && S.words[idx].text) || ('#' + idx);
+        return (wordSrc[idx] && wordSrc[idx].text) || ('#' + idx);
       }).join(' ');
       exp.textContent = (a.explanation || '') + (words ? ' · “' + words + '”' : '');
+    }
+    // persist edit onto page bucket
+    if (S.pages[a.page == null ? S.pageIndex : a.page]) {
+      var bucket = S.pages[a.page == null ? S.pageIndex : a.page].annotations || [];
+      var hit = bucket.find(function (x) { return x.id === a.id; });
+      if (hit) { hit[field] = a[field]; }
     }
     redrawView();
   });

@@ -49,7 +49,16 @@ function normalizeBox(raw) {
   if (ymax < ymin) { const t = ymin; ymin = ymax; ymax = t; }
   if (xmax < xmin) { const t = xmin; xmin = xmax; xmax = t; }
   if (ymax - ymin < 2 || xmax - xmin < 2) return null;
+  // Reject "whole line" boxes that are almost the page width — usually bad OCR.
+  if ((xmax - xmin) > 780 && (ymax - ymin) < 80) return null;
+  if ((xmax - xmin) * (ymax - ymin) > 220000) return null;
   return [ymin, xmin, ymax, xmax];
+}
+
+function readingKey(box) {
+  const midY = (box[0] + box[2]) / 2;
+  const line = Math.round(midY / 28);
+  return line * 10000 + box[1];
 }
 
 function normalizeOcr(parsed) {
@@ -59,35 +68,34 @@ function normalizeOcr(parsed) {
   const fullText = String(parsed.full_text || parsed.fullText || parsed.text || '').trim();
   const rawWords = Array.isArray(parsed.words) ? parsed.words : [];
   const words = [];
-  rawWords.forEach((w, i) => {
+  let skipped = 0;
+  rawWords.forEach((w) => {
     const text = String((w && (w.text || w.word)) || '').trim();
-    if (!text) return;
+    if (!text) { skipped += 1; return; }
     const box = normalizeBox(w.box_2d || w.box2d || w.bbox || w.box);
-    if (!box) return;
-    words.push({
-      index: words.length,
-      text: text.slice(0, 80),
-      box_2d: box
-    });
+    if (!box) { skipped += 1; return; }
+    words.push({ text: text.slice(0, 80), box_2d: box });
   });
-  if (!words.length) {
+  words.sort((a, b) => readingKey(a.box_2d) - readingKey(b.box_2d));
+  const indexed = words.map((w, i) => ({ index: i, text: w.text, box_2d: w.box_2d }));
+  if (!indexed.length) {
     throw new Error('No words with coordinates were detected. Try a clearer photo or adjust the crop.');
   }
   const warnings = [];
-  if (rawWords.length && words.length < rawWords.length) {
-    warnings.push('Skipped ' + (rawWords.length - words.length) + ' word(s) without usable boxes.');
-  }
+  if (skipped) warnings.push('Skipped ' + skipped + ' word(s) without usable boxes.');
   return {
-    full_text: fullText || words.map((w) => w.text).join(' '),
-    words: words,
+    full_text: fullText || indexed.map((w) => w.text).join(' '),
+    words: indexed,
     warnings: warnings
   };
 }
 
-function normalizeGrade(parsed, wordCount) {
+function normalizeGrade(parsed, pageWordCounts) {
   if (!parsed || typeof parsed !== 'object') {
     throw new Error('Grading returned no usable JSON.');
   }
+  const counts = Array.isArray(pageWordCounts) ? pageWordCounts : [Number(pageWordCounts) || 0];
+  const pageCount = Math.max(1, counts.length);
   const overall = String(parsed.overall_feedback || parsed.overallFeedback || '').trim().slice(0, 4000);
   const improved = String(parsed.improved_version || parsed.improvedVersion || '').trim().slice(0, 12000);
   const rawAnn = Array.isArray(parsed.annotations) ? parsed.annotations : [];
@@ -98,6 +106,9 @@ function normalizeGrade(parsed, wordCount) {
     const errorType = String(a.error_type || a.errorType || '').trim().toLowerCase();
     const code = String(a.code || '').trim().toLowerCase();
     if (!ERROR_TYPES.has(errorType) || !CODES.has(code)) { dropped.push(i); return; }
+    let page = Number(a.page != null ? a.page : (a.page_index != null ? a.page_index : 0));
+    if (!Number.isInteger(page) || page < 0 || page >= pageCount) page = 0;
+    const wordCount = counts[page] || 0;
     let idxs = Array.isArray(a.target_word_indices)
       ? a.target_word_indices
       : (Array.isArray(a.targetWordIndices) ? a.targetWordIndices : []);
@@ -105,10 +116,10 @@ function normalizeGrade(parsed, wordCount) {
       .map((n) => Number(n))
       .filter((n) => Number.isInteger(n) && n >= 0 && n < wordCount);
     idxs = Array.from(new Set(idxs)).sort((x, y) => x - y);
-    if (!idxs.length && errorType !== 'insertion') { dropped.push(i); return; }
-    if (!idxs.length && errorType === 'insertion') { dropped.push(i); return; }
+    if (!idxs.length) { dropped.push(i); return; }
     annotations.push({
       id: 'ann' + annotations.length,
+      page: page,
       target_word_indices: idxs,
       error_type: errorType,
       code: code,
@@ -127,7 +138,7 @@ function normalizeGrade(parsed, wordCount) {
 
 function ocrPrompt() {
   return [
-    'You are reading a student\'s handwritten English essay photo.',
+    'You are reading a student\'s handwritten English essay photo (already cropped to the page).',
     'Extract every readable word in reading order (left-to-right, top-to-bottom).',
     'Return JSON only with this shape:',
     '{',
@@ -138,29 +149,34 @@ function ocrPrompt() {
     '}',
     'Rules:',
     '- box_2d uses normalized coordinates on a 0–1000 scale: [ymin, xmin, ymax, xmax].',
+    '- Boxes must be TIGHT around each individual word (ink only). Never return a box for a whole line or paragraph.',
     '- index must be sequential starting at 0.',
-    '- One entry per word (split on spaces). Keep punctuation attached to the nearest word when glued in handwriting.',
-    '- Skip drawings, page numbers, and margins that are not part of the essay.',
-    '- If a word is illegible, use "?" as the text but still include a box.',
-    '- Do not invent words that are not on the page.'
+    '- One entry per word token. Keep punctuation glued to the nearest word when it is attached in the handwriting.',
+    '- Skip drawings, page numbers, holes, and empty margins.',
+    '- If a word is illegible, use "?" as the text but still include a tight box.',
+    '- Do not invent words that are not on the page.',
+    '- Prefer missing a faint word over inventing text or oversized boxes.'
   ].join('\n');
 }
 
-function gradeSystem(grade, rubrics) {
+function gradeSystem(grade, rubrics, pageCount) {
   return [
     'You are an experienced Anglophone ELA teacher marking a handwritten student essay.',
     'Grade level: Grade ' + grade + '.',
     'Focus rubrics: ' + rubrics.join(', ') + '.',
+    pageCount > 1 ? ('The essay has ' + pageCount + ' page image(s). Each annotation MUST include a 0-based "page" field.') : 'Single page essay; set "page": 0 on every annotation.',
     'Be encouraging but specific. Prefer fewer high-value corrections over flooding the page.',
     'For Grade 3–5 keep language simple and mark only clear errors.',
     'For Grade 6–8 you may also mark awkward phrasing and word choice.',
+    'Do not mark style preferences that are already acceptable for the grade.',
     'Respond with JSON only — no markdown fences, no commentary.',
     'Schema:',
     '{',
     '  "overall_feedback": "string",',
-    '  "improved_version": "fully corrected essay",',
+    '  "improved_version": "fully corrected essay (all pages, in order)",',
     '  "annotations": [',
     '    {',
+    '      "page": 0,',
     '      "target_word_indices": [12],',
     '      "error_type": "spelling|grammar|punctuation|word_choice|insertion|deletion",',
     '      "code": "sp|cap|p|t|wc|awk|^|del",',
@@ -170,25 +186,57 @@ function gradeSystem(grade, rubrics) {
     '  ]',
     '}',
     'Codes: sp=spelling, cap=capitalization, p=punctuation, t=tense/agreement, wc=word choice, awk=awkward, ^=insert, del=delete.',
-    'target_word_indices must refer only to the provided word indices.',
+    'target_word_indices are local to that page\'s word list (start at 0 on every page).',
     'For insertion, point at the word AFTER which (or nearest to where) the caret should go.',
     'For deletion, target the word(s) to strike through.'
   ].join('\n');
 }
 
-function gradeUserPayload(fullText, words, grade, rubrics) {
-  const list = words.map((w) => w.index + '\t' + w.text).join('\n');
+function gradeUserPayload(pages, grade, rubrics) {
+  const blocks = pages.map((p, i) => {
+    const list = (p.words || []).map((w) => w.index + '\t' + w.text).join('\n');
+    return [
+      '--- Page ' + (i + 1) + ' (page index ' + i + ') ---',
+      'Full text:',
+      p.full_text || p.fullText || '',
+      '',
+      'Word index list (index \\t word):',
+      list || '(empty)'
+    ].join('\n');
+  });
   return [
-    'Student essay (full text):',
-    fullText,
+    'Student essay across ' + pages.length + ' page(s):',
     '',
-    'Word index list (index \\t word):',
-    list,
+    blocks.join('\n\n'),
     '',
     'Grade: ' + grade,
     'Rubrics: ' + rubrics.join(', '),
-    'Return the JSON object now.'
+    'Return the JSON object now. Every annotation needs a correct "page" index.'
   ].join('\n');
+}
+
+function coercePages(opts) {
+  if (Array.isArray(opts.pages) && opts.pages.length) {
+    return opts.pages.map((p, i) => {
+      const wordsIn = Array.isArray(p.words) ? p.words : [];
+      const words = wordsIn.map((w, j) => ({
+        index: Number.isInteger(Number(w.index)) ? Number(w.index) : j,
+        text: String(w.text || '').trim().slice(0, 80)
+      })).filter((w) => w.text);
+      return {
+        full_text: String(p.full_text || p.fullText || '').trim() || words.map((w) => w.text).join(' '),
+        words: words
+      };
+    }).filter((p) => p.words.length);
+  }
+  const fullText = String(opts.fullText || opts.full_text || '').trim();
+  const wordsIn = Array.isArray(opts.words) ? opts.words : [];
+  const words = wordsIn.map((w, i) => ({
+    index: Number.isInteger(Number(w.index)) ? Number(w.index) : i,
+    text: String(w.text || '').trim().slice(0, 80)
+  })).filter((w) => w.text);
+  if (!fullText && !words.length) return [];
+  return [{ full_text: fullText || words.map((w) => w.text).join(' '), words: words }];
 }
 
 async function runOcr(opts) {
@@ -214,10 +262,10 @@ async function runOcr(opts) {
   ];
   const ai = await askGemini(parts, {
     provider: 'gemini',
-    temperature: 0.1,
+    temperature: 0.05,
     maxOutputTokens: 8192,
     responseMimeType: 'application/json',
-    systemInstruction: 'You extract handwritten essay text with word bounding boxes. JSON only.',
+    systemInstruction: 'You extract handwritten essay text with tight per-word bounding boxes. JSON only. Never invent text.',
     timeoutMs: 180000
   });
   const parsed = extractJson(ai.text || ai.answer);
@@ -228,38 +276,34 @@ async function runOcr(opts) {
 
 async function runGrade(opts) {
   opts = opts || {};
-  const fullText = String(opts.fullText || opts.full_text || '').trim();
-  const wordsIn = Array.isArray(opts.words) ? opts.words : [];
   const grade = Number(opts.grade);
   let rubrics = Array.isArray(opts.rubrics) ? opts.rubrics.map(String) : [];
   rubrics = rubrics.filter((r) => RUBRICS.has(r));
   if (!GRADES.has(grade)) throw new Error('Choose a grade from 3 to 8.');
   if (!rubrics.length) rubrics = ['Grammar', 'Spelling', 'Punctuation', 'Word Choice', 'Sentence Structure'];
-  if (!fullText) throw new Error('Essay text is required.');
-  if (!wordsIn.length) throw new Error('OCR words are required.');
   if (!isClaudeConfigured()) {
     throw new Error('Claude is required for essay marking. Ask an admin to set ANTHROPIC_API_KEY.');
   }
 
-  const words = wordsIn.map((w, i) => ({
-    index: Number.isInteger(Number(w.index)) ? Number(w.index) : i,
-    text: String(w.text || '').trim().slice(0, 80)
-  })).filter((w) => w.text);
+  const pages = coercePages(opts);
+  if (!pages.length) throw new Error('OCR words are required.');
+  const counts = pages.map((p) => p.words.length);
 
-  const ai = await askGemini(gradeUserPayload(fullText, words, grade, rubrics), {
+  const ai = await askGemini(gradeUserPayload(pages, grade, rubrics), {
     provider: 'claude',
     noGeminiFallback: true,
-    temperature: 0.3,
-    maxOutputTokens: 6000,
+    temperature: 0.25,
+    maxOutputTokens: 8000,
     responseMimeType: 'application/json',
-    systemInstruction: gradeSystem(grade, rubrics),
+    systemInstruction: gradeSystem(grade, rubrics, pages.length),
     timeoutMs: 180000
   });
   const parsed = extractJson(ai.text || ai.answer);
-  const out = normalizeGrade(parsed, words.length);
+  const out = normalizeGrade(parsed, counts);
   out.model = ai.model || null;
   out.grade = grade;
   out.rubrics = rubrics;
+  out.page_count = pages.length;
   return out;
 }
 
@@ -271,7 +315,8 @@ function status() {
     grades: [3, 4, 5, 6, 7, 8],
     rubrics: Array.from(RUBRICS),
     errorTypes: Array.from(ERROR_TYPES),
-    codes: Array.from(CODES)
+    codes: Array.from(CODES),
+    multipage: true
   };
 }
 
