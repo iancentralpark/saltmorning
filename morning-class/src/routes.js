@@ -4516,6 +4516,53 @@ router.patch('/bible-slides/jobs/:id/slides/:n/caption', requireRole('teacher', 
   }
 });
 
+const essayMarkup = require('./services/essayMarkupService');
+const essayMarkupUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: essayMarkup.MAX_IMAGE_BYTES },
+  fileFilter: (req, file, cb) => {
+    const ok = essayMarkup.ALLOWED_MIME.has(file.mimetype);
+    cb(ok ? null : new Error('Essay image must be JPEG, PNG, or WebP.'), ok);
+  }
+});
+
+router.get('/essay-markup/status', requireRole('teacher', 'admin'), (req, res) => {
+  res.json(essayMarkup.status());
+});
+
+router.post('/essay-markup/ocr', requireRole('teacher', 'admin'), (req, res) => {
+  essayMarkupUpload.single('image')(req, res, async (err) => {
+    if (err) return res.status(400).json({ error: err.message || 'Invalid image upload.' });
+    try {
+      if (!req.file) return res.status(400).json({ error: 'Upload a cropped essay image.' });
+      const out = await essayMarkup.runOcr({
+        buffer: req.file.buffer,
+        mimeType: req.file.mimetype
+      });
+      res.json(out);
+    } catch (e) {
+      console.error('POST /essay-markup/ocr', e);
+      res.status(e.statusCode || 500).json({ error: e.message || 'OCR failed.' });
+    }
+  });
+});
+
+router.post('/essay-markup/grade', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    const body = req.body || {};
+    const out = await essayMarkup.runGrade({
+      fullText: body.full_text || body.fullText,
+      words: body.words,
+      grade: body.grade,
+      rubrics: body.rubrics
+    });
+    res.json(out);
+  } catch (e) {
+    console.error('POST /essay-markup/grade', e);
+    res.status(e.statusCode || 500).json({ error: e.message || 'Grading failed.' });
+  }
+});
+
 router.post('/jeopardy/generate', requireRole('teacher', 'admin'), async (req, res) => {
   try {
     const body = req.body || {};

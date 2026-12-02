@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Essay Red Pen — Salt Morning</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --ink: #1c2a3a;
+      --muted: #5b6b7c;
+      --line: #d7e0ea;
+      --paper: #fffdf9;
+      --wash: #f3f7fb;
+      --sea: #1f4a98;
+      --sea-soft: #e8f0fb;
+      --red: #dc2626;
+      --ok: #15803d;
+      --warn: #b45309;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      color: var(--ink);
+      font-family: "Source Sans 3", system-ui, sans-serif;
+      background:
+        radial-gradient(ellipse at 12% -10%, #eef5ff 0%, transparent 42%),
+        linear-gradient(180deg, #e9eef5 0%, #f7fafc 40%, #eef3f8 100%);
+    }
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    .app { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+    .top {
+      flex: none; display: flex; align-items: center; gap: 14px; padding: 12px 18px;
+      background: rgba(255,255,255,.9); border-bottom: 1px solid var(--line); backdrop-filter: blur(8px);
+    }
+    .brand {
+      width: 34px; height: 34px; border-radius: 10px; background: var(--sea); color: #fff;
+      display: grid; place-items: center; font-weight: 800;
+    }
+    .top h1 {
+      margin: 0; font-family: "Source Serif 4", Georgia, serif; font-size: 1.25rem; line-height: 1.15;
+    }
+    .top .sub { color: var(--muted); font-size: .9rem; }
+    .top .sp { flex: 1; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 5px 12px;
+      background: var(--wash); border: 1px solid var(--line); font-size: .85rem; font-weight: 600; color: var(--muted);
+    }
+    .pill.ok { color: var(--ok); background: #f0fdf4; border-color: #bbf7d0; }
+    .pill.bad { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
+    .body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(300px, .9fr); }
+    .main, .side { min-height: 0; display: flex; flex-direction: column; }
+    .main { border-right: 1px solid var(--line); background: var(--paper); }
+    .side { background: rgba(255,255,255,.92); overflow: auto; padding: 14px 16px 28px; }
+    .stage { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+    .toolbar {
+      flex: none; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      padding: 10px 14px; border-bottom: 1px solid var(--line); background: #fff;
+    }
+    .viewport {
+      flex: 1; min-height: 0; position: relative; overflow: hidden; background:
+        linear-gradient(45deg, #eef2f7 25%, transparent 25%) 0 0 / 18px 18px,
+        linear-gradient(-45deg, #eef2f7 25%, transparent 25%) 0 0 / 18px 18px,
+        #f8fafc;
+    }
+    canvas.view { position: absolute; left: 0; top: 0; transform-origin: 0 0; cursor: grab; }
+    canvas.view.dragging { cursor: grabbing; }
+    .drop {
+      margin: auto; max-width: 520px; text-align: center; padding: 40px 24px;
+      border: 2px dashed #9db3cc; border-radius: 18px; background: rgba(255,255,255,.75);
+    }
+    .drop h2 { margin: 0 0 8px; font-family: "Source Serif 4", Georgia, serif; font-size: 1.45rem; }
+    .drop p { margin: 0 0 16px; color: var(--muted); line-height: 1.45; }
+    .btn {
+      border: 0; border-radius: 999px; padding: 9px 16px; font-weight: 700; background: var(--sea); color: #fff;
+    }
+    .btn:hover { filter: brightness(.95); }
+    .btn:disabled { opacity: .45; cursor: not-allowed; filter: none; }
+    .btn.ghost { background: #fff; color: var(--sea); border: 1.5px solid var(--sea); }
+    .btn.danger { background: #fff; color: var(--red); border: 1.5px solid #fecaca; }
+    .btn.sm { padding: 6px 12px; font-size: .9rem; }
+    .file-btn { position: relative; overflow: hidden; display: inline-block; }
+    .file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+    .side h3 {
+      margin: 16px 0 8px; font-size: .78rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+    }
+    .side h3:first-child { margin-top: 2px; }
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-weight: 700; font-size: .92rem; margin-bottom: 4px; }
+    select, textarea {
+      width: 100%; border: 1.5px solid var(--line); border-radius: 10px; padding: 8px 10px; background: #fff;
+    }
+    textarea { min-height: 90px; resize: vertical; line-height: 1.45; }
+    .rubrics { display: grid; gap: 6px; }
+    .rubrics label {
+      display: flex; align-items: center; gap: 8px; font-weight: 600; padding: 6px 8px;
+      border: 1px solid var(--line); border-radius: 10px; background: #fff;
+    }
+    .rubrics input { width: 16px; height: 16px; }
+    .status {
+      margin: 10px 0; padding: 10px 12px; border-radius: 12px; background: var(--sea-soft); color: var(--sea);
+      font-weight: 600; font-size: .92rem; line-height: 1.4;
+    }
+    .status.err { background: #fef2f2; color: #b91c1c; }
+    .ann-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+    .ann-list li {
+      border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 10px 8px; background: #fff; cursor: pointer;
+    }
+    .ann-list li:hover { border-color: #9db3cc; }
+    .ann-list li.on { border-color: var(--sea); box-shadow: 0 0 0 3px var(--sea-soft); }
+    .ann-list li.hidden-ann { opacity: .45; }
+    .ann-list .row { display: flex; gap: 8px; align-items: flex-start; }
+    .ann-list .num {
+      flex: none; width: 24px; height: 24px; border-radius: 999px; background: var(--red); color: #fff;
+      display: grid; place-items: center; font-size: .78rem; font-weight: 800;
+    }
+    .ann-list .meta { flex: 1; min-width: 0; }
+    .ann-list .code {
+      display: inline-block; font-family: Caveat, cursive; font-size: 1.15rem; color: var(--red); font-weight: 700;
+      margin-right: 6px;
+    }
+    .ann-list .corr { font-weight: 700; }
+    .ann-list .exp { margin: 4px 0 0; color: var(--muted); font-size: .88rem; line-height: 1.35; }
+    .ann-list .acts { display: flex; gap: 6px; margin-top: 6px; }
+    .copy-row { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+    .hint { color: var(--muted); font-size: .86rem; line-height: 1.4; margin: 0 0 8px; }
+    .sliders { display: grid; gap: 8px; }
+    .sliders label { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; align-items: center; font-weight: 600; font-size: .9rem; }
+    .hidden { display: none !important; }
+    @media (max-width: 960px) {
+      .body { grid-template-columns: 1fr; }
+      .main { border-right: 0; border-bottom: 1px solid var(--line); min-height: 55vh; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="top">
+      <div class="brand">S</div>
+      <div>
+        <h1>Essay Red Pen</h1>
+        <div class="sub">Scan · OCR · ELA markup for handwritten essays</div>
+      </div>
+      <div class="sp"></div>
+      <span class="pill" id="aiPill">Checking AI…</span>
+    </header>
+    <div class="body">
+      <section class="main">
+        <div class="stage" id="uploadStage">
+          <div class="viewport" style="display:flex">
+            <div class="drop" id="dropZone">
+              <h2>Upload a student essay photo</h2>
+              <p>Phone photos are fine. Next you’ll straighten the page with four corner handles, then run OCR + red-pen marking.</p>
+              <label class="btn file-btn">Choose image
+                <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp,image/*">
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="stage hidden" id="cropStage">
+          <div class="toolbar">
+            <span class="hint" style="margin:0">Drag the four corners to the page edges, then straighten.</span>
+            <div class="sp"></div>
+            <button type="button" class="btn ghost sm" id="cropResetBtn">Reset corners</button>
+            <button type="button" class="btn sm" id="cropApplyBtn">Straighten page</button>
+          </div>
+          <div class="viewport" id="cropViewport">
+            <canvas id="cropCanvas" class="view"></canvas>
+          </div>
+        </div>
+
+        <div class="stage hidden" id="viewStage">
+          <div class="toolbar">
+            <button type="button" class="btn ghost sm" id="recropBtn">Re-crop</button>
+            <button type="button" class="btn ghost sm" id="newImgBtn">New image</button>
+            <button type="button" class="btn ghost sm" id="zoomOutBtn">−</button>
+            <button type="button" class="btn ghost sm" id="zoomInBtn">+</button>
+            <button type="button" class="btn ghost sm" id="zoomFitBtn">Fit</button>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:.9rem">
+              <input type="checkbox" id="markupToggle" checked> Red pen
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:.9rem">
+              <input type="checkbox" id="boxToggle"> OCR boxes
+            </label>
+            <div class="sp"></div>
+            <button type="button" class="btn sm" id="downloadBtn" disabled>Download PNG</button>
+          </div>
+          <div class="viewport" id="viewViewport">
+            <canvas id="viewCanvas" class="view"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <aside class="side">
+        <h3>Marking options</h3>
+        <div class="field">
+          <label for="gradeSelect">Student grade</label>
+          <select id="gradeSelect">
+            <option value="3">Grade 3</option>
+            <option value="4">Grade 4</option>
+            <option value="5" selected>Grade 5</option>
+            <option value="6">Grade 6</option>
+            <option value="7">Grade 7</option>
+            <option value="8">Grade 8</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Focus rubrics</label>
+          <div class="rubrics" id="rubricBox">
+            <label><input type="checkbox" value="Grammar" checked> Grammar</label>
+            <label><input type="checkbox" value="Spelling" checked> Spelling</label>
+            <label><input type="checkbox" value="Punctuation" checked> Punctuation</label>
+            <label><input type="checkbox" value="Word Choice" checked> Word Choice</label>
+            <label><input type="checkbox" value="Sentence Structure" checked> Sentence Structure</label>
+          </div>
+        </div>
+        <button type="button" class="btn" id="runBtn" disabled style="width:100%">Run OCR &amp; mark</button>
+        <div class="status hidden" id="statusBox"></div>
+
+        <div class="sliders" style="margin-top:12px">
+          <label>Page opacity <input type="range" id="opacityRange" min="20" max="100" value="100"><span id="opacityVal">100%</span></label>
+        </div>
+
+        <h3>Corrections <span id="annCount"></span></h3>
+        <p class="hint">Click a mark on the page or a row here. Hide anything that feels like over-marking.</p>
+        <ul class="ann-list" id="annList"></ul>
+
+        <h3>Overall feedback</h3>
+        <div class="copy-row">
+          <button type="button" class="btn ghost sm" id="copyFeedbackBtn">Copy</button>
+        </div>
+        <textarea id="feedbackBox" readonly placeholder="Runs after marking…"></textarea>
+
+        <h3>Improved version</h3>
+        <div class="copy-row">
+          <button type="button" class="btn ghost sm" id="copyImprovedBtn">Copy</button>
+        </div>
+        <textarea id="improvedBox" readonly placeholder="Corrected essay appears here…" style="min-height:140px"></textarea>
+        <p class="hint" style="margin-top:14px">Photos are sent for OCR/marking only and are not saved on the server.</p>
+      </aside>
+    </div>
+  </div>
+  <script src="/js/essay-markup.js?v=20261202a"></script>
+</body>
+</html>
