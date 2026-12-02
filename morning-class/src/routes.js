@@ -4551,6 +4551,7 @@ router.post('/essay-markup/grade', requireRole('teacher', 'admin'), async (req, 
   try {
     const body = req.body || {};
     const out = await essayMarkup.runGrade({
+      pages: body.pages,
       fullText: body.full_text || body.fullText,
       words: body.words,
       grade: body.grade,

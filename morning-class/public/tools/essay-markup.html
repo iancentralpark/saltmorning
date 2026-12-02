@@ -135,6 +135,15 @@
     .hint { color: var(--muted); font-size: .86rem; line-height: 1.4; margin: 0 0 8px; }
     .sliders { display: grid; gap: 8px; }
     .sliders label { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; align-items: center; font-weight: 600; font-size: .9rem; }
+    .page-tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .page-tabs button {
+      border: 1.5px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 12px; font-weight: 700; font-size: .88rem;
+    }
+    .page-tabs button.on { background: var(--sea); color: #fff; border-color: var(--sea); }
+    .ann-list .pg {
+      display: inline-block; margin-left: 6px; font-size: .75rem; font-weight: 700; color: var(--sea);
+      background: var(--sea-soft); border-radius: 999px; padding: 1px 7px; vertical-align: middle;
+    }
     .hidden { display: none !important; }
     @media (max-width: 960px) {
       .body { grid-template-columns: 1fr; }
@@ -159,9 +168,9 @@
           <div class="viewport" style="display:flex">
             <div class="drop" id="dropZone">
               <h2>Upload a student essay photo</h2>
-              <p>Phone photos are fine. Next you’ll straighten the page with four corner handles, then run OCR + red-pen marking.</p>
+              <p>Phone photos are fine. Corners are auto-detected when possible — drag to fine-tune, straighten, then run OCR + red-pen marking. Multi-page essays are supported.</p>
               <label class="btn file-btn">Choose image
-                <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp,image/*">
+                <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp,image/*" multiple>
               </label>
             </div>
           </div>
@@ -171,6 +180,7 @@
           <div class="toolbar">
             <span class="hint" style="margin:0">Drag the four corners to the page edges, then straighten.</span>
             <div class="sp"></div>
+            <button type="button" class="btn ghost sm" id="cropAutoBtn">Auto-detect</button>
             <button type="button" class="btn ghost sm" id="cropResetBtn">Reset corners</button>
             <button type="button" class="btn sm" id="cropApplyBtn">Straighten page</button>
           </div>
@@ -181,8 +191,13 @@
 
         <div class="stage hidden" id="viewStage">
           <div class="toolbar">
+            <div class="page-tabs" id="pageTabs"></div>
+            <label class="btn ghost sm file-btn" style="margin:0">Add page
+              <input type="file" id="addPageInput" accept="image/jpeg,image/png,image/webp,image/*">
+            </label>
+            <button type="button" class="btn ghost sm" id="delPageBtn">Remove page</button>
             <button type="button" class="btn ghost sm" id="recropBtn">Re-crop</button>
-            <button type="button" class="btn ghost sm" id="newImgBtn">New image</button>
+            <button type="button" class="btn ghost sm" id="newImgBtn">Start over</button>
             <button type="button" class="btn ghost sm" id="zoomOutBtn">−</button>
             <button type="button" class="btn ghost sm" id="zoomInBtn">+</button>
             <button type="button" class="btn ghost sm" id="zoomFitBtn">Fit</button>
@@ -193,6 +208,7 @@
               <input type="checkbox" id="boxToggle"> OCR boxes
             </label>
             <div class="sp"></div>
+            <button type="button" class="btn ghost sm" id="downloadAllBtn" disabled>Download all</button>
             <button type="button" class="btn sm" id="downloadBtn" disabled>Download PNG</button>
           </div>
           <div class="viewport" id="viewViewport">
@@ -253,6 +269,6 @@
       </aside>
     </div>
   </div>
-  <script src="/js/essay-markup.js?v=20261202c"></script>
+  <script src="/js/essay-markup.js?v=20261202d"></script>
 </body>
 </html>
