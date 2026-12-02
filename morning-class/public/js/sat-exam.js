@@ -16,6 +16,7 @@
     qi: 0,
     review: false,
     elim: false,
+    hlMode: null,
     pending: {},
     enteredAt: null,
     timerHidden: false,
@@ -42,6 +43,7 @@
       calc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h2M12 12h2M16 12h0M8 16h2M12 16h2M16 16h0"/>',
       book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M9 7h6"/>',
       pen: '<path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/>',
+      marker: '<path d="M4 20h6M9 14l-2 3 3 1 2-2M9 14L17 6l3 3-8 8z"/>',
       trash: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v6M14 11v6"/>',
       more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
       down: '<path d="M6 9l6 6 6-6"/>',
@@ -292,7 +294,7 @@
         '<li>' + icon('save') + '<span>Your answers are saved as you go. When you submit a module — or when time runs out — you can’t go back to it.</span></li>' +
         '<li>' + icon('calc') + '<span>In the Math sections you can use the built-in Desmos graphing calculator and the reference sheet.</span></li>' +
         '<li>' + icon('flag') + '<span>Use <b>Mark for Review</b> to flag a question and the question number button at the bottom to move around the module.</span></li>' +
-        '<li>' + icon('pen') + '<span>Select text to <b>highlight</b>, <b>underline</b>, or <b>add a note</b> (the <b>Annotate</b> button shows them all). Use <b>ABC</b> to cross out answer choices you have ruled out.</span></li>' +
+        '<li>' + icon('pen') + '<span>Use <b>Highlight</b> to mark text (or select text and pick a color, underline, or <b>Add note</b>); <b>Annotate</b> shows them all. Use <b>ABC</b> to cross out answer choices you have ruled out.</span></li>' +
         '<li>' + icon('list') + '<span>Take it on a laptop or tablet in a quiet place. 시험 중에는 다른 창이나 자료를 보지 마세요.</span></li>' +
         '</ul>'
       : '<ul class="rules">' +
@@ -366,7 +368,8 @@
   function renderModule() {
     var d = S.data;
     var isMath = sectionKind() === 'math';
-    var tools = '<button class="tool" id="notesBtn" aria-pressed="false" title="Highlight, underline and add notes">' + icon('pen') + 'Annotate</button>' +
+    var tools = '<button class="tool" id="hlBtn" aria-pressed="' + !!S.hlMode + '" title="Turn on, then drag over text to highlight it">' + icon('marker') + 'Highlight</button>' +
+      '<button class="tool" id="notesBtn" aria-pressed="false" title="Notes and a list of your highlights">' + icon('pen') + 'Annotate</button>' +
       (isMath
         ? '<button class="tool" id="calcBtn" aria-pressed="false">' + icon('calc') + 'Calculator</button>' +
           '<button class="tool" id="refBtn" aria-pressed="false">' + icon('book') + 'Reference</button>'
@@ -388,6 +391,7 @@
     document.getElementById('dirBtn').onclick = toggleDirections;
     document.getElementById('hideBtn').onclick = toggleTimer;
     document.getElementById('moreBtn').onclick = toggleMore;
+    document.getElementById('hlBtn').onclick = toggleHlMode;
     var nb = document.getElementById('notesBtn');
     if (nb) nb.onclick = toggleAnnotWin;
     var cb = document.getElementById('calcBtn');
@@ -400,6 +404,7 @@
       toast('The test works best on a laptop or tablet. Try turning your phone sideways.');
     }
     updateTimer(true);
+    syncHlPal();
     S.timerId = setInterval(updateTimer, 250);
     S.flushId = setInterval(flush, 4000);
   }
@@ -773,6 +778,7 @@
   }
 
   function closeWindows() {
+    removeHlPal();
     closePops(true);
     [calc.win, ref.win, notesWin].forEach(function (w) { if (w) w.remove(); });
     calc.win = ref.win = notesWin = null;
@@ -837,7 +843,8 @@
       '<li><b>Mark for Review</b> flags a question so you can find it on the Check Your Work page.</li>' +
       '<li><b>ABC</b> (option eliminator) turns on a <b>✕</b> beside each answer choice so you can cross out the ones you have ruled out. Click <b>Undo</b> to bring one back. Your cross-outs are saved.</li>' +
       '<li>The <b>question number</b> button at the bottom opens a map of the module.</li>' +
-      '<li><b>Annotate</b>: select text in the passage or question and choose a yellow, blue, or pink highlight, an underline, or <b>Add note</b>. Click any highlight to change it, edit its note, or remove it. The <b>Annotate</b> button lists everything on the current question and has a scratch-notes box.</li>' +
+      '<li><b>Highlight</b>: press the button, pick a color (or underline), then drag over text in the passage or question — it is highlighted as soon as you let go. Press <b>Done</b> to turn it off. You can also just select text without the button and choose a color, underline, or <b>Add note</b> from the pop-up. Click any highlight to change it, edit its note, or remove it.</li>' +
+      '<li><b>Annotate</b> lists every highlight and note on the current question and has a scratch-notes box.</li>' +
       '<li><b>Calculator</b> and <b>Reference</b> (Math): drag the title bar to move them; drag the bottom-right corner to resize.</li>' +
       '<li>Drag the vertical bar between the two panels to change how much room each gets.</li></ul>' +
       '<div class="row"><button class="btn" id="helpClose">Close</button></div></div>';
@@ -1137,6 +1144,30 @@
     if (del) del.onclick = actions.remove;
   }
 
+  function handleSelection(q, sel, apply) {
+    removeTip();
+    var range = sel.getRangeAt(0);
+    var root = annRootOf(range.commonAncestorContainer);
+    var off = root && annOffsets(root, range);
+    if (!off) return;
+    var kind = root.getAttribute('data-annot');
+    var make = function (props) {
+      var made = annAdd(q, kind, off.s, off.e, props);
+      sel.removeAllRanges();
+      return made;
+    };
+    if (apply && S.hlMode) {
+      make(S.hlMode === 'u' ? { u: true } : { c: S.hlMode });
+      return;
+    }
+    showAnnTip(range.getBoundingClientRect(), {
+      color: function (c) { make({ c: c }); removeTip(); },
+      underline: function () { make({ u: true }); removeTip(); },
+      note: function () { var made = make({ c: 'y' }); removeTip(); openNoteCard(made.id); },
+      remove: function () {}
+    });
+  }
+
   function onSelect(target) {
     if (target && target.closest && (target.closest('#selTip') || target.closest('#noteCard'))) return;
     removeTip();
@@ -1147,23 +1178,7 @@
     var sel = window.getSelection();
 
     if (sel && !sel.isCollapsed && sel.rangeCount) {
-      var range = sel.getRangeAt(0);
-      var root = annRootOf(range.commonAncestorContainer);
-      var off = root && annOffsets(root, range);
-      if (!off) return;
-      var kind = root.getAttribute('data-annot');
-      var rect = range.getBoundingClientRect();
-      var make = function (props) {
-        var made = annAdd(q, kind, off.s, off.e, props);
-        sel.removeAllRanges();
-        return made;
-      };
-      showAnnTip(rect, {
-        color: function (c) { make({ c: c }); removeTip(); },
-        underline: function () { make({ u: true }); removeTip(); },
-        note: function () { var made = make({ c: 'y' }); removeTip(); openNoteCard(made.id); },
-        remove: function () {}
-      });
+      handleSelection(q, sel, !!S.hlMode);
       return;
     }
 
@@ -1181,7 +1196,21 @@
     }, a);
   }
 
-  document.addEventListener('mouseup', function (e) { var t = e.target; setTimeout(function () { onSelect(t); }, 0); });
+  var mouseDown = false;
+  var selTimer = null;
+  document.addEventListener('mousedown', function () { mouseDown = true; });
+  document.addEventListener('mouseup', function (e) { mouseDown = false; var t = e.target; setTimeout(function () { onSelect(t); }, 0); });
+  document.addEventListener('selectionchange', function () {
+    clearTimeout(selTimer);
+    if (S.view !== 'module' || S.review || S.hlMode) return;
+    selTimer = setTimeout(function () {
+      if (mouseDown) return;
+      var sel = window.getSelection();
+      var q = cur();
+      if (!q || !sel || sel.isCollapsed || !sel.rangeCount || !annRootOf(sel.getRangeAt(0).commonAncestorContainer)) return;
+      handleSelection(q, sel, false);
+    }, 450);
+  });
   document.addEventListener('touchend', function (e) { var t = e.target; setTimeout(function () { onSelect(t); }, 300); });
   document.addEventListener('click', function (e) {
     if (S.navOpen && !e.target.closest('#navPop') && !e.target.closest('#navPill')) {
@@ -1196,6 +1225,36 @@
     if (e.key === 'Escape') { closePops(true); renderFooterSafe(); }
   });
   function renderFooterSafe() { if (S.view === 'module') renderFooter(); }
+
+  // ---- highlight mode: a visible toolbar button; while on, selecting text highlights it right away
+
+  var HL_TOOLS = [['y', 'Yellow'], ['b', 'Blue'], ['p', 'Pink'], ['u', 'Underline']];
+
+  function removeHlPal() { var p = document.getElementById('hlPal'); if (p) p.remove(); document.body.classList.remove('hl-mode'); }
+
+  function syncHlPal() {
+    removeHlPal();
+    var btn = document.getElementById('hlBtn');
+    if (!S.hlMode || !btn || S.view !== 'module') return;
+    document.body.classList.add('hl-mode');
+    var el = document.createElement('div');
+    el.className = 'hl-pal';
+    el.id = 'hlPal';
+    el.innerHTML = '<span class="cap">Drag over text to highlight</span>' + HL_TOOLS.map(function (t) {
+      return '<button class="sw ' + t[0] + (S.hlMode === t[0] ? ' on' : '') + '" data-hl="' + t[0] + '" aria-label="' + t[1] + '" title="' + t[1] + '">' + (t[0] === 'u' ? 'U' : '') + '</button>';
+    }).join('') + '<button class="off" id="hlOff">Done</button>';
+    document.body.appendChild(el);
+    el.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    el.querySelectorAll('[data-hl]').forEach(function (b) { b.onclick = function () { S.hlMode = b.getAttribute('data-hl'); syncHlPal(); }; });
+    document.getElementById('hlOff').onclick = toggleHlMode;
+  }
+
+  function toggleHlMode() {
+    S.hlMode = S.hlMode ? null : 'y';
+    removeTip();
+    setPressed('hlBtn', !!S.hlMode);
+    syncHlPal();
+  }
 
   // ---- Annotate window: every highlight on this question plus free-form scratch notes
 
@@ -1237,7 +1296,7 @@
           '<button class="x" data-del="' + a.id + '" aria-label="Remove highlight" title="Remove highlight">' + icon('trash', 'sm') + '</button></div>' +
           '<textarea data-note="' + a.id + '" maxlength="1000" placeholder="Add a note…">' + esc(a.n || '') + '</textarea></li>';
       }).join('') + '</ul>'
-      : '<p class="annot-empty">Select text in the passage or question to highlight, underline, or add a note. Click a highlight to change or remove it.</p>';
+      : '<p class="annot-empty">Press <b>Highlight</b> in the top bar and drag over text, or select text and use the pop-up. Click a highlight to change or remove it.</p>';
     body.innerHTML = list +
       '<label class="scratch-l" for="notesText">Scratch notes</label>' +
       '<textarea class="notes" id="notesText" placeholder="Type your notes for this question here."></textarea>';
