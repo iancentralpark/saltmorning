@@ -804,9 +804,8 @@
   };
 
   function toggleDirections() {
-    closePops(false, 'nav');
     var open = !!document.getElementById('dirPop');
-    var old = document.getElementById('dirPop'); if (old) old.remove();
+    closePops(false, 'nav');
     var btn = document.getElementById('dirBtn');
     if (open) { btn.setAttribute('aria-expanded', 'false'); return; }
     var el = document.createElement('div');
