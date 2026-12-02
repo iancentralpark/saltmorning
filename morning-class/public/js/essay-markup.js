@@ -995,21 +995,82 @@
     }
   }
 
-  async function startCropMany(fileList) {
+  async function straightenLoadedPage() {
+    var out = await warpToBlob();
+    if (S.croppedUrl) URL.revokeObjectURL(S.croppedUrl);
+    S.croppedUrl = out.url;
+    S.croppedImg = out.img;
+    S.words = [];
+    S.fullText = '';
+    saveToPage();
+  }
+
+  /** Import one or many photos. Multiple files are auto-detected + straightened. */
+  async function ingestImages(fileList, append) {
     var files = Array.prototype.slice.call(fileList || []).filter(function (f) { return f && /^image\//.test(f.type); });
     if (!files.length) return;
-    await startCrop(files[0], false);
-    for (var i = 1; i < files.length; i++) {
-      await startCrop(files[i], true);
-      // leave user on last page crop; they straighten each — better: auto-straighten? For multi-upload, straighten each after crop setup is heavy.
-      // After loading all into pages as crop-ready, stay on last. User straightens one by one OR we auto-straighten.
+    if (S.busy) return;
+
+    // Single new photo → keep the manual crop UI so the teacher can nudge corners.
+    if (!append && files.length === 1) {
+      await startCrop(files[0], false);
+      return;
+    }
+    // Single add-page photo → also allow manual crop.
+    if (append && files.length === 1) {
+      S.addingPage = true;
+      await startCrop(files[0], true);
+      return;
+    }
+
+    setBusy(true);
+    try {
+      if (!append) {
+        S.pages.forEach(function (pg) { if (pg.croppedUrl) URL.revokeObjectURL(pg.croppedUrl); });
+        S.pages = [];
+        S.pageIndex = 0;
+        S.annotations = [];
+        S.overall = '';
+        S.improved = '';
+        $('feedbackBox').value = '';
+        $('improvedBox').value = '';
+        renderAnnList();
+      } else {
+        saveToPage();
+      }
+      var startCount = S.pages.length;
+      for (var i = 0; i < files.length; i++) {
+        setStatus('Importing page ' + (i + 1) + ' of ' + files.length + '…');
+        var loaded = await loadImageFromFile(files[i]);
+        S.pages.push(blankPage());
+        S.pageIndex = S.pages.length - 1;
+        S.source = loaded.img;
+        S.corners = detectDocumentCorners(loaded.img) || defaultCorners(loaded.img.width, loaded.img.height);
+        S.croppedUrl = null;
+        S.croppedImg = null;
+        S.words = [];
+        S.fullText = '';
+        await straightenLoadedPage();
+      }
+      S.pageIndex = append ? S.pages.length - 1 : startCount;
+      if (S.pageIndex >= S.pages.length) S.pageIndex = S.pages.length - 1;
+      loadFromPage();
+      renderPageTabs();
+      setStage('view');
+      fitView();
+      $('runBtn').disabled = false;
+      syncDownloadEnabled();
+      setStatus(files.length + ' page(s) imported. Review tabs, then Run OCR & mark — or Re-crop a page to adjust corners.');
+    } catch (e) {
+      setStatus(friendlyError(e), true);
+    } finally {
+      setBusy(false);
+      S.addingPage = false;
     }
   }
 
   $('fileInput').addEventListener('change', function (e) {
-    var files = e.target.files;
-    if (files && files.length > 1) startCropMany(files);
-    else if (files && files[0]) startCrop(files[0], false);
+    if (e.target.files && e.target.files.length) ingestImages(e.target.files, false);
     e.target.value = '';
   });
 
@@ -1018,9 +1079,7 @@
   });
   $('dropZone').addEventListener('drop', function (e) {
     e.preventDefault();
-    var files = e.dataTransfer.files;
-    if (files && files.length > 1) startCropMany(files);
-    else if (files && files[0]) startCrop(files[0], false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length) ingestImages(e.dataTransfer.files, false);
   });
 
   cropCanvas.addEventListener('pointerdown', function (e) {
@@ -1096,11 +1155,7 @@
     switchPage(Number(btn.getAttribute('data-page')));
   });
   $('addPageInput').addEventListener('change', function (e) {
-    var f = e.target.files && e.target.files[0];
-    if (f) {
-      S.addingPage = true;
-      startCrop(f, true);
-    }
+    if (e.target.files && e.target.files.length) ingestImages(e.target.files, true);
     e.target.value = '';
   });
   $('delPageBtn').onclick = function () {
