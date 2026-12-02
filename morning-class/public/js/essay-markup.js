@@ -551,26 +551,48 @@
     };
   }
 
+  /** Short on-page label — long coaching stays in the sidebar. */
+  function shortLabel(a) {
+    var code = a.code === '^' ? '^' : String(a.code || '');
+    if (code === 'del') return 'del';
+    var c = String(a.correction || '').trim().replace(/\s+/g, ' ');
+    if (!c) return code;
+    // Tiny punctuation stays as-is
+    if (code === 'p' && c.length <= 3) return 'p ' + c;
+    var words = c.split(' ');
+    if (words.length > 3) c = words.slice(0, 3).join(' ') + '…';
+    else if (c.length > 22) c = c.slice(0, 20) + '…';
+    return (code + ' ' + c).trim();
+  }
+
   function buildLayouts() {
     var items = [];
+    var pageW = S.croppedImg ? S.croppedImg.width : 1000;
     pageAnnotations().forEach(function (a) {
       var box = unionBox(a.target_word_indices);
       if (!box) return;
-      var label = (a.code === '^' ? '^ ' : a.code + ' ') + (a.correction || '');
+      var label = shortLabel(a);
+      // Prefer label above-left of the circle so handwriting under the word stays readable.
+      var labelX = Math.max(8, box.x + Math.min(box.w * 0.35, 40));
+      var labelY = box.y - 10;
       items.push({
         id: a.id,
         a: a,
         box: box,
-        label: label.trim(),
-        labelX: box.x + box.w / 2,
-        labelY: box.y - 8,
+        label: label,
+        labelX: labelX,
+        labelY: labelY,
         pillW: 0,
-        pillH: 22
+        pillH: 20
       });
     });
-    viewCtx.font = '700 22px Caveat, cursive';
+    viewCtx.font = '700 20px Caveat, cursive';
     items.forEach(function (it) {
-      it.pillW = Math.max(28, viewCtx.measureText(it.label).width + 14);
+      it.pillW = Math.max(24, viewCtx.measureText(it.label).width + 8);
+      // If label would run off the right edge, shift left.
+      if (it.labelX + it.pillW / 2 > pageW - 6) {
+        it.labelX = pageW - 6 - it.pillW / 2;
+      }
     });
     items.sort(function (x, y) { return x.labelY - y.labelY || x.labelX - y.labelX; });
     for (var i = 0; i < items.length; i++) {
@@ -581,11 +603,11 @@
         var ax2 = A.labelX + A.pillW / 2;
         var bx1 = B.labelX - B.pillW / 2;
         var bx2 = B.labelX + B.pillW / 2;
-        if (ax1 < bx2 && ax2 > bx1 && Math.abs(A.labelY - B.labelY) < 24) {
-          A.labelY = B.labelY - 26;
+        if (ax1 < bx2 && ax2 > bx1 && Math.abs(A.labelY - B.labelY) < 22) {
+          A.labelY = B.labelY - 22;
         }
       }
-      if (items[i].labelY < 16) items[i].labelY = 16;
+      if (items[i].labelY < 14) items[i].labelY = 14;
     }
     S.layouts = items;
   }
@@ -663,15 +685,14 @@
         viewCtx.stroke();
       }
 
-      // Red-pen label: outlined handwriting — no opaque white pill (that covered the essay).
-      var ly = it.labelY - 4;
-      viewCtx.font = '700 22px Caveat, cursive';
+      // Thin light halo only — thick white stroke looked like opaque boxes over the essay.
+      var ly = it.labelY;
+      viewCtx.font = '700 20px Caveat, cursive';
       viewCtx.textAlign = 'center';
       viewCtx.textBaseline = 'middle';
       viewCtx.lineJoin = 'round';
-      viewCtx.miterLimit = 2;
-      viewCtx.lineWidth = 3.5;
-      viewCtx.strokeStyle = 'rgba(255,255,255,.92)';
+      viewCtx.lineWidth = 1.6;
+      viewCtx.strokeStyle = 'rgba(255,252,245,.75)';
       viewCtx.strokeText(it.label, it.labelX, ly);
       viewCtx.fillStyle = RED;
       viewCtx.fillText(it.label, it.labelX, ly);
@@ -701,8 +722,8 @@
     for (var i = S.layouts.length - 1; i >= 0; i--) {
       var it = S.layouts[i];
       var px = it.labelX - it.pillW / 2;
-      var py = it.labelY - 14;
-      if (pt.x >= px && pt.x <= px + it.pillW && pt.y >= py && pt.y <= py + it.pillH + 4) return it.id;
+      var py = it.labelY - 12;
+      if (pt.x >= px && pt.x <= px + it.pillW && pt.y >= py && pt.y <= py + it.pillH + 6) return it.id;
       var b = it.box;
       if (pt.x >= b.x - 4 && pt.x <= b.x + b.w + 4 && pt.y >= b.y - 4 && pt.y <= b.y + b.h + 4) return it.id;
     }
