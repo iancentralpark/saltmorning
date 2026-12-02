@@ -97,6 +97,10 @@
               <span class="tools-ico" aria-hidden="true"><i class="fa-solid fa-layer-group"></i></span>
               <span class="tools-txt"><strong data-i18n="tools.itemBank.name">Item Bank</strong><small data-i18n="tools.itemBank.desc">AI questions, exam papers, answer keys</small></span>
             </button>
+            <button type="button" class="teacher-nav-dropdown-item tools-item" id="openEssayMarkupBtn" role="menuitem">
+              <span class="tools-ico" aria-hidden="true"><i class="fa-solid fa-pen-fancy"></i></span>
+              <span class="tools-txt"><strong data-i18n="tools.essayMarkup.name">Essay Red Pen</strong><small data-i18n="tools.essayMarkup.desc">Scan handwriting and mark with AI</small></span>
+            </button>
           </section>
           </div>
         </div>
@@ -3331,6 +3335,13 @@
     openItemBankBtn.addEventListener('click', () => {
       closeClassToolsMenu();
       window.open('/tools/item-bank', 'saltItemBank', 'noopener,width=1440,height=900');
+    });
+  }
+  const openEssayMarkupBtn = $('openEssayMarkupBtn');
+  if (openEssayMarkupBtn) {
+    openEssayMarkupBtn.addEventListener('click', () => {
+      closeClassToolsMenu();
+      window.open('/tools/essay-markup', 'saltEssayMarkup', 'noopener,width=1500,height=960');
     });
   }
   const openGrammarClinicBtn = $('openGrammarClinicBtn');
