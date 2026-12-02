@@ -168,8 +168,8 @@
           <div class="viewport" style="display:flex">
             <div class="drop" id="dropZone">
               <h2>Upload a student essay photo</h2>
-              <p>Phone photos are fine. Corners are auto-detected when possible — drag to fine-tune, straighten, then run OCR + red-pen marking. Multi-page essays are supported.</p>
-              <label class="btn file-btn">Choose image
+              <p>Phone photos are fine — select <b>one or many</b> pages at once. Corners are auto-detected; for a single photo you can fine-tune before straightening.</p>
+              <label class="btn file-btn">Choose image(s)
                 <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp,image/*" multiple>
               </label>
             </div>
@@ -192,8 +192,8 @@
         <div class="stage hidden" id="viewStage">
           <div class="toolbar">
             <div class="page-tabs" id="pageTabs"></div>
-            <label class="btn ghost sm file-btn" style="margin:0">Add page
-              <input type="file" id="addPageInput" accept="image/jpeg,image/png,image/webp,image/*">
+            <label class="btn ghost sm file-btn" style="margin:0">Add page(s)
+              <input type="file" id="addPageInput" accept="image/jpeg,image/png,image/webp,image/*" multiple>
             </label>
             <button type="button" class="btn ghost sm" id="delPageBtn">Remove page</button>
             <button type="button" class="btn ghost sm" id="recropBtn">Re-crop</button>
@@ -269,6 +269,6 @@
       </aside>
     </div>
   </div>
-  <script src="/js/essay-markup.js?v=20261202d"></script>
+  <script src="/js/essay-markup.js?v=20261202e"></script>
 </body>
 </html>
