@@ -787,8 +787,6 @@ window.SaltI18n = (function () {
       'tools.itemBank.desc': 'AI 문항·시험지·정답지',
       'tools.essayMarkup.name': '에세이 빨간펜',
       'tools.essayMarkup.desc': '손글씨 스캔 후 AI 첨삭',
-      'tools.essayMarkup.name': '에세이 빨간펜',
-      'tools.essayMarkup.desc': '손글씨 스캔 후 AI 첨삭',
       'tools.debrief.name': 'Oral Debrief 도서',
       'tools.debrief.desc': '책 업로드와 프로필 만들기',
       'tools.video.name': '영상 라이브러리',
@@ -1471,7 +1469,10 @@ window.SaltI18n = (function () {
     scope.querySelectorAll('[data-i18n]').forEach((el) => {
       const key = el.getAttribute('data-i18n');
       if (!key) return;
-      const val = t(key);
+      // Prefer the markup's existing English text over showing a raw key
+      // when a translation is missing (e.g. stale cached i18n.js).
+      const fallback = (el.textContent || '').trim() || key;
+      const val = t(key, fallback);
       if (el.tagName === 'OPTION' || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
         if (el.tagName === 'OPTION') el.textContent = val;
       } else {
