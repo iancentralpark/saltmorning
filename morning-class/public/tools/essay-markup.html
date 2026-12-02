@@ -124,6 +124,12 @@
     }
     .ann-list .corr { font-weight: 700; }
     .ann-list .exp { margin: 4px 0 0; color: var(--muted); font-size: .88rem; line-height: 1.35; }
+    .ann-list .edit-grid { display: grid; gap: 6px; margin-top: 8px; }
+    .ann-list .edit-grid input, .ann-list .edit-grid textarea {
+      width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: .88rem; background: #fff;
+    }
+    .ann-list .edit-grid textarea { min-height: 54px; resize: vertical; }
+    .run-row { display:flex; gap:8px; }
     .ann-list .acts { display: flex; gap: 6px; margin-top: 6px; }
     .copy-row { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
     .hint { color: var(--muted); font-size: .86rem; line-height: 1.4; margin: 0 0 8px; }
@@ -218,7 +224,10 @@
             <label><input type="checkbox" value="Sentence Structure" checked> Sentence Structure</label>
           </div>
         </div>
-        <button type="button" class="btn" id="runBtn" disabled style="width:100%">Run OCR &amp; mark</button>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="btn" id="runBtn" disabled style="flex:1">Run OCR &amp; mark</button>
+          <button type="button" class="btn ghost hidden" id="cancelBtn">Cancel</button>
+        </div>
         <div class="status hidden" id="statusBox"></div>
 
         <div class="sliders" style="margin-top:12px">
@@ -233,17 +242,17 @@
         <div class="copy-row">
           <button type="button" class="btn ghost sm" id="copyFeedbackBtn">Copy</button>
         </div>
-        <textarea id="feedbackBox" readonly placeholder="Runs after marking…"></textarea>
+        <textarea id="feedbackBox" placeholder="Runs after marking…"></textarea>
 
         <h3>Improved version</h3>
         <div class="copy-row">
           <button type="button" class="btn ghost sm" id="copyImprovedBtn">Copy</button>
         </div>
-        <textarea id="improvedBox" readonly placeholder="Corrected essay appears here…" style="min-height:140px"></textarea>
+        <textarea id="improvedBox" placeholder="Corrected essay appears here…" style="min-height:140px"></textarea>
         <p class="hint" style="margin-top:14px">Photos are sent for OCR/marking only and are not saved on the server.</p>
       </aside>
     </div>
   </div>
-  <script src="/js/essay-markup.js?v=20261202a"></script>
+  <script src="/js/essay-markup.js?v=20261202c"></script>
 </body>
 </html>

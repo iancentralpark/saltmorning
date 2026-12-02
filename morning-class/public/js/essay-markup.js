@@ -23,7 +23,9 @@
     panX: 0,
     panY: 0,
     layouts: [],
-    busy: false
+    busy: false,
+    abort: null,
+    runId: 0
   };
 
   var cropCanvas = document.getElementById('cropCanvas');
@@ -52,13 +54,25 @@
     return fetch('/api' + path, {
       method: opts.method || 'GET',
       headers: headers,
-      body: opts.body
+      body: opts.body,
+      signal: opts.signal
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (d) {
         if (!r.ok) throw new Error((d && d.error) || r.statusText || 'Request failed');
         return d;
       });
     });
+  }
+
+  function friendlyError(e) {
+    if (!e) return 'Something went wrong.';
+    if (e.name === 'AbortError') return 'Cancelled.';
+    var m = String(e.message || e);
+    if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'Network error — check your connection and try again.';
+    if (/Gemini is required|GEMINI/i.test(m)) return 'Gemini OCR is not configured. Ask an admin for GEMINI_API_KEY.';
+    if (/Claude is required|ANTHROPIC/i.test(m)) return 'Claude marking is not configured. Ask an admin for ANTHROPIC_API_KEY.';
+    if (/too large/i.test(m)) return 'Image is too large. Re-crop or use a smaller photo.';
+    return m;
   }
 
   function $(id) { return document.getElementById(id); }
@@ -76,6 +90,8 @@
     $('runBtn').disabled = on || !S.croppedImg;
     $('cropApplyBtn').disabled = on;
     $('downloadBtn').disabled = on || !S.croppedImg;
+    show($('cancelBtn'), on);
+    $('runBtn').textContent = on ? 'Working…' : 'Run OCR & mark';
   }
 
   function setStage(name) {
@@ -92,7 +108,25 @@
       if (!file || !/^image\//.test(file.type)) return reject(new Error('Choose a JPEG, PNG, or WebP image.'));
       var url = URL.createObjectURL(file);
       var img = new Image();
-      img.onload = function () { resolve({ img: img, url: url }); };
+      img.onload = function () {
+        var maxEdge = 2800;
+        var long = Math.max(img.width, img.height);
+        if (long <= maxEdge) return resolve({ img: img, url: url });
+        var scale = maxEdge / long;
+        var c = document.createElement('canvas');
+        c.width = Math.round(img.width * scale);
+        c.height = Math.round(img.height * scale);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob(function (blob) {
+          if (!blob) return reject(new Error('Could not resize that image.'));
+          var next = URL.createObjectURL(blob);
+          var out = new Image();
+          out.onload = function () { resolve({ img: out, url: next }); };
+          out.onerror = function () { reject(new Error('Could not read that image.')); };
+          out.src = next;
+        }, 'image/jpeg', 0.9);
+      };
       img.onerror = function () { reject(new Error('Could not read that image.')); };
       img.src = url;
     });
@@ -237,8 +271,13 @@
     var bl = S.corners[3];
     var width = Math.max(40, Math.round((dist(tl, tr) + dist(bl, br)) / 2));
     var height = Math.max(40, Math.round((dist(tl, bl) + dist(tr, br)) / 2));
-    width = Math.min(2200, width);
-    height = Math.min(2800, height);
+    var long = Math.max(width, height);
+    var cap = 1600;
+    if (long > cap) {
+      var s = cap / long;
+      width = Math.max(40, Math.round(width * s));
+      height = Math.max(40, Math.round(height * s));
+    }
     var src = S.corners;
     var dst = [
       { x: 0, y: 0 },
@@ -259,40 +298,44 @@
     var dstData = ctx.createImageData(width, height);
     var sw = srcCanvas.width;
     var sh = srcCanvas.height;
-    for (var y = 0; y < height; y++) {
-      for (var x = 0; x < width; x++) {
-        var p = applyH(H, x + 0.5, y + 0.5);
-        var sx = p.x;
-        var sy = p.y;
-        if (sx < 0 || sy < 0 || sx >= sw - 1 || sy >= sh - 1) continue;
-        var x0 = Math.floor(sx);
-        var y0 = Math.floor(sy);
-        var dx = sx - x0;
-        var dy = sy - y0;
-        var i00 = (y0 * sw + x0) * 4;
-        var i10 = i00 + 4;
-        var i01 = i00 + sw * 4;
-        var i11 = i01 + 4;
-        var o = (y * width + x) * 4;
-        for (var k = 0; k < 3; k++) {
-          var v =
-            srcData.data[i00 + k] * (1 - dx) * (1 - dy) +
-            srcData.data[i10 + k] * dx * (1 - dy) +
-            srcData.data[i01 + k] * (1 - dx) * dy +
-            srcData.data[i11 + k] * dx * dy;
-          dstData.data[o + k] = v;
+    var sd = srcData.data;
+    var dd = dstData.data;
+
+    return new Promise(function (resolve, reject) {
+      var y = 0;
+      var chunk = 24;
+      function step() {
+        var yEnd = Math.min(height, y + chunk);
+        for (; y < yEnd; y++) {
+          for (var x = 0; x < width; x++) {
+            var p = applyH(H, x + 0.5, y + 0.5);
+            var sx = p.x | 0;
+            var sy = p.y | 0;
+            if (sx < 0 || sy < 0 || sx >= sw || sy >= sh) continue;
+            var i = (sy * sw + sx) * 4;
+            var o = (y * width + x) * 4;
+            dd[o] = sd[i];
+            dd[o + 1] = sd[i + 1];
+            dd[o + 2] = sd[i + 2];
+            dd[o + 3] = 255;
+          }
         }
-        dstData.data[o + 3] = 255;
+        if (y < height) {
+          setStatus('Straightening page… ' + Math.round((y / height) * 100) + '%');
+          setTimeout(step, 0);
+          return;
+        }
+        ctx.putImageData(dstData, 0, 0);
+        out.toBlob(function (blob) {
+          if (!blob) return reject(new Error('Could not straighten the page.'));
+          var url = URL.createObjectURL(blob);
+          var img = new Image();
+          img.onload = function () { resolve({ blob: blob, url: url, img: img }); };
+          img.onerror = function () { reject(new Error('Could not straighten the page.')); };
+          img.src = url;
+        }, 'image/jpeg', 0.9);
       }
-    }
-    ctx.putImageData(dstData, 0, 0);
-    return new Promise(function (resolve) {
-      out.toBlob(function (blob) {
-        var url = URL.createObjectURL(blob);
-        var img = new Image();
-        img.onload = function () { resolve({ blob: blob, url: url, img: img }); };
-        img.src = url;
-      }, 'image/jpeg', 0.92);
+      step();
     });
   }
 
@@ -505,10 +548,16 @@
       var words = a.target_word_indices.map(function (idx) {
         return (S.words[idx] && S.words[idx].text) || ('#' + idx);
       }).join(' ');
-      return '<li class="' + (S.selectedId === a.id ? 'on ' : '') + (a.hidden ? 'hidden-ann' : '') + '" data-id="' + a.id + '">' +
+      var open = S.selectedId === a.id;
+      return '<li class="' + (open ? 'on ' : '') + (a.hidden ? 'hidden-ann' : '') + '" data-id="' + a.id + '">' +
         '<div class="row"><span class="num">' + (i + 1) + '</span><div class="meta">' +
         '<span class="code">' + esc(a.code) + '</span><span class="corr">' + esc(a.correction || words) + '</span>' +
         '<div class="exp">' + esc(a.explanation || '') + (words ? ' · “' + esc(words) + '”' : '') + '</div>' +
+        (open ? '<div class="edit-grid" data-edit="' + a.id + '">' +
+          '<input data-field="code" maxlength="8" value="' + esc(a.code) + '" placeholder="code (sp, t, ^…)">' +
+          '<input data-field="correction" maxlength="200" value="' + esc(a.correction || '') + '" placeholder="correction">' +
+          '<textarea data-field="explanation" maxlength="500" placeholder="explanation">' + esc(a.explanation || '') + '</textarea>' +
+        '</div>' : '') +
         '<div class="acts">' +
         '<button type="button" class="btn ghost sm" data-hide="' + a.id + '">' + (a.hidden ? 'Show' : 'Hide') + '</button>' +
         '<button type="button" class="btn danger sm" data-del="' + a.id + '">Delete</button>' +
@@ -536,23 +585,59 @@
 
   // ---- pipeline ----
 
+  function blobForOcr() {
+    var img = S.croppedImg;
+    var maxEdge = 1800;
+    var long = Math.max(img.width, img.height);
+    var c = document.createElement('canvas');
+    if (long <= maxEdge) {
+      c.width = img.width;
+      c.height = img.height;
+    } else {
+      var scale = maxEdge / long;
+      c.width = Math.round(img.width * scale);
+      c.height = Math.round(img.height * scale);
+    }
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return new Promise(function (resolve, reject) {
+      c.toBlob(function (blob) {
+        if (!blob) reject(new Error('Could not prepare the image for OCR.'));
+        else resolve(blob);
+      }, 'image/jpeg', 0.88);
+    });
+  }
+
+  function cancelRun() {
+    if (S.abort) S.abort.abort();
+    S.abort = null;
+    S.runId += 1;
+    setBusy(false);
+    setStatus('Cancelled.', true);
+  }
+
   async function runPipeline() {
     if (!S.croppedImg || S.busy) return;
     var rubrics = Array.prototype.slice.call(document.querySelectorAll('#rubricBox input:checked')).map(function (el) { return el.value; });
     if (!rubrics.length) { setStatus('Pick at least one rubric.', true); return; }
+    if (S.abort) S.abort.abort();
+    S.abort = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var signal = S.abort && S.abort.signal;
+    var runId = ++S.runId;
     setBusy(true);
     setStatus('1/2 Reading handwriting (Gemini OCR)…');
     try {
-      var blob = await (await fetch(S.croppedUrl)).blob();
+      var blob = await blobForOcr();
+      if (runId !== S.runId) return;
       var fd = new FormData();
       fd.append('image', blob, 'essay.jpg');
-      var ocr = await api('/essay-markup/ocr', { method: 'POST', body: fd });
+      var ocr = await api('/essay-markup/ocr', { method: 'POST', body: fd, signal: signal });
+      if (runId !== S.runId) return;
       S.words = ocr.words || [];
       S.fullText = ocr.full_text || '';
-      if (ocr.warnings && ocr.warnings.length) setStatus(ocr.warnings.join(' '));
       setStatus('2/2 Marking like an ELA teacher (Claude)…');
       var grade = await api('/essay-markup/grade', {
         method: 'POST',
+        signal: signal,
         json: {
           full_text: S.fullText,
           words: S.words.map(function (w) { return { index: w.index, text: w.text }; }),
@@ -560,7 +645,14 @@
           rubrics: rubrics
         }
       });
-      S.annotations = grade.annotations || [];
+      if (runId !== S.runId) return;
+      S.annotations = (grade.annotations || []).map(function (a, i) {
+        return Object.assign({}, a, {
+          id: a.id || ('ann' + i),
+          hidden: !!a.hidden,
+          target_word_indices: Array.isArray(a.target_word_indices) ? a.target_word_indices : []
+        });
+      });
       S.overall = grade.overall_feedback || '';
       S.improved = grade.improved_version || '';
       $('feedbackBox').value = S.overall;
@@ -569,12 +661,17 @@
       renderAnnList();
       redrawView();
       var msg = 'Done — ' + S.annotations.length + ' mark(s).';
+      if (ocr.warnings && ocr.warnings.length) msg += ' ' + ocr.warnings.join(' ');
       if (grade.warnings && grade.warnings.length) msg += ' ' + grade.warnings.join(' ');
       setStatus(msg);
     } catch (e) {
-      setStatus(e.message || 'Something went wrong.', true);
+      if (runId !== S.runId) return;
+      setStatus(friendlyError(e), true);
     } finally {
-      setBusy(false);
+      if (runId === S.runId) {
+        S.abort = null;
+        setBusy(false);
+      }
     }
   }
 
@@ -592,6 +689,9 @@
   }
 
   function resetAll() {
+    if (S.abort) S.abort.abort();
+    S.abort = null;
+    S.runId += 1;
     if (S.croppedUrl) URL.revokeObjectURL(S.croppedUrl);
     S.source = null;
     S.corners = null;
@@ -738,6 +838,7 @@
   }, { passive: false });
 
   $('annList').addEventListener('click', function (e) {
+    if (e.target.closest('[data-edit]')) return;
     var hide = e.target.getAttribute('data-hide');
     var del = e.target.getAttribute('data-del');
     var li = e.target.closest('[data-id]');
@@ -755,6 +856,29 @@
     }
     if (li) selectAnn(li.getAttribute('data-id'));
   });
+  $('annList').addEventListener('input', function (e) {
+    var field = e.target.getAttribute('data-field');
+    var wrap = e.target.closest('[data-edit]');
+    if (!field || !wrap) return;
+    var a = S.annotations.find(function (x) { return x.id === wrap.getAttribute('data-edit'); });
+    if (!a) return;
+    a[field] = e.target.value;
+    var corr = wrap.parentElement.querySelector('.corr');
+    var code = wrap.parentElement.querySelector('.code');
+    var exp = wrap.parentElement.querySelector('.exp');
+    if (code && field === 'code') code.textContent = a.code;
+    if (corr && field === 'correction') corr.textContent = a.correction;
+    if (exp && field === 'explanation') {
+      var words = a.target_word_indices.map(function (idx) {
+        return (S.words[idx] && S.words[idx].text) || ('#' + idx);
+      }).join(' ');
+      exp.textContent = (a.explanation || '') + (words ? ' · “' + words + '”' : '');
+    }
+    redrawView();
+  });
+  $('cancelBtn').onclick = cancelRun;
+  $('feedbackBox').addEventListener('input', function () { S.overall = this.value; });
+  $('improvedBox').addEventListener('input', function () { S.improved = this.value; });
 
   function copyText(id) {
     var t = $(id).value || '';
