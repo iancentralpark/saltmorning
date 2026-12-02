@@ -202,6 +202,54 @@ function normalizeOcr(parsed) {
   };
 }
 
+function filterIndicesForPage(rawIdxs, wordCount) {
+  return Array.from(new Set(
+    (rawIdxs || [])
+      .map((n) => Number(n))
+      .filter((n) => Number.isInteger(n) && n >= 0 && n < wordCount)
+  )).sort((x, y) => x - y);
+}
+
+/** Resolve Claude's page field: 0-based, 1-based, or infer from word indices. Never dump unknowns onto page 0. */
+function resolveAnnotationPage(rawPage, rawIdxs, counts) {
+  const pageCount = counts.length;
+  let page = Number(rawPage);
+  if (Number.isInteger(page) && page >= 0 && page < pageCount) {
+    const idxs = filterIndicesForPage(rawIdxs, counts[page] || 0);
+    if (idxs.length) return { page: page, idxs: idxs };
+  }
+  // 1-based page numbers (common model slip): page 1..N
+  if (Number.isInteger(page) && page >= 1 && page <= pageCount) {
+    const zero = page - 1;
+    const idxs = filterIndicesForPage(rawIdxs, counts[zero] || 0);
+    if (idxs.length) return { page: zero, idxs: idxs };
+  }
+  // Infer: exactly one page accepts all indices
+  const fits = [];
+  for (let p = 0; p < pageCount; p++) {
+    const idxs = filterIndicesForPage(rawIdxs, counts[p] || 0);
+    if (idxs.length && idxs.length === (rawIdxs || []).filter((n) => Number.isInteger(Number(n))).length) {
+      fits.push({ page: p, idxs: idxs });
+    }
+  }
+  if (fits.length === 1) return fits[0];
+  // Partial fit: prefer the page that keeps the most indices, if unique max
+  let best = null;
+  let tie = false;
+  for (let p = 0; p < pageCount; p++) {
+    const idxs = filterIndicesForPage(rawIdxs, counts[p] || 0);
+    if (!idxs.length) continue;
+    if (!best || idxs.length > best.idxs.length) {
+      best = { page: p, idxs: idxs };
+      tie = false;
+    } else if (idxs.length === best.idxs.length) {
+      tie = true;
+    }
+  }
+  if (best && !tie) return best;
+  return null;
+}
+
 function normalizeGrade(parsed, pageWordCounts) {
   if (!parsed || typeof parsed !== 'object') {
     throw new Error('Grading returned no usable JSON.');
@@ -213,26 +261,31 @@ function normalizeGrade(parsed, pageWordCounts) {
   const rawAnn = Array.isArray(parsed.annotations) ? parsed.annotations : [];
   const annotations = [];
   const dropped = [];
+  const pageWarn = [];
   rawAnn.forEach((a, i) => {
     if (!a || typeof a !== 'object') { dropped.push(i); return; }
-    const errorType = String(a.error_type || a.errorType || '').trim().toLowerCase();
-    const code = String(a.code || '').trim().toLowerCase();
+    let errorType = String(a.error_type || a.errorType || '').trim().toLowerCase();
+    let code = String(a.code || '').trim().toLowerCase();
+    // Soft aliases models often invent
+    if (errorType === 'awkward' || errorType === 'expression' || errorType === 'style') errorType = 'word_choice';
+    if (errorType === 'capitalization') { errorType = 'grammar'; if (!code) code = 'cap'; }
+    if (code === 'awkward') code = 'awk';
+    if (code === 'insert') code = '^';
+    if (code === 'delete' || code === 'strike') code = 'del';
     if (!ERROR_TYPES.has(errorType) || !CODES.has(code)) { dropped.push(i); return; }
-    let page = Number(a.page != null ? a.page : (a.page_index != null ? a.page_index : 0));
-    if (!Number.isInteger(page) || page < 0 || page >= pageCount) page = 0;
-    const wordCount = counts[page] || 0;
-    let idxs = Array.isArray(a.target_word_indices)
+    const rawIdxs = Array.isArray(a.target_word_indices)
       ? a.target_word_indices
       : (Array.isArray(a.targetWordIndices) ? a.targetWordIndices : []);
-    idxs = idxs
-      .map((n) => Number(n))
-      .filter((n) => Number.isInteger(n) && n >= 0 && n < wordCount);
-    idxs = Array.from(new Set(idxs)).sort((x, y) => x - y);
-    if (!idxs.length) { dropped.push(i); return; }
+    const rawPage = a.page != null ? a.page : (a.page_index != null ? a.page_index : (a.pageIndex != null ? a.pageIndex : null));
+    const resolved = resolveAnnotationPage(rawPage, rawIdxs, counts);
+    if (!resolved) { dropped.push(i); return; }
+    if (pageCount > 1 && Number(rawPage) !== resolved.page && Number(rawPage) !== resolved.page + 1) {
+      pageWarn.push(i);
+    }
     annotations.push({
       id: 'ann' + annotations.length,
-      page: page,
-      target_word_indices: idxs,
+      page: resolved.page,
+      target_word_indices: resolved.idxs,
       error_type: errorType,
       code: code,
       correction: String(a.correction || '').trim().slice(0, 200),
@@ -240,11 +293,23 @@ function normalizeGrade(parsed, pageWordCounts) {
       hidden: false
     });
   });
+  const warnings = [];
+  if (dropped.length) warnings.push('Dropped ' + dropped.length + ' invalid annotation(s).');
+  if (pageWarn.length) warnings.push('Remapped ' + pageWarn.length + ' annotation(s) to the matching page.');
+  const byPage = counts.map((_, p) => annotations.filter((a) => a.page === p).length);
+  if (pageCount > 1 && byPage.some((n) => n === 0) && annotations.length) {
+    warnings.push(
+      'Marks per page: '
+      + byPage.map((n, p) => 'p' + (p + 1) + '=' + n).join(', ')
+      + '.'
+    );
+  }
   return {
     overall_feedback: overall,
     improved_version: improved,
     annotations: annotations,
-    warnings: dropped.length ? ['Dropped ' + dropped.length + ' invalid annotation(s).'] : []
+    warnings: warnings,
+    marks_per_page: byPage
   };
 }
 
@@ -272,20 +337,51 @@ function ocrPrompt() {
 }
 
 function gradeSystem(grade, rubrics, pageCount) {
-  return [
-    'You are an experienced Anglophone ELA teacher marking a handwritten student essay.',
+  const wantsWc = rubrics.some((r) => /word choice/i.test(r));
+  const wantsSs = rubrics.some((r) => /sentence structure/i.test(r));
+  const wantsGrammar = rubrics.some((r) => /grammar/i.test(r));
+  const wantsSpell = rubrics.some((r) => /spelling/i.test(r));
+  const wantsPunc = rubrics.some((r) => /punctuation/i.test(r));
+
+  const lines = [
+    'You are a careful Anglophone ELA teacher marking a handwritten student essay with a red pen.',
     'Grade level: Grade ' + grade + '.',
-    'Focus rubrics: ' + rubrics.join(', ') + '.',
-    pageCount > 1 ? ('The essay has ' + pageCount + ' page image(s). Each annotation MUST include a 0-based "page" field.') : 'Single page essay; set "page": 0 on every annotation.',
-    'Be encouraging but specific. Prefer fewer high-value corrections over flooding the page.',
-    'For Grade 3–5 keep language simple and mark only clear errors.',
-    'For Grade 6–8 you may also mark awkward phrasing and word choice.',
-    'Do not mark style preferences that are already acceptable for the grade.',
+    'Focus rubrics (you MUST address EVERY selected rubric — do not ignore any): ' + rubrics.join(', ') + '.',
+    pageCount > 1
+      ? ('MULTI-PAGE: ' + pageCount + ' pages. Every annotation MUST set "page" to the 0-based index shown in the page header (page index 0, 1, …). Never use 1-based page numbers. Word indices RESET to 0 on every page — never use global indices across pages. Mark errors on EVERY page where they appear; do not put all marks on page 0.')
+      : 'Single page essay; set "page": 0 on every annotation.',
+    'Be encouraging but specific. Aim for high-value marks: typically 6–14 annotations for a short essay when several rubrics are selected (more if the writing needs it). Do NOT stop after a few spelling/grammar hits.',
+    'Age-appropriate feedback for Grade ' + grade + ', but selected rubrics always override “keep it light.”',
+    'Do not invent errors. Do not mark acceptable kid voice or correct informal register as wrong.'
+  ];
+
+  if (wantsWc || wantsSs) {
+    lines.push(
+      'WORD CHOICE / NATURAL EXPRESSION (required when Word Choice or Sentence Structure is selected):',
+      '- Mark unnatural, translated-sounding, or non-idiomatic English with error_type "word_choice" and code "wc" (wrong/weak word) or "awk" (awkward phrasing / whole chunk).',
+      '- Examples to catch: odd collocations (“ram into people with a shield” when they mean bump/push), vague verbs (“do the same thing” repeatedly), L2 calques, repetitive sentence openers (“I will… I will… I will…” — mark 1–2 representative spots and note the pattern in overall_feedback), register that is too babyish or too formal for the task.',
+      '- Always offer a natural replacement in "correction" and a short kid-friendly "explanation".',
+      '- Prefer marking the meaningful phrase (1–4 words) over a single function word when the issue is expression.',
+      '- Spelling-only or subject-verb-only feedback is NOT enough when Word Choice is selected.'
+    );
+  }
+  if (wantsGrammar) {
+    lines.push('Grammar: mark clear agreement, tense, article, and structure errors with codes t / cap as appropriate.');
+  }
+  if (wantsSpell) {
+    lines.push('Spelling: mark clear misspellings with code sp; give the correct spelling in correction.');
+  }
+  if (wantsPunc) {
+    lines.push('Punctuation: mark missing/wrong punctuation and run-ons that hurt clarity with code p.');
+  }
+
+  lines.push(
+    'overall_feedback must mention expression/word choice quality when those rubrics are selected (not only mechanics).',
     'Respond with JSON only — no markdown fences, no commentary.',
     'Schema:',
     '{',
     '  "overall_feedback": "string",',
-    '  "improved_version": "fully corrected essay (all pages, in order)",',
+    '  "improved_version": "fully corrected essay (all pages, in order) — natural English a Grade ' + grade + ' student could learn from",',
     '  "annotations": [',
     '    {',
     '      "page": 0,',
@@ -300,8 +396,10 @@ function gradeSystem(grade, rubrics, pageCount) {
     'Codes: sp=spelling, cap=capitalization, p=punctuation, t=tense/agreement, wc=word choice, awk=awkward, ^=insert, del=delete.',
     'target_word_indices are local to that page\'s word list (start at 0 on every page).',
     'For insertion, point at the word AFTER which (or nearest to where) the caret should go.',
-    'For deletion, target the word(s) to strike through.'
-  ].join('\n');
+    'For deletion, target the word(s) to strike through.',
+    'Example word-choice mark: {"page":0,"target_word_indices":[14,15,16],"error_type":"word_choice","code":"awk","correction":"bump into people while holding a shield","explanation":"‘Ram into’ sounds too violent/odd here — try a natural playground phrase."}'
+  );
+  return lines.join('\n');
 }
 
 function gradeUserPayload(pages, grade, rubrics) {
@@ -316,6 +414,9 @@ function gradeUserPayload(pages, grade, rubrics) {
       list || '(empty)'
     ].join('\n');
   });
+  const wcHint = rubrics.some((r) => /word choice|sentence structure/i.test(r))
+    ? 'When Word Choice / Sentence Structure are selected, include several wc/awk marks for unnatural phrasing — not only spelling and grammar.'
+    : '';
   return [
     'Student essay across ' + pages.length + ' page(s):',
     '',
@@ -323,8 +424,11 @@ function gradeUserPayload(pages, grade, rubrics) {
     '',
     'Grade: ' + grade,
     'Rubrics: ' + rubrics.join(', '),
-    'Return the JSON object now. Every annotation needs a correct "page" index.'
-  ].join('\n');
+    pages.length > 1
+      ? 'Return the JSON object now. Use 0-based "page" matching each header\'s "page index". Cover every page that has issues.'
+      : 'Return the JSON object now. Set "page": 0 on every annotation.',
+    wcHint
+  ].filter(Boolean).join('\n');
 }
 
 function coercePages(opts) {
@@ -479,8 +583,8 @@ async function runGrade(opts) {
   const ai = await askGemini(gradeUserPayload(pages, grade, rubrics), {
     provider: 'claude',
     noGeminiFallback: true,
-    temperature: 0.25,
-    maxOutputTokens: 8000,
+    temperature: 0.35,
+    maxOutputTokens: 12000,
     responseMimeType: 'application/json',
     systemInstruction: gradeSystem(grade, rubrics, pages.length),
     timeoutMs: 180000

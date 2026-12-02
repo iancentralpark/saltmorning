@@ -89,7 +89,11 @@
     if (!el) return;
     if (!S.pages.length) { el.innerHTML = ''; return; }
     el.innerHTML = S.pages.map(function (pg, i) {
-      return '<button type="button" class="' + (i === S.pageIndex ? 'on' : '') + '" data-page="' + i + '">Page ' + (i + 1) + '</button>';
+      var n = (S.annotations || []).filter(function (a) {
+        return (a.page == null ? 0 : a.page) === i && !a.hidden;
+      }).length;
+      var label = 'Page ' + (i + 1) + (n ? ' · ' + n : '');
+      return '<button type="button" class="' + (i === S.pageIndex ? 'on' : '') + '" data-page="' + i + '">' + label + '</button>';
     }).join('');
   }
 
@@ -659,16 +663,18 @@
         viewCtx.stroke();
       }
 
-      var px = it.labelX - it.pillW / 2;
-      var py = it.labelY - 16;
-      viewCtx.fillStyle = 'rgba(255,255,255,.82)';
-      roundRect(viewCtx, px, py, it.pillW, it.pillH, 8);
-      viewCtx.fill();
-      viewCtx.fillStyle = RED;
+      // Red-pen label: outlined handwriting — no opaque white pill (that covered the essay).
+      var ly = it.labelY - 4;
       viewCtx.font = '700 22px Caveat, cursive';
       viewCtx.textAlign = 'center';
       viewCtx.textBaseline = 'middle';
-      viewCtx.fillText(it.label, it.labelX, py + it.pillH / 2 + 1);
+      viewCtx.lineJoin = 'round';
+      viewCtx.miterLimit = 2;
+      viewCtx.lineWidth = 3.5;
+      viewCtx.strokeStyle = 'rgba(255,255,255,.92)';
+      viewCtx.strokeText(it.label, it.labelX, ly);
+      viewCtx.fillStyle = RED;
+      viewCtx.fillText(it.label, it.labelX, ly);
       viewCtx.restore();
     });
   }
@@ -695,8 +701,8 @@
     for (var i = S.layouts.length - 1; i >= 0; i--) {
       var it = S.layouts[i];
       var px = it.labelX - it.pillW / 2;
-      var py = it.labelY - 16;
-      if (pt.x >= px && pt.x <= px + it.pillW && pt.y >= py && pt.y <= py + it.pillH) return it.id;
+      var py = it.labelY - 14;
+      if (pt.x >= px && pt.x <= px + it.pillW && pt.y >= py && pt.y <= py + it.pillH + 4) return it.id;
       var b = it.box;
       if (pt.x >= b.x - 4 && pt.x <= b.x + b.w + 4 && pt.y >= b.y - 4 && pt.y <= b.y + b.h + 4) return it.id;
     }
@@ -826,11 +832,14 @@
         pg.annotations = [];
         if (ocr.warnings && ocr.warnings.length) warn = warn.concat(ocr.warnings.map(function (w) { return 'p' + (i + 1) + ': ' + w; }));
         pagePayloads.push({
+          page: i,
           full_text: pg.fullText,
           words: pg.words.map(function (w) { return { index: w.index, text: w.text }; })
         });
       }
       if (!pagePayloads.length) throw new Error('Straighten at least one page first.');
+      // Map Claude's payload index → real S.pages index (skips empty slots).
+      var pageMap = pagePayloads.map(function (p) { return p.page; });
       setStatus('Marking ' + pagePayloads.length + ' page(s) like an ELA teacher (Claude)…');
       var grade = await api('/essay-markup/grade', {
         method: 'POST',
@@ -842,29 +851,47 @@
         }
       });
       if (runId !== S.runId) return;
-      var all = (grade.annotations || []).map(function (a, idx) {
-        return Object.assign({}, a, {
+      var all = [];
+      (grade.annotations || []).forEach(function (a, idx) {
+        var payloadPage = a.page == null ? 0 : Number(a.page);
+        var realPage = pageMap[payloadPage];
+        if (realPage == null && payloadPage >= 0 && payloadPage < S.pages.length) realPage = payloadPage;
+        if (realPage == null || realPage < 0 || realPage >= S.pages.length) return;
+        var wordCount = (S.pages[realPage].words || []).length;
+        var idxs = (Array.isArray(a.target_word_indices) ? a.target_word_indices : [])
+          .map(Number)
+          .filter(function (n) { return Number.isInteger(n) && n >= 0 && n < wordCount; });
+        if (!idxs.length) return;
+        all.push(Object.assign({}, a, {
           id: a.id || ('ann' + idx),
-          page: a.page == null ? 0 : a.page,
+          page: realPage,
           hidden: !!a.hidden,
-          target_word_indices: Array.isArray(a.target_word_indices) ? a.target_word_indices : []
-        });
-      });
-      all.forEach(function (a) {
-        if (a.page == null || a.page < 0 || a.page >= S.pages.length) a.page = 0;
+          target_word_indices: idxs
+        }));
       });
       S.annotations = all;
+      S.pages.forEach(function (pg, pi) {
+        pg.annotations = all.filter(function (a) { return a.page === pi; });
+      });
       S.overall = grade.overall_feedback || '';
       S.improved = grade.improved_version || '';
       $('feedbackBox').value = S.overall;
       $('improvedBox').value = S.improved;
-      S.pageIndex = Math.min(S.pageIndex, S.pages.length - 1);
+      // Land on first page that has marks (fallback: first ready page).
+      var jump = 0;
+      for (var pi = 0; pi < S.pages.length; pi++) {
+        if (all.some(function (a) { return a.page === pi; })) { jump = pi; break; }
+      }
+      S.pageIndex = jump;
       loadFromPage();
       S.selectedId = null;
       renderPageTabs();
       renderAnnList();
       redrawView();
-      var msg = 'Done — ' + all.length + ' mark(s) across ' + pagePayloads.length + ' page(s).';
+      var perPage = S.pages.map(function (pg, pi) {
+        return 'p' + (pi + 1) + '=' + all.filter(function (a) { return a.page === pi; }).length;
+      }).join(', ');
+      var msg = 'Done — ' + all.length + ' mark(s) (' + perPage + ').';
       if (warn.length) msg += ' ' + warn.join(' ');
       if (grade.warnings && grade.warnings.length) msg += ' ' + grade.warnings.join(' ');
       setStatus(msg);
