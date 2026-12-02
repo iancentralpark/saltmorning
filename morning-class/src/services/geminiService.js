@@ -363,8 +363,22 @@ async function askGeminiOnce(promptOrParts, options, model, apiKey) {
     err.modelUnavailable = isModelUnavailableError(errMsg, res.status);
     throw err;
   }
-  const outParts = (((data.candidates || [])[0] || {}).content || {}).parts;
+  const candidate = (data.candidates || [])[0] || {};
+  const outParts = ((candidate.content || {}).parts) || [];
   const reply = Array.isArray(outParts) ? outParts.map((p) => p.text || '').join('') : '';
+  if (!String(reply || '').trim()) {
+    const finish = candidate.finishReason || candidate.finish_reason || '';
+    const block = (((data.promptFeedback || {}).blockReason)
+      || ((data.promptFeedback || {}).block_reason)
+      || '');
+    const bits = [];
+    if (finish) bits.push('finishReason=' + finish);
+    if (block) bits.push('blockReason=' + block);
+    throw new Error(
+      'Empty response from AI.'
+      + (bits.length ? ' (' + bits.join(', ') + ')' : '')
+    );
+  }
   return packResult(reply, model, 'gemini');
 }
 
