@@ -95,8 +95,8 @@ async function generateImageOnce(prompt, model, apiKey, opts) {
     throw err;
   }
   const cand = (data.candidates || [])[0] || {};
-  const parts = (cand.content && cand.content.parts) || [];
-  for (const p of parts) {
+  const outParts = (cand.content && cand.content.parts) || [];
+  for (const p of outParts) {
     const inline = p.inlineData || p.inline_data;
     if (inline && inline.data) {
       return {
