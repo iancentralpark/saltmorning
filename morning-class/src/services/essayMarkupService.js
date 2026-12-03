@@ -6,7 +6,7 @@ const {
   hasGeminiKey,
   isGeminiConfigured
 } = require('./geminiService');
-const { editImage, isImageGenConfigured } = require('./imageGenService');
+const { isVisionConfigured, runVisionOcr } = require('./visionOcrService');
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -262,6 +262,102 @@ function normToken(s) {
   return String(s || '').toLowerCase().replace(/[^a-z0-9']/g, '');
 }
 
+function tokenizePhrase(s) {
+  return String(s || '')
+    .toLowerCase()
+    .replace(/[^\w']+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .map(normToken)
+    .filter(Boolean);
+}
+
+function tokensMatch(a, b) {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  // Soft: allow one-char OCR slip on longer words
+  if (a.length >= 5 && b.length >= 5 && Math.abs(a.length - b.length) <= 1) {
+    let diff = 0;
+    const n = Math.min(a.length, b.length);
+    for (let i = 0; i < n; i++) if (a[i] !== b[i]) diff += 1;
+    diff += Math.abs(a.length - b.length);
+    return diff <= 1;
+  }
+  return false;
+}
+
+/** Locate consecutive OCR words matching a phrase. Returns index array or null. */
+function findPhraseIndices(pageWords, phrase) {
+  const needle = tokenizePhrase(phrase);
+  if (!needle.length || !Array.isArray(pageWords) || !pageWords.length) return null;
+  const hay = pageWords.map((w) => normToken(w && w.text));
+  for (let i = 0; i <= hay.length - needle.length; i++) {
+    let ok = true;
+    for (let j = 0; j < needle.length; j++) {
+      if (!tokensMatch(hay[i + j], needle[j])) { ok = false; break; }
+    }
+    if (ok) {
+      const idxs = [];
+      for (let k = 0; k < needle.length; k++) idxs.push(i + k);
+      return idxs;
+    }
+  }
+  return null;
+}
+
+/**
+ * Convert Claude original→revised edit pairs into on-page strike annotations
+ * by locating the original phrase in OCR words (no word-index guessing by the model).
+ */
+function annotationsFromEdits(edits, pages) {
+  const out = [];
+  const warnings = [];
+  (Array.isArray(edits) ? edits : []).forEach((ed, i) => {
+    if (!ed || typeof ed !== 'object') return;
+    const original = String(ed.original || ed.from || ed.source || '').trim();
+    const revised = String(ed.revised || ed.to || ed.correction || ed.above_text || '').trim();
+    if (!original || !revised) return;
+    if (normToken(original) === normToken(revised)) return;
+    let page = ed.page != null ? Number(ed.page) : 0;
+    if (!Number.isInteger(page) || page < 0 || page >= pages.length) page = 0;
+    let idxs = findPhraseIndices((pages[page] && pages[page].words) || [], original);
+    // If not on the declared page, search other pages once.
+    if (!idxs) {
+      for (let p = 0; p < pages.length; p++) {
+        if (p === page) continue;
+        const hit = findPhraseIndices((pages[p] && pages[p].words) || [], original);
+        if (hit) { idxs = hit; page = p; break; }
+      }
+    }
+    if (!idxs) {
+      warnings.push('Could not locate edit on page: “' + original.slice(0, 40) + '”');
+      return;
+    }
+    let errorType = String(ed.error_type || ed.errorType || 'word_choice').toLowerCase();
+    let code = String(ed.code || 'awk').toLowerCase();
+    if (errorType === 'awkward' || errorType === 'expression' || errorType === 'style') errorType = 'word_choice';
+    if (code === 'awkward') code = 'awk';
+    if (!ERROR_TYPES.has(errorType)) errorType = 'word_choice';
+    if (!CODES.has(code)) code = 'awk';
+    const ann = {
+      id: 'ann' + out.length,
+      page: page,
+      target_word_indices: idxs,
+      error_type: errorType,
+      code: code,
+      correction: revised.slice(0, 120),
+      above_text: revised.slice(0, 120),
+      explanation: String(ed.explanation || '').trim().slice(0, 500),
+      strike: true,
+      hidden: false,
+      _from_edit: true
+    };
+    if (isLowValueMark(ann, (pages[page] && pages[page].words) || [])) return;
+    out.push(ann);
+  });
+  return { annotations: out, warnings: warnings };
+}
+
 function targetPhrase(pageWords, idxs) {
   return (idxs || []).map((i) => {
     const w = pageWords && pageWords[i];
@@ -333,51 +429,68 @@ function normalizeGrade(parsed, pagesOrCounts) {
     .map((s) => String(s || '').trim())
     .filter(Boolean)
     .slice(0, 8);
+  // Preferred path: original→revised phrase edits (located against OCR text).
+  const edits = parsed.edits || parsed.corrections || parsed.phrase_edits || [];
+  const fromEdits = annotationsFromEdits(edits, pages);
+  let annotations = fromEdits.annotations.slice();
+
   const rawAnn = Array.isArray(parsed.annotations) ? parsed.annotations : [];
-  const annotations = [];
   const dropped = [];
   const junked = [];
   const pageWarn = [];
-  rawAnn.forEach((a, i) => {
-    if (!a || typeof a !== 'object') { dropped.push(i); return; }
-    let errorType = String(a.error_type || a.errorType || '').trim().toLowerCase();
-    let code = String(a.code || '').trim().toLowerCase();
-    // Soft aliases models often invent
-    if (errorType === 'awkward' || errorType === 'expression' || errorType === 'style') errorType = 'word_choice';
-    if (errorType === 'capitalization') { errorType = 'grammar'; if (!code) code = 'cap'; }
-    if (code === 'awkward') code = 'awk';
-    if (code === 'insert') code = '^';
-    if (code === 'delete' || code === 'strike') code = 'del';
-    if (!ERROR_TYPES.has(errorType) || !CODES.has(code)) { dropped.push(i); return; }
-    const rawIdxs = Array.isArray(a.target_word_indices)
-      ? a.target_word_indices
-      : (Array.isArray(a.targetWordIndices) ? a.targetWordIndices : []);
-    const rawPage = a.page != null ? a.page : (a.page_index != null ? a.page_index : (a.pageIndex != null ? a.pageIndex : null));
-    const resolved = resolveAnnotationPage(rawPage, rawIdxs, counts);
-    if (!resolved) { dropped.push(i); return; }
-    if (pageCount > 1 && Number(rawPage) !== resolved.page && Number(rawPage) !== resolved.page + 1) {
-      pageWarn.push(i);
-    }
-    const correction = String(a.correction || a.above_text || a.aboveText || '').trim().slice(0, 200);
-    const ann = {
-      id: 'ann' + annotations.length,
-      page: resolved.page,
-      target_word_indices: resolved.idxs,
-      error_type: errorType,
-      code: code,
-      correction: correction,
-      above_text: correction,
-      explanation: String(a.explanation || '').trim().slice(0, 500),
-      strike: a.strike !== false,
-      hidden: false
-    };
-    if (isLowValueMark(ann, (pages[resolved.page] && pages[resolved.page].words) || [])) {
-      junked.push(i);
-      return;
-    }
-    annotations.push(ann);
+  // Legacy index-based annotations only if edits produced nothing.
+  if (!annotations.length) {
+    rawAnn.forEach((a, i) => {
+      if (!a || typeof a !== 'object') { dropped.push(i); return; }
+      let errorType = String(a.error_type || a.errorType || '').trim().toLowerCase();
+      let code = String(a.code || '').trim().toLowerCase();
+      if (errorType === 'awkward' || errorType === 'expression' || errorType === 'style') errorType = 'word_choice';
+      if (errorType === 'capitalization') { errorType = 'grammar'; if (!code) code = 'cap'; }
+      if (code === 'awkward') code = 'awk';
+      if (code === 'insert') code = '^';
+      if (code === 'delete' || code === 'strike') code = 'del';
+      if (!ERROR_TYPES.has(errorType) || !CODES.has(code)) { dropped.push(i); return; }
+      const rawIdxs = Array.isArray(a.target_word_indices)
+        ? a.target_word_indices
+        : (Array.isArray(a.targetWordIndices) ? a.targetWordIndices : []);
+      const rawPage = a.page != null ? a.page : (a.page_index != null ? a.page_index : (a.pageIndex != null ? a.pageIndex : null));
+      const resolved = resolveAnnotationPage(rawPage, rawIdxs, counts);
+      if (!resolved) { dropped.push(i); return; }
+      if (pageCount > 1 && Number(rawPage) !== resolved.page && Number(rawPage) !== resolved.page + 1) {
+        pageWarn.push(i);
+      }
+      const correction = String(a.correction || a.above_text || a.aboveText || '').trim().slice(0, 200);
+      const ann = {
+        id: 'ann' + annotations.length,
+        page: resolved.page,
+        target_word_indices: resolved.idxs,
+        error_type: errorType,
+        code: code,
+        correction: correction,
+        above_text: correction,
+        explanation: String(a.explanation || '').trim().slice(0, 500),
+        strike: a.strike !== false,
+        hidden: false
+      };
+      if (isLowValueMark(ann, (pages[resolved.page] && pages[resolved.page].words) || [])) {
+        junked.push(i);
+        return;
+      }
+      annotations.push(ann);
+    });
+  }
+
+  // Dedupe overlapping strikes on the same page (keep first).
+  const seen = new Set();
+  annotations = annotations.filter((a) => {
+    const key = a.page + ':' + (a.target_word_indices || []).join(',');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
   });
-  const warnings = [];
+  annotations.forEach((a, i) => { a.id = 'ann' + i; });
+
+  const warnings = fromEdits.warnings.slice();
   if (dropped.length) warnings.push('Dropped ' + dropped.length + ' invalid annotation(s).');
   if (junked.length) warnings.push('Removed ' + junked.length + ' low-value mark(s) (same-word spelling, title caps, etc.).');
   if (pageWarn.length) warnings.push('Remapped ' + pageWarn.length + ' annotation(s) to the matching page.');
@@ -441,53 +554,49 @@ function gradeSystem(grade, rubrics, pageCount) {
   const lines = [
     'You are an experienced elementary school ELA teacher specializing in grading novel-study / 5-paragraph essays written by Grade '
       + grade + ' ESL students (often Korean L1).',
-    'Revise while PRESERVING the student\'s original voice, sentence rhythm, and creative ideas. Do NOT rewrite into advanced adult prose. Keep vocabulary and structures age-appropriate for elementary students.',
-    'Rubrics in focus: ' + rubrics.join(', ') + '.',
+    'Revise while PRESERVING the student\'s original voice, sentence rhythm, and creative ideas. Do NOT rewrite into advanced adult prose.',
+    'Rubrics: ' + rubrics.join(', ') + '.',
     pageCount > 1
-      ? ('MULTI-PAGE: ' + pageCount + ' pages. Annotations use 0-based "page"; word indices reset per page. Cover every page.')
-      : 'Single page; set "page": 0.',
+      ? ('MULTI-PAGE: ' + pageCount + ' pages. Each edit needs 0-based "page". Cover every page that needs fixes.')
+      : 'Single page; set "page": 0 on every edit.',
     '',
-    'EDITING RULES (apply thoroughly — weak/sparse feedback is a failure):',
-    '1) Spelling & punctuation: fix phonetic spelling (enrupt→erupt), capitalization, basic punctuation.',
-    '2) Tense & mood consistency: past for novel events; consistent would (not will/would mix) in hypothetical “If I were…” essays.',
-    '3) Grammar & agreement: S-V agreement, articles (a/an/the), prepositions.',
-    '4) Natural phrasing (Korean→English interference) — THIS IS CRITICAL AND OFTEN MISSING:',
-    '   Replace awkward literal translations / repetitive words with natural simple collocations.',
-    '   Examples: ride a ship→take a ship; got rejections→faced rejection; Everyone did not→No one;',
-    '   ram into the crowd→push through the crowd; do the same thing (overused)→vary the verb.',
-    '   At least ~40% of on-page annotations should be word_choice/awk natural-expression fixes unless the essay is already very natural.',
-    '5) Logical flow & parallelism: fragments, run-ons, parallel thesis lists; brief transitional bridges when a detail is disconnected from the topic sentence.',
+    'EDITING RULES (be thorough — sparse feedback is a failure):',
+    '1) Spelling & punctuation: phonetic spelling, capitalization, basic punctuation.',
+    '2) Tense & mood consistency (past for novel events; consistent would in “If I were…”).',
+    '3) Grammar & agreement: S-V, articles, prepositions.',
+    '4) Natural phrasing (Korean→English interference) — CRITICAL:',
+    '   ride a ship→take a ship; got rejections→faced rejection; Everyone did not→No one;',
+    '   ram into the crowd→push through the crowd. Prefer natural collocations a Grade '
+      + grade + ' student can copy.',
+    '5) Logical flow & parallelism; short bridges when a detail is disconnected.',
     wantsPeel
-      ? '6) PEEL / essay structure: Point–Evidence–Explanation–Link notes in structure_feedback (Korean OK), specific to THIS essay.'
-      : '6) If structure issues are obvious, still mention them briefly in structure_feedback.',
+      ? '6) PEEL notes in structure_feedback (Korean), specific to THIS essay.'
+      : '6) Mention obvious structure issues in structure_feedback.',
     '',
-    'ON-PAGE MARKS: each annotation = strike those student words + short natural "correction" ABOVE for Final Draft copying (≤ ~8 words, NO codes like sp/wc in the correction text).',
-    'Cover Intro AND Body AND Conclusion — do not cluster only at the top.',
-    'HARD NO: same-word spelling “fixes”; inventing tense errors; giant book-title capitalization spam.',
+    'ON-PAGE MARKS = "edits" array ONLY (do NOT invent OCR word indices):',
+    'Each edit: { "page": 0, "original": "exact student phrase from OCR text", "revised": "short natural replacement", "code": "awk|wc|sp|t|p|cap", "explanation": "짧은 한국어 메모" }',
+    '- "original" MUST be a contiguous phrase copied from the page Full text (same spelling as OCR).',
+    '- "revised" = what appears ABOVE the red strike (≤ ~8 words). No codes in revised.',
+    '- Prefer many short phrase edits over rewriting whole paragraphs as one edit.',
+    '- Cover Intro AND Body AND Conclusion.',
+    'HARD NO: same-word spelling; inventing errors; giant title capitalization spam.',
     '',
-    'SIDEBAR FEEDBACK MUST BE SUBSTANTIVE (not vague praise):',
-    '- overall_feedback: Korean preferred for the teacher UI — 4–7 sentences on language patterns + encouragement.',
-    '- key_corrections: 3–5 Korean bullet strings (시제 통일, 수일치, 어색한 표현, 철자, etc.) with concrete examples from THIS essay.',
-    '- structure_feedback: PEEL / organization in Korean, specific.',
-    '- original_clean: clean transcription divided into Title / Introduction / Body / Conclusion paragraphs.',
-    '- improved_version: age-appropriate revised essay; wrap changed words/phrases in **double asterisks** so students can spot edits.',
+    'SIDEBAR (substantive, Korean preferred):',
+    '- overall_feedback: 4–7 sentences',
+    '- key_corrections: 3–5 Korean bullets with examples from THIS essay',
+    '- structure_feedback: PEEL / organization',
+    '- original_clean: Title / Introduction / Body / Conclusion transcription',
+    '- improved_version: full revised essay; wrap changed bits in **double asterisks**',
     '',
-    'Respond with JSON only:',
+    'JSON only:',
     '{',
-    '  "overall_feedback": "한국어 피드백",',
-    '  "structure_feedback": "PEEL/구성 한국어 피드백",',
-    '  "key_corrections": ["한국어 핵심 교정 1", "한국어 핵심 교정 2", "한국어 핵심 교정 3"],',
-    '  "original_clean": "Title:\\n...\\n\\nIntroduction:\\n...",',
-    '  "improved_version": "revised essay with **bolded** changes",',
-    '  "annotations": [',
-    '    {',
-    '      "page": 0,',
-    '      "target_word_indices": [12, 13],',
-    '      "error_type": "spelling|grammar|punctuation|word_choice|insertion|deletion",',
-    '      "code": "sp|cap|p|t|wc|awk|^|del",',
-    '      "correction": "natural replacement above the strike",',
-    '      "explanation": "짧은 한국어 또는 쉬운 영어 메모"',
-    '    }',
+    '  "overall_feedback": "...",',
+    '  "structure_feedback": "...",',
+    '  "key_corrections": ["...", "...", "..."],',
+    '  "original_clean": "...",',
+    '  "improved_version": "...",',
+    '  "edits": [',
+    '    { "page": 0, "original": "ride a ship", "revised": "take a ship", "code": "awk", "explanation": "배 탈 때는 take a ship" }',
     '  ]',
     '}'
   ];
@@ -496,19 +605,13 @@ function gradeSystem(grade, rubrics, pageCount) {
 
 function gradeUserPayload(pages, grade, rubrics) {
   const blocks = pages.map((p, i) => {
-    const words = p.words || [];
-    const n = words.length;
-    const a = Math.floor(n / 3);
-    const b = Math.floor((2 * n) / 3);
-    const list = words.map((w) => w.index + '\t' + w.text).join('\n');
     return [
-      '--- Page ' + (i + 1) + ' (page index ' + i + ', ' + n + ' words) ---',
-      'Coverage bands: early 0–' + Math.max(0, a - 1) + ', mid ' + a + '–' + Math.max(a, b - 1) + ', late ' + b + '–' + Math.max(0, n - 1),
-      'Full text:',
+      '--- Page ' + (i + 1) + ' (page index ' + i + ') ---',
+      'Full text (use these exact words in "original" fields):',
       p.full_text || p.fullText || '',
       '',
-      'Word index list (index \\t word):',
-      list || '(empty)'
+      'Word stream (for reference only — do NOT return word indices):',
+      (p.words || []).map((w) => w.text).join(' ')
     ].join('\n');
   });
   return [
@@ -518,8 +621,7 @@ function gradeUserPayload(pages, grade, rubrics) {
     '',
     'Grade: ' + grade + ' ESL elementary.',
     'Rubrics: ' + rubrics.join(', '),
-    'Be thorough: many natural-expression fixes + 3–5 Korean key_corrections + PEEL notes.',
-    'Return the full JSON schema now.'
+    'Return many original→revised edits + Korean key_corrections + PEEL notes. JSON only.'
   ].join('\n');
 }
 
@@ -547,6 +649,32 @@ function coercePages(opts) {
   return [{ full_text: fullText || words.map((w) => w.text).join(' '), words: words }];
 }
 
+async function runOcrGeminiFallback(buffer, mimeType) {
+  if (!hasGeminiKey()) {
+    throw new Error('OCR failed: Vision unavailable and GEMINI_API_KEY is not set.');
+  }
+  const b64 = buffer.toString('base64');
+  const parts = [
+    { inlineData: { mimeType: mimeType, data: b64 } },
+    { text: ocrPrompt() }
+  ];
+  const ai = await askGemini(parts, {
+    provider: 'gemini',
+    temperature: 0.1,
+    maxOutputTokens: 16384,
+    responseMimeType: 'application/json',
+    systemInstruction: 'You extract handwritten essay text with tight per-word bounding boxes. Respond with a single JSON object only. Never invent text.',
+    timeoutMs: 180000
+  });
+  const parsed = extractJson(ai.text || ai.answer);
+  if (!parsed) throw new Error('Gemini OCR returned no usable JSON.');
+  const out = normalizeOcr(parsed);
+  out.model = ai.model || null;
+  out.engine = 'gemini-fallback';
+  out.warnings = (out.warnings || []).concat(['Used Gemini OCR fallback (Vision unavailable or empty).']);
+  return out;
+}
+
 async function runOcr(opts) {
   opts = opts || {};
   const buffer = opts.buffer;
@@ -560,101 +688,24 @@ async function runOcr(opts) {
   if (!ALLOWED_MIME.has(mimeType)) {
     throw new Error('Image must be JPEG, PNG, or WebP.');
   }
-  if (!hasGeminiKey()) {
-    throw new Error('Gemini is required for handwriting OCR. Ask an admin to set GEMINI_API_KEY.');
-  }
 
-  const b64 = buffer.toString('base64');
-  const parts = [
-    { inlineData: { mimeType: mimeType, data: b64 } },
-    { text: ocrPrompt() }
-  ];
-
-  async function callOnce(extra) {
-    extra = extra || {};
-    return askGemini(parts, Object.assign({
-      provider: 'gemini',
-      temperature: 0.1,
-      maxOutputTokens: 16384,
-      responseMimeType: 'application/json',
-      systemInstruction: 'You extract handwritten essay text with tight per-word bounding boxes. Respond with a single JSON object only. Never invent text.',
-      timeoutMs: 180000
-    }, extra));
-  }
-
-  let ai = null;
-  let raw = '';
-  let parsed = null;
-  let lastCallErr = null;
-
-  try {
-    ai = await callOnce();
-    raw = ai.text || ai.answer || '';
-    parsed = extractJson(raw);
-  } catch (e) {
-    lastCallErr = e;
-  }
-
-  if (!parsed) {
-    // Retry without forcing MIME type — some model revisions return prose-wrapped JSON then.
+  // Preferred: Google Cloud Vision real word boxes (stable coordinates).
+  if (isVisionConfigured()) {
     try {
-      ai = await callOnce({
-        responseMimeType: '',
-        temperature: 0.2,
-        maxOutputTokens: 16384
-      });
-      raw = ai.text || ai.answer || '';
-      parsed = extractJson(raw);
-      lastCallErr = null;
-    } catch (e2) {
-      lastCallErr = e2;
+      const visionOut = await runVisionOcr(buffer, mimeType);
+      return visionOut;
+    } catch (visionErr) {
+      // Fall through to Gemini if Vision is enabled but fails (billing, handwriting edge cases).
+      if (!hasGeminiKey()) throw visionErr;
+      const fb = await runOcrGeminiFallback(buffer, mimeType);
+      fb.warnings = (fb.warnings || []).concat([
+        'Vision OCR failed: ' + String(visionErr.message || visionErr).slice(0, 140)
+      ]);
+      return fb;
     }
   }
 
-  if (!parsed) {
-    const snip = String(raw || '').replace(/\s+/g, ' ').slice(0, 180);
-    const detail = lastCallErr && lastCallErr.message
-      ? String(lastCallErr.message).slice(0, 160)
-      : '';
-    throw new Error(
-      'OCR returned no usable JSON.'
-      + (snip ? ' Model said: “' + snip + (raw.length > 180 ? '…' : '') + '”'
-        : (detail ? ' ' + detail : ' Empty or blocked model response — try again or re-crop.'))
-    );
-  }
-
-  try {
-    const out = normalizeOcr(parsed);
-    out.model = (ai && ai.model) || null;
-    return out;
-  } catch (normErr) {
-    // One more attempt with a simpler prompt if boxes were unusable.
-    const simpleParts = [
-      { inlineData: { mimeType: mimeType, data: b64 } },
-      {
-        text: 'Transcribe this handwritten English essay. Return JSON: '
-          + '{"full_text":"...","words":[{"index":0,"text":"word","box_2d":[ymin,xmin,ymax,xmax]}]} '
-          + 'with 0-1000 box_2d per word. JSON only.'
-      }
-    ];
-    try {
-      ai = await askGemini(simpleParts, {
-        provider: 'gemini',
-        temperature: 0.2,
-        maxOutputTokens: 16384,
-        responseMimeType: 'application/json',
-        timeoutMs: 180000
-      });
-    } catch (e3) {
-      throw normErr;
-    }
-    parsed = extractJson(ai.text || ai.answer);
-    if (!parsed) throw normErr;
-    const out = normalizeOcr(parsed);
-    out.model = ai.model || null;
-    out.warnings = (out.warnings || []).concat(['Used simplified OCR retry.']);
-    return out;
-  }
+  return runOcrGeminiFallback(buffer, mimeType);
 }
 
 async function runGrade(opts) {
@@ -691,192 +742,32 @@ async function runGrade(opts) {
   return out;
 }
 
-/**
- * AI paints red-pen strikes + above-text onto the cropped essay photo (image edit).
- * Costs more than canvas overlay (image in + image out tokens).
- */
-async function runRedPenRender(opts) {
-  opts = opts || {};
-  const buffer = opts.buffer;
-  const mimeType = String(opts.mimeType || '').toLowerCase();
-  const marks = Array.isArray(opts.marks) ? opts.marks : (Array.isArray(opts.annotations) ? opts.annotations : []);
-  if (!buffer || !Buffer.isBuffer(buffer) || !buffer.length) {
-    throw new Error('Upload the cropped essay image for AI red-pen render.');
-  }
-  if (buffer.length > MAX_IMAGE_BYTES) throw new Error('Image is too large (max 10MB).');
-  if (!ALLOWED_MIME.has(mimeType)) throw new Error('Image must be JPEG, PNG, or WebP.');
-  if (!isImageGenConfigured()) {
-    const err = new Error('AI red-pen image render needs GEMINI_API_KEY (image model).');
-    err.statusCode = 503;
-    throw err;
-  }
-
-  const markLines = marks.map((m, i) => {
-    const above = String(m.above_text || m.correction || '').trim();
-    const idxs = Array.isArray(m.target_word_indices) ? m.target_word_indices.join(',') : '';
-    return (i + 1) + ') strike words[' + idxs + ']'
-      + (m._phrase ? (' (“' + m._phrase + '”)') : '')
-      + ' → write above in small red handwriting: “' + above + '”';
-  }).filter((line) => /→ write above/.test(line) || /strike words/.test(line));
-
-  const prompt = [
-    'Edit this photo of a student\'s handwritten essay worksheet.',
-    'Add teacher red-pen marks ONLY. Do NOT redraw, rewrite, or beautify the student handwriting.',
-    'Do NOT change the paper, printed worksheet lines, or background.',
-    'For each item below: draw a LIGHT red horizontal strikethrough across those handwritten words,',
-    'and write the replacement in SMALL neat red handwriting ABOVE the strike (Final Draft hint).',
-    'No circles, no code labels like sp/wc, no white boxes, no arrows covering other lines.',
-    'Keep marks sparse and readable.',
-    markLines.length ? ('Marks:\n' + markLines.join('\n')) : 'If no marks listed, return the image unchanged.',
-    'Return the edited image.'
-  ].join('\n');
-
-  const img = await editImage(prompt, {
-    mimeType: mimeType,
-    imageBase64: buffer.toString('base64'),
-    timeoutMs: 150000
-  });
-
-  return {
-    mimeType: img.mimeType || 'image/png',
-    data: img.data,
-    model: img.model || null,
-    mark_count: marks.length
-  };
+/** @deprecated Gemini image redraw — kept only so old clients get a clear error. */
+async function runRedPenRender() {
+  const err = new Error('AI image red-pen render is disabled. Marks are drawn by the browser over Vision OCR boxes.');
+  err.statusCode = 410;
+  throw err;
 }
 
-/**
- * AI red-pen placement pass: Gemini looks at the handwritten page + proposed
- * corrections and returns strike ranges + short above-text for Final Draft.
- */
+/** @deprecated Gemini placement pass — phrase matching replaces this. */
 async function runMarkupAssist(opts) {
   opts = opts || {};
-  const buffer = opts.buffer;
-  const mimeType = String(opts.mimeType || '').toLowerCase();
-  const words = Array.isArray(opts.words) ? opts.words : [];
   const proposals = Array.isArray(opts.annotations) ? opts.annotations : [];
-  if (!buffer || !Buffer.isBuffer(buffer) || !buffer.length) {
-    throw new Error('Upload the cropped essay image for red-pen placement.');
-  }
-  if (buffer.length > MAX_IMAGE_BYTES) throw new Error('Image is too large (max 10MB).');
-  if (!ALLOWED_MIME.has(mimeType)) throw new Error('Image must be JPEG, PNG, or WebP.');
-  if (!hasGeminiKey()) {
-    throw new Error('Gemini is required for red-pen placement. Ask an admin to set GEMINI_API_KEY.');
-  }
-  if (!words.length) throw new Error('OCR words are required for red-pen placement.');
-
-  const wordList = words.map((w, i) => {
-    const idx = Number.isInteger(Number(w.index)) ? Number(w.index) : i;
-    return idx + '\t' + String(w.text || '').trim();
-  }).join('\n');
-
-  const proposalList = proposals.map((a, i) => ({
-    id: a.id || ('ann' + i),
-    target_word_indices: Array.isArray(a.target_word_indices) ? a.target_word_indices : [],
-    correction: String(a.correction || a.above_text || '').trim(),
-    code: a.code || '',
-    error_type: a.error_type || ''
-  }));
-
-  const prompt = [
-    'You place red-pen marks on this handwritten essay photo for a student Final Draft.',
-    'Visual style: light red horizontal strike through the student words; write a SHORT natural English replacement ABOVE the strike.',
-    'Use the OCR word index list. Adjust target_word_indices if the proposal points at the wrong span on the page.',
-    'above_text = only the better phrase the student should copy (no codes like sp/wc, no commentary).',
-    'Prefer native-like natural wording. Skip junk / same-word “fixes”.',
-    'Return JSON only:',
-    '{ "marks": [ { "id": "ann0", "target_word_indices": [12,13], "above_text": "push through the crowd", "strike": true } ] }',
-    '',
-    'OCR words (index \\t text):',
-    wordList,
-    '',
-    'Proposed marks from the teacher AI:',
-    JSON.stringify(proposalList)
-  ].join('\n');
-
-  const parts = [
-    { inlineData: { mimeType: mimeType, data: buffer.toString('base64') } },
-    { text: prompt }
-  ];
-
-  let ai;
-  try {
-    ai = await askGemini(parts, {
-      provider: 'gemini',
-      temperature: 0.2,
-      maxOutputTokens: 8192,
-      responseMimeType: 'application/json',
-      systemInstruction: 'You place Final-Draft red-pen strikes and short above-text on handwritten essays. JSON only.',
-      timeoutMs: 180000
-    });
-  } catch (e) {
-    // Soft-fail: caller can keep Claude proposals.
-    return {
-      marks: proposals.map((a, i) => ({
-        id: a.id || ('ann' + i),
-        target_word_indices: a.target_word_indices || [],
-        above_text: String(a.correction || a.above_text || '').trim(),
-        strike: true
-      })),
-      model: null,
-      warnings: ['Markup assist failed — used grading proposals. ' + String(e.message || '').slice(0, 120)],
-      fallback: true
-    };
-  }
-
-  const parsed = extractJson(ai.text || ai.answer) || {};
-  const rawMarks = Array.isArray(parsed.marks) ? parsed.marks
-    : (Array.isArray(parsed.annotations) ? parsed.annotations : []);
-  const wordCount = words.length;
-  const byId = new Map(proposals.map((a, i) => [String(a.id || ('ann' + i)), a]));
-  const marks = [];
-  rawMarks.forEach((m, i) => {
-    if (!m || typeof m !== 'object') return;
-    const id = String(m.id || ('ann' + i));
-    const base = byId.get(id) || proposals[i] || {};
-    let idxs = Array.isArray(m.target_word_indices) ? m.target_word_indices
-      : (Array.isArray(m.targetWordIndices) ? m.targetWordIndices : (base.target_word_indices || []));
-    idxs = Array.from(new Set(idxs.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < wordCount)))
-      .sort((x, y) => x - y);
-    if (!idxs.length) return;
-    const above = String(m.above_text || m.aboveText || m.correction || base.correction || '').trim().slice(0, 120);
-    if (!above && String(base.code || m.code || '') !== 'del') return;
-    marks.push({
-      id: id,
-      target_word_indices: idxs,
-      above_text: above,
-      correction: above || String(base.correction || '').trim(),
-      strike: m.strike !== false,
-      error_type: base.error_type || m.error_type || 'word_choice',
-      code: base.code || m.code || 'wc',
-      explanation: String(base.explanation || m.explanation || '').trim().slice(0, 500)
-    });
-  });
-
-  // If Gemini returned nothing useful, fall back to proposals.
-  if (!marks.length && proposals.length) {
-    return {
-      marks: proposals.map((a, i) => ({
-        id: a.id || ('ann' + i),
-        target_word_indices: a.target_word_indices || [],
-        above_text: String(a.correction || a.above_text || '').trim(),
-        correction: String(a.correction || a.above_text || '').trim(),
-        strike: true,
-        error_type: a.error_type || 'word_choice',
-        code: a.code || 'wc',
-        explanation: a.explanation || ''
-      })),
-      model: ai.model || null,
-      warnings: ['Markup assist returned no marks — used grading proposals.'],
-      fallback: true
-    };
-  }
-
   return {
-    marks: marks,
-    model: ai.model || null,
-    warnings: [],
-    fallback: false
+    marks: proposals.map((a, i) => ({
+      id: a.id || ('ann' + i),
+      target_word_indices: a.target_word_indices || [],
+      above_text: String(a.correction || a.above_text || '').trim(),
+      correction: String(a.correction || a.above_text || '').trim(),
+      strike: true,
+      error_type: a.error_type || 'word_choice',
+      code: a.code || 'wc',
+      explanation: a.explanation || ''
+    })),
+    model: null,
+    warnings: ['Markup assist retired — using phrase-located edits.'],
+    fallback: true,
+    retired: true
   };
 }
 
@@ -885,15 +776,16 @@ function status() {
     gemini: hasGeminiKey(),
     claude: isClaudeConfigured(),
     aiConfigured: isGeminiConfigured(),
-    imageGen: isImageGenConfigured(),
+    visionOcr: isVisionConfigured(),
     grades: [3, 4, 5, 6, 7, 8],
     rubrics: Array.from(RUBRICS),
     errorTypes: Array.from(ERROR_TYPES),
     codes: Array.from(CODES),
     multipage: true,
-    markupAssist: true,
-    redPenRender: true,
-    redPenStyle: 'ai_strike_above'
+    markupAssist: false,
+    redPenRender: false,
+    redPenStyle: 'canvas_strike_above',
+    ocrEngine: isVisionConfigured() ? 'google-vision' : 'gemini-fallback'
   };
 }
 
@@ -906,5 +798,7 @@ module.exports = {
   MAX_IMAGE_BYTES,
   ALLOWED_MIME,
   RUBRICS,
-  GRADES
+  GRADES,
+  findPhraseIndices,
+  annotationsFromEdits
 };
