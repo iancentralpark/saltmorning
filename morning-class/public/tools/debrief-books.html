@@ -562,8 +562,8 @@
         '<label>TTS style <input type="text" id="hostVoiceStyle" value="' + escapeHtml(hv.style || '') + '"></label>' +
         '<label>Why chosen <input type="text" id="hostWhy" value="' + escapeHtml((host && host.whyChosen) || '') + '"></label>' +
         '<label>Persona hint <textarea id="hostPersona" style="min-height:3.2rem">' + escapeHtml((host && host.personaHint) || '') + '</textarea></label>' +
-        '<label>Appearance prompt <textarea id="hostAppear" style="min-height:3.2rem">' + escapeHtml((host && host.appearancePrompt) || '') + '</textarea></label>' +
-        '<p class="hint" style="margin:.15rem 0 .45rem">Appearance는 스틸 아바타(Higgsfield SOUL)용입니다. 쓰는 동안 생성 폴링이 폼을 덮어쓰지 않습니다 — 반영하려면 「호스트 저장」을 누르세요.</p>' +
+        '<label>Appearance prompt <textarea id="hostAppear" style="min-height:3.2rem" placeholder="예: cute baby dragon from My Father\'s Dragon">' + escapeHtml((host && host.appearancePrompt) || '') + '</textarea></label>' +
+        '<p class="hint" style="margin:.15rem 0 .45rem">짧게! “책 속 ○○를 귀엽게” 한 줄이 제일 잘 나옵니다. Higgsfield 스틸용 · 쓰는 동안 폴링이 덮어쓰지 않음 · 반영은 「호스트 저장」 후 「아바타 생성/재생성」.</p>' +
         '<label>Interview opening <textarea id="hostOpening" style="min-height:2.6rem">' + escapeHtml(p.interviewOpening || '') + '</textarea></label>' +
         '<label>Interview closing <textarea id="hostClosing" style="min-height:2.6rem">' + escapeHtml(p.interviewClosing || '') + '</textarea></label>' +
         '<label style="flex-direction:row;align-items:center;gap:.4rem;font-weight:600">' +

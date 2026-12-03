@@ -49,7 +49,7 @@ const HOST_SCHEMA = {
   kind: 'main | symbolic | iconic',
   whyChosen: '1 sentence why this character hosts the interview',
   appearancePrompt:
-    '3–6 short BOOK-FAITHFUL visual facts readers would recognize (hair/species, iconic outfit colors, one held prop). Elementary Salt Morning buddy style later. No movie likeness, no setting/landscape/room.',
+    'ONE short book-character ask a child would say, e.g. "cute baby dragon from My Father\'s Dragon" or "boy with freckles and a red baseball cap from Wonder". Max ~20 words. No anatomy dump, no outfit laundry list, no setting/room.',
   gender: 'female | male | ambiguous',
   ageBand: 'child | teen | young_adult | adult | elder | creature',
   voice: {
@@ -104,7 +104,7 @@ function coerceHost(raw, profile) {
     name,
     kind,
     whyChosen: String((h && h.whyChosen) || '').trim().slice(0, 400),
-    appearancePrompt: String((h && (h.appearancePrompt || h.appearance)) || '').trim().slice(0, 800),
+    appearancePrompt: String((h && (h.appearancePrompt || h.appearance)) || '').trim().slice(0, 220),
     gender,
     ageBand,
     voice: { openai, gemini, style },

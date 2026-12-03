@@ -18,25 +18,17 @@ const { isOpsDbEnabled, query, table } = require('../db/pool');
 const higgs = require('./higgsfieldClient');
 
 /**
- * Fixed Salt Morning elementary buddy bible — same visual family as Salty.
- * Identity (who) comes from the novel; STYLE must stay identical across books.
+ * Compact Salt Morning buddy style — keep SHORT.
+ * Long laundry-list style bibles + hyper-detailed appearance cues fight each other
+ * and produce mushy / unrecognizable characters on SOUL.
  */
 const STYLE_BIBLE =
-  'Salt Morning elementary buddy style (LOCKED — same for every book): ' +
-  'Korean academy kids mascot / picture-book cartoon, soft rubber-hose limbs, ' +
-  'big round head (about 1/3 of body height), huge friendly eyes, tiny nose, simple smile, ' +
-  'thick clean outlines, flat soft pastel colors, gentle cel shading, ' +
-  'single full-body character facing camera, centered, locked camera, ' +
-  'school-safe and warm — like a children\'s workbook sticker, NOT anime, NOT semi-realistic, ' +
-  'NOT 3D render, NOT pixar, NOT comic-book ink, NOT dark/gritty, NOT fashion illustration, ' +
-  'no text, no watermark, no logo, no slogan.';
+  'Cute elementary kids-book mascot sticker: big head, big friendly eyes, soft pastel colors, ' +
+  'thick clean outlines, simple full-body pose facing camera. School-safe. Not anime, not realistic, not 3D.';
 
 /** Must win over Claude appearance / Higgsfield prompt enhance. */
 const BG_LOCK =
-  'CRITICAL BACKGROUND: solid pure seamless white studio backdrop only (#FFFFFF). ' +
-  'No ground, no floor, no shadow cast on scenery, no sky, no clouds, no desert, no dirt, ' +
-  'no landscape, no room, no props behind the character, no environment, no horizon. ' +
-  'Character floats on empty white. Do not invent a setting.';
+  'Solid pure white background only (#FFFFFF). No ground, sky, room, or scenery.';
 
 const MOOD_BG_LOCK =
   'CRITICAL: keep or replace the backdrop with solid pure white only. ' +
@@ -89,7 +81,8 @@ function sanitizeAppearance(raw) {
     .replace(/\s{2,}/g, ' ')
     .replace(/\s+,/g, ',')
     .trim();
-  return s.slice(0, 500);
+  // Keep short — SOUL does better with a clear subject than a trait dump.
+  return s.slice(0, 160);
 }
 
 function findCharacterCard(book, hostName) {
@@ -106,52 +99,32 @@ function findCharacterCard(book, hostName) {
   return hit || null;
 }
 
-/** Novel-grounded identity line so the buddy looks like the book character, not a random mascot. */
-function novelIdentityBlock(book, host) {
-  const card = findCharacterCard(book, host.name);
-  const parts = [];
-  parts.push('This is "' + host.name + '" from the novel "' +
-    ((book && book.title) || (book && book.debriefProfile && book.debriefProfile.title) || 'the book') + '".');
-  if (card) {
-    if (card.role) parts.push('Book role: ' + String(card.role).trim() + '.');
-    const traits = Array.isArray(card.traits) ? card.traits.map((t) => String(t || '').trim()).filter(Boolean) : [];
-    if (traits.length) parts.push('Canonical traits readers know: ' + traits.slice(0, 8).join(', ') + '.');
-    if (card.arc) parts.push('Character arc cue: ' + String(card.arc).trim().slice(0, 180) + '.');
-  }
-  parts.push(
-    'Visual identity must be recognizable to someone who read the book: ' +
-    'signature hair/species, iconic outfit colors, and any famous held prop — ' +
-    'but redrawn as an original cute elementary mascot (NOT a movie/TV likeness or brand costume).'
-  );
-  return parts.join(' ');
-}
-
+/**
+ * Prefer a short book-character ask, e.g.
+ * "cute baby dragon from My Father's Dragon" — not a trait laundry list.
+ */
 function buildStillPrompt(book) {
   const host = book && book.debriefProfile && book.debriefProfile.host;
   if (!host || !host.name) return '';
+  const title = String(
+    (book && book.title)
+    || (book && book.debriefProfile && book.debriefProfile.title)
+    || 'the book'
+  ).trim();
   const card = findCharacterCard(book, host.name);
-  const traitFallback = card && Array.isArray(card.traits) && card.traits.length
-    ? ('traits: ' + card.traits.slice(0, 6).join(', '))
-    : '';
-  const appearance = sanitizeAppearance(host.appearancePrompt)
-    || sanitizeAppearance([
-      host.name,
-      card && card.role ? String(card.role) : '',
-      traitFallback,
-      (host.ageBand || 'child').replace(/_/g, ' '),
-      host.gender && host.gender !== 'ambiguous' ? host.gender : ''
-    ].filter(Boolean).join(', '))
-    || (host.name + ' elementary buddy costume colors');
+  const shortAsk = sanitizeAppearance(host.appearancePrompt)
+    || sanitizeAppearance(
+      'cute ' + host.name
+      + (card && card.role ? (' (' + String(card.role).trim() + ')') : '')
+      + ' from ' + title
+    );
 
-  // STYLE_BIBLE first, novel identity next, appearance cues, BG last.
   return [
+    'Draw ' + shortAsk + '.',
+    'Make them adorable and instantly recognizable to a child who read "' + title + '".',
     STYLE_BIBLE,
-    novelIdentityBlock(book, host),
-    'Host kind: ' + (host.kind || 'main') +
-      '; draw age as a friendly elementary-readable character even if the novel age is older.',
-    'Costume / species / colors / held prop only (no setting): ' + appearance + '.',
-    'Keep one consistent Salt Morning buddy look — do not switch to anime, semi-real, or painterly styles.',
-    BG_LOCK
+    BG_LOCK,
+    'Original stylization only — not a movie or TV likeness.'
   ].join(' ');
 }
 
