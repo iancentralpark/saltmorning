@@ -267,15 +267,21 @@
         </div>
         <textarea id="structureBox" placeholder="Point · Evidence · Explanation · Link notes…"></textarea>
 
+        <h3>핵심 교정 포인트</h3>
+        <div class="copy-row">
+          <button type="button" class="btn ghost sm" id="copyKeysBtn">Copy</button>
+        </div>
+        <textarea id="keysBox" placeholder="시제·수일치·어색한 표현 등 3~5개…" style="min-height:110px"></textarea>
+
         <h3>Improved version</h3>
         <div class="copy-row">
           <button type="button" class="btn ghost sm" id="copyImprovedBtn">Copy</button>
         </div>
-        <textarea id="improvedBox" placeholder="Corrected essay appears here…" style="min-height:140px"></textarea>
-        <p class="hint" style="margin-top:14px">Photos are sent for OCR/marking only and are not saved on the server.</p>
+        <textarea id="improvedBox" placeholder="Corrected essay appears here (**changed bits**)…" style="min-height:140px"></textarea>
+        <p class="hint" style="margin-top:14px">빨간펜은 AI가 사진 위에 직접 그립니다(실패 시 브라우저 오버레이로 대체). 사진은 저장되지 않습니다.</p>
       </aside>
     </div>
   </div>
-  <script src="/js/essay-markup.js?v=20261203a"></script>
+  <script src="/js/essay-markup.js?v=20261203b"></script>
 </body>
 </html>

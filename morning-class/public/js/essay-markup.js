@@ -15,7 +15,9 @@
     annotations: [],
     overall: '',
     structure: '',
+    keys: '',
     improved: '',
+    preferAiRender: true,
     selectedId: null,
     showMarkup: true,
     showBoxes: false,
@@ -641,6 +643,9 @@
       });
     }
 
+    // If Gemini already painted red pen into the photo, skip browser overlay.
+    var curPage = S.pages[S.pageIndex];
+    if (curPage && curPage.aiRendered) return;
     if (!S.showMarkup) return;
     buildLayouts();
     S.layouts.forEach(function (it) {
@@ -938,6 +943,47 @@
         } catch (me) {
           warn.push('p' + (mi + 1) + ': red-pen AI skipped — ' + friendlyError(me));
         }
+
+        // AI paints strikes onto the photo (more tokens than canvas). Fallback = browser overlay.
+        if (S.preferAiRender) {
+          var pageMarks = all.filter(function (a) { return a.page === mi && !a.hidden; });
+          if (pageMarks.length) {
+            setStatus('AI red-pen drawing — page ' + (mi + 1) + '…');
+            try {
+              var rfd = new FormData();
+              rfd.append('image', mblob, 'essay-render-p' + (mi + 1) + '.jpg');
+              rfd.append('marks', JSON.stringify(pageMarks.map(function (a) {
+                var phrase = (a.target_word_indices || []).map(function (idx) {
+                  return (mpg.words[idx] && mpg.words[idx].text) || '';
+                }).filter(Boolean).join(' ');
+                return {
+                  id: a.id,
+                  target_word_indices: a.target_word_indices,
+                  above_text: a.above_text || a.correction || '',
+                  _phrase: phrase
+                };
+              })));
+              var rendered = await api('/essay-markup/render', { method: 'POST', body: rfd, signal: signal });
+              if (runId !== S.runId) return;
+              if (rendered && rendered.data) {
+                var dataUrl = 'data:' + (rendered.mimeType || 'image/png') + ';base64,' + rendered.data;
+                var img = await new Promise(function (resolve, reject) {
+                  var im = new Image();
+                  im.onload = function () { resolve(im); };
+                  im.onerror = reject;
+                  im.src = dataUrl;
+                });
+                mpg.aiRendered = true;
+                mpg.croppedImg = img;
+                mpg._aiRenderDataUrl = dataUrl;
+                // Canvas overlay off for this page — red pen is already in the AI image.
+                // Sidebar corrections stay visible.
+              }
+            } catch (re) {
+              warn.push('p' + (mi + 1) + ': AI draw failed, using overlay — ' + friendlyError(re));
+            }
+          }
+        }
       }
 
       S.annotations = all;
@@ -946,9 +992,13 @@
       });
       S.overall = grade.overall_feedback || '';
       S.structure = grade.structure_feedback || '';
+      S.keys = Array.isArray(grade.key_corrections)
+        ? grade.key_corrections.map(function (s, i) { return (i + 1) + '. ' + s; }).join('\n')
+        : (grade.key_corrections || '');
       S.improved = grade.improved_version || '';
       $('feedbackBox').value = S.overall;
       if ($('structureBox')) $('structureBox').value = S.structure;
+      if ($('keysBox')) $('keysBox').value = S.keys;
       $('improvedBox').value = S.improved;
       // Land on first page that has marks (fallback: first ready page).
       var jump = 0;
@@ -1046,10 +1096,12 @@
     S.annotations = [];
     S.overall = '';
     S.structure = '';
+    S.keys = '';
     S.improved = '';
     S.selectedId = null;
     $('feedbackBox').value = '';
     if ($('structureBox')) $('structureBox').value = '';
+    if ($('keysBox')) $('keysBox').value = '';
     $('improvedBox').value = '';
     renderPageTabs();
     renderAnnList();
@@ -1134,9 +1186,11 @@
         S.annotations = [];
         S.overall = '';
         S.structure = '';
+        S.keys = '';
         S.improved = '';
         $('feedbackBox').value = '';
         if ($('structureBox')) $('structureBox').value = '';
+        if ($('keysBox')) $('keysBox').value = '';
         $('improvedBox').value = '';
         renderAnnList();
       } else {
@@ -1374,6 +1428,7 @@
   $('cancelBtn').onclick = cancelRun;
   $('feedbackBox').addEventListener('input', function () { S.overall = this.value; });
   if ($('structureBox')) $('structureBox').addEventListener('input', function () { S.structure = this.value; });
+  if ($('keysBox')) $('keysBox').addEventListener('input', function () { S.keys = this.value; });
   $('improvedBox').addEventListener('input', function () { S.improved = this.value; });
 
   function copyText(id) {
@@ -1383,6 +1438,7 @@
   }
   $('copyFeedbackBtn').onclick = function () { copyText('feedbackBox'); };
   if ($('copyStructureBtn')) $('copyStructureBtn').onclick = function () { copyText('structureBox'); };
+  if ($('copyKeysBtn')) $('copyKeysBtn').onclick = function () { copyText('keysBox'); };
   $('copyImprovedBtn').onclick = function () { copyText('improvedBox'); };
 
   window.addEventListener('resize', function () {
