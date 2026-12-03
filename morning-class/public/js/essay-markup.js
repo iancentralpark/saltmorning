@@ -14,6 +14,7 @@
     fullText: '',
     annotations: [],
     overall: '',
+    structure: '',
     improved: '',
     selectedId: null,
     showMarkup: true,
@@ -551,18 +552,12 @@
     };
   }
 
-  /** Short on-page label — long coaching stays in the sidebar. */
-  function shortLabel(a) {
-    var code = a.code === '^' ? '^' : String(a.code || '');
-    if (code === 'del') return 'del';
-    var c = String(a.correction || '').trim().replace(/\s+/g, ' ');
-    if (!c) return code;
-    // Tiny punctuation stays as-is
-    if (code === 'p' && c.length <= 3) return 'p ' + c;
-    var words = c.split(' ');
-    if (words.length > 3) c = words.slice(0, 3).join(' ') + '…';
-    else if (c.length > 22) c = c.slice(0, 20) + '…';
-    return (code + ' ' + c).trim();
+  /** On-page text = natural replacement only (no sp/wc codes). */
+  function aboveText(a) {
+    var c = String((a && (a.above_text || a.correction)) || '').trim().replace(/\s+/g, ' ');
+    if (!c) return a && a.code === 'del' ? '' : '';
+    if (c.length > 42) c = c.slice(0, 40) + '…';
+    return c;
   }
 
   function buildLayouts() {
@@ -571,10 +566,9 @@
     pageAnnotations().forEach(function (a) {
       var box = unionBox(a.target_word_indices);
       if (!box) return;
-      var label = shortLabel(a);
-      // Prefer label above-left of the circle so handwriting under the word stays readable.
-      var labelX = Math.max(8, box.x + Math.min(box.w * 0.35, 40));
-      var labelY = box.y - 10;
+      var label = aboveText(a);
+      var labelX = box.x + box.w / 2;
+      var labelY = Math.max(12, box.y - Math.max(14, box.h * 0.35));
       items.push({
         id: a.id,
         a: a,
@@ -583,16 +577,14 @@
         labelX: labelX,
         labelY: labelY,
         pillW: 0,
-        pillH: 20
+        pillH: 18
       });
     });
-    viewCtx.font = '700 20px Caveat, cursive';
+    viewCtx.font = '600 15px Caveat, cursive';
     items.forEach(function (it) {
-      it.pillW = Math.max(24, viewCtx.measureText(it.label).width + 8);
-      // If label would run off the right edge, shift left.
-      if (it.labelX + it.pillW / 2 > pageW - 6) {
-        it.labelX = pageW - 6 - it.pillW / 2;
-      }
+      it.pillW = Math.max(16, viewCtx.measureText(it.label || '·').width + 6);
+      if (it.labelX + it.pillW / 2 > pageW - 4) it.labelX = pageW - 4 - it.pillW / 2;
+      if (it.labelX - it.pillW / 2 < 4) it.labelX = 4 + it.pillW / 2;
     });
     items.sort(function (x, y) { return x.labelY - y.labelY || x.labelX - y.labelX; });
     for (var i = 0; i < items.length; i++) {
@@ -603,11 +595,11 @@
         var ax2 = A.labelX + A.pillW / 2;
         var bx1 = B.labelX - B.pillW / 2;
         var bx2 = B.labelX + B.pillW / 2;
-        if (ax1 < bx2 && ax2 > bx1 && Math.abs(A.labelY - B.labelY) < 22) {
-          A.labelY = B.labelY - 22;
+        if (ax1 < bx2 && ax2 > bx1 && Math.abs(A.labelY - B.labelY) < 16) {
+          A.labelY = B.labelY - 16;
         }
       }
-      if (items[i].labelY < 14) items[i].labelY = 14;
+      if (items[i].labelY < 11) items[i].labelY = 11;
     }
     S.layouts = items;
   }
@@ -657,45 +649,47 @@
       var selected = S.selectedId === a.id;
       viewCtx.save();
       if (selected) {
-        viewCtx.shadowColor = 'rgba(220,38,38,.35)';
-        viewCtx.shadowBlur = 10;
-      }
-      if (a.error_type === 'deletion') {
-        viewCtx.strokeStyle = RED;
-        viewCtx.lineWidth = 2.2;
-        viewCtx.beginPath();
-        viewCtx.moveTo(box.x - 2, box.y + box.h * 0.55);
-        viewCtx.lineTo(box.x + box.w + 2, box.y + box.h * 0.45);
-        viewCtx.stroke();
-      } else if (a.error_type === 'insertion') {
-        viewCtx.fillStyle = RED;
-        viewCtx.beginPath();
-        var cx = box.x - 2;
-        var cy = box.y + box.h;
-        viewCtx.moveTo(cx, cy);
-        viewCtx.lineTo(cx - 6, cy + 10);
-        viewCtx.lineTo(cx + 6, cy + 10);
-        viewCtx.closePath();
-        viewCtx.fill();
-      } else {
-        viewCtx.strokeStyle = RED;
-        viewCtx.lineWidth = selected ? 2.4 : 1.8;
-        viewCtx.beginPath();
-        viewCtx.ellipse(box.x + box.w / 2, box.y + box.h / 2, Math.max(10, box.w * 0.62), Math.max(8, box.h * 0.7), -0.12, 0, Math.PI * 2);
-        viewCtx.stroke();
+        viewCtx.shadowColor = 'rgba(220,38,38,.28)';
+        viewCtx.shadowBlur = 8;
       }
 
-      // Thin light halo only — thick white stroke looked like opaque boxes over the essay.
-      var ly = it.labelY;
-      viewCtx.font = '700 20px Caveat, cursive';
-      viewCtx.textAlign = 'center';
-      viewCtx.textBaseline = 'middle';
-      viewCtx.lineJoin = 'round';
-      viewCtx.lineWidth = 1.6;
-      viewCtx.strokeStyle = 'rgba(255,252,245,.75)';
-      viewCtx.strokeText(it.label, it.labelX, ly);
-      viewCtx.fillStyle = RED;
-      viewCtx.fillText(it.label, it.labelX, ly);
+      // Teacher style: light red horizontal strike through the student ink.
+      var doStrike = a.strike !== false && a.error_type !== 'insertion';
+      if (doStrike || a.error_type === 'deletion' || a.code === 'del') {
+        viewCtx.strokeStyle = selected ? 'rgba(220,38,38,.92)' : 'rgba(220,38,38,.72)';
+        viewCtx.lineWidth = Math.max(1.4, Math.min(2.4, box.h * 0.12));
+        viewCtx.lineCap = 'round';
+        viewCtx.beginPath();
+        var midY = box.y + box.h * 0.55;
+        viewCtx.moveTo(box.x - 1, midY);
+        viewCtx.lineTo(box.x + box.w + 1, midY);
+        viewCtx.stroke();
+      }
+      if (a.error_type === 'insertion' || a.code === '^') {
+        viewCtx.fillStyle = RED;
+        viewCtx.beginPath();
+        var cx = box.x + 2;
+        var cy = box.y + box.h;
+        viewCtx.moveTo(cx, cy);
+        viewCtx.lineTo(cx - 5, cy + 8);
+        viewCtx.lineTo(cx + 5, cy + 8);
+        viewCtx.closePath();
+        viewCtx.fill();
+      }
+
+      // Small natural replacement above the strike (Final Draft copy source).
+      if (it.label) {
+        var ly = it.labelY;
+        viewCtx.font = '600 15px Caveat, cursive';
+        viewCtx.textAlign = 'center';
+        viewCtx.textBaseline = 'middle';
+        viewCtx.lineJoin = 'round';
+        viewCtx.lineWidth = 1.35;
+        viewCtx.strokeStyle = 'rgba(255,252,245,.7)';
+        viewCtx.strokeText(it.label, it.labelX, ly);
+        viewCtx.fillStyle = RED;
+        viewCtx.fillText(it.label, it.labelX, ly);
+      }
       viewCtx.restore();
     });
   }
@@ -747,13 +741,13 @@
       var open = S.selectedId === a.id;
       return '<li class="' + (open ? 'on ' : '') + (a.hidden ? 'hidden-ann' : '') + '" data-id="' + a.id + '" data-ann-page="' + page + '">' +
         '<div class="row"><span class="num">' + (i + 1) + '</span><div class="meta">' +
-        '<span class="code">' + esc(a.code) + '</span><span class="corr">' + esc(a.correction || words) + '</span>' +
+        '<span class="code">' + esc(a.code) + '</span><span class="corr">' + esc(a.above_text || a.correction || words) + '</span>' +
         '<span class="pg">p' + (page + 1) + '</span>' +
-        '<div class="exp">' + esc(a.explanation || '') + (words ? ' · “' + esc(words) + '”' : '') + '</div>' +
+        '<div class="exp">' + esc(a.explanation || '') + (words ? ' · strike “' + esc(words) + '”' : '') + '</div>' +
         (open ? '<div class="edit-grid" data-edit="' + a.id + '">' +
-          '<input data-field="code" maxlength="8" value="' + esc(a.code) + '" placeholder="code (sp, t, ^…)">' +
-          '<input data-field="correction" maxlength="200" value="' + esc(a.correction || '') + '" placeholder="correction">' +
-          '<textarea data-field="explanation" maxlength="500" placeholder="explanation">' + esc(a.explanation || '') + '</textarea>' +
+          '<input data-field="code" maxlength="8" value="' + esc(a.code) + '" placeholder="code (sp, t, wc…)">' +
+          '<input data-field="correction" maxlength="200" value="' + esc(a.above_text || a.correction || '') + '" placeholder="above text (Final Draft)">' +
+          '<textarea data-field="explanation" maxlength="500" placeholder="sidebar note">' + esc(a.explanation || '') + '</textarea>' +
         '</div>' : '') +
         '<div class="acts">' +
         '<button type="button" class="btn ghost sm" data-hide="' + a.id + '">' + (a.hidden ? 'Show' : 'Hide') + '</button>' +
@@ -883,20 +877,78 @@
           .map(Number)
           .filter(function (n) { return Number.isInteger(n) && n >= 0 && n < wordCount; });
         if (!idxs.length) return;
+        var corr = String(a.correction || a.above_text || '').trim();
         all.push(Object.assign({}, a, {
           id: a.id || ('ann' + idx),
           page: realPage,
           hidden: !!a.hidden,
-          target_word_indices: idxs
+          target_word_indices: idxs,
+          correction: corr,
+          above_text: corr,
+          strike: a.strike !== false
         }));
       });
+
+      // AI red-pen placement: Gemini looks at each page photo and locks strike + above-text.
+      for (var mi = 0; mi < S.pages.length; mi++) {
+        var mpg = S.pages[mi];
+        if (!mpg.croppedImg) continue;
+        var pageAnns = all.filter(function (a) { return a.page === mi; });
+        if (!pageAnns.length) continue;
+        setStatus('Red-pen placement (AI) — page ' + (mi + 1) + '…');
+        S.pageIndex = mi;
+        loadFromPage();
+        var mblob = await blobForOcr();
+        if (runId !== S.runId) return;
+        var mfd = new FormData();
+        mfd.append('image', mblob, 'essay-markup-p' + (mi + 1) + '.jpg');
+        mfd.append('words', JSON.stringify((mpg.words || []).map(function (w) {
+          return { index: w.index, text: w.text };
+        })));
+        mfd.append('annotations', JSON.stringify(pageAnns.map(function (a) {
+          return {
+            id: a.id,
+            target_word_indices: a.target_word_indices,
+            correction: a.correction || a.above_text || '',
+            code: a.code,
+            error_type: a.error_type,
+            explanation: a.explanation || ''
+          };
+        })));
+        try {
+          var laid = await api('/essay-markup/markup', { method: 'POST', body: mfd, signal: signal });
+          if (runId !== S.runId) return;
+          if (laid.warnings && laid.warnings.length) warn = warn.concat(laid.warnings.map(function (w) { return 'p' + (mi + 1) + ': ' + w; }));
+          var byId = {};
+          pageAnns.forEach(function (a) { byId[a.id] = a; });
+          (laid.marks || []).forEach(function (m) {
+            var base = byId[m.id];
+            if (!base) return;
+            var idxs2 = (Array.isArray(m.target_word_indices) ? m.target_word_indices : [])
+              .map(Number)
+              .filter(function (n) { return Number.isInteger(n) && n >= 0 && n < (mpg.words || []).length; });
+            if (idxs2.length) base.target_word_indices = idxs2;
+            var above = String(m.above_text || m.correction || '').trim();
+            if (above) {
+              base.above_text = above;
+              base.correction = above;
+            }
+            base.strike = m.strike !== false;
+          });
+        } catch (me) {
+          warn.push('p' + (mi + 1) + ': red-pen AI skipped — ' + friendlyError(me));
+        }
+      }
+
       S.annotations = all;
       S.pages.forEach(function (pg, pi) {
         pg.annotations = all.filter(function (a) { return a.page === pi; });
       });
       S.overall = grade.overall_feedback || '';
+      S.structure = grade.structure_feedback || '';
       S.improved = grade.improved_version || '';
       $('feedbackBox').value = S.overall;
+      if ($('structureBox')) $('structureBox').value = S.structure;
       $('improvedBox').value = S.improved;
       // Land on first page that has marks (fallback: first ready page).
       var jump = 0;
@@ -912,7 +964,7 @@
       var perPage = S.pages.map(function (pg, pi) {
         return 'p' + (pi + 1) + '=' + all.filter(function (a) { return a.page === pi; }).length;
       }).join(', ');
-      var msg = 'Done — ' + all.length + ' mark(s) (' + perPage + ').';
+      var msg = 'Done — ' + all.length + ' strike(s) (' + perPage + ').';
       if (warn.length) msg += ' ' + warn.join(' ');
       if (grade.warnings && grade.warnings.length) msg += ' ' + grade.warnings.join(' ');
       setStatus(msg);
@@ -993,9 +1045,11 @@
     S.words = [];
     S.annotations = [];
     S.overall = '';
+    S.structure = '';
     S.improved = '';
     S.selectedId = null;
     $('feedbackBox').value = '';
+    if ($('structureBox')) $('structureBox').value = '';
     $('improvedBox').value = '';
     renderPageTabs();
     renderAnnList();
@@ -1079,8 +1133,10 @@
         S.pageIndex = 0;
         S.annotations = [];
         S.overall = '';
+        S.structure = '';
         S.improved = '';
         $('feedbackBox').value = '';
+        if ($('structureBox')) $('structureBox').value = '';
         $('improvedBox').value = '';
         renderAnnList();
       } else {
@@ -1293,26 +1349,31 @@
     var corr = wrap.parentElement.querySelector('.corr');
     var code = wrap.parentElement.querySelector('.code');
     var exp = wrap.parentElement.querySelector('.exp');
+    if (field === 'correction') a.above_text = a.correction;
     if (code && field === 'code') code.textContent = a.code;
-    if (corr && field === 'correction') corr.textContent = a.correction;
+    if (corr && field === 'correction') corr.textContent = a.above_text || a.correction;
     if (exp && field === 'explanation') {
       var page = a.page == null ? S.pageIndex : a.page;
       var wordSrc = (page === S.pageIndex) ? S.words : ((S.pages[page] && S.pages[page].words) || []);
       var words = a.target_word_indices.map(function (idx) {
         return (wordSrc[idx] && wordSrc[idx].text) || ('#' + idx);
       }).join(' ');
-      exp.textContent = (a.explanation || '') + (words ? ' · “' + words + '”' : '');
+      exp.textContent = (a.explanation || '') + (words ? ' · strike “' + words + '”' : '');
     }
     // persist edit onto page bucket
     if (S.pages[a.page == null ? S.pageIndex : a.page]) {
       var bucket = S.pages[a.page == null ? S.pageIndex : a.page].annotations || [];
       var hit = bucket.find(function (x) { return x.id === a.id; });
-      if (hit) { hit[field] = a[field]; }
+      if (hit) {
+        hit[field] = a[field];
+        if (field === 'correction') hit.above_text = a.correction;
+      }
     }
     redrawView();
   });
   $('cancelBtn').onclick = cancelRun;
   $('feedbackBox').addEventListener('input', function () { S.overall = this.value; });
+  if ($('structureBox')) $('structureBox').addEventListener('input', function () { S.structure = this.value; });
   $('improvedBox').addEventListener('input', function () { S.improved = this.value; });
 
   function copyText(id) {
@@ -1321,6 +1382,7 @@
     navigator.clipboard.writeText(t).catch(function () {});
   }
   $('copyFeedbackBtn').onclick = function () { copyText('feedbackBox'); };
+  if ($('copyStructureBtn')) $('copyStructureBtn').onclick = function () { copyText('structureBox'); };
   $('copyImprovedBtn').onclick = function () { copyText('improvedBox'); };
 
   window.addEventListener('resize', function () {
