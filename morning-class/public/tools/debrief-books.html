@@ -411,7 +411,54 @@
     }).join('') + '</ul>';
   }
 
-  function renderDetail(book) {
+  function snapshotHostForm() {
+    if (!$('hostAppear') && !$('hostName') && !$('hostPersona')) return null;
+    var active = document.activeElement;
+    var data = readHostForm();
+    return {
+      activeId: active && active.id ? active.id : null,
+      selectionStart: active && typeof active.selectionStart === 'number' ? active.selectionStart : null,
+      selectionEnd: active && typeof active.selectionEnd === 'number' ? active.selectionEnd : null,
+      host: data.host,
+      interviewOpening: data.interviewOpening,
+      interviewClosing: data.interviewClosing,
+      regenAvatar: data.regenAvatar
+    };
+  }
+
+  function restoreHostForm(snap) {
+    if (!snap || !snap.host) return;
+    var h = snap.host;
+    var v = h.voice || {};
+    if ($('hostName')) $('hostName').value = h.name || '';
+    if ($('hostKind')) $('hostKind').value = h.kind || 'main';
+    if ($('hostGender')) $('hostGender').value = h.gender || 'ambiguous';
+    if ($('hostAge')) $('hostAge').value = h.ageBand || 'teen';
+    if ($('hostOpenAi')) $('hostOpenAi').value = v.openai || 'coral';
+    if ($('hostGemini')) $('hostGemini').value = v.gemini || 'Kore';
+    if ($('hostVoiceStyle')) $('hostVoiceStyle').value = v.style || '';
+    if ($('hostWhy')) $('hostWhy').value = h.whyChosen || '';
+    if ($('hostPersona')) $('hostPersona').value = h.personaHint || '';
+    if ($('hostAppear')) $('hostAppear').value = h.appearancePrompt || '';
+    if ($('hostOpening')) $('hostOpening').value = snap.interviewOpening || '';
+    if ($('hostClosing')) $('hostClosing').value = snap.interviewClosing || '';
+    if ($('hostRegenAvatar')) $('hostRegenAvatar').checked = !!snap.regenAvatar;
+    var el = snap.activeId ? $(snap.activeId) : null;
+    if (el && typeof el.focus === 'function') {
+      try {
+        el.focus();
+        if (typeof snap.selectionStart === 'number' && typeof el.setSelectionRange === 'function') {
+          el.setSelectionRange(snap.selectionStart, snap.selectionEnd == null ? snap.selectionStart : snap.selectionEnd);
+        }
+      } catch (e) { /* ignore */ }
+    }
+  }
+
+  function renderDetail(book, opts) {
+    opts = opts || {};
+    // Avatar/loop polling used to remount this panel every few seconds and wipe
+    // Appearance / Persona edits mid-typing. Keep the draft across those refreshes.
+    var hostSnap = opts.preserveHostForm ? snapshotHostForm() : null;
     current = book;
     showDetail();
     $('detailTitle').textContent = book.title || '프로필 미리보기';
@@ -516,10 +563,11 @@
         '<label>Why chosen <input type="text" id="hostWhy" value="' + escapeHtml((host && host.whyChosen) || '') + '"></label>' +
         '<label>Persona hint <textarea id="hostPersona" style="min-height:3.2rem">' + escapeHtml((host && host.personaHint) || '') + '</textarea></label>' +
         '<label>Appearance prompt <textarea id="hostAppear" style="min-height:3.2rem">' + escapeHtml((host && host.appearancePrompt) || '') + '</textarea></label>' +
+        '<p class="hint" style="margin:.15rem 0 .45rem">Appearance는 스틸 아바타(Higgsfield SOUL)용입니다. 쓰는 동안 생성 폴링이 폼을 덮어쓰지 않습니다 — 반영하려면 「호스트 저장」을 누르세요.</p>' +
         '<label>Interview opening <textarea id="hostOpening" style="min-height:2.6rem">' + escapeHtml(p.interviewOpening || '') + '</textarea></label>' +
         '<label>Interview closing <textarea id="hostClosing" style="min-height:2.6rem">' + escapeHtml(p.interviewClosing || '') + '</textarea></label>' +
         '<label style="flex-direction:row;align-items:center;gap:.4rem;font-weight:600">' +
-        '<input type="checkbox" id="hostRegenAvatar" checked> 저장/재선정 시 아바타도 다시 생성</label>' +
+        '<input type="checkbox" id="hostRegenAvatar"> 저장/재선정 시 아바타도 다시 생성</label>' +
         '<div class="actions" style="margin:.35rem 0 0">' +
         '<button type="button" class="btn btn-primary btn-sm" id="btnHostSave">호스트 저장</button> ' +
         '<button type="button" class="btn btn-ghost btn-sm" id="btnHostAiRegen">AI로 호스트 다시 고르기</button> ' +
@@ -528,7 +576,7 @@
         '<button type="button" class="btn btn-ghost btn-sm" id="btnHostLoops"' +
         (ha.hasStill ? '' : ' disabled') + '>talking 루프만 재생성</button>' +
         '</div>' +
-        '<p class="hint" style="margin:.35rem 0 0">아바타는 <strong>스틸 + talking 루프 1개</strong>(말할 때)입니다. 들을 때·생각할 때는 스틸. Salty급 초등 버디 스타일·흰 배경. 이상하면 「아바타 생성/재생성」으로 스틸부터 다시 만드세요.</p>' +
+        '<p class="hint" style="margin:.35rem 0 0">아바타: <strong>Higgsfield 스틸(SOUL)</strong> + <strong>talking 루프(I2V)</strong>. 들을 때·생각할 때는 스틸. Appearance 수정 후 저장 → 「아바타 생성/재생성」으로 스틸부터 다시 만드세요.</p>' +
         '</div>';
     }
     html += '<h3>Summary</h3><p>' + escapeHtml(p.summary || '') + '</p>';
@@ -548,6 +596,7 @@
     html += '<h3>Proper nouns (STT hints)</h3><p>' + escapeHtml((p.properNouns || []).join(', ')) + '</p>';
     $('detailMount').innerHTML = html;
     wireHostControls(book);
+    if (hostSnap) restoreHostForm(hostSnap);
   }
 
   function applyBookUpdate(book) {
@@ -731,7 +780,7 @@
       api('/api/debrief/books/' + encodeURIComponent(id)).then(function (book) {
         var idx = books.findIndex(function (b) { return b.id === book.id; });
         if (idx >= 0) books[idx] = Object.assign({}, books[idx], book);
-        if (current && current.id === book.id) renderDetail(book);
+        if (current && current.id === book.id) renderDetail(book, { preserveHostForm: true });
         var ls = book.hostAssets && book.hostAssets.loops && book.hostAssets.loops.status;
         if (ls && ls !== 'generating' && ls !== 'pending') {
           clearInterval(hostPollTimer); hostPollTimer = null;
@@ -751,7 +800,7 @@
       api('/api/debrief/books/' + encodeURIComponent(id)).then(function (book) {
         var idx = books.findIndex(function (b) { return b.id === book.id; });
         if (idx >= 0) books[idx] = Object.assign({}, books[idx], book);
-        if (current && current.id === book.id) renderDetail(book);
+        if (current && current.id === book.id) renderDetail(book, { preserveHostForm: true });
         else renderLibrary();
         $('progress').classList.remove('hidden');
         $('progressBar').style.width = Math.max(8, Number(book.progress) || 10) + '%';
