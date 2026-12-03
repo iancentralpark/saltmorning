@@ -50,8 +50,18 @@ function isModelMissing(status, msg) {
 
 async function generateImageOnce(prompt, model, apiKey, opts) {
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + apiKey;
+  const parts = [];
+  if (opts && opts.imageBase64 && opts.mimeType) {
+    parts.push({
+      inlineData: {
+        mimeType: String(opts.mimeType),
+        data: String(opts.imageBase64)
+      }
+    });
+  }
+  parts.push({ text: String(prompt || '') });
   const body = {
-    contents: [{ role: 'user', parts: [{ text: String(prompt || '') }] }],
+    contents: [{ role: 'user', parts }],
     generationConfig: {
       responseModalities: ['TEXT', 'IMAGE']
     }
@@ -108,6 +118,7 @@ async function generateImageOnce(prompt, model, apiKey, opts) {
 
 /**
  * generateImage(prompt, { aspectRatio: '16:9' }) → { mimeType, data(base64), model }
+ * editImage(prompt, { mimeType, imageBase64 }) → same, with reference photo for red-pen overlay etc.
  */
 async function generateImage(prompt, opts) {
   const apiKey = geminiApiKey();
@@ -144,8 +155,23 @@ async function generateImage(prompt, opts) {
   throw lastErr || new Error('Image generation failed.');
 }
 
+async function editImage(prompt, opts) {
+  opts = opts || {};
+  if (!opts.imageBase64 || !opts.mimeType) {
+    const err = new Error('editImage requires mimeType and imageBase64.');
+    err.statusCode = 400;
+    throw err;
+  }
+  return generateImage(prompt, Object.assign({}, opts, {
+    // Prefer keeping page proportions; omit forced aspect when editing worksheets.
+    aspectRatio: opts.aspectRatio || null,
+    timeoutMs: opts.timeoutMs || 150000
+  }));
+}
+
 module.exports = {
   isImageGenConfigured,
   generateImage,
+  editImage,
   imageModels
 };

@@ -4591,6 +4591,28 @@ router.post('/essay-markup/markup', requireRole('teacher', 'admin'), (req, res) 
   });
 });
 
+router.post('/essay-markup/render', requireRole('teacher', 'admin'), (req, res) => {
+  essayMarkupUpload.single('image')(req, res, async (err) => {
+    if (err) return res.status(400).json({ error: err.message || 'Invalid image upload.' });
+    try {
+      if (!req.file) return res.status(400).json({ error: 'Upload a cropped essay image.' });
+      let marks = [];
+      try {
+        marks = JSON.parse(String(req.body && req.body.marks || req.body.annotations || '[]'));
+      } catch (e1) { marks = []; }
+      const out = await essayMarkup.runRedPenRender({
+        buffer: req.file.buffer,
+        mimeType: req.file.mimetype,
+        marks: marks
+      });
+      res.json(out);
+    } catch (e) {
+      console.error('POST /essay-markup/render', e);
+      res.status(e.statusCode || 500).json({ error: e.message || 'AI red-pen render failed.' });
+    }
+  });
+});
+
 router.post('/jeopardy/generate', requireRole('teacher', 'admin'), async (req, res) => {
   try {
     const body = req.body || {};

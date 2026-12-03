@@ -6,6 +6,7 @@ const {
   hasGeminiKey,
   isGeminiConfigured
 } = require('./geminiService');
+const { editImage, isImageGenConfigured } = require('./imageGenService');
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -322,7 +323,16 @@ function normalizeGrade(parsed, pagesOrCounts) {
     || parsed.peelFeedback
     || ''
   ).trim().slice(0, 4000);
-  const improved = String(parsed.improved_version || parsed.improvedVersion || '').trim().slice(0, 12000);
+  const improved = String(parsed.improved_version || parsed.improvedVersion || parsed.revised || '').trim().slice(0, 12000);
+  const originalClean = String(parsed.original_clean || parsed.originalClean || parsed.original || '').trim().slice(0, 12000);
+  let keyCorrections = parsed.key_corrections || parsed.keyCorrections || parsed.key_correction_points || [];
+  if (!Array.isArray(keyCorrections) && typeof keyCorrections === 'string') {
+    keyCorrections = keyCorrections.split(/\n+/).map((s) => s.replace(/^[-*•]\s*/, '').trim()).filter(Boolean);
+  }
+  keyCorrections = (Array.isArray(keyCorrections) ? keyCorrections : [])
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .slice(0, 8);
   const rawAnn = Array.isArray(parsed.annotations) ? parsed.annotations : [];
   const annotations = [];
   const dropped = [];
@@ -395,6 +405,8 @@ function normalizeGrade(parsed, pagesOrCounts) {
     overall_feedback: overall,
     structure_feedback: structure,
     improved_version: improved,
+    original_clean: originalClean,
+    key_corrections: keyCorrections,
     annotations: annotations,
     warnings: warnings,
     marks_per_page: byPage
@@ -425,60 +437,48 @@ function ocrPrompt() {
 }
 
 function gradeSystem(grade, rubrics, pageCount) {
-  const wantsWc = rubrics.some((r) => /word choice/i.test(r));
-  const wantsSs = rubrics.some((r) => /sentence structure/i.test(r));
   const wantsPeel = rubrics.some((r) => /peel|structure/i.test(r));
-  const wantsGrammar = rubrics.some((r) => /grammar/i.test(r));
-  const wantsSpell = rubrics.some((r) => /spelling/i.test(r));
-  const wantsPunc = rubrics.some((r) => /punctuation/i.test(r));
-
   const lines = [
-    'You are an Anglophone ELA teacher marking a handwritten student essay for Final Draft revision.',
-    'ON-PAGE RED PEN STYLE (critical): each annotation is a light red STRIKE through the student words + a SHORT natural replacement written ABOVE. Students copy the above text into their Final Draft.',
-    '"correction" / above text = ONLY the better English phrase (no codes like sp/wc, no “change to”). Keep it short enough to sit above the line (≤ ~8 words).',
-    'Long coaching goes in "explanation" and in overall/structure feedback — the teacher will talk through deep feedback verbally; keep sidebar notes clear and brief.',
-    'Grade level: Grade ' + grade + '.',
-    'Focus rubrics: ' + rubrics.join(', ') + '.',
+    'You are an experienced elementary school ELA teacher specializing in grading novel-study / 5-paragraph essays written by Grade '
+      + grade + ' ESL students (often Korean L1).',
+    'Revise while PRESERVING the student\'s original voice, sentence rhythm, and creative ideas. Do NOT rewrite into advanced adult prose. Keep vocabulary and structures age-appropriate for elementary students.',
+    'Rubrics in focus: ' + rubrics.join(', ') + '.',
     pageCount > 1
-      ? ('MULTI-PAGE: ' + pageCount + ' pages. Every annotation needs 0-based "page". Word indices reset per page. Cover every page that needs edits.')
+      ? ('MULTI-PAGE: ' + pageCount + ' pages. Annotations use 0-based "page"; word indices reset per page. Cover every page.')
       : 'Single page; set "page": 0.',
-    'Prioritize: (1) unnatural / non-native expression, (2) clear grammar/spelling that blocks meaning, (3) PEEL/structure notes in structure_feedback — not as on-page circles.',
-    'HARD NO: same-word spelling “fixes”; invented tense errors; giant title capitalization; marks that leave Body untouched while Intro is flooded.'
-  ];
-
-  // Natural expression is a product goal even when Word Choice is on — reinforce always.
-  lines.push(
-    'NATURAL / NATIVE-LIKE EXPRESSION (always important):',
-    '- Prefer error_type "word_choice" with code "wc" or "awk" for translated, odd, repetitive, or stiff phrasing.',
-    '- Give a more natural native-sounding replacement in "correction" that a Grade ' + grade + ' student can copy.',
-    '- Examples: “ram into the crowd” → “push through the crowd”; stiff calques → everyday English.',
-    wantsWc || wantsSs
-      ? '- Word Choice / Sentence Structure are selected — at least ~40% of on-page marks should be natural-expression (wc/awk) unless the writing is already fluent.'
-      : '- Still include a few natural-expression marks when phrasing is clearly odd.'
-  );
-
-  if (wantsGrammar) lines.push('Grammar: only clear agreement/tense/article issues.');
-  if (wantsSpell) lines.push('Spelling: only real misspellings; correction must differ from the student word.');
-  if (wantsPunc) lines.push('Punctuation: tiny corrections that help clarity.');
-  if (wantsPeel || wantsSs) {
-    lines.push(
-      'PEEL / ESSAY STRUCTURE (structure_feedback field — NOT on-page strikes):',
-      '- Comment on Point / Evidence / Explanation / Link for body paragraphs.',
-      '- Note missing topic sentences, thin evidence, unexplained quotes, weak links, intro/conclusion shape.',
-      '- Be specific to THIS essay (quote or paraphrase student content). Keep it usable for a short teacher conference.'
-    );
-  }
-
-  lines.push(
-    'overall_feedback: short sidebar note on language patterns + encouragement (2–5 sentences).',
-    'structure_feedback: PEEL / organization notes (may be empty only if structure is already strong).',
-    'improved_version: natural full rewrite the student can learn from.',
-    'Respond with JSON only.',
-    'Schema:',
+    '',
+    'EDITING RULES (apply thoroughly — weak/sparse feedback is a failure):',
+    '1) Spelling & punctuation: fix phonetic spelling (enrupt→erupt), capitalization, basic punctuation.',
+    '2) Tense & mood consistency: past for novel events; consistent would (not will/would mix) in hypothetical “If I were…” essays.',
+    '3) Grammar & agreement: S-V agreement, articles (a/an/the), prepositions.',
+    '4) Natural phrasing (Korean→English interference) — THIS IS CRITICAL AND OFTEN MISSING:',
+    '   Replace awkward literal translations / repetitive words with natural simple collocations.',
+    '   Examples: ride a ship→take a ship; got rejections→faced rejection; Everyone did not→No one;',
+    '   ram into the crowd→push through the crowd; do the same thing (overused)→vary the verb.',
+    '   At least ~40% of on-page annotations should be word_choice/awk natural-expression fixes unless the essay is already very natural.',
+    '5) Logical flow & parallelism: fragments, run-ons, parallel thesis lists; brief transitional bridges when a detail is disconnected from the topic sentence.',
+    wantsPeel
+      ? '6) PEEL / essay structure: Point–Evidence–Explanation–Link notes in structure_feedback (Korean OK), specific to THIS essay.'
+      : '6) If structure issues are obvious, still mention them briefly in structure_feedback.',
+    '',
+    'ON-PAGE MARKS: each annotation = strike those student words + short natural "correction" ABOVE for Final Draft copying (≤ ~8 words, NO codes like sp/wc in the correction text).',
+    'Cover Intro AND Body AND Conclusion — do not cluster only at the top.',
+    'HARD NO: same-word spelling “fixes”; inventing tense errors; giant book-title capitalization spam.',
+    '',
+    'SIDEBAR FEEDBACK MUST BE SUBSTANTIVE (not vague praise):',
+    '- overall_feedback: Korean preferred for the teacher UI — 4–7 sentences on language patterns + encouragement.',
+    '- key_corrections: 3–5 Korean bullet strings (시제 통일, 수일치, 어색한 표현, 철자, etc.) with concrete examples from THIS essay.',
+    '- structure_feedback: PEEL / organization in Korean, specific.',
+    '- original_clean: clean transcription divided into Title / Introduction / Body / Conclusion paragraphs.',
+    '- improved_version: age-appropriate revised essay; wrap changed words/phrases in **double asterisks** so students can spot edits.',
+    '',
+    'Respond with JSON only:',
     '{',
-    '  "overall_feedback": "string",',
-    '  "structure_feedback": "PEEL / organization notes",',
-    '  "improved_version": "fully corrected essay",',
+    '  "overall_feedback": "한국어 피드백",',
+    '  "structure_feedback": "PEEL/구성 한국어 피드백",',
+    '  "key_corrections": ["한국어 핵심 교정 1", "한국어 핵심 교정 2", "한국어 핵심 교정 3"],',
+    '  "original_clean": "Title:\\n...\\n\\nIntroduction:\\n...",',
+    '  "improved_version": "revised essay with **bolded** changes",',
     '  "annotations": [',
     '    {',
     '      "page": 0,',
@@ -486,12 +486,11 @@ function gradeSystem(grade, rubrics, pageCount) {
     '      "error_type": "spelling|grammar|punctuation|word_choice|insertion|deletion",',
     '      "code": "sp|cap|p|t|wc|awk|^|del",',
     '      "correction": "natural replacement above the strike",',
-    '      "explanation": "brief sidebar note"',
+    '      "explanation": "짧은 한국어 또는 쉬운 영어 메모"',
     '    }',
     '  ]',
-    '}',
-    'Good: {"page":0,"target_word_indices":[40,41,42],"error_type":"word_choice","code":"awk","correction":"push through the crowd","explanation":"More natural than ‘ram into’."}'
-  );
+    '}'
+  ];
   return lines.join('\n');
 }
 
@@ -517,10 +516,10 @@ function gradeUserPayload(pages, grade, rubrics) {
     '',
     blocks.join('\n\n'),
     '',
-    'Grade: ' + grade,
+    'Grade: ' + grade + ' ESL elementary.',
     'Rubrics: ' + rubrics.join(', '),
-    'Return JSON. On-page marks = strike + natural above-text. Put PEEL/organization in structure_feedback.',
-    'Favor native-like expression rewrites, not mechanics-only.'
+    'Be thorough: many natural-expression fixes + 3–5 Korean key_corrections + PEEL notes.',
+    'Return the full JSON schema now.'
   ].join('\n');
 }
 
@@ -677,8 +676,8 @@ async function runGrade(opts) {
   const ai = await askGemini(gradeUserPayload(pages, grade, rubrics), {
     provider: 'claude',
     noGeminiFallback: true,
-    temperature: 0.4,
-    maxOutputTokens: 12000,
+    temperature: 0.35,
+    maxOutputTokens: 16000,
     responseMimeType: 'application/json',
     systemInstruction: gradeSystem(grade, rubrics, pages.length),
     timeoutMs: 180000
@@ -690,6 +689,60 @@ async function runGrade(opts) {
   out.rubrics = rubrics;
   out.page_count = pages.length;
   return out;
+}
+
+/**
+ * AI paints red-pen strikes + above-text onto the cropped essay photo (image edit).
+ * Costs more than canvas overlay (image in + image out tokens).
+ */
+async function runRedPenRender(opts) {
+  opts = opts || {};
+  const buffer = opts.buffer;
+  const mimeType = String(opts.mimeType || '').toLowerCase();
+  const marks = Array.isArray(opts.marks) ? opts.marks : (Array.isArray(opts.annotations) ? opts.annotations : []);
+  if (!buffer || !Buffer.isBuffer(buffer) || !buffer.length) {
+    throw new Error('Upload the cropped essay image for AI red-pen render.');
+  }
+  if (buffer.length > MAX_IMAGE_BYTES) throw new Error('Image is too large (max 10MB).');
+  if (!ALLOWED_MIME.has(mimeType)) throw new Error('Image must be JPEG, PNG, or WebP.');
+  if (!isImageGenConfigured()) {
+    const err = new Error('AI red-pen image render needs GEMINI_API_KEY (image model).');
+    err.statusCode = 503;
+    throw err;
+  }
+
+  const markLines = marks.map((m, i) => {
+    const above = String(m.above_text || m.correction || '').trim();
+    const idxs = Array.isArray(m.target_word_indices) ? m.target_word_indices.join(',') : '';
+    return (i + 1) + ') strike words[' + idxs + ']'
+      + (m._phrase ? (' (“' + m._phrase + '”)') : '')
+      + ' → write above in small red handwriting: “' + above + '”';
+  }).filter((line) => /→ write above/.test(line) || /strike words/.test(line));
+
+  const prompt = [
+    'Edit this photo of a student\'s handwritten essay worksheet.',
+    'Add teacher red-pen marks ONLY. Do NOT redraw, rewrite, or beautify the student handwriting.',
+    'Do NOT change the paper, printed worksheet lines, or background.',
+    'For each item below: draw a LIGHT red horizontal strikethrough across those handwritten words,',
+    'and write the replacement in SMALL neat red handwriting ABOVE the strike (Final Draft hint).',
+    'No circles, no code labels like sp/wc, no white boxes, no arrows covering other lines.',
+    'Keep marks sparse and readable.',
+    markLines.length ? ('Marks:\n' + markLines.join('\n')) : 'If no marks listed, return the image unchanged.',
+    'Return the edited image.'
+  ].join('\n');
+
+  const img = await editImage(prompt, {
+    mimeType: mimeType,
+    imageBase64: buffer.toString('base64'),
+    timeoutMs: 150000
+  });
+
+  return {
+    mimeType: img.mimeType || 'image/png',
+    data: img.data,
+    model: img.model || null,
+    mark_count: marks.length
+  };
 }
 
 /**
@@ -832,13 +885,15 @@ function status() {
     gemini: hasGeminiKey(),
     claude: isClaudeConfigured(),
     aiConfigured: isGeminiConfigured(),
+    imageGen: isImageGenConfigured(),
     grades: [3, 4, 5, 6, 7, 8],
     rubrics: Array.from(RUBRICS),
     errorTypes: Array.from(ERROR_TYPES),
     codes: Array.from(CODES),
     multipage: true,
     markupAssist: true,
-    redPenStyle: 'strike_above'
+    redPenRender: true,
+    redPenStyle: 'ai_strike_above'
   };
 }
 
@@ -846,6 +901,7 @@ module.exports = {
   runOcr,
   runGrade,
   runMarkupAssist,
+  runRedPenRender,
   status,
   MAX_IMAGE_BYTES,
   ALLOWED_MIME,
