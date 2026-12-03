@@ -236,8 +236,9 @@
             <label><input type="checkbox" value="Grammar" checked> Grammar</label>
             <label><input type="checkbox" value="Spelling" checked> Spelling</label>
             <label><input type="checkbox" value="Punctuation" checked> Punctuation</label>
-            <label><input type="checkbox" value="Word Choice" checked> Word Choice</label>
+            <label><input type="checkbox" value="Word Choice" checked> Word Choice / natural expression</label>
             <label><input type="checkbox" value="Sentence Structure" checked> Sentence Structure</label>
+            <label><input type="checkbox" value="PEEL Structure" checked> PEEL / essay structure</label>
           </div>
         </div>
         <div style="display:flex;gap:8px">
@@ -251,14 +252,20 @@
         </div>
 
         <h3>Corrections <span id="annCount"></span></h3>
-        <p class="hint">Click a mark on the page or a row here. Hide anything that feels like over-marking.</p>
+        <p class="hint">On the page: light red strike + natural phrase above. Sidebar notes are for you to talk through — hide anything you skip.</p>
         <ul class="ann-list" id="annList"></ul>
 
         <h3>Overall feedback</h3>
         <div class="copy-row">
           <button type="button" class="btn ghost sm" id="copyFeedbackBtn">Copy</button>
         </div>
-        <textarea id="feedbackBox" placeholder="Runs after marking…"></textarea>
+        <textarea id="feedbackBox" placeholder="Language patterns / encouragement…"></textarea>
+
+        <h3>PEEL / structure</h3>
+        <div class="copy-row">
+          <button type="button" class="btn ghost sm" id="copyStructureBtn">Copy</button>
+        </div>
+        <textarea id="structureBox" placeholder="Point · Evidence · Explanation · Link notes…"></textarea>
 
         <h3>Improved version</h3>
         <div class="copy-row">
@@ -269,6 +276,6 @@
       </aside>
     </div>
   </div>
-  <script src="/js/essay-markup.js?v=20261202g"></script>
+  <script src="/js/essay-markup.js?v=20261203a"></script>
 </body>
 </html>

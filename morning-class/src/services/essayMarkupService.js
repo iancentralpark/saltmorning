@@ -10,7 +10,14 @@ const {
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const GRADES = new Set([3, 4, 5, 6, 7, 8]);
-const RUBRICS = new Set(['Grammar', 'Spelling', 'Punctuation', 'Word Choice', 'Sentence Structure']);
+const RUBRICS = new Set([
+  'Grammar',
+  'Spelling',
+  'Punctuation',
+  'Word Choice',
+  'Sentence Structure',
+  'PEEL Structure'
+]);
 const ERROR_TYPES = new Set(['spelling', 'grammar', 'punctuation', 'word_choice', 'insertion', 'deletion']);
 const CODES = new Set(['sp', 'cap', 'p', 't', 'wc', 'awk', '^', 'del']);
 
@@ -308,6 +315,13 @@ function normalizeGrade(parsed, pagesOrCounts) {
   }
   const pageCount = Math.max(1, counts.length);
   const overall = String(parsed.overall_feedback || parsed.overallFeedback || '').trim().slice(0, 4000);
+  const structure = String(
+    parsed.structure_feedback
+    || parsed.structureFeedback
+    || parsed.peel_feedback
+    || parsed.peelFeedback
+    || ''
+  ).trim().slice(0, 4000);
   const improved = String(parsed.improved_version || parsed.improvedVersion || '').trim().slice(0, 12000);
   const rawAnn = Array.isArray(parsed.annotations) ? parsed.annotations : [];
   const annotations = [];
@@ -334,14 +348,17 @@ function normalizeGrade(parsed, pagesOrCounts) {
     if (pageCount > 1 && Number(rawPage) !== resolved.page && Number(rawPage) !== resolved.page + 1) {
       pageWarn.push(i);
     }
+    const correction = String(a.correction || a.above_text || a.aboveText || '').trim().slice(0, 200);
     const ann = {
       id: 'ann' + annotations.length,
       page: resolved.page,
       target_word_indices: resolved.idxs,
       error_type: errorType,
       code: code,
-      correction: String(a.correction || '').trim().slice(0, 200),
+      correction: correction,
+      above_text: correction,
       explanation: String(a.explanation || '').trim().slice(0, 500),
+      strike: a.strike !== false,
       hidden: false
     };
     if (isLowValueMark(ann, (pages[resolved.page] && pages[resolved.page].words) || [])) {
@@ -376,6 +393,7 @@ function normalizeGrade(parsed, pagesOrCounts) {
   });
   return {
     overall_feedback: overall,
+    structure_feedback: structure,
     improved_version: improved,
     annotations: annotations,
     warnings: warnings,
@@ -409,75 +427,70 @@ function ocrPrompt() {
 function gradeSystem(grade, rubrics, pageCount) {
   const wantsWc = rubrics.some((r) => /word choice/i.test(r));
   const wantsSs = rubrics.some((r) => /sentence structure/i.test(r));
+  const wantsPeel = rubrics.some((r) => /peel|structure/i.test(r));
   const wantsGrammar = rubrics.some((r) => /grammar/i.test(r));
   const wantsSpell = rubrics.some((r) => /spelling/i.test(r));
   const wantsPunc = rubrics.some((r) => /punctuation/i.test(r));
 
   const lines = [
-    'You are a careful Anglophone ELA teacher marking a handwritten student essay with a red pen.',
-    'Your job is to help the student write MORE NATURAL English — not to nitpick harmless details.',
+    'You are an Anglophone ELA teacher marking a handwritten student essay for Final Draft revision.',
+    'ON-PAGE RED PEN STYLE (critical): each annotation is a light red STRIKE through the student words + a SHORT natural replacement written ABOVE. Students copy the above text into their Final Draft.',
+    '"correction" / above text = ONLY the better English phrase (no codes like sp/wc, no “change to”). Keep it short enough to sit above the line (≤ ~8 words).',
+    'Long coaching goes in "explanation" and in overall/structure feedback — the teacher will talk through deep feedback verbally; keep sidebar notes clear and brief.',
     'Grade level: Grade ' + grade + '.',
-    'Focus rubrics (address EVERY selected rubric): ' + rubrics.join(', ') + '.',
+    'Focus rubrics: ' + rubrics.join(', ') + '.',
     pageCount > 1
-      ? ('MULTI-PAGE: ' + pageCount + ' pages. Every annotation MUST set "page" to the 0-based index in the page header. Word indices RESET to 0 on every page. Mark errors on EVERY page where they appear.')
-      : 'Single page essay; set "page": 0 on every annotation.',
-    'COVERAGE: Scan the essay from the first word to the last. Title, Introduction, Body, and Conclusion all count. Do NOT pile every mark into the introduction and leave Body empty. If the second half has unnatural phrasing or errors, mark them.',
-    'Prioritize high-value teaching moments: unnatural expression, wrong word, confusing sentence — then clear grammar/spelling.',
-    'Typical useful set: 8–16 marks for a one-page essay with several rubrics. Quality over trivia.',
-    'HARD NO — never do these (they confuse students and waste the red pen):',
-    '- Do NOT mark a spelling error if the word is already spelled correctly. Never set correction to the same word as the target.',
-    '- Do NOT invent subject-verb or tense errors (e.g. do not change correct “I was reading” to “were”).',
-    '- Do NOT slap “cap” on book titles, movie titles, or long phrases — only mark a single clearly uncapitalized sentence start or name.',
-    '- Do NOT mark “AD”, “BC”, “AM”, “PM”, or similar abbreviations for capitalization.',
-    '- Do NOT mark style that is already fine for Grade ' + grade + '.',
-    '- Keep "correction" SHORT (ideally ≤ 6 words) so it can sit next to the circle. Put longer coaching in "explanation".'
+      ? ('MULTI-PAGE: ' + pageCount + ' pages. Every annotation needs 0-based "page". Word indices reset per page. Cover every page that needs edits.')
+      : 'Single page; set "page": 0.',
+    'Prioritize: (1) unnatural / non-native expression, (2) clear grammar/spelling that blocks meaning, (3) PEEL/structure notes in structure_feedback — not as on-page circles.',
+    'HARD NO: same-word spelling “fixes”; invented tense errors; giant title capitalization; marks that leave Body untouched while Intro is flooded.'
   ];
 
-  if (wantsWc || wantsSs) {
+  // Natural expression is a product goal even when Word Choice is on — reinforce always.
+  lines.push(
+    'NATURAL / NATIVE-LIKE EXPRESSION (always important):',
+    '- Prefer error_type "word_choice" with code "wc" or "awk" for translated, odd, repetitive, or stiff phrasing.',
+    '- Give a more natural native-sounding replacement in "correction" that a Grade ' + grade + ' student can copy.',
+    '- Examples: “ram into the crowd” → “push through the crowd”; stiff calques → everyday English.',
+    wantsWc || wantsSs
+      ? '- Word Choice / Sentence Structure are selected — at least ~40% of on-page marks should be natural-expression (wc/awk) unless the writing is already fluent.'
+      : '- Still include a few natural-expression marks when phrasing is clearly odd.'
+  );
+
+  if (wantsGrammar) lines.push('Grammar: only clear agreement/tense/article issues.');
+  if (wantsSpell) lines.push('Spelling: only real misspellings; correction must differ from the student word.');
+  if (wantsPunc) lines.push('Punctuation: tiny corrections that help clarity.');
+  if (wantsPeel || wantsSs) {
     lines.push(
-      'WORD CHOICE / NATURAL EXPRESSION (required — this is the main value of the tool when selected):',
-      '- Mark translated-sounding, non-idiomatic, or odd collocations with error_type "word_choice" and code "wc" or "awk".',
-      '- Catch: odd verbs (“ram into the crowd”), repetitive openers (“I will… I will…”), vague fillers, L2 calques, babyish or stiff register.',
-      '- Always give a natural replacement kids can copy, plus a short kid-friendly explanation.',
-      '- Prefer 1–4 word phrases over single function words for expression issues.',
-      '- If Word Choice is selected, at least ~40% of your annotations should be wc/awk (unless the writing is already very natural).',
-      '- Mechanics-only feedback (only sp/t/p) is a FAIL when Word Choice is selected.'
+      'PEEL / ESSAY STRUCTURE (structure_feedback field — NOT on-page strikes):',
+      '- Comment on Point / Evidence / Explanation / Link for body paragraphs.',
+      '- Note missing topic sentences, thin evidence, unexplained quotes, weak links, intro/conclusion shape.',
+      '- Be specific to THIS essay (quote or paraphrase student content). Keep it usable for a short teacher conference.'
     );
-  }
-  if (wantsGrammar) {
-    lines.push('Grammar: only CLEAR agreement, tense, article, or structure mistakes. When unsure, skip.');
-  }
-  if (wantsSpell) {
-    lines.push('Spelling: only real misspellings. correction must be the fixed spelling and must DIFFER from the student word.');
-  }
-  if (wantsPunc) {
-    lines.push('Punctuation: missing/wrong marks that hurt clarity; keep correction tiny (e.g. "." or ",").');
   }
 
   lines.push(
-    'overall_feedback: 3–6 sentences. If Word Choice is selected, lead with how natural the English sounds and what to practice. Then mention 1–2 mechanics patterns. End with encouragement.',
-    'improved_version: a fully natural rewrite the student can learn from (all pages, in order).',
-    'Respond with JSON only — no markdown fences, no commentary.',
+    'overall_feedback: short sidebar note on language patterns + encouragement (2–5 sentences).',
+    'structure_feedback: PEEL / organization notes (may be empty only if structure is already strong).',
+    'improved_version: natural full rewrite the student can learn from.',
+    'Respond with JSON only.',
     'Schema:',
     '{',
     '  "overall_feedback": "string",',
-    '  "improved_version": "fully corrected essay (all pages, in order)",',
+    '  "structure_feedback": "PEEL / organization notes",',
+    '  "improved_version": "fully corrected essay",',
     '  "annotations": [',
     '    {',
     '      "page": 0,',
-    '      "target_word_indices": [12],',
+    '      "target_word_indices": [12, 13],',
     '      "error_type": "spelling|grammar|punctuation|word_choice|insertion|deletion",',
     '      "code": "sp|cap|p|t|wc|awk|^|del",',
-    '      "correction": "short replacement",',
-    '      "explanation": "brief teacher note"',
+    '      "correction": "natural replacement above the strike",',
+    '      "explanation": "brief sidebar note"',
     '    }',
     '  ]',
     '}',
-    'Codes: sp=spelling, cap=capitalization, p=punctuation, t=tense/agreement, wc=word choice, awk=awkward, ^=insert, del=delete.',
-    'target_word_indices are local to that page\'s word list (start at 0 on every page).',
-    'For insertion, point at the word AFTER which the caret should go. For deletion, target the word(s) to strike.',
-    'Good example: {"page":0,"target_word_indices":[40,41,42],"error_type":"word_choice","code":"awk","correction":"push through the crowd","explanation":"‘Ram into’ sounds too rough — try a natural phrase."}',
-    'Bad example (never do): {"code":"sp","target_word_indices":[5],"correction":"erupting"} when the student already wrote “erupting”.'
+    'Good: {"page":0,"target_word_indices":[40,41,42],"error_type":"word_choice","code":"awk","correction":"push through the crowd","explanation":"More natural than ‘ram into’."}'
   );
   return lines.join('\n');
 }
@@ -491,8 +504,7 @@ function gradeUserPayload(pages, grade, rubrics) {
     const list = words.map((w) => w.index + '\t' + w.text).join('\n');
     return [
       '--- Page ' + (i + 1) + ' (page index ' + i + ', ' + n + ' words) ---',
-      'Coverage bands (mark across these — do not leave the lower band empty if it has issues):',
-      '  early indices 0–' + Math.max(0, a - 1) + ', mid ' + a + '–' + Math.max(a, b - 1) + ', late ' + b + '–' + Math.max(0, n - 1),
+      'Coverage bands: early 0–' + Math.max(0, a - 1) + ', mid ' + a + '–' + Math.max(a, b - 1) + ', late ' + b + '–' + Math.max(0, n - 1),
       'Full text:',
       p.full_text || p.fullText || '',
       '',
@@ -500,9 +512,6 @@ function gradeUserPayload(pages, grade, rubrics) {
       list || '(empty)'
     ].join('\n');
   });
-  const wcHint = rubrics.some((r) => /word choice|sentence structure/i.test(r))
-    ? 'Word Choice / Sentence Structure are ON — most valuable marks are wc/awk on unnatural phrasing throughout Intro AND Body. Mechanics-only is not enough.'
-    : '';
   return [
     'Student essay across ' + pages.length + ' page(s):',
     '',
@@ -510,11 +519,9 @@ function gradeUserPayload(pages, grade, rubrics) {
     '',
     'Grade: ' + grade,
     'Rubrics: ' + rubrics.join(', '),
-    pages.length > 1
-      ? 'Return JSON now. Use 0-based "page". Cover every page. Keep corrections short.'
-      : 'Return JSON now. Set "page": 0. Cover early/mid/late bands. Keep corrections short.',
-    wcHint
-  ].filter(Boolean).join('\n');
+    'Return JSON. On-page marks = strike + natural above-text. Put PEEL/organization in structure_feedback.',
+    'Favor native-like expression rewrites, not mechanics-only.'
+  ].join('\n');
 }
 
 function coercePages(opts) {
@@ -657,14 +664,15 @@ async function runGrade(opts) {
   let rubrics = Array.isArray(opts.rubrics) ? opts.rubrics.map(String) : [];
   rubrics = rubrics.filter((r) => RUBRICS.has(r));
   if (!GRADES.has(grade)) throw new Error('Choose a grade from 3 to 8.');
-  if (!rubrics.length) rubrics = ['Grammar', 'Spelling', 'Punctuation', 'Word Choice', 'Sentence Structure'];
+  if (!rubrics.length) {
+    rubrics = ['Grammar', 'Spelling', 'Punctuation', 'Word Choice', 'Sentence Structure', 'PEEL Structure'];
+  }
   if (!isClaudeConfigured()) {
     throw new Error('Claude is required for essay marking. Ask an admin to set ANTHROPIC_API_KEY.');
   }
 
   const pages = coercePages(opts);
   if (!pages.length) throw new Error('OCR words are required.');
-  const counts = pages.map((p) => p.words.length);
 
   const ai = await askGemini(gradeUserPayload(pages, grade, rubrics), {
     provider: 'claude',
@@ -684,6 +692,141 @@ async function runGrade(opts) {
   return out;
 }
 
+/**
+ * AI red-pen placement pass: Gemini looks at the handwritten page + proposed
+ * corrections and returns strike ranges + short above-text for Final Draft.
+ */
+async function runMarkupAssist(opts) {
+  opts = opts || {};
+  const buffer = opts.buffer;
+  const mimeType = String(opts.mimeType || '').toLowerCase();
+  const words = Array.isArray(opts.words) ? opts.words : [];
+  const proposals = Array.isArray(opts.annotations) ? opts.annotations : [];
+  if (!buffer || !Buffer.isBuffer(buffer) || !buffer.length) {
+    throw new Error('Upload the cropped essay image for red-pen placement.');
+  }
+  if (buffer.length > MAX_IMAGE_BYTES) throw new Error('Image is too large (max 10MB).');
+  if (!ALLOWED_MIME.has(mimeType)) throw new Error('Image must be JPEG, PNG, or WebP.');
+  if (!hasGeminiKey()) {
+    throw new Error('Gemini is required for red-pen placement. Ask an admin to set GEMINI_API_KEY.');
+  }
+  if (!words.length) throw new Error('OCR words are required for red-pen placement.');
+
+  const wordList = words.map((w, i) => {
+    const idx = Number.isInteger(Number(w.index)) ? Number(w.index) : i;
+    return idx + '\t' + String(w.text || '').trim();
+  }).join('\n');
+
+  const proposalList = proposals.map((a, i) => ({
+    id: a.id || ('ann' + i),
+    target_word_indices: Array.isArray(a.target_word_indices) ? a.target_word_indices : [],
+    correction: String(a.correction || a.above_text || '').trim(),
+    code: a.code || '',
+    error_type: a.error_type || ''
+  }));
+
+  const prompt = [
+    'You place red-pen marks on this handwritten essay photo for a student Final Draft.',
+    'Visual style: light red horizontal strike through the student words; write a SHORT natural English replacement ABOVE the strike.',
+    'Use the OCR word index list. Adjust target_word_indices if the proposal points at the wrong span on the page.',
+    'above_text = only the better phrase the student should copy (no codes like sp/wc, no commentary).',
+    'Prefer native-like natural wording. Skip junk / same-word “fixes”.',
+    'Return JSON only:',
+    '{ "marks": [ { "id": "ann0", "target_word_indices": [12,13], "above_text": "push through the crowd", "strike": true } ] }',
+    '',
+    'OCR words (index \\t text):',
+    wordList,
+    '',
+    'Proposed marks from the teacher AI:',
+    JSON.stringify(proposalList)
+  ].join('\n');
+
+  const parts = [
+    { inlineData: { mimeType: mimeType, data: buffer.toString('base64') } },
+    { text: prompt }
+  ];
+
+  let ai;
+  try {
+    ai = await askGemini(parts, {
+      provider: 'gemini',
+      temperature: 0.2,
+      maxOutputTokens: 8192,
+      responseMimeType: 'application/json',
+      systemInstruction: 'You place Final-Draft red-pen strikes and short above-text on handwritten essays. JSON only.',
+      timeoutMs: 180000
+    });
+  } catch (e) {
+    // Soft-fail: caller can keep Claude proposals.
+    return {
+      marks: proposals.map((a, i) => ({
+        id: a.id || ('ann' + i),
+        target_word_indices: a.target_word_indices || [],
+        above_text: String(a.correction || a.above_text || '').trim(),
+        strike: true
+      })),
+      model: null,
+      warnings: ['Markup assist failed — used grading proposals. ' + String(e.message || '').slice(0, 120)],
+      fallback: true
+    };
+  }
+
+  const parsed = extractJson(ai.text || ai.answer) || {};
+  const rawMarks = Array.isArray(parsed.marks) ? parsed.marks
+    : (Array.isArray(parsed.annotations) ? parsed.annotations : []);
+  const wordCount = words.length;
+  const byId = new Map(proposals.map((a, i) => [String(a.id || ('ann' + i)), a]));
+  const marks = [];
+  rawMarks.forEach((m, i) => {
+    if (!m || typeof m !== 'object') return;
+    const id = String(m.id || ('ann' + i));
+    const base = byId.get(id) || proposals[i] || {};
+    let idxs = Array.isArray(m.target_word_indices) ? m.target_word_indices
+      : (Array.isArray(m.targetWordIndices) ? m.targetWordIndices : (base.target_word_indices || []));
+    idxs = Array.from(new Set(idxs.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < wordCount)))
+      .sort((x, y) => x - y);
+    if (!idxs.length) return;
+    const above = String(m.above_text || m.aboveText || m.correction || base.correction || '').trim().slice(0, 120);
+    if (!above && String(base.code || m.code || '') !== 'del') return;
+    marks.push({
+      id: id,
+      target_word_indices: idxs,
+      above_text: above,
+      correction: above || String(base.correction || '').trim(),
+      strike: m.strike !== false,
+      error_type: base.error_type || m.error_type || 'word_choice',
+      code: base.code || m.code || 'wc',
+      explanation: String(base.explanation || m.explanation || '').trim().slice(0, 500)
+    });
+  });
+
+  // If Gemini returned nothing useful, fall back to proposals.
+  if (!marks.length && proposals.length) {
+    return {
+      marks: proposals.map((a, i) => ({
+        id: a.id || ('ann' + i),
+        target_word_indices: a.target_word_indices || [],
+        above_text: String(a.correction || a.above_text || '').trim(),
+        correction: String(a.correction || a.above_text || '').trim(),
+        strike: true,
+        error_type: a.error_type || 'word_choice',
+        code: a.code || 'wc',
+        explanation: a.explanation || ''
+      })),
+      model: ai.model || null,
+      warnings: ['Markup assist returned no marks — used grading proposals.'],
+      fallback: true
+    };
+  }
+
+  return {
+    marks: marks,
+    model: ai.model || null,
+    warnings: [],
+    fallback: false
+  };
+}
+
 function status() {
   return {
     gemini: hasGeminiKey(),
@@ -693,13 +836,16 @@ function status() {
     rubrics: Array.from(RUBRICS),
     errorTypes: Array.from(ERROR_TYPES),
     codes: Array.from(CODES),
-    multipage: true
+    multipage: true,
+    markupAssist: true,
+    redPenStyle: 'strike_above'
   };
 }
 
 module.exports = {
   runOcr,
   runGrade,
+  runMarkupAssist,
   status,
   MAX_IMAGE_BYTES,
   ALLOWED_MIME,

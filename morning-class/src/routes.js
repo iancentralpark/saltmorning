@@ -4564,6 +4564,33 @@ router.post('/essay-markup/grade', requireRole('teacher', 'admin'), async (req, 
   }
 });
 
+router.post('/essay-markup/markup', requireRole('teacher', 'admin'), (req, res) => {
+  essayMarkupUpload.single('image')(req, res, async (err) => {
+    if (err) return res.status(400).json({ error: err.message || 'Invalid image upload.' });
+    try {
+      if (!req.file) return res.status(400).json({ error: 'Upload a cropped essay image.' });
+      let annotations = [];
+      let words = [];
+      try {
+        annotations = JSON.parse(String(req.body && req.body.annotations || '[]'));
+      } catch (e1) { annotations = []; }
+      try {
+        words = JSON.parse(String(req.body && req.body.words || '[]'));
+      } catch (e2) { words = []; }
+      const out = await essayMarkup.runMarkupAssist({
+        buffer: req.file.buffer,
+        mimeType: req.file.mimetype,
+        annotations: annotations,
+        words: words
+      });
+      res.json(out);
+    } catch (e) {
+      console.error('POST /essay-markup/markup', e);
+      res.status(e.statusCode || 500).json({ error: e.message || 'Red-pen placement failed.' });
+    }
+  });
+});
+
 router.post('/jeopardy/generate', requireRole('teacher', 'admin'), async (req, res) => {
   try {
     const body = req.body || {};
