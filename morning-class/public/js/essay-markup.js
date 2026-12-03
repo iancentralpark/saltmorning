@@ -17,7 +17,7 @@
     structure: '',
     keys: '',
     improved: '',
-    preferAiRender: true,
+    preferAiRender: false,
     selectedId: null,
     showMarkup: true,
     showBoxes: false,
@@ -643,9 +643,6 @@
       });
     }
 
-    // If Gemini already painted red pen into the photo, skip browser overlay.
-    var curPage = S.pages[S.pageIndex];
-    if (curPage && curPage.aiRendered) return;
     if (!S.showMarkup) return;
     buildLayouts();
     S.layouts.forEach(function (it) {
@@ -836,7 +833,7 @@
       for (var i = 0; i < S.pages.length; i++) {
         var pg = S.pages[i];
         if (!pg.croppedImg) continue;
-        setStatus('OCR ' + (pagePayloads.length + 1) + '/' + ready.length + ' — page ' + (i + 1) + '…');
+        setStatus('Vision OCR ' + (pagePayloads.length + 1) + '/' + ready.length + ' — page ' + (i + 1) + '…');
         S.pageIndex = i;
         loadFromPage();
         renderPageTabs();
@@ -894,97 +891,8 @@
         }));
       });
 
-      // AI red-pen placement: Gemini looks at each page photo and locks strike + above-text.
-      for (var mi = 0; mi < S.pages.length; mi++) {
-        var mpg = S.pages[mi];
-        if (!mpg.croppedImg) continue;
-        var pageAnns = all.filter(function (a) { return a.page === mi; });
-        if (!pageAnns.length) continue;
-        setStatus('Red-pen placement (AI) — page ' + (mi + 1) + '…');
-        S.pageIndex = mi;
-        loadFromPage();
-        var mblob = await blobForOcr();
-        if (runId !== S.runId) return;
-        var mfd = new FormData();
-        mfd.append('image', mblob, 'essay-markup-p' + (mi + 1) + '.jpg');
-        mfd.append('words', JSON.stringify((mpg.words || []).map(function (w) {
-          return { index: w.index, text: w.text };
-        })));
-        mfd.append('annotations', JSON.stringify(pageAnns.map(function (a) {
-          return {
-            id: a.id,
-            target_word_indices: a.target_word_indices,
-            correction: a.correction || a.above_text || '',
-            code: a.code,
-            error_type: a.error_type,
-            explanation: a.explanation || ''
-          };
-        })));
-        try {
-          var laid = await api('/essay-markup/markup', { method: 'POST', body: mfd, signal: signal });
-          if (runId !== S.runId) return;
-          if (laid.warnings && laid.warnings.length) warn = warn.concat(laid.warnings.map(function (w) { return 'p' + (mi + 1) + ': ' + w; }));
-          var byId = {};
-          pageAnns.forEach(function (a) { byId[a.id] = a; });
-          (laid.marks || []).forEach(function (m) {
-            var base = byId[m.id];
-            if (!base) return;
-            var idxs2 = (Array.isArray(m.target_word_indices) ? m.target_word_indices : [])
-              .map(Number)
-              .filter(function (n) { return Number.isInteger(n) && n >= 0 && n < (mpg.words || []).length; });
-            if (idxs2.length) base.target_word_indices = idxs2;
-            var above = String(m.above_text || m.correction || '').trim();
-            if (above) {
-              base.above_text = above;
-              base.correction = above;
-            }
-            base.strike = m.strike !== false;
-          });
-        } catch (me) {
-          warn.push('p' + (mi + 1) + ': red-pen AI skipped — ' + friendlyError(me));
-        }
-
-        // AI paints strikes onto the photo (more tokens than canvas). Fallback = browser overlay.
-        if (S.preferAiRender) {
-          var pageMarks = all.filter(function (a) { return a.page === mi && !a.hidden; });
-          if (pageMarks.length) {
-            setStatus('AI red-pen drawing — page ' + (mi + 1) + '…');
-            try {
-              var rfd = new FormData();
-              rfd.append('image', mblob, 'essay-render-p' + (mi + 1) + '.jpg');
-              rfd.append('marks', JSON.stringify(pageMarks.map(function (a) {
-                var phrase = (a.target_word_indices || []).map(function (idx) {
-                  return (mpg.words[idx] && mpg.words[idx].text) || '';
-                }).filter(Boolean).join(' ');
-                return {
-                  id: a.id,
-                  target_word_indices: a.target_word_indices,
-                  above_text: a.above_text || a.correction || '',
-                  _phrase: phrase
-                };
-              })));
-              var rendered = await api('/essay-markup/render', { method: 'POST', body: rfd, signal: signal });
-              if (runId !== S.runId) return;
-              if (rendered && rendered.data) {
-                var dataUrl = 'data:' + (rendered.mimeType || 'image/png') + ';base64,' + rendered.data;
-                var img = await new Promise(function (resolve, reject) {
-                  var im = new Image();
-                  im.onload = function () { resolve(im); };
-                  im.onerror = reject;
-                  im.src = dataUrl;
-                });
-                mpg.aiRendered = true;
-                mpg.croppedImg = img;
-                mpg._aiRenderDataUrl = dataUrl;
-                // Canvas overlay off for this page — red pen is already in the AI image.
-                // Sidebar corrections stay visible.
-              }
-            } catch (re) {
-              warn.push('p' + (mi + 1) + ': AI draw failed, using overlay — ' + friendlyError(re));
-            }
-          }
-        }
-      }
+      // Marks come from Claude original→revised phrases located on Vision OCR boxes.
+      // Browser canvas draws strikes — no Gemini placement / image redraw.
 
       S.annotations = all;
       S.pages.forEach(function (pg, pi) {
