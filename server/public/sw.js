@@ -1,4 +1,4 @@
-const CACHE = 'mrpark-shell-2026-08-04.07';
+const CACHE = 'mrpark-shell-2026-12-04.01';
 const SHELL = [
   '/',
   '/offline.html',

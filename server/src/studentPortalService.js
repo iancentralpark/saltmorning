@@ -19,6 +19,7 @@ const {
   listStudentLuckyTickets,
   groupLuckyTickets,
   listFusionRecipes,
+  listLuckySellPrices,
   getStudentLuckySpinStatus
 } = require('./luckyDrawService');
 const { isSupabaseEnabled } = require('./supabaseClient');
@@ -251,6 +252,7 @@ async function getStudentDashboard(studentId, classId) {
     totalCount: luckyTicketsRaw.length,
     tickets: groupLuckyTickets(luckyTicketsRaw),
     recipes: listFusionRecipes(),
+    sellPrices: listLuckySellPrices(),
     classmates: classmates,
     spin: spinStatus
   };

@@ -11,7 +11,7 @@
     </script>
     <script>
         (function() {
-            var PORTAL_BUILD = '2026-08-04.07';
+            var PORTAL_BUILD = '2026-12-04.01';
             window.PORTAL_BUILD = PORTAL_BUILD;
             var KEY = 'mrpark_portal_build';
             try {
@@ -543,9 +543,25 @@
             cursor: not-allowed;
             box-shadow: none;
         }
+        .lucky-fuse-bar .btn-sell {
+            background: linear-gradient(135deg, #27ae60, #1e8449);
+            color: #fff;
+            box-shadow: 0 0 14px rgba(39, 174, 96, 0.35);
+        }
+        .lucky-fuse-bar .btn-sell:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+            box-shadow: none;
+        }
         .lucky-fuse-bar .btn-clear {
             background: rgba(255,255,255,0.12);
             color: #fff;
+        }
+        .lucky-sell-price {
+            font-size: 0.72rem;
+            font-weight: 800;
+            color: #1e8449;
+            margin-top: 0.15rem;
         }
         .lucky-fuse-overlay {
             position: fixed;
@@ -2305,9 +2321,9 @@
             .stamp-mark { width: 54px; height: 54px; margin-left: -27px; margin-top: -27px; }
         }
     </style>
-<link rel="stylesheet" href="/css/vocab-learn.css?v=2026-08-04.07">
-<script src="/js/vocab-mock-data.js?v=2026-08-04.07" defer></script>
-<script src="/js/vocab-learn.js?v=2026-08-04.07" defer></script>
+<link rel="stylesheet" href="/css/vocab-learn.css?v=2026-12-04.01">
+<script src="/js/vocab-mock-data.js?v=2026-12-04.01" defer></script>
+<script src="/js/vocab-learn.js?v=2026-12-04.01" defer></script>
 </head>
 <body>
 <div class="wrap">
@@ -2412,12 +2428,13 @@
                 </button>
                 <div class="lucky-spin-meta" id="luckySpinMeta">Loading spin status…</div>
             </div>
-            <p class="lucky-fuse-hint">Use <strong>+</strong> / <strong>−</strong> to pick tickets, then upgrade in one go. Mix tiers or pick multiples — e.g. 9 Common → 3 Rare, or 3 Common + 3 Rare → 1 Rare + 1 Unique. Leftovers under a full set are not used. You can also transfer 1 ticket to a classmate.</p>
+            <p class="lucky-fuse-hint">Use <strong>+</strong> / <strong>−</strong> to pick tickets. Upgrade same-tier stacks in one go (e.g. 9 Common → 3 Rare, or 3 Common + 3 Rare → 1 Rare + 1 Unique), <strong>sell</strong> for dollars, or transfer 1 to a classmate. Sell prices: Useless/Weird/Common $0 · Rare $0.5 · Unique $1 · Legendary $2 · Mythical $3 · Celestial $5 · Godlike $7.</p>
             <div class="lucky-fuse-recipes" id="luckyFuseRecipes"></div>
             <div id="luckyTicketsBox"><p class="empty">No tickets yet.</p></div>
             <div id="luckyFuseBar" class="lucky-fuse-bar hidden">
                 <div class="lucky-fuse-status" id="luckyFuseStatus">Select tickets</div>
                 <button type="button" class="btn btn-clear" id="luckyFuseClearBtn">Clear</button>
+                <button type="button" class="btn btn-sell" id="luckySellBtn" disabled>Sell</button>
                 <button type="button" class="btn btn-fuse" id="luckyFuseBtn" disabled>Upgrade!</button>
             </div>
         </div>
@@ -3248,7 +3265,20 @@
     var luckySpinStatus = null;
     var luckySpinBusy = false;
     var luckyTransferBusy = false;
+    var luckySellBusy = false;
+    var luckySellPrices = {
+        Useless: 0,
+        Weird: 0,
+        Common: 0,
+        Rare: 0.5,
+        Unique: 1,
+        Legendary: 2,
+        Mythical: 3,
+        Celestial: 5,
+        Godlike: 7
+    };
     var luckyFuseRecipes = [
+        { from: 'Useless', need: 3, to: 'Weird' },
         { from: 'Weird', need: 3, to: 'Common' },
         { from: 'Common', need: 3, to: 'Rare' },
         { from: 'Rare', need: 3, to: 'Unique' },
@@ -3258,6 +3288,49 @@
         { from: 'Celestial', need: 2, to: 'Godlike' }
     ];
     var luckyFuseBusy = false;
+
+    function formatLuckyMoney(n) {
+        var x = Math.round(Number(n) * 100) / 100;
+        if (!Number.isFinite(x)) return '0';
+        return (Math.abs(x % 1) < 1e-9) ? String(x) : x.toFixed(1);
+    }
+
+    function canonicalLuckyTierName(tier) {
+        var key = String(tier || '').trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+        if (key === 'god like') key = 'godlike';
+        var map = {
+            useless: 'Useless', weird: 'Weird', common: 'Common', rare: 'Rare',
+            unique: 'Unique', legendary: 'Legendary', mythical: 'Mythical',
+            celestial: 'Celestial', godlike: 'Godlike'
+        };
+        return map[key] || String(tier || '').trim();
+    }
+
+    function ticketSellPriceForTier(tier) {
+        var key = canonicalLuckyTierName(tier);
+        if (Object.prototype.hasOwnProperty.call(luckySellPrices, key)) {
+            return Number(luckySellPrices[key]) || 0;
+        }
+        return 0;
+    }
+
+    function applyLuckySellPrices(list) {
+        if (!Array.isArray(list) || !list.length) return;
+        var next = {};
+        list.forEach(function(row) {
+            if (!row || !row.tier) return;
+            next[canonicalLuckyTierName(row.tier)] = Number(row.price) || 0;
+        });
+        luckySellPrices = Object.assign({}, luckySellPrices, next);
+    }
+
+    function selectedSellTotal() {
+        var total = 0;
+        for (var i = 0; i < luckyFuseSelected.length; i++) {
+            total += ticketSellPriceForTier(luckyFuseSelected[i].tier);
+        }
+        return Math.round(total * 100) / 100;
+    }
 
     function buildLuckyClassmateOptions() {
         if (!luckyClassmates.length) {
@@ -3774,17 +3847,28 @@
         var bar = $('luckyFuseBar');
         var status = $('luckyFuseStatus');
         var btn = $('luckyFuseBtn');
+        var sellBtn = $('luckySellBtn');
         if (!bar || !status || !btn) return;
         if (!luckyFuseSelected.length) {
             bar.classList.add('hidden');
             btn.disabled = true;
+            if (sellBtn) {
+                sellBtn.disabled = true;
+                sellBtn.textContent = 'Sell';
+            }
             return;
         }
         bar.classList.remove('hidden');
         var plan = planLuckyFuseSelection(luckyFuseSelected);
-        status.textContent = formatLuckyFusePlanStatus(plan);
-        btn.disabled = luckyFuseBusy || plan.totalSets <= 0;
+        var sellTotal = selectedSellTotal();
+        var fuseStatus = formatLuckyFusePlanStatus(plan);
+        status.textContent = fuseStatus + ' · sell $' + formatLuckyMoney(sellTotal);
+        btn.disabled = luckyFuseBusy || luckySellBusy || plan.totalSets <= 0;
         btn.textContent = plan.totalSets > 1 ? ('Upgrade ' + plan.totalSets + '!') : 'Upgrade!';
+        if (sellBtn) {
+            sellBtn.textContent = 'Sell for $' + formatLuckyMoney(sellTotal);
+            sellBtn.disabled = luckySellBusy || luckyFuseBusy || luckyFuseSelected.length < 1;
+        }
     }
 
     function luckyGroupKey(tier, prizeText) {
@@ -3800,7 +3884,7 @@
     }
 
     function setLuckyGroupSelectedCount(group, nextCount) {
-        if (luckyFuseBusy || !group) return;
+        if (luckyFuseBusy || luckySellBusy || !group) return;
         var groupKey = group.groupKey;
         var tier = group.tier;
         var prizeText = group.prizeText || '';
@@ -3858,9 +3942,9 @@
                     ? ('Using <strong>' + selected + '</strong> / ' + total)
                     : ('Own ' + total + ' · pick how many');
             }
-            if (minus) minus.disabled = luckyFuseBusy || selected <= 0;
+            if (minus) minus.disabled = luckyFuseBusy || luckySellBusy || selected <= 0;
             if (plus) {
-                plus.disabled = luckyFuseBusy || selected >= total;
+                plus.disabled = luckyFuseBusy || luckySellBusy || selected >= total;
             }
         });
     }
@@ -3871,8 +3955,10 @@
         updateLuckyFuseBar();
         var status = $('luckyFuseStatus');
         var btn = $('luckyFuseBtn');
+        var sellBtn = $('luckySellBtn');
         if (status) status.textContent = 'Select tickets';
         if (btn) btn.textContent = 'Upgrade!';
+        if (sellBtn) sellBtn.textContent = 'Sell';
     }
 
     function sleep(ms) {
@@ -3975,8 +4061,46 @@
         return res;
     }
 
+    async function runLuckySell() {
+        if (luckySellBusy || luckyFuseBusy || !luckyFuseSelected.length) return;
+        var n = luckyFuseSelected.length;
+        var total = selectedSellTotal();
+        var msg = 'Sell ' + n + ' ticket' + (n === 1 ? '' : 's') + ' for $' + formatLuckyMoney(total) + '?';
+        if (total <= 0) {
+            msg = 'Sell ' + n + ' ticket' + (n === 1 ? '' : 's') + ' for $0? (Useless / Weird / Common are $0.)';
+        }
+        if (!confirm(msg)) return;
+        luckySellBusy = true;
+        updateLuckyFuseBar();
+        var ticketIds = luckyFuseSelected.map(function(s) { return s.ticketId; });
+        try {
+            var res = await api('/api/student/lucky-draw/sell', {
+                method: 'POST',
+                body: { ticketIds: ticketIds }
+            });
+            luckyFuseSelected = [];
+            if (res && res.sellPrices) applyLuckySellPrices(res.sellPrices);
+            if (res && res.luckyDraw) renderLuckyTicketsSection(res.luckyDraw);
+            if (res && (res.balance != null || res.dollars != null)) {
+                var bal = res.balance != null ? res.balance : res.dollars;
+                var balEl = document.querySelector('.dollar-balance');
+                if (balEl) balEl.textContent = 'Balance: $' + bal;
+                if (luckySpinStatus) {
+                    luckySpinStatus.balance = bal;
+                    updateLuckySpinBar(luckySpinStatus);
+                }
+            }
+            alert((res && res.message) || ('Sold for $' + formatLuckyMoney(total) + '!'));
+        } catch (e) {
+            alert((e && e.message) || 'Sell failed');
+        } finally {
+            luckySellBusy = false;
+            updateLuckyFuseBar();
+        }
+    }
+
     async function runLuckyFuse() {
-        if (luckyFuseBusy || !luckyFuseSelected.length) return;
+        if (luckyFuseBusy || luckySellBusy || !luckyFuseSelected.length) return;
         var plan = planLuckyFuseSelection(luckyFuseSelected);
         if (!plan.totalSets) return;
         luckyFuseBusy = true;
@@ -4025,6 +4149,7 @@
         var tickets = (luckyDraw && luckyDraw.tickets) || [];
         if (luckyDraw && luckyDraw.recipes) renderLuckyFuseRecipes(luckyDraw.recipes);
         else renderLuckyFuseRecipes(luckyFuseRecipes);
+        if (luckyDraw && luckyDraw.sellPrices) applyLuckySellPrices(luckyDraw.sellPrices);
         if (luckyDraw && Array.isArray(luckyDraw.classmates)) {
             luckyClassmates = luckyDraw.classmates;
         }
@@ -4068,6 +4193,7 @@
         box.innerHTML = luckyTicketGroups.map(function(g) {
             var selected = selectedCountForGroup(g.groupKey);
             var canUpgrade = !!findLuckyRecipe(g.tier);
+            var unitPrice = ticketSellPriceForTier(g.tier);
             var expiryLabel = g.expiresAt
                 ? ('Expires: ' + g.expiresAt +
                     (g.expiresInDays != null
@@ -4084,24 +4210,23 @@
                 '<div class="lucky-prize">' + escapeHtml(g.prizeText) +
                     (g.count > 1 ? '<span class="lucky-count">×' + g.count + '</span>' : '') +
                 '</div>' +
+                '<div class="lucky-sell-price">Sell: $' + formatLuckyMoney(unitPrice) + ' each</div>' +
                 '<div class="lucky-meta">Won: ' + escapeHtml(g.drawnAt) +
                     (expiryLabel ? ' · ' + escapeHtml(expiryLabel) : '') +
                     (canUpgrade ? '' : ' · max tier') +
                 '</div>' +
-                (canUpgrade
-                    ? ('<div class="lucky-pick-row">' +
-                        '<div class="lucky-pick-label">' +
-                            (selected > 0
-                                ? ('Using <strong>' + selected + '</strong> / ' + g.count)
-                                : ('Own ' + g.count + ' · pick how many')) +
-                        '</div>' +
-                        '<div class="lucky-pick-controls">' +
-                            '<button type="button" class="lucky-pick-btn lucky-pick-minus" data-group-key="' + escapeHtml(g.groupKey) + '" aria-label="Use fewer">−</button>' +
-                            '<span class="lucky-pick-num">' + selected + '</span>' +
-                            '<button type="button" class="lucky-pick-btn lucky-pick-plus" data-group-key="' + escapeHtml(g.groupKey) + '" aria-label="Use more">+</button>' +
-                        '</div>' +
-                    '</div>')
-                    : '') +
+                '<div class="lucky-pick-row">' +
+                    '<div class="lucky-pick-label">' +
+                        (selected > 0
+                            ? ('Using <strong>' + selected + '</strong> / ' + g.count)
+                            : ('Own ' + g.count + ' · pick how many')) +
+                    '</div>' +
+                    '<div class="lucky-pick-controls">' +
+                        '<button type="button" class="lucky-pick-btn lucky-pick-minus" data-group-key="' + escapeHtml(g.groupKey) + '" aria-label="Use fewer">−</button>' +
+                        '<span class="lucky-pick-num">' + selected + '</span>' +
+                        '<button type="button" class="lucky-pick-btn lucky-pick-plus" data-group-key="' + escapeHtml(g.groupKey) + '" aria-label="Use more">+</button>' +
+                    '</div>' +
+                '</div>' +
                 '<div class="lucky-transfer-row">' +
                     '<select class="lucky-transfer-select" data-group-key="' + escapeHtml(g.groupKey) + '">' +
                         transferOptions +
@@ -4143,12 +4268,11 @@
                 runLuckyStudentTransfer(key, toId);
             });
         });
-        // Tap card body to +1 (handy on mobile)
+        // Tap card body to +1 (handy on mobile) — sell allows any tier.
         box.querySelectorAll('.lucky-item[data-group-key]').forEach(function(el) {
             el.addEventListener('click', function(e) {
                 if (e.target.closest('.lucky-pick-btn')) return;
                 if (e.target.closest('.lucky-transfer-row')) return;
-                if (!findLuckyRecipe(el.getAttribute('data-tier'))) return;
                 adjustLuckyGroupSelect(el.getAttribute('data-group-key'), 1);
             });
         });
@@ -5776,6 +5900,8 @@
     if (studentStampBoardBackdrop) studentStampBoardBackdrop.addEventListener('click', closeStudentStampBoard);
     var luckyFuseBtn = $('luckyFuseBtn');
     if (luckyFuseBtn) luckyFuseBtn.addEventListener('click', runLuckyFuse);
+    var luckySellBtn = $('luckySellBtn');
+    if (luckySellBtn) luckySellBtn.addEventListener('click', runLuckySell);
     var luckyFuseClearBtn = $('luckyFuseClearBtn');
     if (luckyFuseClearBtn) luckyFuseClearBtn.addEventListener('click', clearLuckyFuseSelection);
     var luckySpinBtn = $('luckySpinBtn');

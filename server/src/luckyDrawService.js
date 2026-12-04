@@ -24,6 +24,7 @@ const STUDENT_LUCKY_SPIN_REASON = 'Student Lucky Draw ($' + LUCKY_DRAW_PURCHASE_
  * Relative only among owned tickets.
  */
 const UNLUCKY_DESTROY_WEIGHT = {
+  Useless: 1,
   Weird: 1,
   Common: 1,
   Rare: 1.15,
@@ -36,6 +37,7 @@ const UNLUCKY_DESTROY_WEIGHT = {
 
 /** Student ticket upgrade ladder (same-tier fuse). */
 const FUSION_RECIPES = [
+  { from: 'Useless', need: 3, to: 'Weird' },
   { from: 'Weird', need: 3, to: 'Common' },
   { from: 'Common', need: 3, to: 'Rare' },
   { from: 'Rare', need: 3, to: 'Unique' },
@@ -45,7 +47,24 @@ const FUSION_RECIPES = [
   { from: 'Celestial', need: 2, to: 'Godlike' }
 ];
 
+/** Sell-for-dollars prices (matches live mrpark.online student portal). */
+const LUCKY_SELL_PRICES = {
+  Useless: 0,
+  Weird: 0,
+  Common: 0,
+  Rare: 0.5,
+  Unique: 1,
+  Legendary: 2,
+  Mythical: 3,
+  Celestial: 5,
+  Godlike: 7
+};
+
+const STUDENT_LUCKY_SELL_REASON = 'Student Lucky Ticket Sell';
+
 const FUSION_PRIZE_FALLBACKS = {
+  Useless: ['Almost Something', 'Moral Support', 'Invisible Sticker'],
+  Weird: ['Slightly Useful Thing', 'Odd Sock Privilege', '1 Haribo (maybe)'],
   Common: ['1 Haribo', '2 Haribos', 'Bathroom/Water Priority', '1 Vocab Hint', 'Free Stationery Rental', '5% Vocab Magic Pass', '3 Haribos'],
   Rare: ['10% Vocab Magic Pass', '2 Vocab Hints', '1 Minute more vocab test', 'Handshake with Mr. Park', "Mr. Park's Silly Face", '5 Haribos'],
   Unique: ['15% Vocab Magic Pass', 'High-five with Mr. Park', '1 Minute Timestone', '1 Day Chambit Pass', 'Combo Shield', 'Wrong Answer Eraser'],
@@ -69,6 +88,7 @@ function normalizeTierName(tier) {
 function canonicalTierName(tier) {
   const key = normalizeTierName(tier).toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
   const aliases = {
+    useless: 'Useless',
     weird: 'Weird',
     common: 'Common',
     rare: 'Rare',
@@ -92,6 +112,26 @@ function findFusionRecipe(fromTier) {
 function listFusionRecipes() {
   return FUSION_RECIPES.map(function(r) {
     return { from: r.from, need: r.need, to: r.to };
+  });
+}
+
+function formatLuckyMoney(n) {
+  const x = Math.round(Number(n) * 100) / 100;
+  if (!Number.isFinite(x)) return '0';
+  return (Math.abs(x % 1) < 1e-9) ? String(x) : x.toFixed(1);
+}
+
+function ticketSellPrice(tier) {
+  const key = canonicalTierName(tier);
+  if (Object.prototype.hasOwnProperty.call(LUCKY_SELL_PRICES, key)) {
+    return Number(LUCKY_SELL_PRICES[key]) || 0;
+  }
+  return 0;
+}
+
+function listLuckySellPrices() {
+  return Object.keys(LUCKY_SELL_PRICES).map(function(tier) {
+    return { tier: tier, price: LUCKY_SELL_PRICES[tier] };
   });
 }
 
@@ -528,7 +568,8 @@ async function studentPurchaseLuckyDraw(classId, studentId) {
     luckyDraw: {
       totalCount: remaining.length,
       tickets: groupLuckyTickets(remaining),
-      recipes: listFusionRecipes()
+      recipes: listFusionRecipes(),
+      sellPrices: listLuckySellPrices()
     }
   };
 }
@@ -796,7 +837,8 @@ async function studentTransferLuckyTicket(classId, fromStudentId, ticketId, toSt
     luckyDraw: {
       totalCount: after.length,
       tickets: groupLuckyTickets(after),
-      recipes: listFusionRecipes()
+      recipes: listFusionRecipes(),
+      sellPrices: listLuckySellPrices()
     },
     previousCount: remaining.length
   });
@@ -833,7 +875,7 @@ async function deleteLuckyTicketsOwned_(classId, studentId, ticketIds, opts) {
     if (rows.length !== idSet.size) throw new Error('One or more tickets were not found.');
     for (const row of rows) {
       if (String(row.class_id) !== classId || String(row.student_id) !== studentId) {
-        throw new Error('You can only upgrade your own tickets.');
+        throw new Error('You can only use your own tickets.');
       }
     }
     await archiveLuckyTickets_(rows.map(function(row) {
@@ -861,7 +903,7 @@ async function deleteLuckyTicketsOwned_(classId, studentId, ticketIds, opts) {
     const tid = String(data[i][0]);
     if (!idSet.has(tid)) continue;
     if (String(data[i][1]) !== classId || String(data[i][2]) !== studentId) {
-      throw new Error('You can only upgrade your own tickets.');
+      throw new Error('You can only use your own tickets.');
     }
     matched.push({ ticketId: tid, tier: String(data[i][3] || '') });
     rowsToDelete.push(i + 1);
@@ -1067,9 +1109,105 @@ async function fuseLuckyTickets(classId, studentId, ticketIds) {
     ticketCount: remaining.length,
     luckyDraw: {
       totalCount: remaining.length,
-      tickets: groupLuckyTickets(remaining)
+      tickets: groupLuckyTickets(remaining),
+      sellPrices: listLuckySellPrices()
     },
-    recipes: listFusionRecipes()
+    recipes: listFusionRecipes(),
+    sellPrices: listLuckySellPrices()
+  };
+}
+
+/**
+ * Sell selected Lucky Draw tickets for dollars (student self-service).
+ * Useless / Weird / Common are $0 — tickets are still removed.
+ * @param {string[]} ticketIds
+ */
+async function sellLuckyTickets(classId, studentId, ticketIds) {
+  classId = String(classId);
+  studentId = String(studentId);
+  if (!Array.isArray(ticketIds) || !ticketIds.length) {
+    throw new Error('Select tickets to sell.');
+  }
+  const uniqueIds = Array.from(new Set(ticketIds.map(String).filter(Boolean)));
+  if (uniqueIds.length !== ticketIds.length) {
+    throw new Error('Duplicate ticket selected.');
+  }
+
+  const owned = await listStudentLuckyTickets(classId, studentId);
+  const byId = new Map(owned.map(function(t) { return [String(t.ticketId), t]; }));
+  const selected = uniqueIds.map(function(id) {
+    const t = byId.get(id);
+    if (!t) throw new Error('Ticket not found: ' + id);
+    return t;
+  });
+
+  let total = 0;
+  const sold = selected.map(function(t) {
+    const price = ticketSellPrice(t.tier);
+    total += price;
+    return {
+      ticketId: String(t.ticketId),
+      tier: canonicalTierName(t.tier),
+      prizeText: String(t.prizeText || ''),
+      price: price
+    };
+  });
+  total = Math.round(total * 100) / 100;
+
+  const previousBalance = await getStudentDollarBalance(studentId);
+  let credited = false;
+  try {
+    if (total > 0) {
+      await applyDollarAdjustment(
+        classId,
+        studentId,
+        total,
+        STUDENT_LUCKY_SELL_REASON + ' (+$' + formatLuckyMoney(total) + ')'
+      );
+      credited = true;
+    }
+    await deleteLuckyTicketsOwned_(classId, studentId, uniqueIds, {
+      reason: 'sell',
+      actorType: 'student',
+      actorStudentId: studentId
+    });
+  } catch (err) {
+    if (credited && total > 0) {
+      try {
+        await applyDollarAdjustment(
+          classId,
+          studentId,
+          -total,
+          STUDENT_LUCKY_SELL_REASON + ' rollback (−$' + formatLuckyMoney(total) + ')'
+        );
+      } catch (rollbackErr) {
+        console.error('sellLuckyTickets dollar rollback failed', rollbackErr.message || rollbackErr);
+      }
+    }
+    throw err;
+  }
+
+  const remaining = await listStudentLuckyTickets(classId, studentId);
+  const balance = await getStudentDollarBalance(studentId);
+  const message = total > 0
+    ? ('Sold ' + sold.length + ' ticket' + (sold.length === 1 ? '' : 's') + ' for $' + formatLuckyMoney(total) + '!')
+    : ('Sold ' + sold.length + ' ticket' + (sold.length === 1 ? '' : 's') + ' for $0.');
+
+  return {
+    message: message,
+    sold: sold,
+    soldCount: sold.length,
+    amount: total,
+    balance: balance,
+    dollars: balance,
+    previousBalance: previousBalance,
+    luckyDraw: {
+      totalCount: remaining.length,
+      tickets: groupLuckyTickets(remaining),
+      recipes: listFusionRecipes(),
+      sellPrices: listLuckySellPrices()
+    },
+    sellPrices: listLuckySellPrices()
   };
 }
 
@@ -1169,9 +1307,11 @@ async function executeUnluckyDraw(classId, studentId, opts) {
 
 module.exports = {
   FUSION_RECIPES,
+  LUCKY_SELL_PRICES,
   LUCKY_TICKET_TTL_DAYS,
   LUCKY_DRAW_PURCHASE_COST,
   STUDENT_LUCKY_SPIN_REASON,
+  STUDENT_LUCKY_SELL_REASON,
   groupLuckyTickets,
   saveLuckyDrawTicket,
   purchaseLuckyDrawTicket,
@@ -1186,9 +1326,12 @@ module.exports = {
   countStudentTickets,
   findFusionRecipe,
   listFusionRecipes,
+  listLuckySellPrices,
+  ticketSellPrice,
   planLuckyFusions,
   formatFusionPlanMessage,
   fuseLuckyTickets,
+  sellLuckyTickets,
   executeUnluckyDraw,
   isLuckyTicketExpired,
   enrichLuckyTicket,

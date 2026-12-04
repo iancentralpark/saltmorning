@@ -116,7 +116,9 @@ const {
   studentTransferLuckyTicket,
   listLuckyTransfersForClass,
   fuseLuckyTickets,
+  sellLuckyTickets,
   listFusionRecipes,
+  listLuckySellPrices,
   executeUnluckyDraw
 } = require('./luckyDrawService');
 const {
@@ -242,7 +244,7 @@ router.get('/health', (req, res) => {
   res.json({
     ok: true,
     service: 'mrpark-class-api',
-    portalBuild: '2026-07-09.22',
+    portalBuild: '2026-12-04.01',
     pwaEnabled: true,
     phase: 5,
     supabase: isSupabaseEnabled(),
@@ -1446,6 +1448,28 @@ router.post('/student/lucky-draw/fuse', requireStudentAuth, async (req, res) => 
     const msg = e.message || 'Upgrade failed';
     const status = /select|same tier|cannot be upgraded|not found|own tickets|Duplicate|complete sets/i.test(msg) ? 400 : 500;
     res.status(status).json({ error: msg });
+  }
+});
+
+router.post('/student/lucky-draw/sell', requireStudentAuth, async (req, res) => {
+  try {
+    const { studentId, classId } = req.studentSession;
+    const ticketIds = (req.body && req.body.ticketIds) || [];
+    res.json(await sellLuckyTickets(classId, studentId, ticketIds));
+  } catch (e) {
+    console.error('POST /student/lucky-draw/sell', e);
+    const msg = e.message || 'Sell failed';
+    const status = /select|not found|own tickets|Duplicate|use your own/i.test(msg) ? 400 : 500;
+    res.status(status).json({ error: msg });
+  }
+});
+
+router.get('/student/lucky-draw/sell-prices', requireStudentAuth, async (req, res) => {
+  try {
+    res.json({ sellPrices: listLuckySellPrices() });
+  } catch (e) {
+    console.error('GET /student/lucky-draw/sell-prices', e);
+    res.status(500).json({ error: e.message || 'Server error' });
   }
 });
 
