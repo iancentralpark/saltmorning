@@ -18,6 +18,22 @@
 
 const BANNED = /인강|강의\s*시청|인강\s*필기|인강\s*받아쓰기|인강시청|인강\s*집중예문|노트필기표준|뼈대잡기|Ch\.?\s*0/i;
 
+function reviewCounts(unit) {
+  const heavy = Number(unit && unit.number) === 50 || Number(unit && unit.number) === 100;
+  const total = heavy ? 56 : 36;
+  const conceptCheck = heavy ? 16 : 12;
+  const basic = heavy ? 22 : 14;
+  const advanced = total - conceptCheck - basic;
+  return {
+    concept_check: conceptCheck,
+    basic,
+    advanced,
+    reserve: 4,
+    total,
+    heavy
+  };
+}
+
 function targetCounts(unit) {
   const title = String((unit && unit.title) || '');
   const points = String((unit && unit.points) || '');
@@ -120,9 +136,12 @@ function teachPrompt(ctx, subpoints, counts) {
   ].join('\n');
 }
 
-function problemsPrompt(ctx, bucket, count, subpoints) {
+function problemsPrompt(ctx, bucket, count, subpoints, opts) {
+  opts = opts || {};
   const extra = bucket === 'advanced'
-    ? 'items ' + count + '개에 더해 csat_preview 1개와 reserve ' + 6 + '개를 넣어라. csat source_note에는 기출 변형이라고 쓰지 말고 유형 연계라고 써라.'
+    ? (opts.csat
+      ? 'items ' + count + '개에 더해 csat_preview 1개와 reserve 4개를 넣어라. csat source_note에는 기출 변형이라고 쓰지 말고 유형 연계라고 써라.'
+      : 'items ' + count + '개와 reserve 4개만 넣어라. csat_preview는 null로 둬라.')
     : 'items ' + count + '개만 넣어라.';
   return [
     '문제 묶음 "' + bucket + '"만 작성하라.',
@@ -173,6 +192,23 @@ function rewritePrompt(items) {
     '새 정답이 하나만 되게 하고, 정답을 문항 안에 노출하지 마라.',
     JSON.stringify({ items }),
     '스키마: {"items":[{"id":"","type":"","question":"","answer":"","explanation":"","wrong_note_guide":""}]}'
+  ].join('\n');
+}
+
+function reviewSummaryPrompt(ctx) {
+  return [
+    '누적복습 단원이다. 새 문법을 가르치지 마라.',
+    '이번 달 개념 단원만 모아 복습 정리로 써라.',
+    'note_example.lines는 8~12줄의 정리표. concepts는 개념 단원 묶음 3개 또는 4개.',
+    '각 카드 subtitle은 강 번호와 단원명. explanation은 이미 배운 내용의 짧은 회상. 예문은 복습 문장이다.',
+    'self_sentence_prompt는 틀린 문장을 다시 쓰는 지시와 칸 3개다.',
+    '다음 달 이후의 문법은 넣지 마라.',
+    '',
+    JSON.stringify({
+      unit: ctx.unit,
+      monthUnits: ctx.monthUnits || [],
+      scope: ctx.unit.prerequisite
+    }, null, 2)
   ].join('\n');
 }
 
@@ -485,6 +521,10 @@ async function runDraft(ctx, ask, onProgress) {
     }
   }
 
+  return verifyDraft(doc, counts, ask, report, warnings);
+}
+
+async function verifyDraft(doc, counts, ask, report, warnings) {
   report({ pct: 74, message: 'Claude가 틀린 문항만 고칩니다.' });
   const fact = await ask('fact', {
     system: '틀린 문법과 틀린 정답만 고치는 검수자. 맞는 문항은 반환하지 마라.\n' + RULES,
@@ -536,9 +576,46 @@ async function runDraft(ctx, ask, onProgress) {
   return {
     doc,
     warnings: warnings.concat(lint.soft),
-    counts,
-    outline
+    counts
   };
+}
+
+async function runReviewDraft(ctx, ask, onProgress) {
+  const report = onProgress || function () {};
+  const counts = reviewCounts(ctx.unit);
+  report({ pct: 12, message: '이번 달 단원을 모아 정리합니다. 새 개념은 넣지 않습니다.' });
+  let summary = await ask('review-summary', {
+    system: '중등 영문법 누적복습 정리 편집자. 새 문법을 도입하지 마라.\n' + RULES,
+    prompt: reviewSummaryPrompt(ctx)
+  });
+  if (asArray(teachRoot(summary).concepts).length < 3) {
+    report({ pct: 22, message: '정리 카드가 부족해 다시 씁니다.' });
+    const again = await ask('review-summary', {
+      system: '중등 영문법 누적복습 정리 편집자. 새 문법을 도입하지 마라.\n' + RULES,
+      prompt: reviewSummaryPrompt(ctx) + '\nconcepts는 최상위 배열로 4개다. 각 원소에 subtitle과 explanation을 넣어라.'
+    });
+    if (asArray(teachRoot(again).concepts).length >= 3) summary = again;
+  }
+  report({ pct: 36, message: '누적 문제를 씁니다. 출제 범위는 이 달까지입니다.' });
+  const buckets = {};
+  const order = ['concept_check', 'basic', 'advanced'];
+  for (let i = 0; i < order.length; i++) {
+    const bucket = order[i];
+    buckets[bucket] = await ask('problems', {
+      system: '중등 영문법 누적복습 출제자. 지정된 선행 범위 밖 문법은 넣지 마라.\n' + RULES,
+      prompt: problemsPrompt(ctx, bucket, counts[bucket], [], {
+        csat: bucket === 'advanced' && counts.heavy
+      }) + '\n범위: ' + ctx.unit.prerequisite + '\n이번 달 단원: ' + JSON.stringify(ctx.monthUnits || []),
+      bucket,
+      count: counts[bucket]
+    });
+  }
+  const doc = assembleDoc(ctx, summary, buckets, counts);
+  doc.unit_kind = 'review';
+  const warnings = [];
+  const checked = await verifyDraft(doc, counts, ask, report, warnings);
+  checked.counts = counts;
+  return checked;
 }
 
 module.exports = {
@@ -550,6 +627,8 @@ module.exports = {
   lintUnit,
   sameAnswer,
   runDraft,
+  runReviewDraft,
+  reviewCounts,
   assembleDoc,
   listProblems
 };

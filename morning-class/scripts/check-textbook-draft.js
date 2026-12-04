@@ -131,7 +131,7 @@ async function main() {
   delete process.env.GEMINI_API_KEY;
   let reviewStatus = 0;
   try { await service.startGenerateJob(8); } catch (e) { reviewStatus = e.statusCode; }
-  if (reviewStatus !== 409) throw new Error('review unit should be 409, got ' + reviewStatus);
+  if (reviewStatus !== 503) throw new Error('review unit without a key should be 503, got ' + reviewStatus);
   let keyStatus = 0;
   try { await service.startGenerateJob(21); } catch (e) { keyStatus = e.statusCode; }
   if (keyStatus !== 503) throw new Error('missing Claude key should be 503, got ' + keyStatus);

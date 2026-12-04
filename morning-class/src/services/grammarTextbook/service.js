@@ -286,7 +286,9 @@ function bookSpecs(unit) {
       const lines = (unit.note_example.lines || []).map((line) =>
         '<div class="note-line">' + inline(line, edition) + '</div>'
       ).join('');
-      return '<section class="sec-block"><div class="sec-head"><span class="step-tag">STEP 1</span><h2>핵심 정리 &amp; 구조화 노트</h2></div>'
+      const review = unit.unit_kind === 'review';
+      return '<section class="sec-block"><div class="sec-head"><span class="step-tag">STEP 1</span><h2>'
+        + (review ? '이달의 핵심 정리' : '핵심 정리 &amp; 구조화 노트') + '</h2></div>'
         + '<div class="note-card"><div class="note-card-title">' + escapeHtml(unit.note_example.display_title) + '</div>'
         + lines + '</div></section>';
     }
@@ -296,7 +298,8 @@ function bookSpecs(unit) {
     span: 'full',
     role: 'head',
     html: function () {
-      return '<div class="sec-head"><span class="step-tag">STEP 2</span><h2>핵심 개념과 대표 예문</h2></div>';
+      const title = unit.unit_kind === 'review' ? '이번 달 단원 정리' : '핵심 개념과 대표 예문';
+      return '<div class="sec-head"><span class="step-tag">STEP 2</span><h2>' + title + '</h2></div>';
     }
   });
   unit.concepts.forEach((concept, index) => {
@@ -306,7 +309,8 @@ function bookSpecs(unit) {
         span: 'full',
         role: 'head',
         html: function () {
-          return '<div class="sec-head"><span class="step-tag">STEP 2</span><h2>핵심 개념과 대표 예문 ②</h2></div>';
+          const title = unit.unit_kind === 'review' ? '이번 달 단원 정리 ②' : '핵심 개념과 대표 예문 ②';
+          return '<div class="sec-head"><span class="step-tag">STEP 2</span><h2>' + title + '</h2></div>';
         }
       });
     }
@@ -339,7 +343,9 @@ function bookSpecs(unit) {
         ? '<p class="criteria' + (edition === 'student' ? ' cue-quiet' : '') + '"><strong>채점</strong> '
           + escapeHtml(box.grading_criteria) + '</p>'
         : '';
-      return '<section class="self-box"><div class="sec-head"><span class="step-tag">WRITE</span><h2>나만의 예문 만들기</h2></div>'
+      const review = unit.unit_kind === 'review';
+      return '<section class="self-box"><div class="sec-head"><span class="step-tag">' + (review ? 'FIX' : 'WRITE')
+        + '</span><h2>' + (review ? '틀린 문장 다시 쓰기' : '나만의 예문 만들기') + '</h2></div>'
         + '<p class="self-inst">' + escapeHtml(box.instruction || '') + '</p>'
         + prompts + criteria
         + '<div class="stamp">선생님 확인 ________</div></section>';
@@ -350,11 +356,12 @@ function bookSpecs(unit) {
   const basic = unit.problems.basic;
   const adv = unit.problems.advanced;
   const csat = unit.problems.csat_preview;
+  const review = unit.unit_kind === 'review';
   const groups = [
     {
       key: 'concept_check',
       step: 'STEP 3',
-      title: '1차 관문: 개념확인문제',
+      title: review ? '이번 달 확인' : '1차 관문: 개념확인문제',
       items: cc,
       gate: '통과 기준 ' + Math.ceil(cc.length * 0.8) + '/' + cc.length
         + ' · 내 점수 ___ / ' + cc.length + ' · ☐ 통과 ☐ 재학습'
@@ -362,14 +369,14 @@ function bookSpecs(unit) {
     {
       key: 'basic',
       step: 'STEP 4',
-      title: '2차 관문: 기초문제',
+      title: review ? '앞 범위 누적' : '2차 관문: 기초문제',
       items: basic,
       gate: '내 점수 ___ / ' + basic.length + ' · 오답노트 완료 ☐'
     },
     {
       key: 'advanced',
       step: 'STEP 5',
-      title: '3차 관문: 실전 & 수능 맛보기',
+      title: review ? '혼합 실전' : '3차 관문: 실전 & 수능 맛보기',
       items: adv,
       gate: '실전 ___ / ' + adv.length + (csat ? ' · 수능 맛보기 ☐' : '')
     }
@@ -1007,7 +1014,11 @@ async function liveAsk(stage, payload) {
 function contextFor(record) {
   const volume = curriculum.volumes.find((v) => v.volume === record.volume) || null;
   const ctx = draft.buildContext(record, volume);
-  return draft.attachNeighbors(ctx, curriculum.units);
+  draft.attachNeighbors(ctx, curriculum.units);
+  ctx.monthUnits = curriculum.units
+    .filter((u) => u.part === record.part && u.kind === 'concept' && u.number < record.number)
+    .map((u) => ({ code: u.code, title: u.title, points: u.points }));
+  return ctx;
 }
 
 async function saveCurriculum(unitNumber, input) {
@@ -1085,11 +1096,6 @@ async function startGenerateJob(unitNumber, ownerKey, input) {
     await store.saveCurriculum(base.number, input);
   }
   const record = await applyStoredCurriculum(base);
-  if (record.kind !== 'concept') {
-    const err = new Error(record.code + '강은 누적복습입니다. 누적복습 형식은 3단계에서 만듭니다.');
-    err.statusCode = 409;
-    throw err;
-  }
   if (!isClaudeConfigured()) {
     const err = new Error('Claude is not configured (set ANTHROPIC_API_KEY).');
     err.statusCode = 503;
@@ -1128,7 +1134,8 @@ async function startGenerateJob(unitNumber, ownerKey, input) {
 
 async function runGenerateJob(job, record) {
   const ctx = contextFor(record);
-  const drafted = await draft.runDraft(ctx, liveAsk, (progress) => {
+  const run = record.kind === 'review' ? draft.runReviewDraft : draft.runDraft;
+  const drafted = await run(ctx, liveAsk, (progress) => {
     touchJob(job, { progress });
     persistJob(job);
   });
