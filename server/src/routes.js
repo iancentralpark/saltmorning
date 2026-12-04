@@ -425,7 +425,7 @@ router.get('/health', (req, res) => {
   res.json({
     ok: true,
     service: 'mrpark-class-api',
-    portalBuild: '2026-07-09.22',
+    portalBuild: '2026-12-04.02',
     pwaEnabled: true,
     phase: 5,
     supabase: isSupabaseEnabled(),
