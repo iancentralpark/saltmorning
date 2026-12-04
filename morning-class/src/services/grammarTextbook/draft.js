@@ -103,10 +103,15 @@ function extractJson(text) {
 
 const RULES = [
   '학생용 문장에 인강, 강의 시청, 인강 필기, Ch.0, 노트필기표준, 뼈대잡기라는 말을 쓰지 마라.',
+  '문체는 중등 참고서의 격식체다. ~요, ~에요, ~예요, ~해요, ~돼요, ~네요, ~죠, ~까요, ~군요를 쓰지 마라.',
+  '설명은 ~다, ~이다, ~한다로 쓴다. 지시문은 ~하시오, ~쓰시오, ~고르시오로 쓴다.',
+  '한 문장을 토막 내지 마라. 의미 단위로 이어 쓰되, 한 문단은 2문장 또는 3문장으로 끝내라.',
+  'STEP 1 노트는 뼈대와 핵심 용어만 적는다. 풀이 문장과 예문은 STEP 2에만 둔다. 같은 문장을 노트와 개념 설명에 반복하지 마라.',
   '학생 페이지에 형광펜·별표·함정 표시를 하라고 적지 마라. 그 지시는 teacher_cue에만 둔다.',
   '빈칸 바로 뒤 괄호에 정답을 적지 마라.',
   '지시문과 영어 문장은 줄바꿈으로 나눈다. 한 줄에서 콜론으로 붙이지 마라.',
-  '토큰은 {{hl:표시}}, {{blank:정답}}, {{target:밑줄}}, {{symbol:star}}, {{symbol:trap}}만 쓴다.',
+  '토큰은 {{hl:표시}}, {{blank:정답}}, {{target:밑줄}}, {{symbol:star}}, {{symbol:trap}}만 쓴다. 토큰 바깥에 중괄호 코드를 남기지 마라.',
+  '영어는 대소문자를 지켜라. 문장 첫 글자는 대문자. 대명사 I는 항상 대문자. she, he, it은 문장 중간에서 소문자, 문장 처음에서만 대문자. 약어는 p.p.로 통일한다.',
   '예문 type은 printed 또는 lecture_only. lecture_only는 학생 페이지에서 빈 줄로 받아 적는다.',
   '이 강의보다 뒤에 있는 강의의 핵심은 설명·예문·문제로 가르치지 마라. 이름만 예고해도 된다.',
   '출력은 JSON 한 객체. 마크다운 금지.'
@@ -127,8 +132,11 @@ function outlinePrompt(ctx) {
 function teachPrompt(ctx, subpoints, counts) {
   return [
     '개념 페이지 JSON을 작성하라. 문제 배열은 넣지 마라.',
-    '개념 카드는 3개 또는 4개. 각 카드에 printed 예문 1개, lecture_only 예문 2개.',
-    'note_example.lines는 6~10줄. self_sentence_prompt.prompts는 3개.',
+    'note_example.lines는 6~8줄의 뼈대다. 공식, 용어, 대비만 적고 예문 풀이는 넣지 마라.',
+    '개념 카드는 3개 또는 4개. 각 카드 explanation은 2~3문장의 문단 하나 또는 둘이다.',
+    '각 카드에 printed 예문 1개, lecture_only 예문 1개만 넣어라.',
+    '카드 설명은 노트의 문장을 다시 쓰지 마라. 노트는 골격, 카드는 그 골격의 뜻과 예문이다.',
+    'self_sentence_prompt.prompts는 3개. 지시문은 격식체로 써라.',
     '하위 항목을 설명과 예문에 실제로 넣어라: ' + JSON.stringify(subpoints),
     '문항 수 계획은 참고만 하라: ' + JSON.stringify(counts),
     '',
@@ -140,20 +148,22 @@ function problemsPrompt(ctx, bucket, count, subpoints, opts) {
   opts = opts || {};
   const extra = bucket === 'advanced'
     ? (opts.csat
-      ? 'items ' + count + '개에 더해 csat_preview 1개와 reserve 4개를 넣어라. csat source_note에는 기출 변형이라고 쓰지 말고 유형 연계라고 써라.'
+      ? 'items ' + count + '개에 더해 csat_preview 1개와 reserve 4개를 반드시 넣어라. csat_preview를 null로 두지 마라. source_note에는 연도, 시험 이름, 변형인지 원문인지를 밝혀라. 예: 2024학년도 수능 변형, 2023년 9월 모의고사 원문. 유형 연계라는 말은 쓰지 마라.'
       : 'items ' + count + '개와 reserve 4개만 넣어라. csat_preview는 null로 둬라.')
     : 'items ' + count + '개만 넣어라.';
   return [
-    '문제 묶음 "' + bucket + '"만 작성하라.',
+    '문제 묶음 "' + bucket + '"만 작성하라. 지시문은 격식체로 써라.',
     extra,
     '각 문항 필드: type, question, answer, explanation, wrong_note_guide.',
-    '유형을 섞어라. 객관식, 단답형, 선택형, 문장완성. advanced에는 오류분석이나 조건영작을 포함하라.',
+    '유형 이름은 학생에게 보여 주지 않는다. type은 내부 분류로만 적어라.',
+    '문항 형식을 섞어라. 객관식, 단답, 빈칸, 조건 영작. advanced에는 오류가 있는 문장이나 조건 영작을 포함하라.',
     '하위 항목: ' + JSON.stringify(subpoints.map((s) => s.text || s.keywords)),
     '범위: ' + ctx.unit.points,
     '선행: ' + ctx.unit.prerequisite,
     '배제: ' + JSON.stringify(ctx.later),
     '',
-    '스키마: {"items":[],"reserve":[],"csat_preview":null}'
+    '스키마: {"items":[],"reserve":[],"csat_preview":null}',
+    '3차 관문이면 csat_preview는 null이 아니라 객체다. source_note 예: 2024학년도 수능 변형.'
   ].join('\n');
 }
 
@@ -320,7 +330,7 @@ function assembleDoc(ctx, teach, buckets, counts) {
   if (csatRaw && (csatRaw.question || csatRaw.passage)) {
     doc.problems.csat_preview = {
       id: 'csat_1',
-      source_note: cleanText(csatRaw.source_note, 80).replace('기출 변형', '유형 연계'),
+      source_note: cleanText(csatRaw.source_note, 80),
       passage: cleanText(csatRaw.passage, 700),
       question: cleanText(csatRaw.question, 400),
       answer: cleanText(csatRaw.answer, 300),
@@ -337,6 +347,7 @@ function listProblems(doc) {
     .concat(asArray(problems.concept_check))
     .concat(asArray(problems.basic))
     .concat(asArray(problems.advanced))
+    .concat(asArray(problems.reserve))
     .concat(problems.csat_preview ? [problems.csat_preview] : []);
 }
 
@@ -447,6 +458,9 @@ function lintUnit(doc, counts) {
     if (list.length < floor) hard.push(key + ' 문항이 ' + list.length + '개입니다.');
     list.forEach((item) => {
       if (!item.question || !item.answer) hard.push((item.id || key) + ' 문항이 비어 있습니다.');
+      if (item.question && /\{\{/.test(item.question) && !/\{\{(hl|blank|target|symbol):/.test(item.question)) {
+        soft.push((item.id || key) + ' 문항에 깨진 표시가 있습니다.');
+      }
       if (item.question && item.answer && leaksAnswer(item.question, item.answer)) {
         hard.push((item.id || key) + ' 문항에 정답이 드러납니다.');
       }
@@ -455,7 +469,28 @@ function lintUnit(doc, counts) {
       }
     });
   });
+  if (/(에요|예요|해요|돼요|하죠|네요|까요|지요|이죠|군요)/.test(blob)) soft.push('해요체가 남아 있습니다.');
   return { hard, soft };
+}
+
+function csatReady(raw) {
+  const box = raw && (raw.csat_preview || raw.csatPreview);
+  return !!(box && (box.question || box.passage));
+}
+
+async function ensureCsat(ask, system, prompt, current) {
+  if (csatReady(current)) return current;
+  const again = await ask('problems', {
+    system,
+    prompt: prompt + '\n직전 응답에 수능 맛보기가 없다. 기존 items는 유지하고 csat_preview 객체를 넣어라. source_note는 연도, 수능 또는 모의고사, 변형 또는 원문을 적는다.',
+    bucket: 'advanced',
+    count: 1
+  });
+  if (!csatReady(again)) return current;
+  const next = Object.assign({}, current);
+  next.csat_preview = again.csat_preview || again.csatPreview;
+  if (!asArray(next.reserve).length && asArray(again.reserve).length) next.reserve = again.reserve;
+  return next;
 }
 
 function leaksAnswer(question, answer) {
@@ -497,16 +532,27 @@ async function runDraft(ctx, ask, onProgress) {
   for (let i = 0; i < order.length; i++) {
     const bucket = order[i];
     report({ pct: 42 + i * 8, message: bucket + ' 문항을 씁니다.' });
+    const prompt = problemsPrompt(ctx, bucket, counts[bucket], outline.subpoints, {
+      csat: bucket === 'advanced'
+    });
+    const system = '중등 영문법 교재 문항 작성자.\n' + RULES;
     buckets[bucket] = await ask('problems', {
-      system: '중등 영문법 교재 문항 작성자.\n' + RULES,
-      prompt: problemsPrompt(ctx, bucket, counts[bucket], outline.subpoints),
+      system,
+      prompt,
       bucket,
       count: counts[bucket]
     });
+    if (bucket === 'advanced' && !csatReady(buckets[bucket])) {
+      report({ pct: 64, message: '수능 맛보기가 빠져 한 번 더 씁니다.' });
+      buckets[bucket] = await ensureCsat(ask, system, prompt, buckets[bucket]);
+    }
   }
 
   let doc = assembleDoc(ctx, teach, buckets, counts);
   const warnings = [];
+  if (!(doc.problems.csat_preview && (doc.problems.csat_preview.question || doc.problems.csat_preview.passage))) {
+    warnings.push('3차 관문에 수능 맛보기가 없습니다.');
+  }
   const missing = missingSubpoints(doc, outline.subpoints);
   if (missing.length) {
     report({ pct: 66, message: '개요에만 있고 본문에 없는 요소를 채웁니다.' });
@@ -601,18 +647,27 @@ async function runReviewDraft(ctx, ask, onProgress) {
   const order = ['concept_check', 'basic', 'advanced'];
   for (let i = 0; i < order.length; i++) {
     const bucket = order[i];
+    const prompt = problemsPrompt(ctx, bucket, counts[bucket], [], {
+      csat: bucket === 'advanced'
+    }) + '\n범위: ' + ctx.unit.prerequisite + '\n이번 달 단원: ' + JSON.stringify(ctx.monthUnits || []);
+    const system = '중등 영문법 누적복습 출제자. 지정된 선행 범위 밖 문법은 넣지 마라.\n' + RULES;
     buckets[bucket] = await ask('problems', {
-      system: '중등 영문법 누적복습 출제자. 지정된 선행 범위 밖 문법은 넣지 마라.\n' + RULES,
-      prompt: problemsPrompt(ctx, bucket, counts[bucket], [], {
-        csat: bucket === 'advanced' && counts.heavy
-      }) + '\n범위: ' + ctx.unit.prerequisite + '\n이번 달 단원: ' + JSON.stringify(ctx.monthUnits || []),
+      system,
+      prompt,
       bucket,
       count: counts[bucket]
     });
+    if (bucket === 'advanced' && !csatReady(buckets[bucket])) {
+      report({ pct: 58, message: '수능 맛보기가 빠져 한 번 더 씁니다.' });
+      buckets[bucket] = await ensureCsat(ask, system, prompt, buckets[bucket]);
+    }
   }
   const doc = assembleDoc(ctx, summary, buckets, counts);
   doc.unit_kind = 'review';
   const warnings = [];
+  if (!(doc.problems.csat_preview && (doc.problems.csat_preview.question || doc.problems.csat_preview.passage))) {
+    warnings.push('3차 관문에 수능 맛보기가 없습니다.');
+  }
   const checked = await verifyDraft(doc, counts, ask, report, warnings);
   checked.counts = counts;
   return checked;

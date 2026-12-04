@@ -113,7 +113,9 @@ async function main() {
   }, () => {});
 
   if (stages.indexOf('rewrite') < 0) throw new Error('blind mismatch did not rewrite');
-  if (/기출 변형/.test(JSON.stringify(drafted.doc))) throw new Error('csat source was not relabeled');
+  const sourceNote = drafted.doc.problems.csat_preview && drafted.doc.problems.csat_preview.source_note;
+  if (!sourceNote || /유형 연계/.test(sourceNote)) throw new Error('csat source missing');
+  if (!/변형|원문|수능|모의고사|학력평가/.test(sourceNote)) throw new Error('csat source is not specific');
   const lint = draft.lintUnit(drafted.doc, counts);
   if (lint.hard.length) throw new Error('lint hard: ' + lint.hard.join(' | '));
 
