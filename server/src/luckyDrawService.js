@@ -900,7 +900,76 @@ async function pickPrizeForTier_(tierName) {
 }
 
 /**
- * Fuse N same-tier tickets into one higher-tier ticket (student self-service).
+ * Plan batch fusions from selected tickets (no cascading of newly created tickets).
+ * Example: 9 Common → 3 Rare; 3 Common + 3 Rare → 1 Rare + 1 Unique.
+ * @param {{ ticketId: string, tier: string }[]} selected
+ */
+function planLuckyFusions(selected) {
+  const byTier = {};
+  (selected || []).forEach(function(t) {
+    const tier = canonicalTierName(t && t.tier);
+    if (!tier) return;
+    const key = tier.toLowerCase();
+    if (!byTier[key]) byTier[key] = { tier: tier, tickets: [] };
+    byTier[key].tickets.push(t);
+  });
+
+  const plans = [];
+  let totalSets = 0;
+  FUSION_RECIPES.forEach(function(recipe) {
+    const bucket = byTier[recipe.from.toLowerCase()];
+    if (!bucket || !bucket.tickets.length) return;
+    const count = bucket.tickets.length;
+    const sets = Math.floor(count / recipe.need);
+    const consume = sets * recipe.need;
+    const leftover = count - consume;
+    if (sets <= 0) {
+      plans.push({
+        from: recipe.from,
+        to: recipe.to,
+        need: recipe.need,
+        sets: 0,
+        consume: 0,
+        leftover: count,
+        ticketIds: []
+      });
+      return;
+    }
+    const used = bucket.tickets.slice(0, consume);
+    plans.push({
+      from: recipe.from,
+      to: recipe.to,
+      need: recipe.need,
+      sets: sets,
+      consume: consume,
+      leftover: leftover,
+      ticketIds: used.map(function(t) { return String(t.ticketId); })
+    });
+    totalSets += sets;
+  });
+
+  return {
+    plans: plans.filter(function(p) { return p.sets > 0; }),
+    leftovers: plans.filter(function(p) { return p.sets <= 0 && p.leftover > 0; }),
+    totalSets: totalSets,
+    consumedIds: plans.reduce(function(acc, p) {
+      return acc.concat(p.ticketIds || []);
+    }, [])
+  };
+}
+
+function formatFusionPlanMessage(plans) {
+  const bits = (plans || []).map(function(p) {
+    return p.consume + ' ' + p.from + ' → ' + p.sets + ' ' + p.to;
+  });
+  if (!bits.length) return 'No complete upgrade sets selected.';
+  return bits.join(' · ') + '!';
+}
+
+/**
+ * Fuse selected tickets in batch (student self-service).
+ * Multiple complete sets and mixed tiers are allowed in one request.
+ * Newly created tickets are NOT cascaded in the same request.
  * @param {string[]} ticketIds
  */
 async function fuseLuckyTickets(classId, studentId, ticketIds) {
@@ -922,58 +991,79 @@ async function fuseLuckyTickets(classId, studentId, ticketIds) {
     return t;
   });
 
-  const fromTier = selected.map(function(t) { return canonicalTierName(t.tier); });
-  const baseTier = fromTier[0];
-  if (!baseTier) throw new Error('Ticket tier is missing.');
-  for (let i = 1; i < fromTier.length; i++) {
-    if (fromTier[i].toLowerCase() !== baseTier.toLowerCase()) {
-      throw new Error('All selected tickets must be the same tier.');
+  const planned = planLuckyFusions(selected);
+  if (!planned.totalSets) {
+    const tip = selected[0] ? findFusionRecipe(selected[0].tier) : null;
+    if (tip) {
+      throw new Error(
+        'Select complete sets to upgrade (e.g. ' + tip.need + ' ' + tip.from +
+          ' → 1 ' + tip.to + ', or multiples like ' + (tip.need * 3) + ' → 3).'
+      );
     }
+    throw new Error('Selected tickets cannot be upgraded further.');
   }
 
-  const recipe = findFusionRecipe(baseTier);
-  if (!recipe) {
-    throw new Error(baseTier + ' tickets cannot be upgraded further.');
-  }
-  if (uniqueIds.length !== recipe.need) {
-    throw new Error('Select exactly ' + recipe.need + ' ' + recipe.from + ' ticket' + (recipe.need === 1 ? '' : 's') + ' to make 1 ' + recipe.to + '.');
-  }
-
-  // Create the upgraded ticket first, then consume inputs.
+  // Create every upgraded ticket first, then consume inputs.
   // Never delete-before-insert: a failed save after delete permanently loses tickets.
-  const picked = await pickPrizeForTier_(recipe.to);
-  const ticket = await saveLuckyDrawTicket(classId, studentId, picked.tierName, picked.prizeText);
+  const created = [];
   try {
-    await deleteLuckyTicketsOwned_(classId, studentId, uniqueIds, {
+    for (let i = 0; i < planned.plans.length; i++) {
+      const plan = planned.plans[i];
+      for (let s = 0; s < plan.sets; s++) {
+        const picked = await pickPrizeForTier_(plan.to);
+        const ticket = await saveLuckyDrawTicket(classId, studentId, picked.tierName, picked.prizeText);
+        created.push({
+          ticketId: ticket.ticketId,
+          tier: ticket.tier,
+          prizeText: ticket.prizeText,
+          drawnAt: ticket.drawnAt,
+          expiresAt: ticket.expiresAt,
+          expiresInDays: ticket.expiresInDays,
+          ttlDays: LUCKY_TICKET_TTL_DAYS,
+          fromTier: plan.from,
+          toTier: plan.to
+        });
+      }
+    }
+    await deleteLuckyTicketsOwned_(classId, studentId, planned.consumedIds, {
       reason: 'fuse',
       actorType: 'student',
       actorStudentId: studentId
     });
   } catch (err) {
-    try {
-      await redeemLuckyTicket(ticket.ticketId, { reason: 'fuse_rollback' });
-    } catch (rollbackErr) {
-      console.error('fuseLuckyTickets rollback failed', rollbackErr.message || rollbackErr);
+    for (let r = 0; r < created.length; r++) {
+      try {
+        await redeemLuckyTicket(created[r].ticketId, { reason: 'fuse_rollback' });
+      } catch (rollbackErr) {
+        console.error('fuseLuckyTickets rollback failed', rollbackErr.message || rollbackErr);
+      }
     }
     throw err;
   }
+
   const remaining = await listStudentLuckyTickets(classId, studentId);
+  const message = formatFusionPlanMessage(planned.plans);
+  const first = created[0] || null;
 
   return {
-    message: recipe.need + ' ' + recipe.from + ' → 1 ' + recipe.to + '!',
-    consumed: uniqueIds,
-    fromTier: recipe.from,
-    toTier: recipe.to,
-    need: recipe.need,
-    ticket: {
-      ticketId: ticket.ticketId,
-      tier: ticket.tier,
-      prizeText: ticket.prizeText,
-      drawnAt: ticket.drawnAt,
-      expiresAt: ticket.expiresAt,
-      expiresInDays: ticket.expiresInDays,
-      ttlDays: LUCKY_TICKET_TTL_DAYS
-    },
+    message: message,
+    consumed: planned.consumedIds,
+    fusions: planned.plans.map(function(p) {
+      return {
+        fromTier: p.from,
+        toTier: p.to,
+        need: p.need,
+        sets: p.sets,
+        consume: p.consume,
+        leftover: p.leftover
+      };
+    }),
+    // Backward-compatible single-ticket fields (first forged ticket).
+    fromTier: first ? first.fromTier : (planned.plans[0] && planned.plans[0].from) || '',
+    toTier: first ? first.toTier : (planned.plans[0] && planned.plans[0].to) || '',
+    need: planned.plans[0] ? planned.plans[0].need : 0,
+    ticket: first,
+    tickets: created,
     ticketCount: remaining.length,
     luckyDraw: {
       totalCount: remaining.length,
@@ -1096,6 +1186,8 @@ module.exports = {
   countStudentTickets,
   findFusionRecipe,
   listFusionRecipes,
+  planLuckyFusions,
+  formatFusionPlanMessage,
   fuseLuckyTickets,
   executeUnluckyDraw,
   isLuckyTicketExpired,
