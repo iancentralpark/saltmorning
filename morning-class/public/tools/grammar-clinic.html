@@ -207,6 +207,7 @@
               <button type="button" class="tab" data-edition="teacher">교사용</button>
               <button type="button" class="tab" data-edition="answer">정답</button>
             </div>
+            <button type="button" class="btn btn-primary" id="btnTbGenerate">이 단원 생성</button>
           </div>
           <div class="form-grid catalog-block">
             <label id="titleLabel">시험지 제목
@@ -394,7 +395,7 @@
     $('sideTitle').textContent = textbook ? '문법 교재'
       : (lecture ? '인강 슬라이드 설정' : (worksheet ? '학습지 설정' : '출제 설정'));
     $('modeHint').innerHTML = textbook
-      ? '1단계 조판입니다. 100강을 12권으로 나누고, <strong>021강</strong> 예시를 학생용·교사용·정답으로 A4에 맞춥니다. 단원은 짝수 쪽입니다. 나머지 단원 본문은 2단계에서 만듭니다.'
+      ? '2단계입니다. <strong>이 단원 생성</strong>은 Claude가 개념과 문제를 쓰고, 틀린 문항만 고친 뒤 Gemini가 정답 없이 다시 풉니다. 021강은 생성 전에도 예시 조판을 볼 수 있습니다. 누적복습은 3단계입니다.'
       : (lecture
       ? '카탈로그 <strong>최대 2개</strong> 또는 <strong>직접 주제</strong>. 교육과정·참고서 <strong>기준표</strong>를 먼저 만들고, 그 표로 슬라이드를 쓴 뒤 <strong>내용·빠짐·구성(중복 예문)</strong>을 검수합니다. 탈락하면 고치고 다시 검수합니다.'
       : (worksheet
@@ -410,7 +411,7 @@
     $('emptyTitle').textContent = textbook ? '문법 교재 미리보기'
       : (lecture ? '인강 슬라이드 미리보기' : (worksheet ? '학습지 미리보기' : '시험지 미리보기'));
     $('emptyBody').innerHTML = textbook
-      ? '권과 단원을 고른 뒤 조판 미리보기를 누르세요.<br>021강은 지금 학생용 6쪽·교사용 6쪽·정답 4쪽으로 나뉩니다.'
+      ? '021강은 예시 조판이 있습니다. 다른 개념 단원은 이 단원 생성으로 만듭니다.<br>생성 후 학생용·교사용·정답 쪽이 여기에 나옵니다.'
       : (lecture
       ? '카탈로그 문법 1~2개를 고르거나, 직접 주제를 입력한 뒤<br>슬라이드 만들기를 누르세요. 칠판은 차분하게, 대본만 일타강사 톤입니다.'
       : (worksheet
@@ -1165,9 +1166,68 @@
     var u = (tbCatalog.units || []).filter(function (x) { return x.number === n; })[0];
     if (!u) return;
     var ready = tbCatalog.sampleUnits.indexOf(u.number) >= 0;
-    $('tbUnitMeta').textContent = (u.kind === 'review' ? '누적복습 · ' : '개념 · ')
-      + (u.points || '')
-      + (ready ? ' · 조판 가능' : ' · 본문은 2단계에서 생성');
+    var stage = u.kind === 'review'
+      ? '누적복습 · 3단계에서 생성'
+      : (ready ? '개념 · 예시 조판 있음 · 새로 생성할 수 있음' : '개념 · 생성하면 조판됩니다');
+    $('tbUnitMeta').textContent = stage + ' · ' + (u.points || '');
+  }
+
+  var tbPoll = null;
+
+  function stopTbPoll() {
+    if (tbPoll) {
+      clearInterval(tbPoll);
+      tbPoll = null;
+    }
+  }
+
+  function unlockTb() {
+    $('btnGenerate').disabled = false;
+    $('btnGenerate2').disabled = false;
+    if ($('btnTbGenerate')) $('btnTbGenerate').disabled = false;
+    $('btnGenerate').textContent = '조판 미리보기';
+    $('btnGenerate2').textContent = '조판 미리보기';
+  }
+
+  function startTbGenerate() {
+    var n = Number($('tbUnit').value);
+    if (!n) return;
+    stopTbPoll();
+    setStatus(n + '강 생성을 시작합니다. 개념, 문제, 검수, 조판 순서입니다.');
+    $('btnGenerate').disabled = true;
+    $('btnGenerate2').disabled = true;
+    $('btnTbGenerate').disabled = true;
+    toolFetch('/api/grammar-clinic/textbook/units/' + n + '/generate', { method: 'POST', body: {} })
+      .then(function (data) {
+        if (!data.jobId) throw new Error('생성 작업을 시작하지 못했습니다.');
+        tbPoll = setInterval(function () {
+          toolFetch('/api/grammar-clinic/textbook/jobs/' + data.jobId + '?edition=' + encodeURIComponent(tbEdition))
+            .then(function (job) {
+              if (job.progress && job.progress.message) setStatus(job.progress.message);
+              if (job.status === 'done') {
+                stopTbPoll();
+                last = { htmlPreview: job.html };
+                showPreview();
+                var warn = (job.warnings || []).length ? (' · 참고 ' + job.warnings.length) : '';
+                setStatus('생성 완료 · ' + (job.pageCount || '') + '쪽' + warn, 'ok');
+                unlockTb();
+              } else if (job.status === 'error') {
+                stopTbPoll();
+                setStatus(job.error || '생성 실패', 'error');
+                unlockTb();
+              }
+            })
+            .catch(function (err) {
+              stopTbPoll();
+              setStatus(err.message || '생성 상태를 확인하지 못했습니다.', 'error');
+              unlockTb();
+            });
+        }, 2000);
+      })
+      .catch(function (err) {
+        setStatus(err.message || '생성을 시작하지 못했습니다.', 'error');
+        unlockTb();
+      });
   }
 
   function loadTextbook() {
@@ -1316,6 +1376,7 @@
     btn.addEventListener('click', function () {
       mode = btn.getAttribute('data-mode') || 'exam';
       last = null;
+      stopTbPoll();
       lectureJobId = null;
       worksheetJobId = null;
       syncModeUi();
@@ -1338,6 +1399,7 @@
     });
   });
   $('btnTbPrint').addEventListener('click', printCurrent);
+  $('btnTbGenerate').addEventListener('click', startTbGenerate);
 
   $('gradeSelect').addEventListener('change', function () {
     filterGrade = $('gradeSelect').value || '';

@@ -4291,9 +4291,24 @@ router.get('/grammar-clinic/textbook', requireRole('teacher', 'admin'), (req, re
   res.json(grammarTextbook.listTextbook());
 });
 
+router.post('/grammar-clinic/textbook/units/:n/generate', requireRole('teacher', 'admin'), (req, res) => {
+  try {
+    const started = grammarTextbook.startGenerateJob(req.params.n, grammarOwnerKey(req));
+    res.status(202).json(started);
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not start textbook draft.' });
+  }
+});
+
+router.get('/grammar-clinic/textbook/jobs/:id', requireRole('teacher', 'admin'), (req, res) => {
+  const job = grammarTextbook.getGenerateJob(req.params.id, req.query.edition);
+  if (!job) return res.status(404).json({ error: 'Job not found.' });
+  res.json(job);
+});
+
 router.get('/grammar-clinic/textbook/units/:n/preview', requireRole('teacher', 'admin'), async (req, res) => {
   try {
-    const out = await grammarTextbook.renderUnit(req.params.n, req.query.edition);
+    const out = await grammarTextbook.renderUnit(req.params.n, req.query.edition, req.query.source);
     res.json({
       ready: true,
       phase: out.phase,
@@ -4323,7 +4338,7 @@ router.get('/grammar-clinic/textbook/units/:n/preview', requireRole('teacher', '
 
 router.get('/grammar-clinic/textbook/units/:n/pdf', requireRole('teacher', 'admin'), async (req, res) => {
   try {
-    const out = await grammarTextbook.renderUnitPdf(req.params.n, req.query.edition);
+    const out = await grammarTextbook.renderUnitPdf(req.params.n, req.query.edition, req.query.source);
     const edition = out.rendered.edition;
     const code = String(out.rendered.unit.code || out.rendered.unit.number).padStart(3, '0');
     res.set('Content-Type', 'application/pdf');

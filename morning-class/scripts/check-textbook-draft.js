@@ -1,0 +1,158 @@
+'use strict';
+
+const path = require('path');
+const draft = require(path.join(__dirname, '..', 'src', 'services', 'grammarTextbook', 'draft'));
+const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTextbook', 'service'));
+const curriculum = require(path.join(__dirname, '..', 'src', 'services', 'grammarTextbook', 'curriculum.json'));
+
+function items(n, label) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    if (i % 2 === 0) {
+      out.push({
+        type: '단답형',
+        question: '빈칸에 알맞은 말을 쓰시오.\n현재완료 경험은 have + _______.',
+        answer: 'p.p.',
+        explanation: '경험은 have/has + 과거분사다.',
+        wrong_note_guide: '경험: ever, never'
+      });
+    } else {
+      out.push({
+        type: '객관식',
+        question: '다음 중 경험 용법에 알맞은 것은?\nShe _______ Jeju once.\n① has visited\n② visited',
+        answer: '①',
+        explanation: 'once는 경험이라 has visited를 쓴다.',
+        wrong_note_guide: 'once는 경험'
+      });
+    }
+  }
+  out[0].explanation += ' ' + label;
+  return out;
+}
+
+function teach() {
+  const concept = (n) => ({
+    subtitle: n + '. 현재완료 경험',
+    explanation: '현재완료는 {{blank:have / has + p.p.}}이고, {{hl:경험}}은 ever, never와 함께 쓴다.',
+    teacher_cue: '경험에 별표를 치라고 안내한다.',
+    examples: [
+      { type: 'printed', en: 'I {{target:have visited}} Jeju.', ko: '나는 제주에 가 본 적이 있다.' },
+      { type: 'lecture_only', en: 'She {{blank:has lived}} here since 2015.', ko: '그녀는 2015년부터 여기 살고 있다.' },
+      { type: 'lecture_only', en: 'He {{blank:has never seen}} snow.', ko: '그는 눈을 본 적이 없다.' }
+    ]
+  });
+  return {
+    note_example: {
+      title: '현재완료 경험과 계속',
+      lines: ['1. 공식 {{hl:have / has + p.p.}}', '2. 경험 ever, never', '3. 계속 for, since']
+    },
+    concepts: [concept(1), concept(2), concept(3)],
+    self_sentence_prompt: {
+      instruction: '경험과 계속으로 문장 3개를 쓰시오.',
+      prompts: ['1) 경험', '2) 계속', '3) 과거'],
+      grading_criteria: 'have/has와 for, since를 확인한다.'
+    }
+  };
+}
+
+async function main() {
+  const record = curriculum.units.find((u) => u.number === 21);
+  const volume = curriculum.volumes.find((v) => v.volume === record.volume);
+  const ctx = draft.attachNeighbors(draft.buildContext(record, volume), curriculum.units);
+  if (!ctx.later.some((u) => u.code === '022')) throw new Error('later units missing 022');
+  const counts = draft.targetCounts(record);
+  if (counts.total < 40 || counts.total > 60) throw new Error('unexpected total ' + counts.total);
+
+  const stages = [];
+  const drafted = await draft.runDraft(ctx, async (stage, payload) => {
+    stages.push(stage);
+    if (stage === 'outline') {
+      return { subpoints: [{ id: 's1', text: '경험', keywords: ['경험', 'have'] }], excluded: ['022강 완료'] };
+    }
+    if (stage === 'teach') return teach();
+    if (stage === 'problems') {
+      const made = items(payload.count, payload.bucket);
+      if (payload.bucket === 'advanced') {
+        return {
+          items: made,
+          reserve: items(6, 'reserve'),
+          csat_preview: {
+            source_note: '고1 어법 기출 변형',
+            passage: 'It has grown since that spring.',
+            question: '괄호에 알맞은 것은?\n① grew\n② has grown',
+            answer: '②',
+            explanation: 'since는 계속이므로 has grown이다.',
+            high_school_bridge: 'since와 현재완료 호응은 고등 어법으로 이어진다.'
+          }
+        };
+      }
+      return { items: made };
+    }
+    if (stage === 'fact' || stage === 'lintfix') return { fixes: [] };
+    if (stage === 'blind') {
+      return {
+        answers: payload.items.map((item, index) => ({
+          id: item.id,
+          answer: index === 0 ? 'completely-wrong' : (item.id === 'csat_1' ? '②' : (index % 2 === 0 ? 'p.p.' : '①'))
+        }))
+      };
+    }
+    if (stage === 'rewrite') {
+      return {
+        items: payload.items.map((item) => ({
+          id: item.id,
+          type: '단답형',
+          question: '빈칸에 알맞은 말을 쓰시오.\n경험의 현재완료는 have + _______.',
+          answer: 'p.p.',
+          explanation: '경험은 have/has + 과거분사다.',
+          wrong_note_guide: '경험: ever, never'
+        }))
+      };
+    }
+    throw new Error('unexpected stage ' + stage);
+  }, () => {});
+
+  if (stages.indexOf('rewrite') < 0) throw new Error('blind mismatch did not rewrite');
+  if (/기출 변형/.test(JSON.stringify(drafted.doc))) throw new Error('csat source was not relabeled');
+  const lint = draft.lintUnit(drafted.doc, counts);
+  if (lint.hard.length) throw new Error('lint hard: ' + lint.hard.join(' | '));
+
+  const banned = draft.lintUnit({
+    concepts: [{}, {}, {}],
+    problems: {
+      concept_check: [{ id: 'x', question: '인강 필기를 쓰시오', answer: 'a', explanation: 'ok' }],
+      basic: [{ id: 'y', question: 'q', answer: 'a', explanation: 'ok' }],
+      advanced: [{ id: 'z', question: 'q', answer: 'a', explanation: 'ok' }]
+    }
+  }, { concept_check: 1, basic: 1, advanced: 1 });
+  if (!banned.hard.some((line) => /금지/.test(line))) throw new Error('banned phrase was not caught');
+
+  let reviewStatus = 0;
+  try { service.startGenerateJob(8); } catch (e) { reviewStatus = e.statusCode; }
+  if (reviewStatus !== 409) throw new Error('review unit should be 409, got ' + reviewStatus);
+  let keyStatus = 0;
+  try { service.startGenerateJob(21); } catch (e) { keyStatus = e.statusCode; }
+  if (keyStatus !== 503) throw new Error('missing Claude key should be 503, got ' + keyStatus);
+
+  const built = await service.buildUnit(drafted.doc);
+  const student = built.editions.student.fit;
+  const teacher = built.editions.teacher.fit;
+  if (student.pages.length !== teacher.pages.length || student.pages.length % 2 !== 0) {
+    throw new Error('page parity ' + student.pages.length + '/' + teacher.pages.length);
+  }
+  if (student.max > 1.5 || teacher.max > 1.5) {
+    throw new Error('overflow ' + student.max + '/' + teacher.max);
+  }
+  console.log(JSON.stringify({
+    stages,
+    problems: counts,
+    pages: { student: student.pages.length, teacher: teacher.pages.length, answer: built.editions.answer.fit.pages.length },
+    overflow: student.max,
+    warnings: drafted.warnings
+  }));
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

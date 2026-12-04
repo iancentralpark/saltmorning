@@ -15,24 +15,33 @@
  * chapter can open on the left page.
  */
 
+const crypto = require('crypto');
 const fs = require('fs');
 
 const curriculum = require('./curriculum.json');
 const sampleUnit021 = require('./sample-unit-021.json');
+const draft = require('./draft');
+const {
+  askGemini,
+  isClaudeConfigured,
+  hasGeminiKey,
+  formatGeminiClientError
+} = require('../geminiService');
+const { isOpsDbEnabled, query, table } = require('../../db/pool');
 
 const PHASES = [
   {
     id: 1,
     key: 'paginate',
     title: '조판',
-    state: 'active',
+    state: 'done',
     summary: '단원 JSON을 A4 높이에 맞춰 짝수 쪽으로 나눈다. 021강 예시로 동작한다.'
   },
   {
     id: 2,
     key: 'draft',
     title: '개념 단원 생성',
-    state: 'planned',
+    state: 'active',
     summary: '빠진 요소를 개요에서 채운 뒤 Claude가 본문과 문제를 쓰고, 틀린 문항만 고친다. Gemini는 정답 없이 다시 푼다.'
   },
   {
@@ -59,14 +68,20 @@ const PHASES = [
 ];
 
 const SAMPLE_UNITS = { 21: sampleUnit021 };
+const generatedUnits = new Map();
+const jobs = new Map();
 const GAP = 8;
 const buildCache = new Map();
+const JOB_TTL_MS = 24 * 60 * 60 * 1000;
 
 function listTextbook() {
   return {
-    phase: 1,
+    phase: 2,
     phases: PHASES,
+    claudeConfigured: isClaudeConfigured(),
+    geminiConfigured: hasGeminiKey(),
     sampleUnits: Object.keys(SAMPLE_UNITS).map(Number),
+    generatedUnits: Array.from(generatedUnits.keys()),
     volumes: curriculum.volumes,
     units: curriculum.units
   };
@@ -777,9 +792,16 @@ function materialize(specs, edition) {
   }));
 }
 
+function resolveDocument(unitNumber, source) {
+  const n = Number(unitNumber);
+  if (source === 'sample') return SAMPLE_UNITS[n] || null;
+  if (source === 'generated') return generatedUnits.get(n) || null;
+  return generatedUnits.get(n) || SAMPLE_UNITS[n] || null;
+}
+
 async function buildUnit(doc) {
   const unit = normalizeUnit(doc);
-  const cacheKey = unit.unit_number;
+  const cacheKey = crypto.createHash('sha1').update(JSON.stringify(unit)).digest('hex');
   if (buildCache.has(cacheKey)) return buildCache.get(cacheKey);
 
   const specs = bookSpecs(unit);
@@ -869,26 +891,28 @@ async function buildUnit(doc) {
   }
 }
 
-async function renderUnit(unitNumber, edition) {
+async function renderUnit(unitNumber, edition, source) {
   const record = curriculumUnit(unitNumber);
   if (!record) {
     const err = new Error('단원을 찾을 수 없습니다.');
     err.statusCode = 404;
     throw err;
   }
-  const sample = SAMPLE_UNITS[Number(unitNumber)];
-  if (!sample) {
-    const err = new Error(record.code + '강 본문은 2단계(개념 단원 생성)에서 만듭니다. 지금은 021강 조판만 됩니다.');
+  const doc = resolveDocument(unitNumber, source);
+  if (!doc) {
+    const err = new Error(record.code + '강 본문은 아직 없습니다. 개념 단원이면 이 단원 생성으로 만듭니다.');
     err.statusCode = 409;
     err.unit = record;
     throw err;
   }
   const editionName = edition === 'teacher' || edition === 'answer' ? edition : 'student';
-  const built = await buildUnit(sample);
+  const built = await buildUnit(doc);
   const picked = built.editions[editionName];
+  const usedGenerated = generatedUnits.has(Number(unitNumber)) && source !== 'sample';
   return {
     ready: true,
-    phase: 1,
+    phase: usedGenerated ? 2 : 1,
+    source: usedGenerated ? 'generated' : 'sample',
     unit: record,
     edition: editionName,
     html: picked.html,
@@ -903,8 +927,8 @@ async function renderUnit(unitNumber, edition) {
   };
 }
 
-async function renderUnitPdf(unitNumber, edition) {
-  const rendered = await renderUnit(unitNumber, edition);
+async function renderUnitPdf(unitNumber, edition, source) {
+  const rendered = await renderUnit(unitNumber, edition, source);
   const browser = await launchBrowser();
   try {
     const page = await browser.newPage();
@@ -916,6 +940,208 @@ async function renderUnitPdf(unitNumber, edition) {
   }
 }
 
+function claudeModel() {
+  return String(process.env.GRAMMAR_TEXTBOOK_CLAUDE_MODEL || process.env.GRAMMAR_CLINIC_CLAUDE_MODEL || 'claude-sonnet-5-5').trim() || 'claude-sonnet-5-5';
+}
+
+function geminiModel() {
+  return String(process.env.GRAMMAR_TEXTBOOK_GEMINI_MODEL || process.env.GEMINI_MODEL || 'gemini-3.6-flash').trim() || 'gemini-3.6-flash';
+}
+
+async function liveAsk(stage, payload) {
+  const provider = stage === 'blind' ? 'gemini' : 'claude';
+  if (provider === 'gemini' && !hasGeminiKey()) {
+    const err = new Error('Gemini 키가 없어 정답 가리고 다시 풀기를 건너뜁니다.');
+    err.code = 'SKIP_BLIND';
+    throw err;
+  }
+  if (provider === 'claude' && !isClaudeConfigured()) {
+    const err = new Error('Claude is not configured (set ANTHROPIC_API_KEY).');
+    err.statusCode = 503;
+    throw err;
+  }
+  try {
+    const result = await askGemini(payload.prompt, {
+      provider,
+      noGeminiFallback: true,
+      systemInstruction: payload.system,
+      maxOutputTokens: stage === 'problems' || stage === 'teach' ? 12000 : 6000,
+      timeoutMs: 120000,
+      responseMimeType: 'application/json',
+      model: provider === 'gemini' ? geminiModel() : claudeModel()
+    });
+    const text = (result && (result.answer || result.text)) || result;
+    const parsed = draft.extractJson(text);
+    if (!parsed || typeof parsed !== 'object') {
+      const err = new Error(provider + '가 JSON을 반환하지 않았습니다.');
+      err.statusCode = 502;
+      throw err;
+    }
+    return parsed;
+  } catch (e) {
+    if (e.code === 'SKIP_BLIND' || e.statusCode) throw e;
+    const err = new Error(formatGeminiClientError(e));
+    err.statusCode = 502;
+    throw err;
+  }
+}
+
+function contextFor(record) {
+  const volume = curriculum.volumes.find((v) => v.volume === record.volume) || null;
+  const ctx = draft.buildContext(record, volume);
+  return draft.attachNeighbors(ctx, curriculum.units);
+}
+
+function touchJob(job, patch) {
+  Object.assign(job, patch || {});
+  job.updatedAt = Date.now();
+}
+
+async function persistJob(job) {
+  if (!job || !isOpsDbEnabled()) return;
+  try {
+    await query(
+      'INSERT INTO ' + table('grammar_clinic_jobs') +
+        ' (id, owner_key, status, progress, result, error, created_at, updated_at) VALUES (' +
+        '$1,$2,$3,$4::jsonb,$5::jsonb,$6,to_timestamp($7/1000.0),to_timestamp($8/1000.0)' +
+      ') ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, progress = EXCLUDED.progress, ' +
+        'result = EXCLUDED.result, error = EXCLUDED.error, updated_at = EXCLUDED.updated_at',
+      [
+        job.id,
+        job.ownerKey || '',
+        job.status,
+        JSON.stringify(job.progress || {}),
+        JSON.stringify({
+          kind: 'textbook',
+          unitNumber: job.unitNumber,
+          warnings: job.warnings || [],
+          pages: job.pages || null,
+          document: job.document || null
+        }),
+        job.error || null,
+        job.createdAt,
+        job.updatedAt
+      ]
+    );
+  } catch (e) {
+    console.warn('textbook job persist failed', job.id, e.message);
+  }
+}
+
+function publicJob(job, edition) {
+  const name = edition === 'teacher' || edition === 'answer' ? edition : 'student';
+  const ed = job.editions && job.editions[name];
+  return {
+    id: job.id,
+    status: job.status,
+    progress: job.progress || {},
+    error: job.error || null,
+    unitNumber: job.unitNumber,
+    warnings: job.warnings || [],
+    ready: job.status === 'done',
+    pages: job.pages || null,
+    pageCount: ed ? ed.pageCount : null,
+    html: job.status === 'done' && ed ? ed.html : null
+  };
+}
+
+function startGenerateJob(unitNumber, ownerKey) {
+  const record = curriculumUnit(unitNumber);
+  if (!record) {
+    const err = new Error('단원을 찾을 수 없습니다.');
+    err.statusCode = 404;
+    throw err;
+  }
+  if (record.kind !== 'concept') {
+    const err = new Error(record.code + '강은 누적복습입니다. 누적복습 형식은 3단계에서 만듭니다.');
+    err.statusCode = 409;
+    throw err;
+  }
+  if (!isClaudeConfigured()) {
+    const err = new Error('Claude is not configured (set ANTHROPIC_API_KEY).');
+    err.statusCode = 503;
+    throw err;
+  }
+  for (const existing of jobs.values()) {
+    if (existing.status === 'running' && existing.unitNumber === record.number) {
+      return { jobId: existing.id, already: true };
+    }
+  }
+  const job = {
+    id: crypto.randomBytes(8).toString('hex'),
+    ownerKey: ownerKey || '',
+    status: 'running',
+    unitNumber: record.number,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    progress: { pct: 1, message: record.code + '강 생성을 시작합니다.' },
+    warnings: [],
+    error: null
+  };
+  jobs.set(job.id, job);
+  persistJob(job);
+  setImmediate(() => {
+    runGenerateJob(job, record).catch((e) => {
+      touchJob(job, {
+        status: 'error',
+        error: e.message || '생성에 실패했습니다.',
+        progress: { pct: 100, message: e.message || '생성에 실패했습니다.' }
+      });
+      persistJob(job);
+    });
+  });
+  return { jobId: job.id, already: false };
+}
+
+async function runGenerateJob(job, record) {
+  const ctx = contextFor(record);
+  const drafted = await draft.runDraft(ctx, liveAsk, (progress) => {
+    touchJob(job, { progress });
+    persistJob(job);
+  });
+  generatedUnits.set(record.number, drafted.doc);
+  const built = await buildUnit(drafted.doc);
+  const editions = {};
+  ['student', 'teacher', 'answer'].forEach((name) => {
+    const fit = built.editions[name].fit;
+    editions[name] = {
+      html: built.editions[name].html,
+      pageCount: fit.pages.length,
+      overflowPx: fit.max
+    };
+  });
+  touchJob(job, {
+    status: 'done',
+    document: drafted.doc,
+    warnings: drafted.warnings,
+    editions,
+    pages: {
+      student: editions.student.pageCount,
+      teacher: editions.teacher.pageCount,
+      answer: editions.answer.pageCount
+    },
+    progress: {
+      pct: 100,
+      message: record.code + '강 조판 완료 · 학생용 ' + editions.student.pageCount + '쪽'
+    }
+  });
+  await persistJob(job);
+}
+
+function getGenerateJob(jobId, edition) {
+  pruneJobs();
+  const job = jobs.get(String(jobId || ''));
+  if (!job) return null;
+  return publicJob(job, edition);
+}
+
+function pruneJobs() {
+  const now = Date.now();
+  for (const [id, job] of jobs.entries()) {
+    if (now - (job.updatedAt || job.createdAt) > JOB_TTL_MS) jobs.delete(id);
+  }
+}
+
 module.exports = {
   PHASES,
   listTextbook,
@@ -923,5 +1149,8 @@ module.exports = {
   renderUnit,
   renderUnitPdf,
   buildUnit,
-  normalizeUnit
+  normalizeUnit,
+  startGenerateJob,
+  getGenerateJob,
+  generatedUnits
 };
