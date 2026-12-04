@@ -224,6 +224,14 @@
             </div>
             <button type="button" class="btn btn-primary" id="btnTbGenerate">이 단원 생성</button>
             <button type="button" class="btn btn-ghost" id="btnTbMonth">없는 단원 만들기</button>
+            <label>책 끝 오답노트
+              <select id="tbClinic">
+                <option value="0" selected>넣지 않음</option>
+                <option value="2">2쪽</option>
+                <option value="4">4쪽</option>
+                <option value="6">6쪽</option>
+              </select>
+            </label>
             <button type="button" class="btn btn-ok" id="btnTbBook">이 달 책 만들기</button>
           </div>
           <div class="form-grid catalog-block">
@@ -1418,13 +1426,15 @@
     tbView = 'book';
     setStatus(vol + '권을 책으로 묶는 중…');
     if ($('btnTbBook')) $('btnTbBook').disabled = true;
-    toolFetch('/api/grammar-clinic/textbook/volumes/' + vol + '/book?edition=' + encodeURIComponent(tbEdition))
+    var clinic = Number($('tbClinic') && $('tbClinic').value) || 0;
+    toolFetch('/api/grammar-clinic/textbook/volumes/' + vol + '/book?edition=' + encodeURIComponent(tbEdition) + '&clinic=' + clinic)
       .then(function (data) {
         last = { htmlPreview: data.html };
         showPreview();
         var kind = tbEdition === 'teacher' ? '교사용' : (tbEdition === 'answer' ? '정답' : '학생용');
         var miss = (data.missing || []).length ? (' · 없는 단원 ' + data.missing.join(', ')) : '';
-        setStatus(data.volume + '권 ' + kind + ' ' + data.pageCount + '쪽' + miss, 'ok');
+        var note = clinic ? (' · 오답노트 ' + clinic + '쪽') : '';
+        setStatus(data.volume + '권 ' + kind + ' ' + data.pageCount + '쪽' + note + miss, 'ok');
       })
       .catch(function (err) {
         last = null;

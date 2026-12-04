@@ -76,7 +76,7 @@ const PHASES = [
 const SAMPLE_UNITS = { 21: sampleUnit021 };
 const generatedUnits = new Map();
 const jobs = new Map();
-const GAP = 8;
+const GAP = 6;
 const buildCache = new Map();
 const JOB_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -130,22 +130,28 @@ function normalizeUnit(doc) {
   unit.problems.concept_check = unit.problems.concept_check || [];
   unit.problems.basic = unit.problems.basic || [];
   unit.problems.advanced = unit.problems.advanced || [];
+  unit.problems.reserve = unit.problems.reserve || [];
   const rawTitle = unit.note_example.title || unit.note_example.summary_title || '';
   if (!rawTitle || /인강|강의 시청|Ch\.?\s*0|노트필기|뼈대잡기/.test(rawTitle)) {
     unit.note_example.display_title = String(unit.title).split(/[—–-]/)[0].trim() || '구조화 노트';
   } else {
     unit.note_example.display_title = rawTitle;
   }
-  if (unit.problems.csat_preview && unit.problems.csat_preview.source_note) {
-    unit.problems.csat_preview.source_note = String(unit.problems.csat_preview.source_note)
-      .replace('기출 변형', '유형 연계');
-  }
   return unit;
 }
 
+function tidySurface(text) {
+  return String(text || '')
+    .replace(/\b[Pp]\s*\.\s*[Pp]\s*\./g, 'p.p.')
+    .replace(/\bi\b/g, 'I')
+    .replace(/(^|[.!?]\s+|\n\s*)(she|he|it)\b/g, function (all, pre, word) {
+      return pre + word.charAt(0).toUpperCase() + word.slice(1);
+    });
+}
+
 function inline(src, edition) {
-  const text = String(src || '');
-  const re = /\{\{(hl|blank|target|symbol):([\s\S]*?)\}\}/g;
+  const text = tidySurface(src);
+  const re = /\{\{\s*(hl|blank|target|symbol)\s*:\s*([\s\S]*?)\s*\}\}/g;
   let out = '';
   let last = 0;
   let match;
@@ -190,12 +196,6 @@ function parseQuestion(question) {
   return { instruction: inst.join('\n'), prompt: prompt.join('\n'), options };
 }
 
-function typeLabel(type, edition) {
-  const text = String(type || '');
-  if (edition === 'student') return text.replace(/[★☆⚡]/g, '').replace(/\s+/g, ' ').trim();
-  return text;
-}
-
 function spanFor(q) {
   const type = String(q.type || '');
   const raw = String(q.question || '');
@@ -212,6 +212,21 @@ function splitSentences(text) {
   if (!src) return [];
   const bits = src.split(/(?<=다\.)\s+/).map((s) => s.trim()).filter(Boolean);
   return bits.length ? bits : [src];
+}
+
+function groupParagraphs(text) {
+  const bits = splitSentences(text);
+  if (!bits.length) return [];
+  if (bits.length <= 3) return [bits.join(' ')];
+  const out = [];
+  let i = 0;
+  while (i < bits.length) {
+    const remain = bits.length - i;
+    const take = remain === 4 ? 2 : Math.min(3, remain);
+    out.push(bits.slice(i, i + take).join(' '));
+    i += take;
+  }
+  return out;
 }
 
 function cueHtml(cue, edition) {
@@ -247,24 +262,24 @@ function optionsHtml(options, answer, edition, forceStack) {
   const cls = long ? 'mc-stack' : 'mc-inline';
   return '<div class="' + cls + '">' + options.map((o) => {
     const picked = edition === 'teacher' && answer && o.indexOf(String(answer).trim()) === 0;
-    return '<div class="mc-opt' + (picked ? ' mc-key' : '') + '">' + escapeHtml(o) + '</div>';
+    return '<div class="mc-opt' + (picked ? ' mc-key' : '') + '">' + inline(o, edition) + '</div>';
   }).join('') + '</div>';
 }
 
-function questionHtml(q, num, edition) {
+function questionHtml(q, edition) {
   const parsed = parseQuestion(q.question);
   let body;
   const wide = spanFor(q) === 'full';
   if (parsed.options.length) {
-    body = (parsed.instruction ? '<div class="q-inst">' + escapeHtml(parsed.instruction) + '</div>' : '')
-      + (parsed.prompt ? '<div class="q-prompt">' + escapeHtml(parsed.prompt) + '</div>' : '')
+    body = (parsed.instruction ? '<div class="q-inst">' + inline(parsed.instruction, edition) + '</div>' : '')
+      + (parsed.prompt ? '<div class="q-prompt">' + inline(parsed.prompt, edition) + '</div>' : '')
       + optionsHtml(parsed.options, q.answer, edition, wide);
   } else {
-    body = '<div class="q-raw">' + escapeHtml(q.question || '') + '</div>';
+    body = '<div class="q-raw">' + inline(q.question || '', edition) + '</div>';
   }
   const key = parsed.options.length ? '' : keyHtml(q.answer, edition);
-  return '<article class="q-item' + (wide ? ' q-wide' : '') + '"><div class="q-meta"><span class="q-num">' + num
-    + '</span><span class="q-type">' + escapeHtml(typeLabel(q.type, edition)) + '</span></div><div class="q-body">'
+  return '<article class="q-item' + (wide ? ' q-wide' : '') + '" data-qid="' + escapeHtml(q.id || '')
+    + '"><div class="q-meta"><span class="q-num">{{QNUM}}</span></div><div class="q-body">'
     + body + key + '</div></article>';
 }
 
@@ -274,7 +289,8 @@ function bookSpecs(unit) {
     id: 'hero',
     span: 'full',
     role: 'hero',
-    html: function (edition) {
+    step: 's1',
+    html: function () {
       const code = String(unit.unit_number).padStart(3, '0');
       return heroHtml('UNIT', code, unit.part_title, unit.title);
     }
@@ -283,6 +299,7 @@ function bookSpecs(unit) {
     id: 'note',
     span: 'full',
     role: 'body',
+    step: 's1',
     html: function (edition) {
       const lines = (unit.note_example.lines || []).map((line) =>
         '<div class="note-line">' + inline(line, edition) + '</div>'
@@ -298,32 +315,20 @@ function bookSpecs(unit) {
     id: 'step2',
     span: 'full',
     role: 'head',
+    step: 's2',
     html: function () {
-      const continued = unit.unit_kind !== 'review' && unit.concepts.length > 2;
-      const title = unit.unit_kind === 'review'
-        ? '이번 달 단원 정리'
-        : ('핵심 개념과 대표 예문' + (continued ? ' ①' : ''));
+      const title = unit.unit_kind === 'review' ? '이번 달 단원 정리' : '핵심 개념과 대표 예문';
       return '<div class="sec-head"><span class="step-tag">STEP 2</span><h2>' + title + '</h2></div>';
     }
   });
   unit.concepts.forEach((concept, index) => {
-    if (index === 2) {
-      specs.push({
-        id: 'step2b',
-        span: 'full',
-        role: 'head',
-        html: function () {
-          const title = unit.unit_kind === 'review' ? '이번 달 단원 정리 ②' : '핵심 개념과 대표 예문 ②';
-          return '<div class="sec-head"><span class="step-tag">STEP 2</span><h2>' + title + '</h2></div>';
-        }
-      });
-    }
     specs.push({
       id: 'concept-' + index,
       span: 'full',
       role: 'body',
+      step: 's2',
       html: function (edition) {
-        const sentences = splitSentences(concept.explanation).map((s) =>
+        const sentences = groupParagraphs(concept.explanation).map((s) =>
           '<p class="concept-sentence">' + inline(s, edition) + '</p>'
         ).join('');
         const examples = (concept.examples || []).map((ex, i) => exampleHtml(ex, i, edition)).join('');
@@ -337,11 +342,12 @@ function bookSpecs(unit) {
   specs.push({
     id: 'writing',
     span: 'full',
-    role: 'anchor',
+    role: 'body',
+    step: 's2',
     html: function (edition) {
       const box = unit.self_sentence_prompt || {};
       const prompts = (box.prompts || []).map((p) =>
-        '<div class="write-prompt"><div>' + escapeHtml(p) + '</div><div class="write-line"></div></div>'
+        '<div class="write-prompt"><div>' + inline(p, edition) + '</div><div class="write-line"></div></div>'
       ).join('');
       const criteria = box.grading_criteria
         ? '<p class="criteria' + (edition === 'student' ? ' cue-quiet' : '') + '"><strong>채점</strong> '
@@ -352,7 +358,7 @@ function bookSpecs(unit) {
         + (review ? 'FIX' : 'WRITE') + '</span><h2>'
         + (review ? '틀린 문장 다시 쓰기' : '나만의 예문 만들기') + '</h2></div>'
         + '<div class="teacher-stamp-slot"><span class="stamp-circle"></span>선생님 확인</div></div>'
-        + '<p class="self-inst">' + escapeHtml(box.instruction || '') + '</p>'
+        + '<p class="self-inst">' + inline(box.instruction || '', edition) + '</p>'
         + prompts + criteria + '</section>';
     }
   });
@@ -366,80 +372,83 @@ function bookSpecs(unit) {
     {
       key: 'concept_check',
       step: 'STEP 3',
+      stepId: 's3',
       title: review ? '이번 달 확인' : '1차 관문: 개념확인문제',
-      items: cc,
-      gate: [
-        '통과 기준 <strong>' + Math.ceil(cc.length * 0.8) + ' / ' + cc.length + '</strong>',
-        '내 점수 ___ / ' + cc.length,
-        '☐ 통과 &nbsp; ☐ 재학습'
-      ]
+      items: cc
     },
     {
       key: 'basic',
       step: 'STEP 4',
+      stepId: 's4',
       title: review ? '앞 범위 누적' : '2차 관문: 기초문제',
-      items: basic,
-      gate: [
-        '내 점수 ___ / ' + basic.length,
-        '오답노트 완료 ☐'
-      ]
+      items: basic
     },
     {
       key: 'advanced',
       step: 'STEP 5',
+      stepId: 's5',
       title: review ? '혼합 실전' : '3차 관문: 실전 & 수능 맛보기',
-      items: adv,
-      gate: [
-        '실전 ___ / ' + adv.length
-      ].concat(csat ? ['수능 맛보기 ☐'] : [])
+      items: adv
     }
   ];
-  let num = 0;
   groups.forEach((group) => {
     specs.push({
       id: 'head-' + group.key,
       span: 'full',
-      role: group.key === 'concept_check' ? 'break' : 'head',
+      role: 'break',
+      step: group.stepId,
       html: function () {
-        const count = group.items.length + (group.key === 'advanced' && csat ? 1 : 0);
-        const chips = (group.gate || []).map((part) => '<span>' + part + '</span>').join('<span class="v-div">|</span>');
-        return '<div class="sec-head-gate"><div class="sec-head"><span class="step-tag gate">' + group.step
-          + '</span><h2>' + escapeHtml(group.title) + ' (' + count + '문항)</h2></div><div class="gate-tracker">'
-          + chips + '</div></div>';
+        return '<div class="sec-head"><span class="step-tag">' + group.step
+          + '</span><h2>' + escapeHtml(group.title) + '</h2></div>';
       }
     });
-    group.items.forEach((q) => {
-      num += 1;
-      const label = String(num).padStart(2, '0');
-      const span = spanFor(q);
+    group.items.forEach((q, index) => {
       specs.push({
-        id: q.id || ('q-' + label),
-        span,
+        id: q.id || (group.key + '-' + index),
+        span: spanFor(q),
         role: 'q',
-        html: function (edition) { return questionHtml(q, label, edition); }
+        step: group.stepId,
+        html: function (edition) { return questionHtml(q, edition); }
       });
     });
   });
-  if (csat) {
-    num += 1;
-    const label = String(num).padStart(2, '0');
+  if (csat && (csat.question || csat.passage)) {
     specs.push({
       id: 'csat',
       span: 'full',
       role: 'body',
+      step: 's5',
       html: function (edition) {
         const key = edition === 'teacher'
           ? '<div class="q-key">' + escapeHtml(csat.answer || '') + '</div>'
           : '<div class="q-key q-key-blank"><span class="ghost">' + escapeHtml(csat.answer || '') + '</span></div>';
-        return '<article class="csat-card"><div class="csat-top"><span class="csat-pill">CSAT PREVIEW · ' + label
-          + '</span><span class="csat-source">' + escapeHtml(csat.source_note || '') + '</span></div>'
-          + '<div class="csat-passage">' + escapeHtml(csat.passage || '') + '</div>'
-          + '<div class="q-raw">' + escapeHtml(csat.question || '') + '</div>'
+        return '<article class="csat-card" data-qid="' + escapeHtml(csat.id || 'csat_1')
+          + '"><div class="csat-top"><span class="csat-pill">수능 맛보기 {{QNUM}}</span><span class="csat-source">'
+          + escapeHtml(csat.source_note || '') + '</span></div>'
+          + '<div class="csat-passage">' + inline(csat.passage || '', edition) + '</div>'
+          + '<div class="q-raw">' + inline(csat.question || '', edition) + '</div>'
           + key + '</article>';
       }
     });
   }
+  (unit.problems.reserve || []).forEach((q, index) => {
+    specs.push({
+      id: q.id || ('rsv-' + index),
+      span: spanFor(q),
+      role: 'q',
+      step: 'pool',
+      optional: true,
+      html: function (edition) { return questionHtml(q, edition); }
+    });
+  });
   return specs;
+}
+
+function answerRow(q) {
+  return '<article class="ans-row" data-qid="' + escapeHtml(q.id || '') + '"><div class="ans-badge">{{QNUM}}</div><div><div class="ans-key">정답 '
+    + escapeHtml(q.answer || '') + '</div><div class="ans-exp">' + escapeHtml(q.explanation || '') + '</div>'
+    + (q.wrong_note_guide ? '<div class="wrong-note">' + escapeHtml(q.wrong_note_guide) + '</div>' : '')
+    + '</div></article>';
 }
 
 function answerSpecs(unit) {
@@ -449,55 +458,42 @@ function answerSpecs(unit) {
     id: 'ans-hero',
     span: 'full',
     role: 'hero',
+    step: 'a',
     html: function () {
       return heroHtml('UNIT', code, '정답 및 해설', unit.title);
     }
   });
-  const sections = [
-    ['개념확인', unit.problems.concept_check],
-    ['기초', unit.problems.basic],
-    ['실전', unit.problems.advanced]
-  ];
-  let num = 0;
-  sections.forEach(([title, items]) => {
-    specs.push({
-      id: 'ans-head-' + title,
-      span: 'full',
-      role: 'head',
-      html: function () {
-        return '<div class="sec-head"><span class="step-tag">KEY</span><h2>' + title + '</h2></div>';
-      }
-    });
-    items.forEach((q) => {
-      num += 1;
-      const label = String(num).padStart(2, '0');
+  specs.push({
+    id: 'ans-head-all',
+    span: 'full',
+    role: 'head',
+    step: 'a',
+    html: function () {
+      return '<div class="sec-head"><span class="step-tag">KEY</span><h2>정답 및 해설</h2></div>';
+    }
+  });
+  []
+    .concat(unit.problems.concept_check || [])
+    .concat(unit.problems.basic || [])
+    .concat(unit.problems.advanced || [])
+    .concat(unit.problems.reserve || [])
+    .forEach((q, index) => {
       specs.push({
-        id: 'ans-' + (q.id || label),
+        id: 'ans-' + (q.id || index),
         span: 'full',
         role: 'q',
-        html: function () {
-          return '<article class="ans-row"><div class="ans-badge">' + label + '</div><div><div class="ans-type">'
-            + escapeHtml(q.type || '') + '</div><div class="ans-key">정답 ' + escapeHtml(q.answer || '')
-            + '</div><div class="ans-exp">' + escapeHtml(q.explanation || '') + '</div>'
-            + (q.wrong_note_guide ? '<div class="wrong-note">오답노트 · ' + escapeHtml(q.wrong_note_guide) + '</div>' : '')
-            + '</div></article>';
-        }
+        step: 'a',
+        html: function () { return answerRow(q); }
       });
     });
-  });
   if (unit.problems.csat_preview) {
-    num += 1;
     const csat = unit.problems.csat_preview;
-    const label = String(num).padStart(2, '0');
     specs.push({
       id: 'ans-csat',
       span: 'full',
       role: 'body',
-      html: function () {
-        return '<article class="ans-row"><div class="ans-badge">' + label + '</div><div><div class="ans-type">수능 맛보기</div><div class="ans-key">정답 '
-          + escapeHtml(csat.answer || '') + '</div><div class="ans-exp">' + escapeHtml(csat.explanation || '')
-          + '</div></div></article>';
-      }
+      step: 'a',
+      html: function () { return answerRow(csat); }
     });
   }
   return specs;
@@ -515,13 +511,17 @@ function styles() {
     --blue:#1F4A98; --blue-deep:#163A7A; --blue-mid:#2855A0; --blue-tint:#F3F7FD; --blue-line:#C9D7F0;
     --gold:#F0C836; --gold-deep:#C59B1B; --ink:#1A202C; --muted:#68768A; --line:#E2E8F0; --rule:#CBD5E1;
     --teacher:#A63A3A;
+    --font-title: Pretendard, "Noto Sans KR", sans-serif;
+    --font-body: "IBM Plex Sans KR", Pretendard, "Noto Sans KR", sans-serif;
+    --font-en: "Source Serif 4", "Source Serif Pro", Georgia, "Times New Roman", serif;
+    --q-pad: 0px;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
-  body { font-family: Pretendard, "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); font-size: 12px; line-height: 1.58; letter-spacing: -0.02em; background: #DCE3EC; }
+  body { font-family: var(--font-body); color: var(--ink); font-size: 12px; font-weight: 400; line-height: 1.55; letter-spacing: -0.015em; background: #DCE3EC; }
   .a4-sheet { width: 210mm; height: 297mm; padding: 12mm 15mm 12mm 15mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
   .running-header, .sheet-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-size: 9.5px; flex: 0 0 auto; }
-  .running-header { border-bottom: 1px solid var(--rule); padding-bottom: 6px; margin-bottom: 10px; }
+  .running-header { border-bottom: 1px solid var(--rule); padding-bottom: 5px; margin-bottom: 7px; font-family: var(--font-title); }
   .run-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .run-emblem { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; flex: 0 0 auto; }
   .run-brand { font-weight: 800; color: var(--blue); letter-spacing: 0.06em; }
@@ -533,31 +533,28 @@ function styles() {
   .sheet-foot { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 8px; }
   .page-pill { color: var(--blue); font-weight: 800; letter-spacing: 0.05em; background: transparent; }
   .sheet-body { flex: 1 1 auto; min-height: 0; }
+  .sheet-body.spread { display: flex; flex-direction: column; justify-content: space-between; }
+  .sheet-body.spread > .flow-row, .sheet-body.spread > .q-row { flex: 0 0 auto; }
   .sheet-body.has-anchor { display: flex; flex-direction: column; }
   .flow-row.anchor { margin-top: auto; }
-  .flow-row + .flow-row, .flow-row + .q-row, .q-row + .flow-row { margin-top: 8px; }
+  .flow-row + .flow-row, .flow-row + .q-row, .q-row + .flow-row { margin-top: 6px; }
   .q-row + .q-row { margin-top: 0; }
   .q-row { display: grid; grid-template-columns: 1fr 1fr; column-gap: 5mm; align-items: stretch; background-image: linear-gradient(var(--blue-line), var(--blue-line)); background-size: 1px 100%; background-repeat: no-repeat; background-position: center; }
-  .unit-hero { display: flex; align-items: stretch; gap: 12px; padding-bottom: 8px; margin-bottom: 10px; border-bottom: 2.5px solid var(--blue); position: relative; }
+  .unit-hero { display: flex; align-items: stretch; gap: 12px; padding-bottom: 7px; margin-bottom: 7px; border-bottom: 2.5px solid var(--blue); position: relative; font-family: var(--font-title); }
   .unit-hero::after { content: ""; position: absolute; right: 0; bottom: -2.5px; width: 92px; height: 4px; background: var(--gold); }
   .hero-unit-box { background: var(--blue); color: #fff; min-width: 68px; padding: 7px 10px 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; border-bottom: 4px solid var(--gold); }
   .hero-unit-tag { color: var(--gold); font-size: 9px; font-weight: 800; letter-spacing: 0.14em; }
-  .hero-unit-num { font-size: 26px; font-weight: 800; line-height: 1; letter-spacing: -0.04em; }
+  .hero-unit-num { font-size: 28px; font-weight: 800; line-height: 1; letter-spacing: -0.04em; }
   .hero-title-area { flex: 1; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
-  .hero-kicker { color: var(--blue-mid); font-size: 11px; font-weight: 800; }
-  .hero-title, h1.hero-title { font-size: 18px; line-height: 1.28; margin: 2px 0 0; letter-spacing: -0.03em; font-weight: 800; }
-  .sec-head { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
-  .step-tag { background: var(--blue); color: #fff; font-size: 9.5px; font-weight: 800; letter-spacing: 0.08em; padding: 3px 8px; }
-  .step-tag.gate { background: var(--gold); color: var(--blue-deep); }
-  .sec-head h2 { font-size: 14px; margin: 0; color: var(--ink); font-weight: 800; letter-spacing: -0.02em; }
-  .sec-head-gate { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-bottom: 5px; margin-bottom: 2px; border-bottom: 1.5px solid var(--blue); }
-  .sec-head-gate .sec-head { margin: 0; min-width: 0; }
-  .gate-tracker { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; font-size: 9px; color: #3D4856; background: var(--blue-tint); border: 1px solid var(--blue-line); padding: 2px 8px; white-space: nowrap; }
-  .v-div { color: var(--blue-line); }
-  .note-coach-card { background: var(--blue-tint); border: 1.5px solid var(--blue-line); border-left: 5px solid var(--blue); padding: 10px 12px; }
-  .note-coach-title { font-size: 13px; font-weight: 800; color: var(--blue); margin-bottom: 6px; padding-bottom: 4px; border-bottom: 1.5px solid var(--blue-line); }
-  .note-line { font-size: 11.5px; line-height: 1.62; font-weight: 600; }
-  mark.hl { background: #FFF099; color: inherit; padding: 0 1px; font-weight: 800; }
+  .hero-kicker { color: var(--blue-mid); font-size: 11px; font-weight: 700; }
+  .hero-title, h1.hero-title { font-family: var(--font-title); font-size: 20px; line-height: 1.28; margin: 2px 0 0; letter-spacing: -0.03em; font-weight: 800; text-wrap: pretty; }
+  .sec-head { display: flex; align-items: center; gap: 8px; margin: 0 0 5px; font-family: var(--font-title); }
+  .step-tag { background: var(--blue); color: #fff; font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; padding: 3px 8px; font-family: var(--font-title); }
+  .sec-head h2 { font-family: var(--font-title); font-size: 14.5px; margin: 0; color: var(--ink); font-weight: 700; letter-spacing: -0.02em; }
+  .note-coach-card { background: var(--blue-tint); border: 1.5px solid var(--blue-line); border-left: 5px solid var(--blue); padding: 8px 12px; }
+  .note-coach-title { font-family: var(--font-title); font-size: 13px; font-weight: 700; color: var(--blue); margin-bottom: 5px; padding-bottom: 4px; border-bottom: 1.5px solid var(--blue-line); }
+  .note-line { font-size: 11.5px; line-height: 1.5; font-weight: 400; }
+  mark.hl { background: #FFF099; color: inherit; padding: 0 1px; font-weight: 700; }
   .blank-line { display: inline-block; border-bottom: 1.4px solid var(--blue); line-height: 1; vertical-align: baseline; min-width: 4.2em; }
   .blank-answer { border-bottom: 1.4px solid var(--teacher); color: var(--teacher); font-weight: 800; }
   .target { text-decoration: underline; text-decoration-color: var(--blue); text-decoration-thickness: 1.6px; text-underline-offset: 2px; font-weight: 700; color: var(--blue); }
@@ -565,23 +562,24 @@ function styles() {
   .sym-star { color: #D97706; }
   .sym-trap { color: #DC2626; }
   .sym-hold, .ghost, .cue-quiet { visibility: hidden; }
-  .concept-card { border-top: 1.5px solid #1E293B; padding-top: 7px; }
-  .concept-heading { margin: 0 0 4px; font-size: 13px; color: var(--blue); font-weight: 800; }
-  .concept-sentence { margin: 0 0 2px; font-size: 11.3px; line-height: 1.55; }
+  .concept-card { border-top: 1.5px solid #1E293B; padding-top: 4px; }
+  .concept-heading { margin: 0 0 3px; font-size: 13px; color: var(--blue); font-weight: 700; font-family: var(--font-title); }
+  .concept-sentence { margin: 0; font-size: 11.3px; line-height: 1.5; }
+  .concept-sentence + .concept-sentence { margin-top: 3px; }
   .teacher-cue { margin: 4px 0; padding: 3px 6px; background: #FDF5F5; border-left: 2.5px solid var(--teacher); color: var(--teacher); font-size: 10px; line-height: 1.4; }
   .cue-quiet { background: transparent; border-left-color: transparent; }
-  .examples-panel { background: #FAFBFD; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 4px 8px; margin-top: 6px; }
-  .ex-row { display: grid; grid-template-columns: 58px 1fr; gap: 8px; padding: 4px 0; border-bottom: 1px dashed var(--line); }
+  .examples-panel { background: #FAFBFD; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 2px 8px; margin-top: 3px; }
+  .ex-row { display: grid; grid-template-columns: 58px 1fr; gap: 8px; padding: 2px 0; border-bottom: 1px dashed var(--line); }
   .ex-row:last-child { border-bottom: 0; padding-bottom: 0; }
-  .ex-label { font-size: 10.5px; font-weight: 800; color: var(--blue); }
+  .ex-label { font-family: var(--font-title); font-size: 10.5px; font-weight: 700; color: var(--blue); }
   .ex-tag { display: block; color: var(--teacher); font-size: 8px; }
-  .ex-en { font-weight: 700; font-size: 11.4px; }
+  .ex-en { font-family: var(--font-en); font-weight: 500; font-size: 12px; letter-spacing: 0; line-height: 1.4; }
   .ex-ko { color: var(--muted); font-size: 10.2px; }
-  .dictation { border-bottom: 1px solid #94A3B8; min-height: 16px; }
+  .dictation { border-bottom: 1px solid #94A3B8; min-height: 14px; font-family: var(--font-en); }
   .self-box { border: 1px solid var(--blue-line); border-top: 3px solid var(--blue); background: #fff; padding: 10px 12px; }
   .self-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
   .self-title-group { display: flex; align-items: center; gap: 8px; }
-  .self-title-group h2 { margin: 0; font-size: 13px; }
+  .self-title-group h2 { margin: 0; font-size: 13px; font-family: var(--font-title); font-weight: 700; }
   .self-pill { background: var(--gold); color: var(--blue-deep); font-size: 8.5px; font-weight: 800; letter-spacing: 0.06em; padding: 2px 7px; }
   .teacher-stamp-slot { font-size: 10.5px; font-weight: 700; color: var(--blue); display: flex; align-items: center; gap: 5px; }
   .stamp-circle { width: 20px; height: 20px; border: 1px dashed var(--blue); border-radius: 50%; display: inline-block; }
@@ -589,18 +587,17 @@ function styles() {
   .write-prompt { margin-top: 4px; font-size: 10.5px; font-weight: 700; }
   .write-line { height: 18px; border-bottom: 1px dashed #94A3B8; background: #FAFBFD; }
   .criteria { margin: 6px 0 0; font-size: 10px; }
-  .q-item { break-inside: avoid; border-bottom: 1px solid var(--line); padding: 6px 2px 7px; min-width: 0; }
-  .q-item.q-wide { background: #FAFBFD; border: 1px solid var(--rule); border-left: 3px solid var(--gold-deep); padding: 7px 10px; margin-top: 6px; }
+  .q-item { break-inside: avoid; border-bottom: 1px solid var(--line); padding: calc(5px + var(--q-pad)) 2px calc(6px + var(--q-pad)); min-width: 0; }
+  .q-item.q-wide { background: #FAFBFD; border: 1px solid var(--rule); border-left: 3px solid var(--gold-deep); padding: calc(7px + var(--q-pad)) 10px; margin-top: 4px; }
   .q-meta { display: flex; gap: 6px; align-items: baseline; margin-bottom: 2px; }
-  .q-num { font-weight: 800; color: var(--blue); font-size: 11px; }
-  .q-type { color: var(--muted); font-size: 9.5px; font-weight: 700; }
-  .q-inst { display: block; font-weight: 700; font-size: 10.5px; color: #3D4856; }
-  .q-prompt, .q-raw { white-space: pre-wrap; font-size: 10.6px; margin-top: 2px; font-weight: 700; }
-  .q-raw { font-weight: 600; }
-  .mc-inline, .mc-stack { margin-top: 3px; }
-  .mc-inline { display: flex; flex-wrap: wrap; gap: 3px 14px; }
-  .mc-stack { display: flex; flex-direction: column; gap: 2px; padding-left: 2px; }
-  .mc-opt { font-size: 10.5px; }
+  .q-num { font-family: var(--font-title); font-weight: 700; color: var(--blue); font-size: 11px; }
+  .q-inst { display: block; font-weight: 500; font-size: 10.6px; color: #3D4856; line-height: 1.45; }
+  .q-prompt, .q-raw, .mc-opt, .csat-passage { font-family: var(--font-en); letter-spacing: 0; }
+  .q-prompt, .q-raw { white-space: pre-wrap; font-size: 11.6px; margin-top: 3px; font-weight: 500; line-height: 1.45; }
+  .mc-inline, .mc-stack { margin-top: 4px; }
+  .mc-inline { display: flex; flex-wrap: wrap; gap: 5px 16px; }
+  .mc-stack { display: flex; flex-direction: column; gap: 5px; padding-left: 2px; }
+  .mc-opt { font-size: 11.4px; line-height: 1.4; font-weight: 500; }
   .mc-key { color: var(--teacher); font-weight: 800; }
   .q-key { margin-top: 3px; font-size: 10px; line-height: 1.4; color: var(--teacher); font-weight: 700; white-space: pre-wrap; }
   .q-key-blank { border-bottom: 1px dashed #94A3B8; color: transparent; min-height: 16px; }
@@ -608,7 +605,7 @@ function styles() {
   .csat-top { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
   .csat-pill { background: var(--blue); color: var(--gold); font-size: 9px; font-weight: 800; padding: 2px 6px; }
   .csat-source { font-size: 9px; color: #3D4856; font-weight: 700; }
-  .csat-passage { background: #fff; border: 1px solid #C7D7EE; padding: 6px 8px; font-size: 10.5px; margin-bottom: 4px; }
+  .csat-passage { background: #fff; border: 1px solid #C7D7EE; padding: 6px 8px; font-size: 11.4px; line-height: 1.45; margin-bottom: 4px; font-weight: 500; }
   .ans-row { display: grid; grid-template-columns: 28px 1fr; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--line); }
   .ans-badge { font-weight: 800; color: var(--blue); }
   .ans-type { font-size: 9px; color: var(--muted); font-weight: 800; }
@@ -630,6 +627,7 @@ function styles() {
   }
   @media print {
     body { background: #fff; padding: 0; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .a4-sheet { margin: 0; box-shadow: none; break-after: page; page-break-after: always; }
     .a4-sheet:last-child { break-after: auto; page-break-after: auto; }
   }
@@ -659,7 +657,7 @@ function clinicSheet(unit, edition, page, total) {
     rows.push('<tr><td>' + i + '</td><td></td><td></td></tr>');
   }
   const body = '<div class="sec-head"><span class="step-tag">NOTE</span><h2>오답노트</h2></div>'
-    + '<p class="clinic-lead">틀린 문항 번호를 적고, 바른 문장과 그 이유를 한 줄로 정리하세요.</p>'
+    + '<p class="clinic-lead">틀린 문항 번호, 바른 문장, 규칙을 적으시오.</p>'
     + '<table class="clinic-table"><thead><tr><th style="width:42px">번호</th><th>바른 문장</th><th style="width:34%">규칙</th></tr></thead><tbody>'
     + rows.join('') + '</tbody></table>';
   return '<section class="a4-sheet">' + chromeHeader(unit, edition)
@@ -669,21 +667,42 @@ function clinicSheet(unit, edition, page, total) {
 
 function sheetHtml(unit, edition, rows, page, total) {
   if (rows.length === 1 && rows[0].role === 'clinic') return clinicSheet(unit, edition, page, total);
+  if (rows.length === 1 && rows[0].role === 'pad') {
+    return '<section class="a4-sheet">' + chromeHeader(unit, edition)
+      + '<div class="sheet-body"></div>' + chromeFooter(unit, page, total) + '</section>';
+  }
   const anchor = rows.some((row) => row.role === 'anchor');
+  const spread = rows.some((row) => row.spread);
+  const pad = rows.reduce((max, row) => Math.max(max, row.qPad || 0), 0);
   const inner = rows.map((row) => {
     const html = row.blocks.map((b) => b.html).join('');
     if (row.blocks.length === 2) return '<div class="q-row">' + html + '</div>';
     const cls = row.role === 'anchor' ? 'flow-row anchor' : 'flow-row';
     return '<div class="' + cls + '">' + html + '</div>';
   }).join('');
-  return '<section class="a4-sheet">' + chromeHeader(unit, edition)
-    + '<div class="sheet-body' + (anchor ? ' has-anchor' : '') + '">' + inner + '</div>'
+  const style = pad ? ' style="--q-pad:' + pad + 'px"' : '';
+  return '<section class="a4-sheet"' + style + '>' + chromeHeader(unit, edition)
+    + '<div class="sheet-body' + (anchor ? ' has-anchor' : '') + (spread ? ' spread' : '') + '">' + inner + '</div>'
     + chromeFooter(unit, page, total) + '</section>';
 }
 
 function extractSheets(html) {
-  const found = String(html || '').match(/<section class="a4-sheet">[\s\S]*?<\/section>/g);
-  return found || [];
+  const src = String(html || '');
+  const starts = [];
+  const re = /<section class="a4-sheet"/g;
+  let match;
+  while ((match = re.exec(src))) starts.push(match.index);
+  return starts.map((from, index) => {
+    const to = index + 1 < starts.length ? starts[index + 1] : src.length;
+    const chunk = src.slice(from, to);
+    const close = chunk.lastIndexOf('</section>');
+    return close >= 0 ? chunk.slice(0, close + '</section>'.length) : chunk;
+  });
+}
+
+function fontLinks() {
+  return '<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">'
+    + '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap">';
 }
 
 function renumberSheet(sheet, page, total) {
@@ -713,14 +732,28 @@ function coverSheet(volume, edition, toc, missing, total) {
     + '</span></div></section>';
 }
 
-function stitchBook(volume, edition, parts, missing) {
+function bookClinicSheet(volume, edition, page, total, index, count) {
+  const rows = [];
+  for (let i = 1; i <= 28; i++) rows.push('<tr><td>' + i + '</td><td></td><td></td></tr>');
+  const unit = { unit_number: volume.volume, part_title: volume.title, title: '오답노트' };
+  return '<section class="a4-sheet">' + chromeHeader(unit, edition)
+    + '<div class="sheet-body"><div class="sec-head"><span class="step-tag">NOTE</span><h2>오답노트 '
+    + index + '</h2></div><p class="clinic-lead">틀린 문항 번호, 바른 문장, 규칙을 적으시오.</p>'
+    + '<table class="clinic-table"><thead><tr><th style="width:42px">번호</th><th>바른 문장</th><th style="width:34%">규칙</th></tr></thead><tbody>'
+    + rows.join('') + '</tbody></table></div>'
+    + '<div class="sheet-foot"><div>' + escapeHtml(volume.title) + ' · 오답노트 ' + index + ' / ' + count
+    + '</div><span class="page-pill">PAGE ' + page + ' / ' + total + '</span></div></section>';
+}
+
+function stitchBook(volume, edition, parts, missing, clinicPages) {
+  const extra = Math.max(0, Math.min(12, Number(clinicPages) || 0));
   let next = 2;
   const placed = parts.map((part) => {
     const start = next;
     next += part.sheets.length;
     return { code: part.code, title: part.title, start, sheets: part.sheets };
   });
-  const total = next - 1;
+  const total = next - 1 + extra;
   const sheets = [coverSheet(volume, edition, placed.map((p) => ({
     code: p.code,
     title: p.title,
@@ -731,10 +764,13 @@ function stitchBook(volume, edition, parts, missing) {
       sheets.push(renumberSheet(sheet, part.start + index, total));
     });
   });
+  for (let i = 0; i < extra; i++) {
+    sheets.push(bookClinicSheet(volume, edition, next + i, total, i + 1, extra));
+  }
   const label = edition === 'teacher' ? '교사용' : (edition === 'answer' ? '정답' : '학생용');
   const html = '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>'
     + escapeHtml(volume.volume + '권 ' + volume.title + ' ' + label)
-    + '</title><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">'
+    + '</title>' + fontLinks()
     + '<style>' + styles() + '</style></head><body>' + sheets.join('') + '</body></html>';
   return { html, pageCount: total, toc: placed.map((p) => ({ code: p.code, title: p.title, page: p.start })) };
 }
@@ -743,12 +779,15 @@ function wrapHtml(unit, edition, sheets) {
   const code = String(unit.unit_number).padStart(3, '0');
   const label = edition === 'teacher' ? '교사용' : (edition === 'answer' ? '정답' : '학생용');
   return '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>UNIT ' + code + ' ' + label
-    + '</title><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">'
+    + '</title>' + fontLinks()
     + '<style>' + styles() + '</style></head><body>' + sheets + '</body></html>';
 }
 
 function usedOf(rows) {
-  return rows.reduce((sum, row, idx) => sum + row.h + (idx ? GAP : 0), 0);
+  return rows.reduce((sum, row, idx) => {
+    const gap = idx && row.role === 'q' && rows[idx - 1].role === 'q' ? 0 : (idx ? GAP : 0);
+    return sum + row.h + gap;
+  }, 0);
 }
 
 function rowsFrom(blocks) {
@@ -756,11 +795,22 @@ function rowsFrom(blocks) {
   for (let i = 0; i < blocks.length; i++) {
     const block = blocks[i];
     const next = blocks[i + 1];
-    if (block.span === 'half' && next && next.span === 'half') {
-      rows.push({ blocks: [block, next], h: Math.max(block.h, next.h), role: 'q' });
+    const sameStep = next && (block.step || '') === (next.step || '');
+    if (block.span === 'half' && next && next.span === 'half' && sameStep) {
+      rows.push({
+        blocks: [block, next],
+        h: Math.max(block.h, next.h),
+        role: 'q',
+        step: block.step || ''
+      });
       i += 1;
     } else {
-      rows.push({ blocks: [block], h: block.h, role: block.role });
+      rows.push({
+        blocks: [block],
+        h: block.h,
+        role: block.role,
+        step: block.step || ''
+      });
     }
   }
   return rows;
@@ -772,13 +822,17 @@ function packRows(rows, budget) {
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     const next = rows[i + 1];
+    if (cur.length && row.step && cur[0].step && row.step !== cur[0].step) {
+      pages.push(cur);
+      cur = [];
+    }
     if (row.role === 'break' && cur.length) {
       pages.push(cur);
       cur = [];
     }
     if (cur.length) {
       const withRow = usedOf(cur.concat([row]));
-      const headNeedsNext = (row.role === 'head' || row.role === 'break') && next;
+      const headNeedsNext = (row.role === 'head' || row.role === 'break') && next && next.step === row.step;
       const withNext = headNeedsNext ? usedOf(cur.concat([row, next])) : withRow;
       if ((headNeedsNext ? withNext : withRow) > budget) {
         pages.push(cur);
@@ -798,6 +852,7 @@ function stickHeads(pages, budget) {
     if (!page.length || (page[page.length - 1].role !== 'head' && page[page.length - 1].role !== 'break')) continue;
     const head = page[page.length - 1];
     const next = out[i + 1];
+    if (head.step && next[0] && next[0].step && head.step !== next[0].step) continue;
     if (usedOf([head].concat(next)) > budget) continue;
     next.unshift(page.pop());
     if (!page.length) {
@@ -808,12 +863,115 @@ function stickHeads(pages, budget) {
   return out.filter((p) => p.length);
 }
 
-function finalizeBook(blocks, budget) {
-  let pages = stickHeads(packRows(rowsFrom(blocks), budget), budget);
-  if (pages.length % 2 === 1) {
-    pages = pages.concat([[{ role: 'clinic', h: 0, blocks: [] }]]);
+function evenPad(pages) {
+  if (pages.length % 2 === 0) return pages;
+  return pages.concat([[{ role: 'pad', h: 0, blocks: [], step: 'pad', qPad: 0 }]]);
+}
+
+function absorbReserve(pages, poolBlocks, budget) {
+  const pool = poolBlocks.slice();
+  function targets() {
+    const found = [];
+    ['s3', 's4', 's5'].forEach((step) => {
+      let idx = -1;
+      pages.forEach((page, i) => {
+        if (page.some((row) => row.step === step)) idx = i;
+      });
+      if (idx >= 0) found.push({ step, idx });
+    });
+    return found.sort((a, b) => usedOf(pages[a.idx]) - usedOf(pages[b.idx]));
+  }
+  function place(page, step, blocks) {
+    const row = {
+      blocks,
+      h: blocks.reduce((max, block) => Math.max(max, block.h), 0),
+      role: 'q',
+      step,
+      qPad: 0
+    };
+    if (usedOf(page.concat([row])) > budget) return false;
+    page.push(row);
+    return true;
+  }
+  while (pool.length) {
+    let placed = false;
+    const order = targets();
+    for (let i = 0; i < order.length; i++) {
+      const page = pages[order[i].idx];
+      if (budget - usedOf(page) < budget * 0.16) continue;
+      const first = pool[0];
+      const second = pool[1];
+      if (second && first.span === 'half' && second.span === 'half'
+        && place(page, order[i].step, [first, second])) {
+        pool.splice(0, 2);
+        placed = true;
+        break;
+      }
+      if (place(page, order[i].step, [first])) {
+        pool.splice(0, 1);
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) break;
   }
   return pages;
+}
+
+function loosenQuestions(pages, budget) {
+  pages.forEach((page) => {
+    const step = page[0] && page[0].step;
+    if (step !== 's3' && step !== 's4' && step !== 's5') return;
+    const qRows = page.filter((row) => row.role === 'q').length;
+    if (qRows < 2) return;
+    if (budget - usedOf(page) < budget * 0.12) return;
+    page.forEach((row) => { row.spread = true; });
+  });
+  return pages;
+}
+
+function usedIds(pages) {
+  const ids = [];
+  pages.forEach((page) => page.forEach((row) => row.blocks.forEach((block) => {
+    const html = block.studentHtml || block.html || '';
+    const match = html.match(/data-qid="([^"]+)"/);
+    if (match && html.indexOf('{{QNUM}}') >= 0) ids.push(match[1]);
+  })));
+  return ids;
+}
+
+function stampQuestions(pages) {
+  let n = 0;
+  pages.forEach((page) => page.forEach((row) => row.blocks.forEach((block) => {
+    const html = block.studentHtml || block.html || '';
+    if (html.indexOf('{{QNUM}}') < 0) return;
+    n += 1;
+    const label = String(n).padStart(2, '0');
+    ['studentHtml', 'teacherHtml', 'html'].forEach((key) => {
+      if (block[key]) block[key] = block[key].replaceAll('{{QNUM}}', label);
+    });
+  })));
+}
+
+function answerBlocksFor(all, ids) {
+  const keep = all.filter((block) => block.role === 'hero' || block.id === 'ans-head-all');
+  const byId = new Map();
+  all.forEach((block) => {
+    const match = (block.html || '').match(/data-qid="([^"]+)"/);
+    if (match) byId.set(match[1], block);
+  });
+  const rows = [];
+  ids.forEach((id) => {
+    if (byId.has(id)) rows.push(byId.get(id));
+  });
+  return keep.concat(rows);
+}
+
+function finalizeBook(blocks, pool, budget) {
+  let pages = stickHeads(packRows(rowsFrom(blocks), budget), budget);
+  pages = absorbReserve(pages, pool, budget);
+  pages = loosenQuestions(pages, budget);
+  return evenPad(pages);
 }
 
 function makeEven(pages, budget) {
@@ -915,6 +1073,8 @@ function materialize(specs, edition) {
     id: spec.id,
     span: spec.span,
     role: spec.role,
+    step: spec.step || '',
+    optional: !!spec.optional,
     html: spec.html(edition)
   }));
 }
@@ -949,54 +1109,64 @@ async function buildUnit(doc) {
       id: block.id,
       span: block.span,
       role: block.role,
+      step: block.step,
+      optional: block.optional,
       h: Math.max(measured.heights['s:' + block.id] || 0, measured.heights['t:' + block.id] || 0),
       studentHtml: block.html,
       teacherHtml: teacher[index].html
     }));
+    const mainBlocks = bookBlocks.filter((block) => !block.optional);
+    const poolBlocks = bookBlocks.filter((block) => block.optional);
     const answerBlocks = answer.map((block) => Object.assign({}, block, {
       h: measured.heights['a:' + block.id] || 0
     }));
 
-    async function fitEdition(blocks, edition, pages) {
-      const shaped = pages.map((rows) => rows.map((row) => ({
+    function shapePages(pages, edition) {
+      return pages.map((rows) => rows.map((row) => ({
         role: row.role,
+        qPad: row.qPad || 0,
+        spread: !!row.spread,
         h: row.h,
         blocks: row.blocks.map((b) => ({
           html: edition === 'teacher' ? b.teacherHtml : (edition === 'answer' ? b.html : b.studentHtml)
         }))
       })));
-      return readFit(page, renderPages(unit, edition, shaped));
     }
 
-    let bookPages = finalizeBook(bookBlocks, budget);
-    let studentFit = await fitEdition(bookBlocks, 'student', bookPages);
-    let teacherFit = await fitEdition(bookBlocks, 'teacher', bookPages);
+    async function fitEdition(edition, pages) {
+      return readFit(page, renderPages(unit, edition, shapePages(pages, edition)));
+    }
+
+    let bookPages = finalizeBook(mainBlocks, poolBlocks, budget);
+    let studentFit = await fitEdition('student', bookPages);
+    let teacherFit = await fitEdition('teacher', bookPages);
     for (let attempt = 1; attempt <= 4; attempt++) {
       const overflow = Math.max(studentFit.max, teacherFit.max);
-      if (overflow <= 1.5 && bookPages.length % 2 === 0) break;
+      if (overflow <= 1.5) break;
       const tighter = budget - attempt * (Math.ceil(overflow) + 8);
-      bookPages = finalizeBook(bookBlocks, tighter);
-      studentFit = await fitEdition(bookBlocks, 'student', bookPages);
-      teacherFit = await fitEdition(bookBlocks, 'teacher', bookPages);
+      bookPages = finalizeBook(mainBlocks, poolBlocks, tighter);
+      studentFit = await fitEdition('student', bookPages);
+      teacherFit = await fitEdition('teacher', bookPages);
+    }
+    const placedIds = usedIds(bookPages);
+    stampQuestions(bookPages);
+
+    function layAnswers(limit) {
+      return evenPad(stickHeads(packRows(rowsFrom(answerBlocksFor(answerBlocks, placedIds)), limit), limit));
     }
 
-    let answerPages = makeEven(packRows(rowsFrom(answerBlocks), budget), budget);
-    let answerFit = await fitEdition(answerBlocks, 'answer', answerPages);
+    let answerPages = layAnswers(budget);
+    let answerFit = await fitEdition('answer', answerPages);
     for (let attempt = 1; attempt <= 4; attempt++) {
-      if (answerFit.max <= 1.5 && answerPages.length % 2 === 0) break;
+      if (answerFit.max <= 1.5) break;
       const tighter = budget - attempt * (Math.ceil(answerFit.max) + 8);
-      answerPages = makeEven(packRows(rowsFrom(answerBlocks), tighter), tighter);
-      answerFit = await fitEdition(answerBlocks, 'answer', answerPages);
+      answerPages = layAnswers(tighter);
+      answerFit = await fitEdition('answer', answerPages);
     }
+    stampQuestions(answerPages);
 
     function htmlFor(edition, pages) {
-      const shaped = pages.map((rows) => rows.map((row) => ({
-        role: row.role,
-        blocks: row.blocks.map((b) => ({
-          html: edition === 'teacher' ? b.teacherHtml : (edition === 'answer' ? b.html : b.studentHtml)
-        }))
-      })));
-      return renderPages(unit, edition, shaped);
+      return renderPages(unit, edition, shapePages(pages, edition));
     }
 
     return {
@@ -1055,7 +1225,7 @@ async function renderUnit(unitNumber, edition, source) {
   };
 }
 
-async function renderVolume(volumeNumber, edition) {
+async function renderVolume(volumeNumber, edition, clinicPages) {
   const volume = curriculum.volumes.find((item) => item.volume === Number(volumeNumber));
   if (!volume) {
     const err = new Error('권을 찾을 수 없습니다.');
@@ -1088,7 +1258,7 @@ async function renderVolume(volumeNumber, edition) {
     err.statusCode = 409;
     throw err;
   }
-  const book = stitchBook(volume, editionName, parts, missing);
+  const book = stitchBook(volume, editionName, parts, missing, clinicPages);
   return {
     volume: volume.volume,
     title: volume.title,
