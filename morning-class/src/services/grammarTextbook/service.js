@@ -1174,7 +1174,44 @@ async function persistJob(job) {
   }
 }
 
+async function runVolumeSequence(units, hooks) {
+  const made = [];
+  const skipped = [];
+  const failed = [];
+  for (let i = 0; i < units.length; i++) {
+    const unit = units[i];
+    const info = { index: i, total: units.length, code: unit.code };
+    if (await hooks.hasDocument(unit)) {
+      skipped.push(unit.code);
+      if (hooks.onProgress) hooks.onProgress(Object.assign({ phase: 'skip' }, info));
+      continue;
+    }
+    if (hooks.onProgress) hooks.onProgress(Object.assign({ phase: 'run' }, info));
+    try {
+      await hooks.generate(unit);
+      made.push(unit.code);
+    } catch (e) {
+      failed.push({ code: unit.code, error: e.message || '생성에 실패했습니다.' });
+    }
+  }
+  return { made, skipped, failed };
+}
+
 function publicJob(job, edition) {
+  if (job.kind === 'volume') {
+    return {
+      id: job.id,
+      kind: 'volume',
+      status: job.status,
+      progress: job.progress || {},
+      error: job.error || null,
+      volume: job.volume,
+      made: job.made || [],
+      skipped: job.skipped || [],
+      failed: job.failed || [],
+      ready: job.status === 'done'
+    };
+  }
   const name = edition === 'teacher' || edition === 'answer' ? edition : 'student';
   const ed = job.editions && job.editions[name];
   return {
@@ -1278,6 +1315,99 @@ async function runGenerateJob(job, record) {
   await persistJob(job);
 }
 
+async function startVolumeJob(volumeNumber, ownerKey) {
+  const volume = curriculum.volumes.find((item) => item.volume === Number(volumeNumber));
+  if (!volume) {
+    const err = new Error('권을 찾을 수 없습니다.');
+    err.statusCode = 404;
+    throw err;
+  }
+  if (!isClaudeConfigured()) {
+    const err = new Error('Claude is not configured (set ANTHROPIC_API_KEY).');
+    err.statusCode = 503;
+    throw err;
+  }
+  for (const existing of jobs.values()) {
+    if (existing.kind === 'volume' && existing.status === 'running' && existing.volume === volume.volume) {
+      return { jobId: existing.id, already: true };
+    }
+  }
+  const units = curriculum.units
+    .filter((unit) => unit.volume === volume.volume)
+    .slice()
+    .sort((a, b) => a.number - b.number);
+  const job = {
+    id: crypto.randomBytes(8).toString('hex'),
+    kind: 'volume',
+    ownerKey: ownerKey || '',
+    status: 'running',
+    volume: volume.volume,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    made: [],
+    skipped: [],
+    failed: [],
+    progress: { pct: 1, message: volume.volume + '권에서 없는 단원을 찾습니다.' }
+  };
+  jobs.set(job.id, job);
+  setImmediate(() => {
+    runVolumeJob(job, units).catch((e) => {
+      touchJob(job, {
+        status: 'error',
+        error: e.message || '권 생성에 실패했습니다.',
+        progress: { pct: 100, message: e.message || '권 생성에 실패했습니다.' }
+      });
+    });
+  });
+  return { jobId: job.id, already: false };
+}
+
+async function runVolumeJob(job, units) {
+  const result = await runVolumeSequence(units, {
+    hasDocument: async (unit) => {
+      if (generatedUnits.has(unit.number)) return true;
+      const stored = await store.getDocument(unit.number);
+      if (!stored) return false;
+      generatedUnits.set(unit.number, stored);
+      return true;
+    },
+    generate: async (unit) => {
+      const record = await applyStoredCurriculum(unit);
+      const child = {
+        id: job.id + '-' + unit.code,
+        ownerKey: job.ownerKey,
+        status: 'running',
+        progress: {},
+        warnings: [],
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      };
+      await runGenerateJob(child, record);
+    },
+    onProgress: (info) => {
+      const pct = Math.max(1, Math.round((info.index / info.total) * 100));
+      const message = info.phase === 'skip'
+        ? info.code + '강은 이미 있어서 건너뜁니다. (' + (info.index + 1) + '/' + info.total + ')'
+        : info.code + '강 생성 중 (' + (info.index + 1) + '/' + info.total + ')';
+      touchJob(job, { progress: { pct, message } });
+    }
+  });
+  const failNote = result.failed.length
+    ? ' · 실패 ' + result.failed.map((item) => item.code).join(', ')
+    : '';
+  touchJob(job, {
+    status: 'done',
+    made: result.made,
+    skipped: result.skipped,
+    failed: result.failed,
+    progress: {
+      pct: 100,
+      message: job.volume + '권 끝 · 만듦 ' + result.made.length
+        + ' · 건너뜀 ' + result.skipped.length + failNote
+    }
+  });
+}
+
 function getGenerateJob(jobId, edition) {
   pruneJobs();
   const job = jobs.get(String(jobId || ''));
@@ -1304,6 +1434,8 @@ module.exports = {
   buildUnit,
   normalizeUnit,
   startGenerateJob,
+  startVolumeJob,
+  runVolumeSequence,
   getGenerateJob,
   saveCurriculum,
   generatedUnits

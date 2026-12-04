@@ -219,6 +219,7 @@
               <button type="button" class="tab" data-edition="answer">정답</button>
             </div>
             <button type="button" class="btn btn-primary" id="btnTbGenerate">이 단원 생성</button>
+            <button type="button" class="btn btn-ghost" id="btnTbMonth">없는 단원 만들기</button>
             <button type="button" class="btn btn-ok" id="btnTbBook">이 달 책 만들기</button>
           </div>
           <div class="form-grid catalog-block">
@@ -408,7 +409,7 @@
     $('sideTitle').textContent = textbook ? '문법 교재'
       : (lecture ? '인강 슬라이드 설정' : (worksheet ? '학습지 설정' : '출제 설정'));
     $('modeHint').innerHTML = textbook
-      ? '단원을 고친 뒤 그 단원만 다시 만들 수 있습니다. <strong>이 달 책 만들기</strong>는 저장된 단원을 표지와 목차 뒤에 이어서 한 권으로 묶습니다. 아직 없는 단원은 표지에 적힙니다.'
+      ? '없는 단원만 순서대로 만들고, 하나 실패해도 다음 단원은 계속합니다. 이미 있는 단원은 건너뜁니다. <strong>이 달 책 만들기</strong>는 저장된 단원을 한 권으로 묶습니다.'
       : (lecture
       ? '카탈로그 <strong>최대 2개</strong> 또는 <strong>직접 주제</strong>. 교육과정·참고서 <strong>기준표</strong>를 먼저 만들고, 그 표로 슬라이드를 쓴 뒤 <strong>내용·빠짐·구성(중복 예문)</strong>을 검수합니다. 탈락하면 고치고 다시 검수합니다.'
       : (worksheet
@@ -1243,6 +1244,8 @@
     $('btnGenerate2').disabled = false;
     if ($('btnTbGenerate')) $('btnTbGenerate').disabled = false;
     if ($('btnTbSave')) $('btnTbSave').disabled = false;
+    if ($('btnTbBook')) $('btnTbBook').disabled = false;
+    if ($('btnTbMonth')) $('btnTbMonth').disabled = false;
     $('btnGenerate').textContent = '조판 미리보기';
     $('btnGenerate2').textContent = '조판 미리보기';
   }
@@ -1311,6 +1314,59 @@
     }).catch(function (err) {
       setStatus(err.message || '교재 목록을 불러오지 못했습니다.', 'error');
     });
+  }
+
+  function markSavedCodes(codes) {
+    tbCatalog.savedUnits = tbCatalog.savedUnits || [];
+    (codes || []).forEach(function (code) {
+      var unit = (tbCatalog.units || []).filter(function (item) { return item.code === code; })[0];
+      if (unit && tbCatalog.savedUnits.indexOf(unit.number) < 0) tbCatalog.savedUnits.push(unit.number);
+    });
+    fillTbUnits();
+    showTbMeta();
+  }
+
+  function startTbMonth() {
+    var vol = Number($('tbVolume').value);
+    if (!vol) return;
+    stopTbPoll();
+    setStatus(vol + '권에서 없는 단원을 찾기 시작합니다.');
+    $('btnTbMonth').disabled = true;
+    $('btnTbBook').disabled = true;
+    $('btnTbGenerate').disabled = true;
+    toolFetch('/api/grammar-clinic/textbook/volumes/' + vol + '/generate', { method: 'POST', body: {} })
+      .then(function (data) {
+        if (!data.jobId) throw new Error('권 작업을 시작하지 못했습니다.');
+        tbPoll = setInterval(function () {
+          toolFetch('/api/grammar-clinic/textbook/jobs/' + data.jobId)
+            .then(function (job) {
+              if (job.progress && job.progress.message) setStatus(job.progress.message);
+              if (job.status === 'done') {
+                stopTbPoll();
+                markSavedCodes(job.made);
+                var fail = (job.failed || []).map(function (item) {
+                  return item.code + ' ' + item.error;
+                }).join(' / ');
+                var msg = (job.progress && job.progress.message) || '권 생성 완료';
+                setStatus(fail ? (msg + ' · ' + fail) : msg, fail ? 'error' : 'ok');
+                unlockTb();
+              } else if (job.status === 'error') {
+                stopTbPoll();
+                setStatus(job.error || '권 생성 실패', 'error');
+                unlockTb();
+              }
+            })
+            .catch(function (err) {
+              stopTbPoll();
+              setStatus(err.message || '권 상태를 확인하지 못했습니다.', 'error');
+              unlockTb();
+            });
+        }, 2000);
+      })
+      .catch(function (err) {
+        setStatus(err.message || '권 생성을 시작하지 못했습니다.', 'error');
+        unlockTb();
+      });
   }
 
   function renderBook() {
@@ -1496,6 +1552,7 @@
   $('btnTbPrint').addEventListener('click', printCurrent);
   $('btnTbGenerate').addEventListener('click', startTbGenerate);
   $('btnTbBook').addEventListener('click', renderBook);
+  $('btnTbMonth').addEventListener('click', startTbMonth);
   $('btnTbSave').addEventListener('click', function () {
     saveTbCurriculum().catch(function (err) {
       setStatus(err.message || '저장하지 못했습니다.', 'error');
