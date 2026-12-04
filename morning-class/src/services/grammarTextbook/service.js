@@ -21,6 +21,7 @@ const fs = require('fs');
 const curriculum = require('./curriculum.json');
 const sampleUnit021 = require('./sample-unit-021.json');
 const draft = require('./draft');
+const store = require('./store');
 const {
   askGemini,
   isClaudeConfigured,
@@ -74,7 +75,18 @@ const GAP = 8;
 const buildCache = new Map();
 const JOB_TTL_MS = 24 * 60 * 60 * 1000;
 
-function listTextbook() {
+async function applyStoredCurriculum(record) {
+  const saved = await store.getCurriculum(record.number);
+  if (!saved) return record;
+  return Object.assign({}, record, {
+    title: saved.title || record.title,
+    points: saved.points || record.points,
+    prerequisite: saved.prerequisite || record.prerequisite
+  });
+}
+
+async function listTextbook() {
+  const saved = await store.listSaved();
   return {
     phase: 2,
     phases: PHASES,
@@ -82,6 +94,8 @@ function listTextbook() {
     geminiConfigured: hasGeminiKey(),
     sampleUnits: Object.keys(SAMPLE_UNITS).map(Number),
     generatedUnits: Array.from(generatedUnits.keys()),
+    savedUnits: saved.savedUnits,
+    overrides: saved.overrides,
     volumes: curriculum.volumes,
     units: curriculum.units
   };
@@ -898,6 +912,10 @@ async function renderUnit(unitNumber, edition, source) {
     err.statusCode = 404;
     throw err;
   }
+  if (!generatedUnits.has(Number(unitNumber))) {
+    const stored = await store.getDocument(unitNumber);
+    if (stored) generatedUnits.set(Number(unitNumber), stored);
+  }
   const doc = resolveDocument(unitNumber, source);
   if (!doc) {
     const err = new Error(record.code + '강 본문은 아직 없습니다. 개념 단원이면 이 단원 생성으로 만듭니다.');
@@ -992,6 +1010,17 @@ function contextFor(record) {
   return draft.attachNeighbors(ctx, curriculum.units);
 }
 
+async function saveCurriculum(unitNumber, input) {
+  const record = curriculumUnit(unitNumber);
+  if (!record) {
+    const err = new Error('단원을 찾을 수 없습니다.');
+    err.statusCode = 404;
+    throw err;
+  }
+  const curriculumText = await store.saveCurriculum(record.number, input || {});
+  return { unitNumber: record.number, curriculum: curriculumText };
+}
+
 function touchJob(job, patch) {
   Object.assign(job, patch || {});
   job.updatedAt = Date.now();
@@ -1045,13 +1074,17 @@ function publicJob(job, edition) {
   };
 }
 
-function startGenerateJob(unitNumber, ownerKey) {
-  const record = curriculumUnit(unitNumber);
-  if (!record) {
+async function startGenerateJob(unitNumber, ownerKey, input) {
+  const base = curriculumUnit(unitNumber);
+  if (!base) {
     const err = new Error('단원을 찾을 수 없습니다.');
     err.statusCode = 404;
     throw err;
   }
+  if (input && (input.title != null || input.points != null || input.prerequisite != null)) {
+    await store.saveCurriculum(base.number, input);
+  }
+  const record = await applyStoredCurriculum(base);
   if (record.kind !== 'concept') {
     const err = new Error(record.code + '강은 누적복습입니다. 누적복습 형식은 3단계에서 만듭니다.');
     err.statusCode = 409;
@@ -1125,6 +1158,10 @@ async function runGenerateJob(job, record) {
       message: record.code + '강 조판 완료 · 학생용 ' + editions.student.pageCount + '쪽'
     }
   });
+  await store.saveDocument(record.number, drafted.doc, {
+    warnings: drafted.warnings,
+    pages: job.pages
+  });
   await persistJob(job);
 }
 
@@ -1152,5 +1189,6 @@ module.exports = {
   normalizeUnit,
   startGenerateJob,
   getGenerateJob,
+  saveCurriculum,
   generatedUnits
 };

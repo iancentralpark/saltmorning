@@ -4287,13 +4287,26 @@ router.get('/grammar-clinic/worksheet/jobs/:id/html', requireRole('teacher', 'ad
   }
 });
 
-router.get('/grammar-clinic/textbook', requireRole('teacher', 'admin'), (req, res) => {
-  res.json(grammarTextbook.listTextbook());
+router.get('/grammar-clinic/textbook', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    res.json(await grammarTextbook.listTextbook());
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not list textbook units.' });
+  }
 });
 
-router.post('/grammar-clinic/textbook/units/:n/generate', requireRole('teacher', 'admin'), (req, res) => {
+router.put('/grammar-clinic/textbook/units/:n/curriculum', requireRole('teacher', 'admin'), async (req, res) => {
   try {
-    const started = grammarTextbook.startGenerateJob(req.params.n, grammarOwnerKey(req));
+    const saved = await grammarTextbook.saveCurriculum(req.params.n, req.body || {});
+    res.json(saved);
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not save curriculum.' });
+  }
+});
+
+router.post('/grammar-clinic/textbook/units/:n/generate', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    const started = await grammarTextbook.startGenerateJob(req.params.n, grammarOwnerKey(req), req.body || {});
     res.status(202).json(started);
   } catch (e) {
     res.status(e.statusCode || 500).json({ error: e.message || 'Could not start textbook draft.' });

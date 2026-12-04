@@ -127,11 +127,13 @@ async function main() {
   }, { concept_check: 1, basic: 1, advanced: 1 });
   if (!banned.hard.some((line) => /금지/.test(line))) throw new Error('banned phrase was not caught');
 
+  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.GEMINI_API_KEY;
   let reviewStatus = 0;
-  try { service.startGenerateJob(8); } catch (e) { reviewStatus = e.statusCode; }
+  try { await service.startGenerateJob(8); } catch (e) { reviewStatus = e.statusCode; }
   if (reviewStatus !== 409) throw new Error('review unit should be 409, got ' + reviewStatus);
   let keyStatus = 0;
-  try { service.startGenerateJob(21); } catch (e) { keyStatus = e.statusCode; }
+  try { await service.startGenerateJob(21); } catch (e) { keyStatus = e.statusCode; }
   if (keyStatus !== 503) throw new Error('missing Claude key should be 503, got ' + keyStatus);
 
   const built = await service.buildUnit(drafted.doc);
