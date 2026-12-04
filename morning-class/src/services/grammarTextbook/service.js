@@ -965,7 +965,7 @@ async function liveAsk(stage, payload) {
       provider,
       noGeminiFallback: true,
       systemInstruction: payload.system,
-      maxOutputTokens: stage === 'problems' || stage === 'teach' ? 12000 : 6000,
+      maxOutputTokens: stage === 'outline' ? 4000 : 16000,
       timeoutMs: 120000,
       responseMimeType: 'application/json',
       model: provider === 'gemini' ? geminiModel() : claudeModel()

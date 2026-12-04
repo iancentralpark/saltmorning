@@ -243,8 +243,20 @@ function takeProblems(rawItems, prefix, count) {
   return asArray(rawItems).slice(0, count).map((item, i) => sanitizeProblem(item, prefix + '_' + (i + 1)));
 }
 
+function teachRoot(teach) {
+  if (!teach || typeof teach !== 'object') return {};
+  if (teach.document && typeof teach.document === 'object') {
+    return Object.assign({}, teach, teach.document);
+  }
+  return teach;
+}
+
 function assembleDoc(ctx, teach, buckets, counts) {
+  teach = teachRoot(teach);
   const note = (teach && teach.note_example) || {};
+  const rawConcepts = asArray(teach.concepts).length
+    ? teach.concepts
+    : asArray(teach.concept_cards || teach.cards);
   const advanced = buckets.advanced || {};
   const csatRaw = advanced.csat_preview || null;
   const doc = {
@@ -256,7 +268,7 @@ function assembleDoc(ctx, teach, buckets, counts) {
       title: cleanText(note.title, 80),
       lines: asArray(note.lines).map((line) => cleanText(line, 180)).filter(Boolean).slice(0, 12)
     },
-    concepts: asArray(teach && teach.concepts).map(sanitizeConcept).filter((c) => c.subtitle || c.explanation).slice(0, 4),
+    concepts: asArray(rawConcepts).map(sanitizeConcept).filter((c) => c.subtitle || c.explanation).slice(0, 4),
     self_sentence_prompt: {
       instruction: cleanText(teach && teach.self_sentence_prompt && teach.self_sentence_prompt.instruction, 240),
       prompts: asArray(teach && teach.self_sentence_prompt && teach.self_sentence_prompt.prompts).map((p) => cleanText(p, 160)).filter(Boolean).slice(0, 3),
@@ -430,10 +442,18 @@ async function runDraft(ctx, ask, onProgress) {
   }));
 
   report({ pct: 24, message: '개념 쪽을 씁니다.' });
-  const teach = await ask('teach', {
+  let teach = await ask('teach', {
     system: '중등 영문법 교재의 개념 쪽을 쓰는 편집자.\n' + RULES,
     prompt: teachPrompt(ctx, outline.subpoints, counts)
   });
+  if (asArray(teachRoot(teach).concepts).length < 3) {
+    report({ pct: 30, message: '개념 카드가 부족해 개념만 다시 씁니다.' });
+    teach = await ask('teach', {
+      system: '중등 영문법 교재의 개념 쪽을 쓰는 편집자.\n' + RULES,
+      prompt: teachPrompt(ctx, outline.subpoints, counts)
+        + '\nconcepts는 JSON 최상위 배열이고 반드시 4개다. 각 원소는 subtitle, explanation, teacher_cue, examples를 가진다.'
+    });
+  }
 
   report({ pct: 42, message: '문제를 씁니다.' });
   const buckets = {};
@@ -450,6 +470,7 @@ async function runDraft(ctx, ask, onProgress) {
   }
 
   let doc = assembleDoc(ctx, teach, buckets, counts);
+  const warnings = [];
   const missing = missingSubpoints(doc, outline.subpoints);
   if (missing.length) {
     report({ pct: 66, message: '개요에만 있고 본문에 없는 요소를 채웁니다.' });
@@ -458,7 +479,9 @@ async function runDraft(ctx, ask, onProgress) {
       prompt: coverPrompt(missing, doc)
     });
     if (covered && Array.isArray(covered.concepts) && covered.concepts.length) {
-      doc.concepts = covered.concepts.map(sanitizeConcept).filter((c) => c.explanation).slice(0, 4);
+      const next = covered.concepts.map(sanitizeConcept).filter((c) => c.subtitle || c.explanation).slice(0, 4);
+      if (next.length >= 3 && next.length >= doc.concepts.length) doc.concepts = next;
+      else warnings.push('빠진 요소 보충이 개념 카드를 줄여 원래 개념을 유지했습니다.');
     }
   }
 
@@ -470,7 +493,6 @@ async function runDraft(ctx, ask, onProgress) {
   asArray(fact && fact.fixes).forEach((fix) => applyProblemPatch(doc, fix));
   applyConceptFixes(doc, fact && fact.conceptFixes);
 
-  const warnings = [];
   report({ pct: 84, message: 'Gemini가 정답을 가리고 다시 풉니다.' });
   try {
     const solved = await ask('blind', {
