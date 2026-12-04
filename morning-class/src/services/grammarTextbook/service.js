@@ -1332,24 +1332,25 @@ async function runGenerateJob(job, record) {
       overflowPx: fit.max
     };
   });
+  const pages = {
+    student: editions.student.pageCount,
+    teacher: editions.teacher.pageCount,
+    answer: editions.answer.pageCount
+  };
+  await store.saveDocument(record.number, drafted.doc, {
+    warnings: drafted.warnings,
+    pages
+  });
   touchJob(job, {
     status: 'done',
     document: drafted.doc,
     warnings: drafted.warnings,
     editions,
-    pages: {
-      student: editions.student.pageCount,
-      teacher: editions.teacher.pageCount,
-      answer: editions.answer.pageCount
-    },
+    pages,
     progress: {
       pct: 100,
-      message: record.code + '강 조판 완료 · 학생용 ' + editions.student.pageCount + '쪽'
+      message: record.code + '강 저장 완료 · 학생용 ' + editions.student.pageCount + '쪽'
     }
-  });
-  await store.saveDocument(record.number, drafted.doc, {
-    warnings: drafted.warnings,
-    pages: job.pages
   });
   await persistJob(job);
 }
