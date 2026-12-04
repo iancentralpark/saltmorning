@@ -784,7 +784,7 @@ function makeEven(pages, budget) {
 }
 
 async function launchBrowser() {
-  const { launchChromium } = require('./chromiumLaunch');
+  const { launchChromium } = require('../chromiumLaunch');
   return launchChromium({
     defaultViewport: { width: 1200, height: 1600 },
     args: ['--font-render-hinting=none']
