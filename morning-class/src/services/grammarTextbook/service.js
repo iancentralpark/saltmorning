@@ -801,6 +801,23 @@ async function preparePage(page, html) {
   ]));
 }
 
+async function withBrowserRetry(work) {
+  const { isTargetClosed } = require('../chromiumLaunch');
+  let lastErr;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const browser = await launchBrowser();
+    try {
+      return await work(browser);
+    } catch (err) {
+      lastErr = err;
+      if (!isTargetClosed(err) || attempt === 2) throw err;
+    } finally {
+      await browser.close().catch(() => {});
+    }
+  }
+  throw lastErr;
+}
+
 function measureHtml(blocks, unit) {
   const full = blocks.filter((b) => b.span !== 'half').map((b) =>
     '<div data-bid="' + escapeHtml(b.measureId) + '">' + b.html + '</div>'
@@ -877,8 +894,7 @@ async function buildUnit(doc) {
     .concat(teacher.map((b) => Object.assign({ measureId: 't:' + b.id }, b)))
     .concat(answer.map((b) => Object.assign({ measureId: 'a:' + b.id }, b)));
 
-  const browser = await launchBrowser();
-  try {
+  const built = await withBrowserRetry(async (browser) => {
     const page = await browser.newPage();
     const measured = await measureBlocks(page, measureList, unit);
     const budget = Math.max(200, measured.budget - 4);
@@ -936,7 +952,7 @@ async function buildUnit(doc) {
       return renderPages(unit, edition, shaped);
     }
 
-    const built = {
+    return {
       unitNumber: unit.unit_number,
       title: unit.title,
       phase: 1,
@@ -947,11 +963,9 @@ async function buildUnit(doc) {
         answer: { html: htmlFor('answer', answerPages), fit: answerFit }
       }
     };
-    buildCache.set(cacheKey, built);
-    return built;
-  } finally {
-    await browser.close().catch(() => {});
-  }
+  });
+  buildCache.set(cacheKey, built);
+  return built;
 }
 
 async function renderUnit(unitNumber, edition, source) {
@@ -1041,15 +1055,12 @@ async function renderVolume(volumeNumber, edition) {
 
 async function renderUnitPdf(unitNumber, edition, source) {
   const rendered = await renderUnit(unitNumber, edition, source);
-  const browser = await launchBrowser();
-  try {
+  const pdf = await withBrowserRetry(async (browser) => {
     const page = await browser.newPage();
     await preparePage(page, rendered.html);
-    const pdf = await page.pdf({ printBackground: true, preferCSSPageSize: true });
-    return { pdf: Buffer.from(pdf), rendered };
-  } finally {
-    await browser.close().catch(() => {});
-  }
+    return Buffer.from(await page.pdf({ printBackground: true, preferCSSPageSize: true }));
+  });
+  return { pdf, rendered };
 }
 
 function claudeModel() {
