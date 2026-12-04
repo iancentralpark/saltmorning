@@ -13,10 +13,26 @@ const LOCAL_BROWSERS = [
   '/usr/bin/chromium'
 ];
 
+function isUsableBrowser(candidate) {
+  try {
+    if (!candidate || !fs.existsSync(candidate)) return false;
+    let real = candidate;
+    try { real = fs.realpathSync(candidate); } catch (e) { /* keep */ }
+    if (String(real).includes('/snap/')) return false;
+    const st = fs.statSync(candidate);
+    // Ubuntu's chromium-browser transitional package is a tiny snap wrapper script.
+    if (st.size > 0 && st.size < 200000) {
+      const head = fs.readFileSync(candidate, 'utf8').slice(0, 800);
+      if (/snap/i.test(head) && /chromium/i.test(head)) return false;
+    }
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 function localBrowserPath() {
-  return LOCAL_BROWSERS.filter(Boolean).find((candidate) => {
-    try { return fs.existsSync(candidate); } catch (e) { return false; }
-  }) || '';
+  return LOCAL_BROWSERS.filter(Boolean).find(isUsableBrowser) || '';
 }
 
 function libDir() {

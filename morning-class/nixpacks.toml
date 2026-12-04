@@ -5,14 +5,38 @@ providers = ["node"]
 
 # ffmpeg: encode host-avatar mood loops (Oral Debrief Phase 2). Optional at runtime —
 # if missing, raw Higgsfield mp4 is stored instead.
-[phases.setup]
-# chromium: Puppeteer PDF/pagination on Railway (Debian). The bundled
-# @sparticuz binary is Amazon Linux and crashes mid-page ("Target closed").
 # fonts-noto-cjk: Korean textbook measurement needs CJK glyphs.
-aptPkgs = ["ffmpeg", "chromium", "fonts-noto-cjk"]
+# Do NOT apt-install Ubuntu's `chromium` — it is a snap stub and will not run in the container.
+# Google Chrome is installed in the install phase below for Puppeteer pagination/PDF.
+[phases.setup]
+aptPkgs = [
+  "ffmpeg",
+  "fonts-noto-cjk",
+  "wget",
+  "ca-certificates",
+  "fonts-liberation",
+  "libnss3",
+  "libatk-bridge2.0-0",
+  "libcups2",
+  "libdrm2",
+  "libxkbcommon0",
+  "libxcomposite1",
+  "libxdamage1",
+  "libxfixes3",
+  "libxrandr2",
+  "libgbm1",
+  "libasound2t64",
+  "xdg-utils"
+]
 
 [phases.install]
-cmds = ["npm ci"]
+cmds = [
+  "wget -q -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb",
+  "sudo apt-get install -y /tmp/chrome.deb || (sudo apt-get -fy install && sudo apt-get install -y /tmp/chrome.deb)",
+  "rm -f /tmp/chrome.deb",
+  "google-chrome-stable --version",
+  "npm ci"
+]
 
 [start]
 cmd = "npm start"
