@@ -242,10 +242,10 @@ function claudeContentFromPrompt(promptOrParts, options) {
   return content;
 }
 
-function packResult(text, model, provider) {
+function packResult(text, model, provider, extra) {
   const trimmed = String(text || '').trim();
   if (!trimmed) throw new Error('Empty response from AI.');
-  return {
+  const out = {
     ok: true,
     answer: trimmed,
     text: trimmed,
@@ -253,6 +253,8 @@ function packResult(text, model, provider) {
     provider,
     toString: function toString() { return this.text; }
   };
+  if (extra && extra.stopReason) out.stopReason = extra.stopReason;
+  return out;
 }
 
 /** Claude 5.x+ reject temperature / top_p / top_k (400). Older 4.x still accept them. */
@@ -277,6 +279,7 @@ async function askClaudeOnce(promptOrParts, options, model, apiKey) {
     messages: [{ role: 'user', content: claudeContentFromPrompt(promptOrParts, options) }]
   };
   if (system) body.system = system;
+  if (options.jsonThinking === 'off') body.thinking = { type: 'between_tools' };
   // Sonnet/Opus/Haiku 5.5+: sending temperature returns 400 even on anthropic-version 2023-06-01.
   if (claudeAllowsSamplingParams(model)) {
     if (options.temperature != null) body.temperature = Number(options.temperature);
@@ -311,14 +314,18 @@ async function askClaudeOnce(promptOrParts, options, model, apiKey) {
   try {
     data = await postOnce(body);
   } catch (err) {
+    const msg = (err && err.message) || '';
     if (
       err && err.status === 400
-      && /temperature|top_p|top_k/i.test(err.message || '')
+      && /temperature|top_p|top_k/i.test(msg)
       && (body.temperature != null || body.top_p != null || body.top_k != null)
     ) {
       delete body.temperature;
       delete body.top_p;
       delete body.top_k;
+      data = await postOnce(body);
+    } else if (err && err.status === 400 && body.thinking && /thinking/i.test(msg)) {
+      delete body.thinking;
       data = await postOnce(body);
     } else {
       throw err;
@@ -326,7 +333,7 @@ async function askClaudeOnce(promptOrParts, options, model, apiKey) {
   }
   const blocks = Array.isArray(data.content) ? data.content : [];
   const reply = blocks.map((b) => (b && b.type === 'text' ? b.text : '')).join('');
-  return packResult(reply, model, 'claude');
+  return packResult(reply, model, 'claude', { stopReason: data.stop_reason });
 }
 
 async function askGeminiOnce(promptOrParts, options, model, apiKey) {
