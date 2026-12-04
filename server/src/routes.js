@@ -1444,7 +1444,7 @@ router.post('/student/lucky-draw/fuse', requireStudentAuth, async (req, res) => 
   } catch (e) {
     console.error('POST /student/lucky-draw/fuse', e);
     const msg = e.message || 'Upgrade failed';
-    const status = /select|same tier|cannot be upgraded|not found|own tickets|Duplicate/i.test(msg) ? 400 : 500;
+    const status = /select|same tier|cannot be upgraded|not found|own tickets|Duplicate|complete sets/i.test(msg) ? 400 : 500;
     res.status(status).json({ error: msg });
   }
 });

@@ -714,6 +714,40 @@
             font-size: 1.25rem;
             font-weight: 700;
         }
+        .lucky-fuse-result-list {
+            display: flex;
+            flex-direction: column;
+            gap: 0.45rem;
+            max-height: 42vh;
+            overflow: auto;
+            width: min(92vw, 22rem);
+        }
+        .lucky-fuse-result-row {
+            background: rgba(0, 0, 0, 0.28);
+            border-radius: 0.85rem;
+            padding: 0.55rem 0.75rem;
+            text-align: center;
+        }
+        .lucky-fuse-result-row .tier {
+            font-size: 0.78rem;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            opacity: 0.9;
+            margin-bottom: 0.15rem;
+            font-family: 'Fredoka', sans-serif;
+            font-weight: 700;
+        }
+        .lucky-fuse-result-row .prize {
+            font-family: 'Fredoka', sans-serif;
+            font-size: 0.98rem;
+            font-weight: 700;
+            line-height: 1.3;
+        }
+        .lucky-fuse-result-summary {
+            font-size: 0.82rem;
+            opacity: 0.88;
+            margin-bottom: 0.35rem;
+        }
         .lucky-fuse-sparks {
             position: absolute;
             inset: 0;
@@ -2229,7 +2263,7 @@
                 </button>
                 <div class="lucky-spin-meta" id="luckySpinMeta">Loading spin status…</div>
             </div>
-            <p class="lucky-fuse-hint">Use <strong>+</strong> / <strong>−</strong> on a ticket stack to choose how many to upgrade. Same tier only — 3→1 (Weird–Legendary), 2→1 (Mythical &amp; Celestial). You can also transfer 1 ticket to a classmate.</p>
+            <p class="lucky-fuse-hint">Use <strong>+</strong> / <strong>−</strong> to pick tickets, then upgrade in one go. Mix tiers or pick multiples — e.g. 9 Common → 3 Rare, or 3 Common + 3 Rare → 1 Rare + 1 Unique. Leftovers under a full set are not used. You can also transfer 1 ticket to a classmate.</p>
             <div class="lucky-fuse-recipes" id="luckyFuseRecipes"></div>
             <div id="luckyTicketsBox"><p class="empty">No tickets yet.</p></div>
             <div id="luckyFuseBar" class="lucky-fuse-bar hidden">
@@ -3494,6 +3528,89 @@
         return 'tier-' + String(tier || 'custom').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
     }
 
+    /** Plan batch fusions from current selection (no cascading of outputs). */
+    function planLuckyFuseSelection(selected) {
+        var byTier = {};
+        (selected || []).forEach(function(s) {
+            var recipe = findLuckyRecipe(s.tier);
+            var key = String((recipe && recipe.from) || s.tier || '').toLowerCase();
+            if (!key) return;
+            if (!byTier[key]) {
+                byTier[key] = {
+                    tier: (recipe && recipe.from) || s.tier,
+                    recipe: recipe,
+                    items: []
+                };
+            }
+            byTier[key].items.push(s);
+        });
+
+        var plans = [];
+        var leftovers = [];
+        var totalSets = 0;
+        Object.keys(byTier).forEach(function(key) {
+            var bucket = byTier[key];
+            var recipe = bucket.recipe;
+            var count = bucket.items.length;
+            if (!recipe) {
+                leftovers.push({ tier: bucket.tier, count: count, need: null });
+                return;
+            }
+            var sets = Math.floor(count / recipe.need);
+            var consume = sets * recipe.need;
+            var left = count - consume;
+            if (sets > 0) {
+                plans.push({
+                    from: recipe.from,
+                    to: recipe.to,
+                    need: recipe.need,
+                    sets: sets,
+                    consume: consume,
+                    leftover: left
+                });
+                totalSets += sets;
+            }
+            if (left > 0 || sets <= 0) {
+                leftovers.push({
+                    tier: recipe.from,
+                    count: sets <= 0 ? count : left,
+                    need: recipe.need
+                });
+            }
+        });
+
+        // Stable recipe order for status text
+        var order = {};
+        luckyFuseRecipes.forEach(function(r, idx) {
+            order[String(r.from).toLowerCase()] = idx;
+        });
+        plans.sort(function(a, b) {
+            return (order[String(a.from).toLowerCase()] || 0) - (order[String(b.from).toLowerCase()] || 0);
+        });
+
+        return { plans: plans, leftovers: leftovers, totalSets: totalSets };
+    }
+
+    function formatLuckyFusePlanStatus(plan) {
+        if (!plan || !plan.plans.length) {
+            if (plan && plan.leftovers.length) {
+                var tip = plan.leftovers[0];
+                if (tip.need) {
+                    return 'Need ' + tip.need + ' ' + tip.tier + ' for 1 upgrade (selected ' + tip.count + '). Mix tiers or pick multiples OK.';
+                }
+                return tip.tier + ' cannot be upgraded further.';
+            }
+            return 'Select tickets';
+        }
+        var ready = plan.plans.map(function(p) {
+            return p.consume + ' ' + p.from + ' → ' + p.sets + ' ' + p.to;
+        }).join(' · ');
+        var leftBits = plan.leftovers.filter(function(l) { return l.count > 0; }).map(function(l) {
+            return l.count + ' ' + l.tier + ' unused';
+        });
+        return 'Ready! ' + ready + (leftBits.length ? ' (' + leftBits.join(', ') + ')' : '');
+    }
+
     function renderLuckyFuseRecipes(recipes) {
         var box = $('luckyFuseRecipes');
         if (!box) return;
@@ -3515,24 +3632,10 @@
             return;
         }
         bar.classList.remove('hidden');
-        var tier = luckyFuseSelected[0].tier;
-        var recipe = findLuckyRecipe(tier);
-        var n = luckyFuseSelected.length;
-        if (!recipe) {
-            status.textContent = tier + ' cannot be upgraded further.';
-            btn.disabled = true;
-            return;
-        }
-        if (n < recipe.need) {
-            status.textContent = 'Selected ' + n + '/' + recipe.need + ' ' + recipe.from + ' → ' + recipe.to;
-            btn.disabled = true;
-        } else if (n === recipe.need) {
-            status.textContent = 'Ready! ' + recipe.need + ' ' + recipe.from + ' → 1 ' + recipe.to;
-            btn.disabled = luckyFuseBusy;
-        } else {
-            status.textContent = 'Too many — pick exactly ' + recipe.need + ' ' + recipe.from;
-            btn.disabled = true;
-        }
+        var plan = planLuckyFuseSelection(luckyFuseSelected);
+        status.textContent = formatLuckyFusePlanStatus(plan);
+        btn.disabled = luckyFuseBusy || plan.totalSets <= 0;
+        btn.textContent = plan.totalSets > 1 ? ('Upgrade ' + plan.totalSets + '!') : 'Upgrade!';
     }
 
     function luckyGroupKey(tier, prizeText) {
@@ -3554,21 +3657,14 @@
         var prizeText = group.prizeText || '';
         var ids = group.ticketIds || [];
         var max = ids.length;
-        var recipe = findLuckyRecipe(tier);
         nextCount = Math.max(0, Math.min(max, Number(nextCount) || 0));
 
-        // Keep only selections from other groups of the same tier
+        // Keep selections from every other group (mixed tiers + multiples allowed).
         var kept = [];
         for (var i = 0; i < luckyFuseSelected.length; i++) {
             var s = luckyFuseSelected[i];
             if (s.groupKey === groupKey) continue;
-            if (String(s.tier).toLowerCase() !== String(tier).toLowerCase()) continue;
             kept.push(s);
-        }
-
-        if (recipe) {
-            var room = Math.max(0, recipe.need - kept.length);
-            if (nextCount > room) nextCount = room;
         }
 
         for (var j = 0; j < nextCount; j++) {
@@ -3615,10 +3711,7 @@
             }
             if (minus) minus.disabled = luckyFuseBusy || selected <= 0;
             if (plus) {
-                var recipe = findLuckyRecipe(el.getAttribute('data-tier'));
-                var other = luckyFuseSelected.length - selected;
-                var room = recipe ? Math.max(0, recipe.need - other) : total;
-                plus.disabled = luckyFuseBusy || selected >= total || selected >= room;
+                plus.disabled = luckyFuseBusy || selected >= total;
             }
         });
     }
@@ -3627,13 +3720,17 @@
         luckyFuseSelected = [];
         syncLuckyGroupPickUI();
         updateLuckyFuseBar();
+        var status = $('luckyFuseStatus');
+        var btn = $('luckyFuseBtn');
+        if (status) status.textContent = 'Select tickets';
+        if (btn) btn.textContent = 'Upgrade!';
     }
 
     function sleep(ms) {
         return new Promise(function(resolve) { setTimeout(resolve, ms); });
     }
 
-    async function playLuckyFuseEffect(selected, apiPromise) {
+    async function playLuckyFuseEffect(selected, apiPromise, planPreview) {
         var overlay = $('luckyFuseOverlay');
         var stage = $('luckyFuseStage');
         var cards = $('luckyFuseCards');
@@ -3643,16 +3740,26 @@
         var sparks = $('luckyFuseSparks');
         if (!overlay || !stage || !cards) return apiPromise;
 
+        var previewSets = planPreview && planPreview.totalSets ? planPreview.totalSets : 1;
         stage.className = 'lucky-fuse-stage';
         result.classList.remove('show');
         result.innerHTML = '';
-        title.textContent = 'Upgrading…';
-        sub.textContent = 'Hold on — something powerful is forming';
-        cards.innerHTML = selected.map(function(s, i) {
-            var dx = (i - (selected.length - 1) / 2) * -42;
+        title.textContent = previewSets > 1 ? ('Upgrading ×' + previewSets + '…') : 'Upgrading…';
+        sub.textContent = planPreview && planPreview.plans && planPreview.plans.length
+            ? planPreview.plans.map(function(p) {
+                return p.consume + ' ' + p.from + ' → ' + p.sets + ' ' + p.to;
+            }).join(' · ')
+            : 'Hold on — something powerful is forming';
+
+        // Show up to 9 input cards so big batches stay readable.
+        var showCards = selected.slice(0, 9);
+        cards.innerHTML = showCards.map(function(s, i) {
+            var dx = (i - (showCards.length - 1) / 2) * -36;
             return '<div class="lucky-fuse-card" style="--dx:' + dx + 'px">' +
                 escapeHtml(s.tier) + '</div>';
-        }).join('');
+        }).join('') + (selected.length > showCards.length
+            ? '<div class="lucky-fuse-card" style="--dx:0px">+' + (selected.length - showCards.length) + '</div>'
+            : '');
         sparks.innerHTML = '';
         for (var i = 0; i < 18; i++) {
             var ang = (Math.PI * 2 * i) / 18;
@@ -3688,15 +3795,32 @@
         sub.textContent = '';
         await sleep(450);
         cards.innerHTML = '';
-        if (res && res.ticket) {
+        var forged = (res && res.tickets && res.tickets.length)
+            ? res.tickets
+            : ((res && res.ticket) ? [res.ticket] : []);
+        if (forged.length === 1) {
             result.innerHTML =
-                '<div class="tier">' + escapeHtml(res.ticket.tier || '') + '</div>' +
-                '<div class="prize">' + escapeHtml(res.ticket.prizeText || '') + '</div>';
+                '<div class="tier">' + escapeHtml(forged[0].tier || '') + '</div>' +
+                '<div class="prize">' + escapeHtml(forged[0].prizeText || '') + '</div>';
             result.classList.add('show');
             title.textContent = 'Upgrade complete!';
             sub.textContent = (res && res.message) ? String(res.message) : 'You forged a new ticket';
+        } else if (forged.length > 1) {
+            result.innerHTML =
+                '<div class="lucky-fuse-result-summary">' + forged.length + ' tickets forged</div>' +
+                '<div class="lucky-fuse-result-list">' +
+                forged.map(function(t) {
+                    return '<div class="lucky-fuse-result-row">' +
+                        '<div class="tier">' + escapeHtml(t.tier || '') + '</div>' +
+                        '<div class="prize">' + escapeHtml(t.prizeText || '') + '</div>' +
+                        '</div>';
+                }).join('') +
+                '</div>';
+            result.classList.add('show');
+            title.textContent = 'Batch upgrade complete!';
+            sub.textContent = (res && res.message) ? String(res.message) : ('You forged ' + forged.length + ' tickets');
         }
-        await sleep(1700);
+        await sleep(forged.length > 1 ? 2200 : 1700);
         overlay.classList.remove('show');
         stage.className = 'lucky-fuse-stage';
         return res;
@@ -3704,19 +3828,36 @@
 
     async function runLuckyFuse() {
         if (luckyFuseBusy || !luckyFuseSelected.length) return;
-        var recipe = findLuckyRecipe(luckyFuseSelected[0].tier);
-        if (!recipe || luckyFuseSelected.length !== recipe.need) return;
+        var plan = planLuckyFuseSelection(luckyFuseSelected);
+        if (!plan.totalSets) return;
         luckyFuseBusy = true;
         updateLuckyFuseBar();
-        var selected = luckyFuseSelected.slice();
-        var ticketIds = selected.map(function(s) { return s.ticketId; });
+        // Only send ticket IDs that form complete sets (leave leftovers unconsumed).
+        var consumeIds = [];
+        var selectedForEffect = [];
+        var byTier = {};
+        luckyFuseSelected.forEach(function(s) {
+            var key = String(s.tier || '').toLowerCase();
+            if (!byTier[key]) byTier[key] = [];
+            byTier[key].push(s);
+        });
+        plan.plans.forEach(function(p) {
+            var key = String(p.from || '').toLowerCase();
+            var pool = byTier[key] || [];
+            var take = pool.slice(0, p.consume);
+            take.forEach(function(s) {
+                consumeIds.push(s.ticketId);
+                selectedForEffect.push(s);
+            });
+        });
         try {
             var res = await playLuckyFuseEffect(
-                selected,
+                selectedForEffect,
                 api('/api/student/lucky-draw/fuse', {
                     method: 'POST',
-                    body: { ticketIds: ticketIds }
-                })
+                    body: { ticketIds: consumeIds }
+                }),
+                plan
             );
             luckyFuseSelected = [];
             if (res.recipes) luckyFuseRecipes = res.recipes;
