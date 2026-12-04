@@ -6000,6 +6000,9 @@
                 <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" id="openClassLogBtn">
                     <i class="fa-solid fa-book-open"></i> Class Log
                 </button>
+                <button type="button" class="btn btn-sm btn-outline-warning rounded-pill px-3" id="openDollarLogBtn" title="See who gained or lost dollars">
+                    <i class="fa-solid fa-dollar-sign"></i> Dollar Log
+                </button>
                 <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-3" id="addStudentBtn">
                     <i class="fa-solid fa-user-plus"></i> Add student
                 </button>
@@ -6136,6 +6139,9 @@
                     <span class="form-text mb-0 small">Placement adaptive start</span>
                 </div>
                 <div class="detail-header-actions">
+                    <button type="button" class="btn btn-outline-warning btn-sm rounded-pill px-3" id="detailDollarLogBtn" title="Dollar gain/loss history">
+                        <i class="fa-solid fa-dollar-sign"></i> Dollar Log
+                    </button>
                     <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3" id="detailMakeupBtn" title="Record makeup lesson">
                         <i class="fa-solid fa-clock-rotate-left"></i> Record makeup
                     </button>
@@ -6237,6 +6243,7 @@
             <button type="button" class="teacher-more-btn" data-trigger-click="openCalendarBtn"><i class="fa-solid fa-calendar-days"></i> Calendar</button>
             <button type="button" class="teacher-more-btn" data-trigger-click="openReportBtn"><i class="fa-solid fa-chart-line"></i> Monthly Report</button>
             <button type="button" class="teacher-more-btn" data-trigger-click="openClassLogBtn"><i class="fa-solid fa-book-open"></i> Class Log</button>
+            <button type="button" class="teacher-more-btn" data-trigger-click="openDollarLogBtn"><i class="fa-solid fa-dollar-sign"></i> Dollar Log</button>
             <button type="button" class="teacher-more-btn" data-trigger-click="openClassPendingBtn"><i class="fa-solid fa-hourglass-half"></i> Pending HW</button>
             <button type="button" class="teacher-more-btn" id="teacherMobileThemeBtn"><i class="fa-solid fa-moon"></i> Dark Mode</button>
         </div>
@@ -7252,6 +7259,65 @@
                 <button type="button" class="btn btn-primary" id="saveClassLogBtn">
                     <i class="fa-solid fa-floppy-disk"></i> Save to Sheet
                 </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Dollar transaction log (teacher) -->
+<div class="modal fade app-modal" id="dollarLogModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="fa-solid fa-clock-rotate-left"></i> Dollar Log</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small text-muted mb-3">
+                    Class: <strong id="dollarLogModalClassName">—</strong>
+                    · Newest first · Manual adjusts, Lucky Draw, Vocab bonuses, Stamp Board, etc.
+                </p>
+                <div class="row g-2 align-items-end mb-3">
+                    <div class="col-md-5">
+                        <label class="form-label small fw-bold mb-1" for="dollarLogStudentFilter">Student</label>
+                        <select class="form-select form-select-sm" id="dollarLogStudentFilter">
+                            <option value="">All students</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold mb-1" for="dollarLogLimit">Show</label>
+                        <select class="form-select form-select-sm" id="dollarLogLimit">
+                            <option value="50">Last 50</option>
+                            <option value="100" selected>Last 100</option>
+                            <option value="200">Last 200</option>
+                            <option value="500">Last 500</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4 d-flex gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="dollarLogRefreshBtn">
+                            <i class="fa-solid fa-rotate"></i> Refresh
+                        </button>
+                    </div>
+                </div>
+                <div id="dollarLogLoading" class="text-muted small py-3">Loading…</div>
+                <div id="dollarLogEmpty" class="text-muted small py-3 d-none">No dollar transactions yet for this filter.</div>
+                <div class="table-responsive d-none" id="dollarLogTableWrap">
+                    <table class="table table-sm table-hover align-middle app-table mb-0">
+                        <thead>
+                            <tr>
+                                <th style="width: 18%;">When (KST)</th>
+                                <th style="width: 18%;">Student</th>
+                                <th style="width: 12%;" class="text-end">Amount</th>
+                                <th style="width: 12%;" class="text-end">Balance</th>
+                                <th>Reason</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dollarLogBody"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
             </div>
         </div>
     </div>
@@ -8892,6 +8958,9 @@
             if (selectedStudent) openStudentLeaveModal(selectedStudent.id, selectedStudent.name);
         });
         document.getElementById('saveStudentLeaveBtn').addEventListener('click', saveStudentLeaveFromModal);
+        document.getElementById('detailDollarLogBtn').addEventListener('click', function() {
+            if (selectedStudent) openDollarLogModal(selectedStudent.id);
+        });
         document.getElementById('detailMakeupBtn').addEventListener('click', function() {
             if (selectedStudent) openMakeupModal(selectedStudent.id, selectedStudent.name);
         });
@@ -8937,6 +9006,10 @@
             if (e.key === 'Enter') { e.preventDefault(); submitClassManualHomework(); }
         });
         document.getElementById('openClassLogBtn').addEventListener('click', openClassLogModal);
+        document.getElementById('openDollarLogBtn').addEventListener('click', function() { openDollarLogModal(); });
+        document.getElementById('dollarLogRefreshBtn').addEventListener('click', loadDollarLog);
+        document.getElementById('dollarLogStudentFilter').addEventListener('change', loadDollarLog);
+        document.getElementById('dollarLogLimit').addEventListener('change', loadDollarLog);
         document.getElementById('saveClassLogBtn').addEventListener('click', saveClassLogFromModal);
         ['classLogLessonInput', 'classLogHomeworkInput', 'classLogWritingInput'].forEach(function(id) {
             document.getElementById(id).addEventListener('input', scheduleClassLogDraftSave);
@@ -14183,6 +14256,133 @@
             showLoading(false);
             appAlert('Class Log requires the Node API.');
         }
+    }
+
+    function dollarStudentNameById(id) {
+        const sid = String(id || '');
+        const hit = (loadedStudents || []).find(function(s) { return String(s.id) === sid; });
+        if (hit && hit.name) return hit.name;
+        const hit2 = (lastRenderedStudents || []).find(function(s) { return String(s.id) === sid; });
+        return hit2 && hit2.name ? hit2.name : sid;
+    }
+
+    function formatDollarLogWhen(at) {
+        const s = String(at || '').trim();
+        if (!s) return '—';
+        const d = new Date(s);
+        if (!isNaN(d.getTime())) {
+            return d.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 16);
+        }
+        return s.slice(0, 16);
+    }
+
+    function populateDollarLogStudentFilter(preferredStudentId) {
+        const sel = document.getElementById('dollarLogStudentFilter');
+        if (!sel) return;
+        const seen = {};
+        const students = [];
+        (loadedStudents || []).concat(lastRenderedStudents || []).forEach(function(s) {
+            const sid = String(s && s.id || '');
+            if (!sid || seen[sid]) return;
+            seen[sid] = true;
+            students.push({ id: sid, name: s.name || sid });
+        });
+        students.sort(function(a, b) {
+            return String(a.name).localeCompare(String(b.name), 'ko');
+        });
+        const pref = preferredStudentId != null ? String(preferredStudentId) : String(sel.value || '');
+        sel.innerHTML = '<option value="">All students</option>' + students.map(function(s) {
+            return '<option value="' + escapeHtml(s.id) + '">' + escapeHtml(s.name) + '</option>';
+        }).join('');
+        if (pref && seen[pref]) sel.value = pref;
+        else sel.value = '';
+    }
+
+    function renderDollarLogRows(transactions) {
+        const loading = document.getElementById('dollarLogLoading');
+        const empty = document.getElementById('dollarLogEmpty');
+        const wrap = document.getElementById('dollarLogTableWrap');
+        const body = document.getElementById('dollarLogBody');
+        if (loading) loading.classList.add('d-none');
+        const rows = Array.isArray(transactions) ? transactions : [];
+        if (!rows.length) {
+            if (empty) empty.classList.remove('d-none');
+            if (wrap) wrap.classList.add('d-none');
+            if (body) body.innerHTML = '';
+            return;
+        }
+        if (empty) empty.classList.add('d-none');
+        if (wrap) wrap.classList.remove('d-none');
+        body.innerHTML = rows.map(function(tx) {
+            const amt = Number(tx.amount) || 0;
+            const amtCls = amt >= 0 ? 'text-success fw-semibold' : 'text-danger fw-semibold';
+            const sign = amt > 0 ? '+' : '';
+            const name = tx.studentName || dollarStudentNameById(tx.studentId);
+            return '<tr>' +
+                '<td class="text-nowrap small">' + escapeHtml(formatDollarLogWhen(tx.at)) + '</td>' +
+                '<td>' + escapeHtml(name) + '</td>' +
+                '<td class="text-end ' + amtCls + '">' + sign + escapeHtml(String(amt)) + '</td>' +
+                '<td class="text-end">$' + escapeHtml(String(Number(tx.newBalance) || 0)) + '</td>' +
+                '<td class="small">' + escapeHtml(tx.reason || '—') + '</td>' +
+                '</tr>';
+        }).join('');
+    }
+
+    function loadDollarLog() {
+        if (!selectedClass) return;
+        const loading = document.getElementById('dollarLogLoading');
+        const empty = document.getElementById('dollarLogEmpty');
+        const wrap = document.getElementById('dollarLogTableWrap');
+        if (loading) {
+            loading.classList.remove('d-none');
+            loading.textContent = 'Loading…';
+        }
+        if (empty) empty.classList.add('d-none');
+        if (wrap) wrap.classList.add('d-none');
+
+        if (!nodeApiEnabled()) {
+            if (loading) {
+                loading.classList.remove('d-none');
+                loading.textContent = 'Dollar Log requires the Node API.';
+            }
+            return;
+        }
+
+        const studentId = document.getElementById('dollarLogStudentFilter').value || '';
+        const limit = document.getElementById('dollarLogLimit').value || '100';
+        let q = '/api/dollar/transactions?classId=' + encodeURIComponent(selectedClass.id) +
+            '&limit=' + encodeURIComponent(limit);
+        if (studentId) q += '&studentId=' + encodeURIComponent(studentId);
+
+        nodeFetch(q)
+            .then(function(data) {
+                renderDollarLogRows((data && data.transactions) || []);
+            })
+            .catch(function(err) {
+                if (loading) {
+                    loading.classList.remove('d-none');
+                    loading.textContent = (err && err.message) ? String(err.message) : 'Failed to load dollar log.';
+                }
+                if (empty) empty.classList.add('d-none');
+                if (wrap) wrap.classList.add('d-none');
+            });
+    }
+
+    function openDollarLogModal(studentId) {
+        if (!selectedClass) {
+            appAlert('Please select a class first.');
+            return;
+        }
+        if (!nodeApiEnabled()) {
+            appAlert('Dollar Log requires the Node API (Railway server).');
+            return;
+        }
+        document.getElementById('dollarLogModalClassName').textContent = selectedClass.name;
+        populateDollarLogStudentFilter(studentId || '');
+        const modalEl = document.getElementById('dollarLogModal');
+        elevateAppDialogModal(modalEl);
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        loadDollarLog();
     }
 
     function openClassPendingModal() {
