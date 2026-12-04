@@ -1251,6 +1251,37 @@ async function deleteLuckyTicketsOwned_(classId, studentId, ticketIds, opts) {
   return matched;
 }
 
+async function loadFusionPrizeConfig_() {
+  try {
+    const { getLuckyDrawConfig } = require('./luckyDrawConfigService');
+    return await getLuckyDrawConfig();
+  } catch (e) {
+    return null;
+  }
+}
+
+function pickPrizeFromConfig_(config, tierName) {
+  const want = canonicalTierName(tierName).toLowerCase();
+  const tier = config && (config.tiers || []).find(function(t) {
+    return canonicalTierName(t.name).toLowerCase() === want
+      && t.active !== false
+      && Array.isArray(t.items)
+      && t.items.length;
+  });
+  if (tier) {
+    return {
+      tierName: String(tier.name || canonicalTierName(tierName)),
+      prizeText: tier.items[Math.floor(Math.random() * tier.items.length)]
+    };
+  }
+  const canon = canonicalTierName(tierName);
+  const fallback = FUSION_PRIZE_FALLBACKS[canon] || ['Mystery Prize'];
+  return {
+    tierName: canon,
+    prizeText: fallback[Math.floor(Math.random() * fallback.length)]
+  };
+}
+
 async function pickPrizeForTier_(tierName) {
   const want = canonicalTierName(tierName).toLowerCase();
   try {
@@ -1381,27 +1412,45 @@ async function fuseLuckyTickets(classId, studentId, ticketIds) {
     throw new Error('Selected tickets cannot be upgraded further.');
   }
 
+  // Pick every prize from one config read, then insert in bulk.
+  // Per-ticket saves were ~1s each, so a big fuse sat on "Fusing…" for 20s.
+  const prizeConfig = await loadFusionPrizeConfig_();
+  const prizeJobs = [];
+  for (let i = 0; i < planned.plans.length; i++) {
+    const plan = planned.plans[i];
+    for (let s = 0; s < plan.sets; s++) {
+      const picked = pickPrizeFromConfig_(prizeConfig, plan.to);
+      prizeJobs.push({
+        tier: picked.tierName,
+        prizeText: picked.prizeText,
+        fromTier: plan.from,
+        toTier: plan.to
+      });
+    }
+  }
+
   // Create every upgraded ticket first, then consume inputs.
   // Never delete-before-insert: a failed save after delete permanently loses tickets.
   const created = [];
   try {
-    for (let i = 0; i < planned.plans.length; i++) {
-      const plan = planned.plans[i];
-      for (let s = 0; s < plan.sets; s++) {
-        const picked = await pickPrizeForTier_(plan.to);
-        const ticket = await saveLuckyDrawTicket(classId, studentId, picked.tierName, picked.prizeText);
+    const BULK = 20;
+    for (let i = 0; i < prizeJobs.length; i += BULK) {
+      const slice = prizeJobs.slice(i, i + BULK);
+      const saved = await saveLuckyDrawTicketsBulk(classId, studentId, slice);
+      (saved.tickets || []).forEach(function(ticket, idx) {
+        const job = slice[idx] || {};
         created.push({
           ticketId: ticket.ticketId,
           tier: ticket.tier,
           prizeText: ticket.prizeText,
           drawnAt: ticket.drawnAt,
-          expiresAt: ticket.expiresAt,
-          expiresInDays: ticket.expiresInDays,
+          expiresAt: saved.expiresAt || '',
+          expiresInDays: luckyExpiresInDays(ticket.drawnAt),
           ttlDays: LUCKY_TICKET_TTL_DAYS,
-          fromTier: plan.from,
-          toTier: plan.to
+          fromTier: job.fromTier || '',
+          toTier: job.toTier || ''
         });
-      }
+      });
     }
     await deleteLuckyTicketsOwned_(classId, studentId, planned.consumedIds, {
       reason: 'fuse',

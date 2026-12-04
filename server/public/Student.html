@@ -11,7 +11,7 @@
     </script>
     <script>
         (function() {
-            var PORTAL_BUILD = '2026-12-04.02';
+            var PORTAL_BUILD = '2026-12-04.03';
             window.PORTAL_BUILD = PORTAL_BUILD;
             var KEY = 'mrpark_portal_build';
             try {
@@ -997,6 +997,21 @@
             min-height: 280px;
             text-align: center;
             color: #fff;
+            background: linear-gradient(165deg, #243044, #141b24);
+            border: 1px solid rgba(241, 196, 15, 0.4);
+            border-radius: 22px;
+            padding: 1.15rem 1rem 1.25rem;
+            box-shadow: 0 18px 48px rgba(0,0,0,0.45);
+        }
+        .lucky-fuse-done {
+            margin-top: 0.85rem;
+            border: none;
+            border-radius: 12px;
+            padding: 0.55rem 1.4rem;
+            font-weight: 800;
+            cursor: pointer;
+            background: linear-gradient(135deg, #f1c40f, #e67e22);
+            color: #2c1600;
         }
         .lucky-fuse-cards {
             display: flex;
@@ -4927,15 +4942,22 @@
         stage.classList.add('merging');
         title.textContent = 'Fusing…';
         sub.textContent = 'Almost there…';
+        var fuseStarted = Date.now();
+        var fuseTicker = setInterval(function() {
+            var sec = Math.max(1, Math.round((Date.now() - fuseStarted) / 1000));
+            sub.textContent = 'Still forging… ' + sec + 's';
+        }, 1000);
 
         var res;
         try {
             res = await Promise.all([apiPromise, sleep(900)]).then(function(parts) { return parts[0]; });
         } catch (err) {
+            clearInterval(fuseTicker);
             overlay.classList.remove('show');
             stage.className = 'lucky-fuse-stage';
             throw err;
         }
+        clearInterval(fuseTicker);
 
         stage.classList.add('flash', 'burst');
         title.textContent = 'BOOM!';
@@ -4945,16 +4967,25 @@
         var forged = (res && res.tickets && res.tickets.length)
             ? res.tickets
             : ((res && res.ticket) ? [res.ticket] : []);
+        var summary = (res && res.message) ? String(res.message) : '';
         if (forged.length === 1) {
             result.innerHTML =
                 '<div class="tier">' + escapeHtml(forged[0].tier || '') + '</div>' +
                 '<div class="prize">' + escapeHtml(forged[0].prizeText || '') + '</div>';
             result.classList.add('show');
             title.textContent = 'Upgrade complete!';
-            sub.textContent = (res && res.message) ? String(res.message) : 'You forged a new ticket';
+            sub.textContent = summary || 'You forged a new ticket';
         } else if (forged.length > 1) {
+            var counts = {};
+            forged.forEach(function(t) {
+                var name = t.tier || 'Ticket';
+                counts[name] = (counts[name] || 0) + 1;
+            });
+            var countLine = Object.keys(counts).map(function(name) {
+                return counts[name] + ' ' + name;
+            }).join(' · ');
             result.innerHTML =
-                '<div class="lucky-fuse-result-summary">' + forged.length + ' tickets forged</div>' +
+                '<div class="lucky-fuse-result-summary">' + forged.length + ' tickets forged · ' + escapeHtml(countLine) + '</div>' +
                 '<div class="lucky-fuse-result-list">' +
                 forged.map(function(t) {
                     return '<div class="lucky-fuse-result-row">' +
@@ -4965,9 +4996,21 @@
                 '</div>';
             result.classList.add('show');
             title.textContent = 'Batch upgrade complete!';
-            sub.textContent = (res && res.message) ? String(res.message) : ('You forged ' + forged.length + ' tickets');
+            sub.textContent = summary || ('You forged ' + forged.length + ' tickets');
+        } else {
+            result.innerHTML = '<div class="prize">' + escapeHtml(summary || 'Upgrade finished') + '</div>';
+            result.classList.add('show');
+            title.textContent = 'Upgrade complete!';
+            sub.textContent = '';
         }
-        await sleep(forged.length > 1 ? 2200 : 1700);
+        await new Promise(function(resolve) {
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'lucky-fuse-done';
+            btn.textContent = 'OK';
+            btn.addEventListener('click', function() { resolve(); });
+            result.appendChild(btn);
+        });
         overlay.classList.remove('show');
         stage.className = 'lucky-fuse-stage';
         return res;
