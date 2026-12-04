@@ -1,5 +1,6 @@
 node_modules/
 .env
 .credentials/
+.data/
 public/uploads/
 solver/.venv/

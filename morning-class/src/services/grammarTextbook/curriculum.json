@@ -1,0 +1,1138 @@
+{
+  "volumes": [
+    {
+      "volume": 1,
+      "part": 1,
+      "title": "문장의 기초와 8품사·문장 성분",
+      "goal": "영어 문장을 이루는 8품사와 4대 문장 성분을 구별하고, be동사·일반동사의 기본 시제와 의문문·부정문 어순을 확립한다.",
+      "range": "1강 ~ 8강",
+      "startUnit": 1,
+      "endUnit": 8,
+      "unitCount": 8,
+      "reviewUnit": 8
+    },
+    {
+      "volume": 2,
+      "part": 2,
+      "title": "문장의 5형식 완벽 정복",
+      "goal": "동사의 성격에 따라 결정되는 1~5형식 문장 구조를 정확히 판별하고, 보어(형용사 vs 부사)와 목적어 전환을 자유자재로 구사한다.",
+      "range": "9강 ~ 16강",
+      "startUnit": 9,
+      "endUnit": 16,
+      "unitCount": 8,
+      "reviewUnit": 16
+    },
+    {
+      "volume": 3,
+      "part": 3,
+      "title": "동사의 시제",
+      "goal": "단순시제와 진행시제의 뉘앙스를 구분하고, 한국어에 없는 현재완료 4가지 용법과 시제 일치 예외(시간·조건 부사절)를 완벽히 익힌다.",
+      "range": "17강 ~ 25강",
+      "startUnit": 17,
+      "endUnit": 25,
+      "unitCount": 9,
+      "reviewUnit": 25
+    },
+    {
+      "volume": 4,
+      "part": 4,
+      "title": "조동사",
+      "goal": "조동사의 문법적 제약 조건과 의미 스펙트럼(능력·허가·의무·충고·추측)을 익히고, 조동사 + have + p.p. 과거 표현까지 확장한다.",
+      "range": "26강 ~ 33강",
+      "startUnit": 26,
+      "endUnit": 33,
+      "unitCount": 8,
+      "reviewUnit": 33
+    },
+    {
+      "volume": 5,
+      "part": 5,
+      "title": "수동태",
+      "goal": "능동태와 수동태의 전환 원리를 3·4·5형식과 시제·조동사에 입체적으로 적용하고, 수동태 불가 동사 및 관용 수동태를 마스터한다.",
+      "range": "34강 ~ 41강",
+      "startUnit": 34,
+      "endUnit": 41,
+      "unitCount": 8,
+      "reviewUnit": 41
+    },
+    {
+      "volume": 6,
+      "part": 6,
+      "title": "준동사 ①: to부정사",
+      "goal": "동사를 명사·형용사·부사로 확장하는 to부정사의 3가지 용법과 의미상 주어, 핵심 구문 전환(too~to / enough to)을 완벽히 체화한다.",
+      "range": "42강 ~ 50강",
+      "startUnit": 42,
+      "endUnit": 50,
+      "unitCount": 9,
+      "reviewUnit": 50
+    },
+    {
+      "volume": 7,
+      "part": 7,
+      "title": "준동사 ②: 동명사",
+      "goal": "명사 자리에 쓰이는 동명사의 특성과 to부정사 vs 동명사를 목적어로 취하는 동사 분류표를 100% 암기·적용한다.",
+      "range": "51강 ~ 58강",
+      "startUnit": 51,
+      "endUnit": 58,
+      "unitCount": 8,
+      "reviewUnit": 58
+    },
+    {
+      "volume": 8,
+      "part": 8,
+      "title": "준동사 ③: 분사와 분사구문",
+      "goal": "현재분사와 과거분사의 능동·수동 구별 원리를 마스터하고, 부사절을 간결하게 줄이는 분사구문의 생성과 해석을 익힌다.",
+      "range": "59강 ~ 66강",
+      "startUnit": 59,
+      "endUnit": 66,
+      "unitCount": 8,
+      "reviewUnit": 66
+    },
+    {
+      "volume": 9,
+      "part": 9,
+      "title": "명사·관사·대명사 & 형용사·부사·비교",
+      "goal": "가산·불가산 명사와 수량 형용사, 부정대명사(one/other/another), 그리고 원급·비교급·최상급의 다양한 변형 구문을 정리한다.",
+      "range": "67강 ~ 74강",
+      "startUnit": 67,
+      "endUnit": 74,
+      "unitCount": 8,
+      "reviewUnit": 74
+    },
+    {
+      "volume": 10,
+      "part": 10,
+      "title": "접속사",
+      "goal": "단어·구·절을 연결하는 등위·상관접속사의 병렬구조와 수일치, 그리고 명사절·부사절을 이끄는 종속접속사를 체계적으로 분류한다.",
+      "range": "75강 ~ 83강",
+      "startUnit": 75,
+      "endUnit": 83,
+      "unitCount": 9,
+      "reviewUnit": 83
+    },
+    {
+      "volume": 11,
+      "part": 11,
+      "title": "관계사",
+      "goal": "두 문장을 하나로 잇는 관계대명사와 관계부사의 구조를 분석하고, 선행사 유무와 뒷문장 완전성으로 관계사 vs 접속사를 구별한다.",
+      "range": "84강 ~ 92강",
+      "startUnit": 84,
+      "endUnit": 92,
+      "unitCount": 9,
+      "reviewUnit": 92
+    },
+    {
+      "volume": 12,
+      "part": 12,
+      "title": "가정법 & 특수구문 (수일치·도치·강조·화법)",
+      "goal": "현재·과거 사실의 반대를 가정하는 가정법 시제 공식을 익히고, 고등 내신·수능의 핵심인 수일치·도치·강조 구문으로 중등 영문법을 완성한다.",
+      "range": "93강 ~ 100강",
+      "startUnit": 93,
+      "endUnit": 100,
+      "unitCount": 8,
+      "reviewUnit": 100
+    }
+  ],
+  "units": [
+    {
+      "number": 1,
+      "code": "001",
+      "kind": "concept",
+      "title": "8품사의 이해와 역할 (명사·대명사·동사·형용사·부사·전치사·접속사·감탄사)",
+      "points": "품사별 문장 내 기능 구분, 전치사+명사 수식어구 괄호 ( ) 묶기 기초",
+      "prerequisite": "기초 입문 (선행 제한 없음)",
+      "part": 1,
+      "volume": 1
+    },
+    {
+      "number": 2,
+      "code": "002",
+      "kind": "concept",
+      "title": "문장의 4대 성분 (주어·서술어·목적어·보어) vs 수식어(M)",
+      "points": "S·V·O·C 기호 표기법, 품사와 문장 성분의 1:N 매칭 원리",
+      "prerequisite": "01강 8품사 연계",
+      "part": 1,
+      "volume": 1
+    },
+    {
+      "number": 3,
+      "code": "003",
+      "kind": "concept",
+      "title": "구(Phrase)와 절(Clause)의 개념 및 문장 확장 원리",
+      "points": "단어 → 구 → 절 확장 구조, 절 단위 대괄호 [ ] 묶기 기초",
+      "prerequisite": "01~02강 연계 / 추후 준동사·절 학습의 토대",
+      "part": 1,
+      "volume": 1
+    },
+    {
+      "number": 4,
+      "code": "004",
+      "kind": "concept",
+      "title": "be동사의 현재형·과거형과 인칭별 수일치",
+      "points": "am/are/is, was/were 형태 변화, 주어(인칭대명사·단수/복수명사) 수일치",
+      "prerequisite": "02강 주어·서술어 연계",
+      "part": 1,
+      "volume": 1
+    },
+    {
+      "number": 5,
+      "code": "005",
+      "kind": "concept",
+      "title": "일반동사의 현재형·과거형과 3인칭 단수·과거 규칙/불규칙 변화",
+      "points": "3인칭 단수 -s/-es 규칙, 규칙 과거 -ed 및 필수 불규칙 동사 3단 변화 기초",
+      "prerequisite": "04강 be동사 대비 개념",
+      "part": 1,
+      "volume": 1
+    },
+    {
+      "number": 6,
+      "code": "006",
+      "kind": "concept",
+      "title": "be동사와 일반동사의 부정문·의문문 만들기",
+      "points": "be동사 뒤 not / 도치, 일반동사 do/does/did + 동사원형 어순 원칙",
+      "prerequisite": "04~05강 통합 적용",
+      "part": 1,
+      "volume": 1
+    },
+    {
+      "number": 7,
+      "code": "007",
+      "kind": "concept",
+      "title": "의문사 의문문(6하원칙)과 부가의문문·명령문·감탄문",
+      "points": "Who/What/Which/When/Where/Why/How 어순, 부가의문문 긍정·부정 대칭, What/How 감탄문",
+      "prerequisite": "06강 의문문 어순 확장",
+      "part": 1,
+      "volume": 1
+    },
+    {
+      "number": 8,
+      "code": "008",
+      "kind": "review",
+      "title": "[누적복습 ①] Part 1 종합: 품사·문장성분 분석 & 기초 동사·의문문 마스터",
+      "points": "1~7강 전 범위 혼합 어법, 문장 성분 분석 및 오답노트 첫 작성 훈련",
+      "prerequisite": "1~7강 범위 내 출제 (준동사·완료시제 배제)",
+      "part": 1,
+      "volume": 1
+    },
+    {
+      "number": 9,
+      "code": "009",
+      "kind": "concept",
+      "title": "1형식(S+V) 완전자동사와 There is/are 유도부사 구문",
+      "points": "S+V+(M) 구조, There + be동사 + 주어 도치 수일치, 대표 1형식 동사(go, come, work 등)",
+      "prerequisite": "02·04강 연계",
+      "part": 2,
+      "volume": 2
+    },
+    {
+      "number": 10,
+      "code": "010",
+      "kind": "concept",
+      "title": "2형식(S+V+C) 불완전자동사와 주격보어(명사 vs 형용사)",
+      "points": "주어=보어 성립 원리, 보어 자리에 부사 사용 불가 함정(⚡), 상태유지/변화 동사(keep, become, grow)",
+      "prerequisite": "01·02강 품사/성분 연계",
+      "part": 2,
+      "volume": 2
+    },
+    {
+      "number": 11,
+      "code": "011",
+      "kind": "concept",
+      "title": "감각동사(look, sound, smell, taste, feel) + 형용사 / like + 명사",
+      "points": "감각동사 뒤 형용사 보어 원칙 vs 명사 연결 시 전치사 like 필수 결합",
+      "prerequisite": "10강 2형식 심화",
+      "part": 2,
+      "volume": 2
+    },
+    {
+      "number": 12,
+      "code": "012",
+      "kind": "concept",
+      "title": "3형식(S+V+O) 완전타동사와 자동사로 착각하기 쉬운 타동사",
+      "points": "목적어(을/를) 필요 동사, 전치사 없이 바로 목적어를 취하는 타동사(marry, reach, enter, discuss, attend)",
+      "prerequisite": "01강 전치사 개념 대비",
+      "part": 2,
+      "volume": 2
+    },
+    {
+      "number": 13,
+      "code": "013",
+      "kind": "concept",
+      "title": "4형식(S+V+IO+DO) 수여동사와 3형식 전환 (to / for / of)",
+      "points": "간접목적어(~에게)+직접목적어(~를) 어순, 3형식 전환 전치사 구분(give→to, buy/make→for, ask→of)",
+      "prerequisite": "12강 3형식 구조 연계",
+      "part": 2,
+      "volume": 2
+    },
+    {
+      "number": 14,
+      "code": "014",
+      "kind": "concept",
+      "title": "5형식(S+V+O+OC) 기본 구조와 명사·형용사 목적격보어",
+      "points": "목적어=목적격보어 넥서스(Nexus) 관계, make/keep/find/call/name + O + 명사/형용사(부사 불가)",
+      "prerequisite": "10·12강 연계",
+      "part": 2,
+      "volume": 2
+    },
+    {
+      "number": 15,
+      "code": "015",
+      "kind": "concept",
+      "title": "5형식 준동사 보어 입문: 사역동사 & 지각동사 + 목적어 + 동사원형",
+      "points": "사역동사(make, have, let, help)와 지각동사(see, watch, hear, feel)의 원형부정사 보어 구조",
+      "prerequisite": "14강 5형식 확장 (분사·수동태는 추후 파트 연결)",
+      "part": 2,
+      "volume": 2
+    },
+    {
+      "number": 16,
+      "code": "016",
+      "kind": "review",
+      "title": "[누적복습 ②] Part 2 종합: 1~5형식 문장 구조 판별 & 핵심 동사 문형 훈련",
+      "points": "1~15강 전 범위 누적 테스트, 감각동사·4형식 전환·5형식 보어 품사 함정 집중 훈련",
+      "prerequisite": "1~15강 범위 내 출제",
+      "part": 2,
+      "volume": 2
+    },
+    {
+      "number": 17,
+      "code": "017",
+      "kind": "concept",
+      "title": "현재시제의 핵심 쓰임 (현재 상태·반복 습관, 불변의 진리·속담)",
+      "points": "단순 현재시제가 쓰이는 3대 상황, 일반적 사실과 과학적 진리의 시제 고정",
+      "prerequisite": "05강 일반동사 현재형 확장",
+      "part": 3,
+      "volume": 3
+    },
+    {
+      "number": 18,
+      "code": "018",
+      "kind": "concept",
+      "title": "과거시제와 미래 표현 (will vs be going to, 왕래발착 동사의 현재시제)",
+      "points": "명확한 과거 동작 vs 미래 예측(will)·계획(be going to), 가까운 미래의 왕래발착 동사",
+      "prerequisite": "04·05강 시제 기초 연계",
+      "part": 3,
+      "volume": 3
+    },
+    {
+      "number": 19,
+      "code": "019",
+      "kind": "concept",
+      "title": "현재진행형·과거진행형과 진행형을 쓸 수 없는 상태동사",
+      "points": "be + V-ing 형태 및 철자 규칙, 소유·인지·감정 상태동사(know, like, have, belong) 진행형 불가 함정(⚡)",
+      "prerequisite": "04·17강 연계",
+      "part": 3,
+      "volume": 3
+    },
+    {
+      "number": 20,
+      "code": "020",
+      "kind": "concept",
+      "title": "시간·조건의 부사절에서는 현재시제가 미래시제를 대신한다",
+      "points": "when, before, after, until, if 절 내부 미래 대신 현재시제 사용 원칙 (명사절 if/when과 구별 예고)",
+      "prerequisite": "03·18강 절과 미래시제 연계",
+      "part": 3,
+      "volume": 3
+    },
+    {
+      "number": 21,
+      "code": "021",
+      "kind": "concept",
+      "title": "현재완료(have/has + p.p.)의 기본 개념과 4가지 용법 ① — 경험 & 계속",
+      "points": "과거와 현재의 연결선 개념, 경험(ever, never, before, once) & 계속(for+기간, since+시점) 핵심 부사",
+      "prerequisite": "05강 불규칙 과거분사(p.p.) 활용",
+      "part": 3,
+      "volume": 3
+    },
+    {
+      "number": 22,
+      "code": "022",
+      "kind": "concept",
+      "title": "현재완료(have/has + p.p.)의 4가지 용법 ② — 완료 & 결과",
+      "points": "완료(just, already, yet) & 결과(lost, gone, left), have been to(경험) vs have gone to(결과) 대조",
+      "prerequisite": "21강 현재완료 4용법 완성",
+      "part": 3,
+      "volume": 3
+    },
+    {
+      "number": 23,
+      "code": "023",
+      "kind": "concept",
+      "title": "현재완료와 함께 쓸 수 없는 명백한 과거 시점 부사구",
+      "points": "yesterday, ago, last night, in 2020, When 의문문과 현재완료 결합 불가 원칙 (고등 수능 단골 어법)",
+      "prerequisite": "21~22강 현재완료 함정 정복",
+      "part": 3,
+      "volume": 3
+    },
+    {
+      "number": 24,
+      "code": "024",
+      "kind": "concept",
+      "title": "현재완료진행형(have/has been -ing)과 과거완료(had + p.p. / 대과거)",
+      "points": "과거부터 현재까지 동작 지속 강조(have been -ing), 과거 기준 이전 시점(대과거) 및 과거완료",
+      "prerequisite": "19·21강 시제 결합",
+      "part": 3,
+      "volume": 3
+    },
+    {
+      "number": 25,
+      "code": "025",
+      "kind": "review",
+      "title": "[누적복습 ③] Part 3 종합: 단순·진행·완료 시제 구분 & 문장 형식 통합 훈련",
+      "points": "1~24강 누적 테스트, 현재완료 용법 판별 및 과거시제와의 대조 서술형 집중 훈련",
+      "prerequisite": "1~24강 범위 내 출제",
+      "part": 3,
+      "volume": 3
+    },
+    {
+      "number": 26,
+      "code": "026",
+      "kind": "concept",
+      "title": "조동사의 기본 원칙과 능력·허가의 can / could / be able to / may",
+      "points": "조동사+동사원형, 두 조동사 연달아 사용 불가(will be able to), may/can 허가 및 정중한 요청",
+      "prerequisite": "06·18강 연계",
+      "part": 4,
+      "volume": 4
+    },
+    {
+      "number": 27,
+      "code": "027",
+      "kind": "concept",
+      "title": "의무·필요의 must / have to / don't have to / must not",
+      "points": "must = have to 긍정 의미 동일 vs 부정형 의미 완전 분리(don't have to 불필요 vs must not 금지 ⚡)",
+      "prerequisite": "26강 조동사 부정 어순 연계",
+      "part": 4,
+      "volume": 4
+    },
+    {
+      "number": 28,
+      "code": "028",
+      "kind": "concept",
+      "title": "충고·당위의 should / ought to / had better",
+      "points": "should(당위·권고) vs had better(강한 경고: 부정형 had better not + 동사원형 주의)",
+      "prerequisite": "27강 의무 조동사 비교",
+      "part": 4,
+      "volume": 4
+    },
+    {
+      "number": 29,
+      "code": "029",
+      "kind": "concept",
+      "title": "추측의 조동사 강도 스펙트럼 (must > should > may/might > can't)",
+      "points": "확신(must ~임에 틀림없다)부터 강한 부정 추측(can't ~일 리가 없다)까지 4단계 의미 구별",
+      "prerequisite": "26~27강 다의어 조동사 정리",
+      "part": 4,
+      "volume": 4
+    },
+    {
+      "number": 30,
+      "code": "030",
+      "kind": "concept",
+      "title": "과거의 습관·상태 표현 (used to + 동사원형 vs would + 동사원형)",
+      "points": "과거의 규칙적 습관·상태(used to, 현재와 단절) vs 과거의 불규칙 습관(would, 상태동사 불가)",
+      "prerequisite": "18·19강 과거·상태동사 연계",
+      "part": 4,
+      "volume": 4
+    },
+    {
+      "number": 31,
+      "code": "031",
+      "kind": "concept",
+      "title": "주의해야 할 관용적 조동사 표현",
+      "points": "would like to V(=want to), would rather A than B, may well / may as well, cannot help -ing",
+      "prerequisite": "26~28강 관용 표현 확장",
+      "part": 4,
+      "volume": 4
+    },
+    {
+      "number": 32,
+      "code": "032",
+      "kind": "concept",
+      "title": "조동사 + have + p.p. (과거 사실에 대한 추측과 후회)",
+      "points": "must have p.p.(~했음에 틀림없다), cannot have p.p.(~했을 리가 없다), should have p.p.(~했어야 했는데)",
+      "prerequisite": "21·29강 완료형과 조동사 결합",
+      "part": 4,
+      "volume": 4
+    },
+    {
+      "number": 33,
+      "code": "033",
+      "kind": "review",
+      "title": "[누적복습 ④] Part 4 종합: 시제·조동사 결합 & 뉘앙스 구별 실전 훈련",
+      "points": "1~32강 누적 테스트, must/can/used to 다의어 판별 및 조동사+have p.p. 서술형 전환 훈련",
+      "prerequisite": "1~32강 범위 내 출제",
+      "part": 4,
+      "volume": 4
+    },
+    {
+      "number": 34,
+      "code": "034",
+      "kind": "concept",
+      "title": "능동태와 수동태의 기본 원리 (be + p.p. + by + 행위자) & 수동태 불가 동사",
+      "points": "목적어→주어 전환 공식, by+행위자 생략 조건, 자동사(happen, occur, appear) 및 소유동사 수동 불가(⚡)",
+      "prerequisite": "12강 타동사 vs 자동사 연계",
+      "part": 5,
+      "volume": 5
+    },
+    {
+      "number": 35,
+      "code": "035",
+      "kind": "concept",
+      "title": "시제별 수동태 (과거·미래·진행형 수동태 & 현재완료 수동태)",
+      "points": "was/were p.p., will be p.p., be being p.p.(진행 수동), have/has been p.p.(완료 수동) 형태 정확성",
+      "prerequisite": "19·21·34강 시제+수동태 결합",
+      "part": 5,
+      "volume": 5
+    },
+    {
+      "number": 36,
+      "code": "036",
+      "kind": "concept",
+      "title": "조동사가 있는 문장의 수동태 및 의문문·부정문의 수동태",
+      "points": "조동사 + be + p.p. 어순, 의문사가 있는 수동태 의문문(Who was it written by?) 전환 단계",
+      "prerequisite": "26·34강 조동사+수동태 결합",
+      "part": 5,
+      "volume": 5
+    },
+    {
+      "number": 37,
+      "code": "037",
+      "kind": "concept",
+      "title": "4형식 문장의 수동태 (직접목적어만 주어로 쓸 수 있는 동사 주의)",
+      "points": "2개의 수동태 전환 원리, 간접목적어 주어 불가 동사(buy, make, cook, write, send 등)와 전치사 잔류",
+      "prerequisite": "13강 4형식 수여동사 연계",
+      "part": 5,
+      "volume": 5
+    },
+    {
+      "number": 38,
+      "code": "038",
+      "kind": "concept",
+      "title": "5형식 문장의 수동태 (사역동사·지각동사 보어의 to부정사 부활)",
+      "points": "명사·형용사 보어 유지, 사역동사(make)·지각동사 수동태 전환 시 원형부정사 → to부정사 복원 규칙(⚡)",
+      "prerequisite": "14·15강 5형식 구조 연계",
+      "part": 5,
+      "volume": 5
+    },
+    {
+      "number": 39,
+      "code": "039",
+      "kind": "concept",
+      "title": "동사구(구동사)의 수동태 (전치사·부사 누락 주의)",
+      "points": "look after, laugh at, take care of, put off, turn off 등 한 덩어리 취급 및 전치사 유지",
+      "prerequisite": "34강 기본 수동태 확장",
+      "part": 5,
+      "volume": 5
+    },
+    {
+      "number": 40,
+      "code": "040",
+      "kind": "concept",
+      "title": "by 이외의 전치사를 쓰는 관용적 수동태",
+      "points": "be interested in, be covered with, be filled with, be satisfied with, be made of/from 구별",
+      "prerequisite": "34강 전치사 결합 수동태 정리",
+      "part": 5,
+      "volume": 5
+    },
+    {
+      "number": 41,
+      "code": "041",
+      "kind": "review",
+      "title": "[누적복습 ⑤] Part 5 종합: 시제·조동사·5형식이 결합된 입체 수동태 훈련",
+      "points": "1~40강 누적 테스트, 능동↔수동 문장 전환 및 4·5형식·동사구 수동태 함정 정복",
+      "prerequisite": "1~40강 범위 내 출제",
+      "part": 5,
+      "volume": 5
+    },
+    {
+      "number": 42,
+      "code": "042",
+      "kind": "concept",
+      "title": "to부정사의 개념과 명사적 용법 ① — 주어 역할 & 가주어 it ~ 진주어 to V",
+      "points": "준동사 개념 도입, 단수 취급 원칙, 긴 주어 뒤로 보내는 가주어 it ~ 진주어 to부정사 구문",
+      "prerequisite": "02·03강 주어·구 개념 연계",
+      "part": 6,
+      "volume": 6
+    },
+    {
+      "number": 43,
+      "code": "043",
+      "kind": "concept",
+      "title": "to부정사의 명사적 용법 ② — 목적어·보어 역할 & 가목적어 it ~ 진목적어 to V",
+      "points": "타동사 목적어·주격보어 역할, 5형식 동사(make, find, think, believe) + it + 형용사/명사 + to V",
+      "prerequisite": "14·42강 5형식과 가주어 확장",
+      "part": 6,
+      "volume": 6
+    },
+    {
+      "number": 44,
+      "code": "044",
+      "kind": "concept",
+      "title": "의문사 + to부정사 구문 (what/how/where/when to V)",
+      "points": "명사구 역할(주어·목적어·보어), '의문사 + 주어 + should + 동사원형' 복문 전환 공식",
+      "prerequisite": "07·43강 의문사 연계",
+      "part": 6,
+      "volume": 6
+    },
+    {
+      "number": 45,
+      "code": "045",
+      "kind": "concept",
+      "title": "to부정사의 형용사적 용법 (후치수식 & 전치사 수반 주의)",
+      "points": "명사 뒤에서 수식, -thing/-one/-body + 형용사 + to V 어순, 수식받는 명사가 전치사의 목적어인 경우(⚡)",
+      "prerequisite": "01·42강 형용사 기능 연계",
+      "part": 6,
+      "volume": 6
+    },
+    {
+      "number": 46,
+      "code": "046",
+      "kind": "concept",
+      "title": "be + to부정사 용법 (예정·의무·가능·운명·의도)",
+      "points": "명사적 용법(주격보어: ~하는 것이다) vs 형용사적 서술용법(be to 용법 5가지 문맥 해석)",
+      "prerequisite": "43·45강 보어 자리 구별",
+      "part": 6,
+      "volume": 6
+    },
+    {
+      "number": 47,
+      "code": "047",
+      "kind": "concept",
+      "title": "to부정사의 부사적 용법 (목적·감정의 원인·판단의 근거·결과·조건·형용사 수식)",
+      "points": "가장 빈출되는 '목적(~하기 위해 = in order to / so as to)'과 감정 형용사 뒤 원인 구분",
+      "prerequisite": "01·45강 부사적 수식 정리",
+      "part": 6,
+      "volume": 6
+    },
+    {
+      "number": 48,
+      "code": "048",
+      "kind": "concept",
+      "title": "to부정사의 의미상 주어 (for + 목적격 vs of + 목적격)와 부정형(not to V)",
+      "points": "일반적 행위자(for+목적격) vs 사람의 성품·태도 형용사(kind, wise, careless 등 → of+목적격 ⚡)",
+      "prerequisite": "42강 가주어 구문 결합",
+      "part": 6,
+      "volume": 6
+    },
+    {
+      "number": 49,
+      "code": "049",
+      "kind": "concept",
+      "title": "to부정사 핵심 관용구문 (too ~ to V / enough to V ↔ so ~ that 전환)",
+      "points": "too 형/부 to V(=so ~ that S can't), 형/부 enough to V(=so ~ that S can), It takes 시간 to V",
+      "prerequisite": "47·48강 구문 전환 서술형 핵심",
+      "part": 6,
+      "volume": 6
+    },
+    {
+      "number": 50,
+      "code": "050",
+      "kind": "review",
+      "title": "[누적복습 ⑥] 상반기 총정리 (1~50강): 동사·시제·수동태·to부정사 종합 평가",
+      "points": "1~49강 상반기 전체 누적 모의테스트, to부정사 3대 용법 구별 및 구문 전환 완전 정복",
+      "prerequisite": "1~49강 범위 내 출제 (동명사·분사 배제)",
+      "part": 6,
+      "volume": 6
+    },
+    {
+      "number": 51,
+      "code": "051",
+      "kind": "concept",
+      "title": "동명사(V-ing)의 개념과 역할 (주어·보어·타동사 목적어·전치사 목적어)",
+      "points": "to부정사와의 공통점(주어·보어) 및 결정적 차이점(전치사의 목적어 자리는 동명사만 가능 ⚡)",
+      "prerequisite": "42·43강 to부정사 명사적 용법 대비",
+      "part": 7,
+      "volume": 7
+    },
+    {
+      "number": 52,
+      "code": "052",
+      "kind": "concept",
+      "title": "동명사의 의미상 주어(소유격/목적격), 부정형(not V-ing), 완료동명사(having p.p.)",
+      "points": "문장 주어와 다를 때 소유격/목적격 표시, 부정어 위치(not/never + V-ing), 주절보다 앞선 시제 표현",
+      "prerequisite": "48강 to부정사 의미상 주어 대비",
+      "part": 7,
+      "volume": 7
+    },
+    {
+      "number": 53,
+      "code": "053",
+      "kind": "concept",
+      "title": "동명사만을 목적어로 취하는 동사 (MEGAFEPPS / 암기 스토리)",
+      "points": "enjoy, finish, mind, avoid, give up, quit, admit, deny, suggest, practice, consider, postpone",
+      "prerequisite": "51강 타동사 목적어 심화",
+      "part": 7,
+      "volume": 7
+    },
+    {
+      "number": 54,
+      "code": "054",
+      "kind": "concept",
+      "title": "to부정사만을 목적어로 취하는 동사 vs 둘 다 취하되 의미가 같은 동사",
+      "points": "미래지향(want, hope, decide, plan, promise, refuse) vs 의미 동일(like, love, hate, start, continue)",
+      "prerequisite": "43·53강 대조 암기",
+      "part": 7,
+      "volume": 7
+    },
+    {
+      "number": 55,
+      "code": "055",
+      "kind": "concept",
+      "title": "to부정사와 동명사 목적어에 따라 의미가 달라지는 동사 5인방",
+      "points": "remember, forget, regret(미래할 일 to V vs 과거한 일 V-ing), try(노력 vs 시험삼아), stop(목적 vs 중단 ⚡)",
+      "prerequisite": "53~54강 최빈출 내신 함정",
+      "part": 7,
+      "volume": 7
+    },
+    {
+      "number": 56,
+      "code": "056",
+      "kind": "concept",
+      "title": "전치사 to + 동명사 함정 표현 (to부정사의 to와 구별하기)",
+      "points": "look forward to -ing, be used to -ing, object to -ing, devote/dedicate ~ to -ing, when it comes to -ing",
+      "prerequisite": "30·51강 used to + V와 집중 비교",
+      "part": 7,
+      "volume": 7
+    },
+    {
+      "number": 57,
+      "code": "057",
+      "kind": "concept",
+      "title": "필수 동명사 관용 표현 총정리",
+      "points": "feel like -ing, be worth -ing, It is no use -ing, cannot help -ing, spend 시간/돈 -ing, have trouble -ing",
+      "prerequisite": "31·51강 관용 표현 완성",
+      "part": 7,
+      "volume": 7
+    },
+    {
+      "number": 58,
+      "code": "058",
+      "kind": "review",
+      "title": "[누적복습 ⑦] Part 7 종합: to부정사 vs 동명사 목적어 판별 & 준동사 혼합 훈련",
+      "points": "1~57강 누적 테스트, 동사별 목적어 형태 선택 및 전치사 to + V-ing 함정 집중 훈련",
+      "prerequisite": "1~57강 범위 내 출제",
+      "part": 7,
+      "volume": 7
+    },
+    {
+      "number": 59,
+      "code": "059",
+      "kind": "concept",
+      "title": "현재분사(V-ing) vs 과거분사(p.p.)의 핵심 원리와 명사 앞뒤 수식",
+      "points": "능동·진행(V-ing) vs 수동·완료(p.p.), 단독 수식(명사 앞) vs 구를 이룰 때 후치 수식(명사 뒤)",
+      "prerequisite": "01·45강 형용사적 수식 연계",
+      "part": 8,
+      "volume": 8
+    },
+    {
+      "number": 60,
+      "code": "060",
+      "kind": "concept",
+      "title": "동명사(V-ing)와 현재분사(V-ing)의 완벽 구별법",
+      "points": "용도·목적(~하기 위한: a sleeping bag) vs 동작·상태(~하고 있는: a sleeping baby) 판별 공식",
+      "prerequisite": "51·59강 V-ing 형태 구별",
+      "part": 8,
+      "volume": 8
+    },
+    {
+      "number": 61,
+      "code": "061",
+      "kind": "concept",
+      "title": "감정을 나타내는 분사 완벽 정복 (exciting vs excited)",
+      "points": "감정을 유발하는 사물/상황(V-ing) vs 감정을 느끼는 사람(p.p.) 기준 및 예외 함정(사물 주어 수동 주의 ⚡)",
+      "prerequisite": "59강 분사 핵심 빈출 유형",
+      "part": 8,
+      "volume": 8
+    },
+    {
+      "number": 62,
+      "code": "062",
+      "kind": "concept",
+      "title": "2형식 주격보어 및 5형식 목적격보어 자리의 분사 (have/get + O + p.p.)",
+      "points": "지각동사+O+V-ing/p.p., 사역동사 have/get + 목적어 + p.p.(수동 관계: 머리를 자르다/수리시키다)",
+      "prerequisite": "15·59강 5형식 보어 완성",
+      "part": 8,
+      "volume": 8
+    },
+    {
+      "number": 63,
+      "code": "063",
+      "kind": "concept",
+      "title": "분사구문의 기본 개념과 3단계 만들기 공식",
+      "points": "접속사 생략 → 동일 주어 생략 → 동사를 V-ing로 전환, 6가지 의미 해석(시간·이유·조건·양보·동시·연속)",
+      "prerequisite": "03·59강 절→구 축약 원리",
+      "part": 8,
+      "volume": 8
+    },
+    {
+      "number": 64,
+      "code": "064",
+      "kind": "concept",
+      "title": "분사구문의 부정형(Not V-ing), 수동형((Being) p.p.), 완료형(Having p.p.)",
+      "points": "부정어 위치(Not/Never + V-ing), 수동 분사구문에서 Being/Having been 생략 원리",
+      "prerequisite": "52·63강 준동사 시제·부정 통합",
+      "part": 8,
+      "volume": 8
+    },
+    {
+      "number": 65,
+      "code": "065",
+      "kind": "concept",
+      "title": "독립분사구문과 비인칭 독립분사구문, with + 명사 + 분사(부대상황)",
+      "points": "주절과 주어가 다를 때 주어 보존, 관용 표현(Generally speaking 등), with + O + V-ing/p.p. 동시동작",
+      "prerequisite": "63~64강 분사구문 심화",
+      "part": 8,
+      "volume": 8
+    },
+    {
+      "number": 66,
+      "code": "066",
+      "kind": "review",
+      "title": "[누적복습 ⑧] Part 8 종합: 준동사(to부정사·동명사·분사) 3총사 입체 비교 훈련",
+      "points": "1~65강 누적 테스트, V-ing 용법 구분(동명사/현재분사/분사구문) 및 보어 자리 능동·수동 판별 훈련",
+      "prerequisite": "1~65강 범위 내 출제",
+      "part": 8,
+      "volume": 8
+    },
+    {
+      "number": 67,
+      "code": "067",
+      "kind": "concept",
+      "title": "셀 수 있는 명사와 셀 수 없는 명사 & 수량 표현 (many/much, a few/a little)",
+      "points": "단수·복수 규칙, 물질·추상·고유명사(advice, information, furniture 단수 취급 ⚡), 긍정(a few) vs 부정(few)",
+      "prerequisite": "01·04강 명사와 수일치 연계",
+      "part": 9,
+      "volume": 9
+    },
+    {
+      "number": 68,
+      "code": "068",
+      "kind": "concept",
+      "title": "부정관사(a/an), 정관사(the), 무관사의 핵심 용법",
+      "points": "막연한 하나(a/an) vs 특정·유일·최상급·악기(the) vs 식사·운동·교통수단·본래목적 건물 무관사",
+      "prerequisite": "67강 명사 한정사 연계",
+      "part": 9,
+      "volume": 9
+    },
+    {
+      "number": 69,
+      "code": "069",
+      "kind": "concept",
+      "title": "재귀대명사(-self/-selves)의 재귀 용법 vs 강조 용법 & 관용 표현",
+      "points": "주어=목적어일 때 생략 불가(재귀) vs 문장 성분 완벽해 생략 가능(강조), by oneself / for oneself / help oneself",
+      "prerequisite": "02·12강 주어·목적어 일치",
+      "part": 9,
+      "volume": 9
+    },
+    {
+      "number": 70,
+      "code": "070",
+      "kind": "concept",
+      "title": "부정대명사 완벽 정리 (one/it/that, another/other/the other/others, 부분부정)",
+      "points": "불특정 명사(one) vs 특정 명사(it), 범위가 정해진 둘·셋의 분할 도식, not + all/every/always(부분부정)",
+      "prerequisite": "67·69강 대명사 지칭 추론",
+      "part": 9,
+      "volume": 9
+    },
+    {
+      "number": 71,
+      "code": "071",
+      "kind": "concept",
+      "title": "형용사와 부사의 역할, 형태 주의 부사 (hard/hardly, late/lately, high/highly)",
+      "points": "형용사(명사 수식·보어) vs 부사(동사·형용사·부사·문장 수식), -ly 유무로 의미가 달라지는 핵심 어휘",
+      "prerequisite": "01·10강 품사 구별 심화",
+      "part": 9,
+      "volume": 9
+    },
+    {
+      "number": 72,
+      "code": "072",
+      "kind": "concept",
+      "title": "원급·비교급·최상급의 규칙/불규칙 변화와 원급 비교 구문",
+      "points": "비교급·최상급 철자 규칙 및 불규칙 변화, as + 원급 + as, not as(so) ~ as, 배수사 + as ~ as",
+      "prerequisite": "71강 형용사·부사 형태 변화",
+      "part": 9,
+      "volume": 9
+    },
+    {
+      "number": 73,
+      "code": "073",
+      "kind": "concept",
+      "title": "비교급 강조, the + 비교급, the + 비교급, 최상급의 다양한 표현",
+      "points": "비교급 강조 부사 5인방(much, even, still, far, a lot / very 불가 ⚡), 원급·비교급을 이용한 최상급 전환",
+      "prerequisite": "72강 비교구문 서술형 완성",
+      "part": 9,
+      "volume": 9
+    },
+    {
+      "number": 74,
+      "code": "074",
+      "kind": "review",
+      "title": "[누적복습 ⑨] Part 9 종합: 대명사 지칭 추론 & 수량 일치·비교구문 서술형 훈련",
+      "points": "1~73강 누적 테스트, 부정대명사 빈칸 추론 및 원급·비교급·최상급 문장 전환 종합 훈련",
+      "prerequisite": "1~73강 범위 내 출제",
+      "part": 9,
+      "volume": 9
+    },
+    {
+      "number": 75,
+      "code": "075",
+      "kind": "concept",
+      "title": "등위접속사(and, but, or, so)와 명령문 + and/or 구문, 병렬구조의 원칙",
+      "points": "문법적으로 대등한 형태 연결(병렬구조 핵심), 명령문 + and(~해라 그러면) / or(~해라 그렇지 않으면)",
+      "prerequisite": "03·07강 구·절과 명령문 연계",
+      "part": 10,
+      "volume": 10
+    },
+    {
+      "number": 76,
+      "code": "076",
+      "kind": "concept",
+      "title": "상관접속사(both A and B, either A or B, neither A nor B, not only A but also B)와 수일치",
+      "points": "both A and B(복수 취급) vs 나머지 B에 수일치 원칙, not only A but also B = B as well as A 전환",
+      "prerequisite": "04·75강 수일치와 병렬구조",
+      "part": 10,
+      "volume": 10
+    },
+    {
+      "number": 77,
+      "code": "077",
+      "kind": "concept",
+      "title": "명사절을 이끄는 접속사 that (주어·목적어·보어절, 생략, 동격의 that)",
+      "points": "완전한 절을 이끄는 명사절 접속사 that, 목적어절 생략 규칙, 추상명사 뒤 동격의 that",
+      "prerequisite": "03·42강 명사절 개념 연계",
+      "part": 10,
+      "volume": 10
+    },
+    {
+      "number": 78,
+      "code": "078",
+      "kind": "concept",
+      "title": "명사절을 이끄는 접속사 whether / if (~인지 아닌지)와 간접의문문 어순",
+      "points": "whether vs if 사용 위치 제한(주어·보어·전치사 뒤 if 불가 ⚡), 간접의문문 '의문사+주어+동사' 어순(think/believe 도치)",
+      "prerequisite": "07·20·77강 명사절 통합",
+      "part": 10,
+      "volume": 10
+    },
+    {
+      "number": 79,
+      "code": "079",
+      "kind": "concept",
+      "title": "시간의 부사절 접속사 (when, while, as, before, after, until, since, as soon as)",
+      "points": "부사절 위치에 따른 콤마 규칙, since(~한 이래로) + 과거시제 ↔ 주절 현재완료 시제 호응",
+      "prerequisite": "20·21강 시제 규칙과 결합",
+      "part": 10,
+      "volume": 10
+    },
+    {
+      "number": 80,
+      "code": "080",
+      "kind": "concept",
+      "title": "이유·원인의 부사절 접속사 (because, since, as)와 전치사(because of, due to) 구별",
+      "points": "접속사 + 주어+동사(절) vs 전치사 + 명사/동명사(구) 구조 판별 (내신·수능 필수 출제 포인트)",
+      "prerequisite": "01·03강 구 vs 절 구조 판별",
+      "part": 10,
+      "volume": 10
+    },
+    {
+      "number": 81,
+      "code": "081",
+      "kind": "concept",
+      "title": "조건·양보의 부사절 접속사 (if, unless, though, although)와 전치사(despite, in spite of) 구별",
+      "points": "unless(=if ~ not 이중부정 주의), although/though(접속사) vs despite/in spite of(전치사), while/during 구별",
+      "prerequisite": "20·80강 조건절과 전치사 대비",
+      "part": 10,
+      "volume": 10
+    },
+    {
+      "number": 82,
+      "code": "082",
+      "kind": "concept",
+      "title": "결과·목적의 접속사 구문 (so ~ that / such ~ that 구문, so that + S + can/may)",
+      "points": "so+형/부+that vs such+(a/an)+형+명+that 어순, so that ~ can(=in order to V) 복문↔단문 전환",
+      "prerequisite": "47·49강 to부정사 구문과 호응",
+      "part": 10,
+      "volume": 10
+    },
+    {
+      "number": 83,
+      "code": "083",
+      "kind": "review",
+      "title": "[누적복습 ⑩] Part 10 종합: 명사절 vs 부사절 판별 & 접속사 vs 전치사 구별 훈련",
+      "points": "1~82강 누적 테스트, 병렬구조·상관접속사 수일치·간접의문문·접속사/전치사 혼합 어법 훈련",
+      "prerequisite": "1~82강 범위 내 출제",
+      "part": 10,
+      "volume": 10
+    },
+    {
+      "number": 84,
+      "code": "084",
+      "kind": "concept",
+      "title": "관계대명사의 기본 원리 (접속사+대명사)와 주격 관계대명사(who, which, that) + 수일치",
+      "points": "선행사(사람/사물·동물) 판별, 주격 관계대명사 뒤 동사의 수는 선행사에 일치(⚡)",
+      "prerequisite": "03·75강 절 결합 원리 연계",
+      "part": 11,
+      "volume": 11
+    },
+    {
+      "number": 85,
+      "code": "085",
+      "kind": "concept",
+      "title": "목적격 관계대명사(whom, which, that)와 관계대명사의 생략 규칙",
+      "points": "타동사·전치사의 목적어 역할, 생략 가능한 2가지 경우(①목적격 관계대명사 단독 ②주격 관계대명사+be동사)",
+      "prerequisite": "59·84강 분사 후치수식과 연결",
+      "part": 11,
+      "volume": 11
+    },
+    {
+      "number": 86,
+      "code": "086",
+      "kind": "concept",
+      "title": "소유격 관계대명사(whose / of which)의 구조 파악 및 영작 원리",
+      "points": "whose + 무관사 명사 어순, 뒷문장이 완전해 보이는 착시 현상 극복 훈련",
+      "prerequisite": "84~85강 관계대명사 격 완성",
+      "part": 11,
+      "volume": 11
+    },
+    {
+      "number": 87,
+      "code": "087",
+      "kind": "concept",
+      "title": "관계대명사 that을 주로 쓰는 경우 vs that을 절대 쓸 수 없는 경우",
+      "points": "선행사에 최상급·서수·all/every/only/-thing 포함 시 that 선호 vs 전치사 바로 뒤 & 콤마 뒤 that 불가(⚡)",
+      "prerequisite": "84~86강 특수 용법 정리",
+      "part": 11,
+      "volume": 11
+    },
+    {
+      "number": 88,
+      "code": "088",
+      "kind": "concept",
+      "title": "선행사를 포함한 관계대명사 what (~하는 것)과 접속사 that / 의문사 what 구별",
+      "points": "what = the thing(s) which, 선행사 없음 + 불완전한 절(what) vs 선행사 없음 + 완전한 절(접속사 that)",
+      "prerequisite": "77·84강 명사절 구조 대비",
+      "part": 11,
+      "volume": 11
+    },
+    {
+      "number": 89,
+      "code": "089",
+      "kind": "concept",
+      "title": "관계대명사의 계속적 용법 (콤마 + who/which)과 제한적 용법의 의미 차이",
+      "points": "접속사+대명사 순차 해석, 앞 문장 전체를 선행사로 받는 which(단수 취급), that 사용 불가",
+      "prerequisite": "87강 관계대명사 용법 심화",
+      "part": 11,
+      "volume": 11
+    },
+    {
+      "number": 90,
+      "code": "090",
+      "kind": "concept",
+      "title": "관계부사(when, where, why, how)의 원리 (전치사 + 관계대명사) 및 생략",
+      "points": "관계부사 = 전치사+관계대명사 + 완전한 절, the way와 how 함께 쓰지 못하는 규칙(⚡)",
+      "prerequisite": "85·88강 완전/불완전 절 판별",
+      "part": 11,
+      "volume": 11
+    },
+    {
+      "number": 91,
+      "code": "091",
+      "kind": "concept",
+      "title": "복합관계대명사(whoever, whichever, whatever)와 복합관계부사(whenever, wherever, however)",
+      "points": "명사절(~하는 누구든지/무엇이든지)과 양보의 부사절(no matter who/what/how + 형/부 + S + V) 기초",
+      "prerequisite": "88·90강 관계사 확장",
+      "part": 11,
+      "volume": 11
+    },
+    {
+      "number": 92,
+      "code": "092",
+      "kind": "review",
+      "title": "[누적복습 ⑪] Part 11 종합: 관계대명사 vs 관계부사 vs 접속사 that/what 고등 어법 직결 훈련",
+      "points": "1~91강 누적 테스트, 선행사 유무와 뒷문장 구조 분석을 통한 관계사·접속사 완벽 판별 훈련",
+      "prerequisite": "1~91강 범위 내 출제",
+      "part": 11,
+      "volume": 11
+    },
+    {
+      "number": 93,
+      "code": "093",
+      "kind": "concept",
+      "title": "직설법 vs 가정법의 개념과 가정법 과거 (현재 사실의 반대)",
+      "points": "If + S + 과거동사(be동사는 were 원칙), S + would/could/might + 동사원형 공식 및 직설법 전환",
+      "prerequisite": "20강 조건절(직설법)과 대조",
+      "part": 12,
+      "volume": 12
+    },
+    {
+      "number": 94,
+      "code": "094",
+      "kind": "concept",
+      "title": "가정법 과거완료 (과거 사실의 반대)와 혼합가정법",
+      "points": "If + S + had p.p., S + 조동사 과거 + have p.p., 과거 원인이 현재 결과에 미치는 혼합가정법(+now)",
+      "prerequisite": "24·32·93강 완료형 시제 결합",
+      "part": 12,
+      "volume": 12
+    },
+    {
+      "number": 95,
+      "code": "095",
+      "kind": "concept",
+      "title": "I wish 가정법과 as if (as though) 가정법",
+      "points": "주절 시제와 같은 시점(과거동사) vs 주절보다 앞선 시점(had p.p.) 상대 시제 원리 이해",
+      "prerequisite": "93~94강 가정법 확장",
+      "part": 12,
+      "volume": 12
+    },
+    {
+      "number": 96,
+      "code": "096",
+      "kind": "concept",
+      "title": "If 생략 도치 구문과 Without / But for (~이 없다면 / 없었다면) 가정법",
+      "points": "Were I ~ / Had I p.p. ~ 도치 어순, Without = But for = If it were not for / If it had not been for",
+      "prerequisite": "93~94강 관용 가정법 전환",
+      "part": 12,
+      "volume": 12
+    },
+    {
+      "number": 97,
+      "code": "097",
+      "kind": "concept",
+      "title": "주어와 동사의 수일치 총정리 (수식어구 제거·부분표현·each/every·a number of)",
+      "points": "주어와 동사 사이 수식어구(전치사구·분사·관계사절) 괄호 묶기, a number of(복수) vs the number of(단수 ⚡)",
+      "prerequisite": "02·67·76·84강 수일치 총결산",
+      "part": 12,
+      "volume": 12
+    },
+    {
+      "number": 98,
+      "code": "098",
+      "kind": "concept",
+      "title": "강조 구문 (It ~ that 강조구문 vs 가주어-진주어 구별)과 부정어 도치",
+      "points": "It is/was + 강조대상 + that + 나머지(불완전 구조 확인), 일반동사 강조 do/does/did, 부정어 문두 도치",
+      "prerequisite": "42·77강 가주어·동격 that 구별",
+      "part": 12,
+      "volume": 12
+    },
+    {
+      "number": 99,
+      "code": "099",
+      "kind": "concept",
+      "title": "시제 일치와 화법 전환 (평서문·의문문·명령문) 및 생략·동격 구문",
+      "points": "주절 과거 시제에 따른 종속절 시제 이동 규칙, 직접화법 → 간접화법(told/asked + if/의문사/to V) 전환",
+      "prerequisite": "43·78강 간접의문문·to부정사 종합",
+      "part": 12,
+      "volume": 12
+    },
+    {
+      "number": 100,
+      "code": "100",
+      "kind": "review",
+      "title": "[누적복습 ⑫] Part 12 파이널 총정리 (1~100강): 중등 영문법 졸업 모의고사 & 고등 수능 브릿지",
+      "points": "1~99강 전 범위 최종 파이널 테스트, 고등 1학년 첫 모의고사 어법 유형 실전 대비",
+      "prerequisite": "1~99강 전 범위 통합 출제",
+      "part": 12,
+      "volume": 12
+    }
+  ]
+}

@@ -1,0 +1,634 @@
+'use strict';
+
+/**
+ * Phase 2 — draft one concept unit from the curriculum.
+ *
+ * Order:
+ *   outline (this lecture only; later lectures stay out)
+ *   teach (note, concepts, writing)
+ *   problems (concept check, basic, advanced + CSAT + reserve)
+ *   cover (only if a planned keyword never appeared)
+ *   Claude fact-fix of flagged items
+ *   Gemini blind solve; Claude rewrites items whose answers disagree
+ *   deterministic lint
+ *
+ * `ask(stage, payload)` returns parsed JSON. The service passes a live
+ * model; tests pass a stub.
+ */
+
+const BANNED = /인강|강의\s*시청|인강\s*필기|인강\s*받아쓰기|인강시청|인강\s*집중예문|노트필기표준|뼈대잡기|Ch\.?\s*0/i;
+
+function reviewCounts(unit) {
+  const heavy = Number(unit && unit.number) === 50 || Number(unit && unit.number) === 100;
+  const total = heavy ? 56 : 36;
+  const conceptCheck = heavy ? 16 : 12;
+  const basic = heavy ? 22 : 14;
+  const advanced = total - conceptCheck - basic;
+  return {
+    concept_check: conceptCheck,
+    basic,
+    advanced,
+    reserve: 4,
+    total,
+    heavy
+  };
+}
+
+function targetCounts(unit) {
+  const title = String((unit && unit.title) || '');
+  const points = String((unit && unit.points) || '');
+  const split = /[①②③④⑤]/.test(title);
+  const heavy = !split && /함정|통합|구별|대조|vs/i.test(title + points);
+  const total = heavy ? 58 : (split ? 44 : 50);
+  const conceptCheck = Math.max(8, Math.round(total * 0.22));
+  const basic = Math.max(10, Math.round(total * 0.42));
+  let advanced = total - conceptCheck - basic;
+  if (advanced < 8) advanced = 8;
+  return {
+    concept_check: conceptCheck,
+    basic,
+    advanced,
+    reserve: 6,
+    total: conceptCheck + basic + advanced
+  };
+}
+
+function buildContext(record, volume) {
+  return {
+    unit: {
+      number: record.number,
+      code: record.code,
+      title: record.title,
+      points: record.points,
+      prerequisite: record.prerequisite,
+      kind: record.kind
+    },
+    volume: volume ? {
+      volume: volume.volume,
+      title: volume.title,
+      goal: volume.goal
+    } : null,
+    earlier: [],
+    later: []
+  };
+}
+
+function attachNeighbors(ctx, units) {
+  const mine = ctx.unit.number;
+  const part = units.filter((u) => u.part === (units.find((x) => x.number === mine) || {}).part);
+  ctx.earlier = part.filter((u) => u.number < mine).map(brief);
+  ctx.later = part.filter((u) => u.number > mine && u.kind === 'concept').map(brief);
+  return ctx;
+}
+
+function brief(u) {
+  return { code: u.code, title: u.title, points: u.points };
+}
+
+function extractJson(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch (e) { /* continue */ }
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced) {
+    try { return JSON.parse(fenced[1].trim()); } catch (e2) { /* continue */ }
+  }
+  const s = raw.indexOf('{');
+  const e = raw.lastIndexOf('}');
+  if (s >= 0 && e > s) {
+    try { return JSON.parse(raw.slice(s, e + 1)); } catch (e3) { /* continue */ }
+  }
+  return null;
+}
+
+const RULES = [
+  '학생용 문장에 인강, 강의 시청, 인강 필기, Ch.0, 노트필기표준, 뼈대잡기라는 말을 쓰지 마라.',
+  '학생 페이지에 형광펜·별표·함정 표시를 하라고 적지 마라. 그 지시는 teacher_cue에만 둔다.',
+  '빈칸 바로 뒤 괄호에 정답을 적지 마라.',
+  '지시문과 영어 문장은 줄바꿈으로 나눈다. 한 줄에서 콜론으로 붙이지 마라.',
+  '토큰은 {{hl:표시}}, {{blank:정답}}, {{target:밑줄}}, {{symbol:star}}, {{symbol:trap}}만 쓴다.',
+  '예문 type은 printed 또는 lecture_only. lecture_only는 학생 페이지에서 빈 줄로 받아 적는다.',
+  '이 강의보다 뒤에 있는 강의의 핵심은 설명·예문·문제로 가르치지 마라. 이름만 예고해도 된다.',
+  '출력은 JSON 한 객체. 마크다운 금지.'
+].join('\n');
+
+function outlinePrompt(ctx) {
+  return [
+    '단원 개요만 작성하라. 본문과 문제는 쓰지 마라.',
+    '이 강의의 핵심 학습 포인트는 모두 must 하위 항목으로 나눠라.',
+    '같은 Part의 다음 강의가 맡은 내용은 excluded에 넣어라.',
+    '',
+    JSON.stringify(ctx, null, 2),
+    '',
+    '스키마: {"subpoints":[{"id":"s1","text":"...","keywords":["핵심어"]}],"excluded":["022강 ..."]}'
+  ].join('\n');
+}
+
+function teachPrompt(ctx, subpoints, counts) {
+  return [
+    '개념 페이지 JSON을 작성하라. 문제 배열은 넣지 마라.',
+    '개념 카드는 3개 또는 4개. 각 카드에 printed 예문 1개, lecture_only 예문 2개.',
+    'note_example.lines는 6~10줄. self_sentence_prompt.prompts는 3개.',
+    '하위 항목을 설명과 예문에 실제로 넣어라: ' + JSON.stringify(subpoints),
+    '문항 수 계획은 참고만 하라: ' + JSON.stringify(counts),
+    '',
+    JSON.stringify({ unit: ctx.unit, later: ctx.later, volume: ctx.volume }, null, 2)
+  ].join('\n');
+}
+
+function problemsPrompt(ctx, bucket, count, subpoints, opts) {
+  opts = opts || {};
+  const extra = bucket === 'advanced'
+    ? (opts.csat
+      ? 'items ' + count + '개에 더해 csat_preview 1개와 reserve 4개를 넣어라. csat source_note에는 기출 변형이라고 쓰지 말고 유형 연계라고 써라.'
+      : 'items ' + count + '개와 reserve 4개만 넣어라. csat_preview는 null로 둬라.')
+    : 'items ' + count + '개만 넣어라.';
+  return [
+    '문제 묶음 "' + bucket + '"만 작성하라.',
+    extra,
+    '각 문항 필드: type, question, answer, explanation, wrong_note_guide.',
+    '유형을 섞어라. 객관식, 단답형, 선택형, 문장완성. advanced에는 오류분석이나 조건영작을 포함하라.',
+    '하위 항목: ' + JSON.stringify(subpoints.map((s) => s.text || s.keywords)),
+    '범위: ' + ctx.unit.points,
+    '선행: ' + ctx.unit.prerequisite,
+    '배제: ' + JSON.stringify(ctx.later),
+    '',
+    '스키마: {"items":[],"reserve":[],"csat_preview":null}'
+  ].join('\n');
+}
+
+function factPrompt(doc) {
+  const items = listProblems(doc).map((p) => ({
+    id: p.id,
+    type: p.type,
+    question: p.question,
+    answer: p.answer,
+    explanation: p.explanation
+  }));
+  return [
+    '틀린 문항만 fixes에 넣어라. 맞는 문항은 넣지 마라.',
+    '고칠 때는 그 문항의 type, question, answer, explanation, wrong_note_guide를 모두 다시 써라.',
+    '개념 설명이 틀리면 conceptFixes에 {index, explanation}만 넣어라.',
+    '',
+    JSON.stringify({
+      concepts: (doc.concepts || []).map((c, i) => ({ index: i, subtitle: c.subtitle, explanation: c.explanation })),
+      items
+    })
+  ].join('\n');
+}
+
+function blindPrompt(doc) {
+  const items = listProblems(doc).map((p) => ({ id: p.id, type: p.type, question: p.question }));
+  return [
+    '정답과 해설은 주지 않는다. 각 문항을 풀어 answers에 {id, answer}만 넣어라.',
+    '선지가 있으면 ①처럼 기호로 답하라. 각 원소는 id와 answer 필드를 가진다.',
+    JSON.stringify({ items })
+  ].join('\n');
+}
+
+function rewritePrompt(items) {
+  return [
+    '아래 문항은 출제 정답과 다시 푼 정답이 달랐다. 문항을 새로 써라. id는 유지하라.',
+    '새 정답이 하나만 되게 하고, 정답을 문항 안에 노출하지 마라.',
+    JSON.stringify({ items }),
+    '스키마: {"items":[{"id":"","type":"","question":"","answer":"","explanation":"","wrong_note_guide":""}]}'
+  ].join('\n');
+}
+
+function reviewSummaryPrompt(ctx) {
+  return [
+    '누적복습 단원이다. 새 문법을 가르치지 마라.',
+    '이번 달 개념 단원만 모아 복습 정리로 써라.',
+    'note_example.lines는 8~12줄의 정리표. concepts는 개념 단원 묶음 3개 또는 4개.',
+    '각 카드 subtitle은 강 번호와 단원명. explanation은 이미 배운 내용의 짧은 회상. 예문은 복습 문장이다.',
+    'self_sentence_prompt는 틀린 문장을 다시 쓰는 지시와 칸 3개다.',
+    '다음 달 이후의 문법은 넣지 마라.',
+    '',
+    JSON.stringify({
+      unit: ctx.unit,
+      monthUnits: ctx.monthUnits || [],
+      scope: ctx.unit.prerequisite
+    }, null, 2)
+  ].join('\n');
+}
+
+function coverPrompt(missing, doc) {
+  return [
+    '아래 하위 항목이 개념과 예문에 없다. 개념 카드나 예문을 보완한 concepts 배열 전체를 반환하라.',
+    JSON.stringify(missing),
+    JSON.stringify((doc.concepts || []).map((c) => ({ subtitle: c.subtitle, explanation: c.explanation })))
+  ].join('\n');
+}
+
+function lintFixPrompt(issues, doc) {
+  return [
+    '아래 지적만 고쳐라. fixes에는 문항 id와 고친 필드, conceptFixes에는 개념 index와 고친 explanation.',
+    JSON.stringify(issues),
+    '스키마: {"fixes":[],"conceptFixes":[]}'
+  ].join('\n');
+}
+
+function asArray(value) {
+  return Array.isArray(value) ? value : [];
+}
+
+function cleanText(value, max) {
+  return String(value == null ? '' : value).replace(/\s+\n/g, '\n').trim().slice(0, max);
+}
+
+function sanitizeOutline(raw) {
+  const subpoints = asArray(raw && raw.subpoints).map((sp, i) => ({
+    id: cleanText(sp && sp.id, 24) || ('s' + (i + 1)),
+    text: cleanText(sp && sp.text, 160),
+    keywords: asArray(sp && sp.keywords).map((k) => cleanText(k, 40)).filter(Boolean).slice(0, 6)
+  })).filter((sp) => sp.text || sp.keywords.length).slice(0, 8);
+  const excluded = asArray(raw && raw.excluded).map((x) => cleanText(x, 120)).filter(Boolean).slice(0, 8);
+  return { subpoints, excluded };
+}
+
+function sanitizeExample(ex) {
+  const type = ex && ex.type === 'printed' ? 'printed' : 'lecture_only';
+  return {
+    type,
+    en: cleanText(ex && ex.en, 240),
+    ko: cleanText(ex && ex.ko, 180)
+  };
+}
+
+function sanitizeConcept(raw) {
+  return {
+    subtitle: cleanText(raw && raw.subtitle, 80),
+    explanation: cleanText(raw && raw.explanation, 700),
+    teacher_cue: cleanText(raw && raw.teacher_cue, 320),
+    examples: asArray(raw && raw.examples).map(sanitizeExample).filter((ex) => ex.en || ex.ko).slice(0, 4)
+  };
+}
+
+function sanitizeProblem(raw, id) {
+  return {
+    id,
+    type: cleanText(raw && raw.type, 24) || '단답형',
+    question: cleanText(raw && raw.question, 800),
+    answer: cleanText(raw && raw.answer, 400),
+    explanation: cleanText(raw && raw.explanation, 500),
+    wrong_note_guide: cleanText(raw && raw.wrong_note_guide, 240)
+  };
+}
+
+function takeProblems(rawItems, prefix, count) {
+  return asArray(rawItems).slice(0, count).map((item, i) => sanitizeProblem(item, prefix + '_' + (i + 1)));
+}
+
+function teachRoot(teach) {
+  if (!teach || typeof teach !== 'object') return {};
+  if (teach.document && typeof teach.document === 'object') {
+    return Object.assign({}, teach, teach.document);
+  }
+  return teach;
+}
+
+function assembleDoc(ctx, teach, buckets, counts) {
+  teach = teachRoot(teach);
+  const note = (teach && teach.note_example) || {};
+  const rawConcepts = asArray(teach.concepts).length
+    ? teach.concepts
+    : asArray(teach.concept_cards || teach.cards);
+  const advanced = buckets.advanced || {};
+  const csatRaw = advanced.csat_preview || null;
+  const doc = {
+    unit_number: ctx.unit.number,
+    part_title: ctx.volume ? ('Part ' + String(ctx.volume.volume).padStart(2, '0') + '. ' + ctx.volume.title) : '',
+    title: ctx.unit.title,
+    prerequisite_rule: [ctx.unit.prerequisite].concat(ctx.later.map((u) => u.code + '강 배제')).filter(Boolean).join(' / '),
+    note_example: {
+      title: cleanText(note.title, 80),
+      lines: asArray(note.lines).map((line) => cleanText(line, 180)).filter(Boolean).slice(0, 12)
+    },
+    concepts: asArray(rawConcepts).map(sanitizeConcept).filter((c) => c.subtitle || c.explanation).slice(0, 4),
+    self_sentence_prompt: {
+      instruction: cleanText(teach && teach.self_sentence_prompt && teach.self_sentence_prompt.instruction, 240),
+      prompts: asArray(teach && teach.self_sentence_prompt && teach.self_sentence_prompt.prompts).map((p) => cleanText(p, 160)).filter(Boolean).slice(0, 3),
+      grading_criteria: cleanText(teach && teach.self_sentence_prompt && teach.self_sentence_prompt.grading_criteria, 240)
+    },
+    problems: {
+      concept_check: takeProblems(buckets.concept_check && buckets.concept_check.items, 'cc', counts.concept_check),
+      basic: takeProblems(buckets.basic && buckets.basic.items, 'bs', counts.basic),
+      advanced: takeProblems(advanced.items, 'adv', counts.advanced),
+      reserve: takeProblems(advanced.reserve, 'rsv', counts.reserve)
+    }
+  };
+  if (csatRaw && (csatRaw.question || csatRaw.passage)) {
+    doc.problems.csat_preview = {
+      id: 'csat_1',
+      source_note: cleanText(csatRaw.source_note, 80).replace('기출 변형', '유형 연계'),
+      passage: cleanText(csatRaw.passage, 700),
+      question: cleanText(csatRaw.question, 400),
+      answer: cleanText(csatRaw.answer, 300),
+      explanation: cleanText(csatRaw.explanation, 400),
+      high_school_bridge: cleanText(csatRaw.high_school_bridge, 240)
+    };
+  }
+  return doc;
+}
+
+function listProblems(doc) {
+  const problems = (doc && doc.problems) || {};
+  return []
+    .concat(asArray(problems.concept_check))
+    .concat(asArray(problems.basic))
+    .concat(asArray(problems.advanced))
+    .concat(problems.csat_preview ? [problems.csat_preview] : []);
+}
+
+function findProblem(doc, id) {
+  const problems = doc.problems || {};
+  const keys = ['concept_check', 'basic', 'advanced', 'reserve'];
+  for (const key of keys) {
+    const list = asArray(problems[key]);
+    const index = list.findIndex((item) => item && item.id === id);
+    if (index >= 0) return { key, index, item: list[index] };
+  }
+  if (problems.csat_preview && problems.csat_preview.id === id) {
+    return { key: 'csat_preview', item: problems.csat_preview };
+  }
+  return null;
+}
+
+function applyProblemPatch(doc, patch) {
+  if (!patch || !patch.id) return false;
+  const found = findProblem(doc, patch.id);
+  if (!found) return false;
+  const next = Object.assign({}, found.item, sanitizeProblem(patch, patch.id));
+  if (found.key === 'csat_preview') doc.problems.csat_preview = Object.assign({}, found.item, next);
+  else doc.problems[found.key][found.index] = next;
+  return true;
+}
+
+function applyConceptFixes(doc, fixes) {
+  asArray(fixes).forEach((fix) => {
+    const index = Number(fix && fix.index);
+    if (!doc.concepts[index]) return;
+    if (fix.explanation) doc.concepts[index].explanation = cleanText(fix.explanation, 700);
+    if (fix.teacher_cue) doc.concepts[index].teacher_cue = cleanText(fix.teacher_cue, 320);
+  });
+}
+
+function normAnswer(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[①②③④⑤]/g, (ch) => String('①②③④⑤'.indexOf(ch) + 1))
+    .replace(/[^a-z0-9가-힣]+/g, '')
+    .trim();
+}
+
+function sameAnswer(expected, given) {
+  const a = normAnswer(expected);
+  const b = normAnswer(given);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (a.length >= 8 && (a.includes(b) || b.includes(a))) return true;
+  return false;
+}
+
+function mismatches(doc, solved) {
+  const byId = new Map();
+  asArray(solved && solved.answers).forEach((row) => {
+    if (row && row.id) byId.set(String(row.id), row.answer);
+  });
+  const bad = [];
+  listProblems(doc).forEach((item) => {
+    if (!byId.has(item.id)) return;
+    if (!sameAnswer(item.answer, byId.get(item.id))) {
+      bad.push({
+        id: item.id,
+        type: item.type,
+        question: item.question,
+        printed_answer: item.answer,
+        solved_answer: byId.get(item.id)
+      });
+    }
+  });
+  return bad;
+}
+
+function studentBlob(doc) {
+  return JSON.stringify({
+    note: doc.note_example,
+    concepts: (doc.concepts || []).map((c) => ({ subtitle: c.subtitle, explanation: c.explanation, examples: c.examples })),
+    writing: doc.self_sentence_prompt,
+    problems: doc.problems
+  });
+}
+
+function missingSubpoints(doc, subpoints) {
+  const blob = studentBlob(doc).toLowerCase();
+  return asArray(subpoints).filter((sp) => {
+    const keys = asArray(sp.keywords).map((k) => String(k).toLowerCase()).filter((k) => k.length >= 2);
+    if (!keys.length) return false;
+    return !keys.some((k) => blob.includes(k));
+  });
+}
+
+function lintUnit(doc, counts) {
+  const hard = [];
+  const soft = [];
+  const blob = studentBlob(doc);
+  if (BANNED.test(blob)) hard.push('학생용 문장에 금지 표현이 있습니다.');
+  const concepts = asArray(doc.concepts);
+  if (concepts.length < 3) hard.push('개념 카드가 3개보다 적습니다.');
+  const groups = [
+    ['concept_check', counts && counts.concept_check],
+    ['basic', counts && counts.basic],
+    ['advanced', counts && counts.advanced]
+  ];
+  groups.forEach(([key, want]) => {
+    const list = asArray(doc.problems && doc.problems[key]);
+    const floor = want ? Math.ceil(want * 0.7) : 1;
+    if (list.length < floor) hard.push(key + ' 문항이 ' + list.length + '개입니다.');
+    list.forEach((item) => {
+      if (!item.question || !item.answer) hard.push((item.id || key) + ' 문항이 비어 있습니다.');
+      if (item.question && item.answer && leaksAnswer(item.question, item.answer)) {
+        hard.push((item.id || key) + ' 문항에 정답이 드러납니다.');
+      }
+      if (item.question && /[가-힣].{0,24}:\s*[A-Z]/.test(item.question) && !item.question.includes('\n')) {
+        soft.push((item.id || key) + ' 지시문과 영어가 한 줄에 있습니다.');
+      }
+    });
+  });
+  return { hard, soft };
+}
+
+function leaksAnswer(question, answer) {
+  const q = String(question || '');
+  const a = String(answer || '').trim();
+  if (a.length < 2) return false;
+  if (q.includes('정답') && q.includes(a)) return true;
+  const paren = q.match(/_{2,}[^\n]{0,8}[([（]\s*([^)\]）]{1,40})/);
+  if (paren && normAnswer(paren[1]) === normAnswer(a)) return true;
+  return false;
+}
+
+async function runDraft(ctx, ask, onProgress) {
+  const report = onProgress || function () {};
+  const counts = targetCounts(ctx.unit);
+  report({ pct: 8, message: '개요를 나눕니다. 다음 강의 내용은 빼 둡니다.' });
+  const outline = sanitizeOutline(await ask('outline', {
+    system: '중등 영문법 단원 개요 편집자.\n' + RULES,
+    prompt: outlinePrompt(ctx)
+  }));
+
+  report({ pct: 24, message: '개념 쪽을 씁니다.' });
+  let teach = await ask('teach', {
+    system: '중등 영문법 교재의 개념 쪽을 쓰는 편집자.\n' + RULES,
+    prompt: teachPrompt(ctx, outline.subpoints, counts)
+  });
+  if (asArray(teachRoot(teach).concepts).length < 3) {
+    report({ pct: 30, message: '개념 카드가 부족해 개념만 다시 씁니다.' });
+    teach = await ask('teach', {
+      system: '중등 영문법 교재의 개념 쪽을 쓰는 편집자.\n' + RULES,
+      prompt: teachPrompt(ctx, outline.subpoints, counts)
+        + '\nconcepts는 JSON 최상위 배열이고 반드시 4개다. 각 원소는 subtitle, explanation, teacher_cue, examples를 가진다.'
+    });
+  }
+
+  report({ pct: 42, message: '문제를 씁니다.' });
+  const buckets = {};
+  const order = ['concept_check', 'basic', 'advanced'];
+  for (let i = 0; i < order.length; i++) {
+    const bucket = order[i];
+    report({ pct: 42 + i * 8, message: bucket + ' 문항을 씁니다.' });
+    buckets[bucket] = await ask('problems', {
+      system: '중등 영문법 교재 문항 작성자.\n' + RULES,
+      prompt: problemsPrompt(ctx, bucket, counts[bucket], outline.subpoints),
+      bucket,
+      count: counts[bucket]
+    });
+  }
+
+  let doc = assembleDoc(ctx, teach, buckets, counts);
+  const warnings = [];
+  const missing = missingSubpoints(doc, outline.subpoints);
+  if (missing.length) {
+    report({ pct: 66, message: '개요에만 있고 본문에 없는 요소를 채웁니다.' });
+    const covered = await ask('cover', {
+      system: '빠진 문법 요소만 개념 카드에 보충하는 편집자.\n' + RULES,
+      prompt: coverPrompt(missing, doc)
+    });
+    if (covered && Array.isArray(covered.concepts) && covered.concepts.length) {
+      const next = covered.concepts.map(sanitizeConcept).filter((c) => c.subtitle || c.explanation).slice(0, 4);
+      if (next.length >= 3 && next.length >= doc.concepts.length) doc.concepts = next;
+      else warnings.push('빠진 요소 보충이 개념 카드를 줄여 원래 개념을 유지했습니다.');
+    }
+  }
+
+  return verifyDraft(doc, counts, ask, report, warnings);
+}
+
+async function verifyDraft(doc, counts, ask, report, warnings) {
+  report({ pct: 74, message: 'Claude가 틀린 문항만 고칩니다.' });
+  const fact = await ask('fact', {
+    system: '틀린 문법과 틀린 정답만 고치는 검수자. 맞는 문항은 반환하지 마라.\n' + RULES,
+    prompt: factPrompt(doc)
+  });
+  asArray(fact && fact.fixes).forEach((fix) => applyProblemPatch(doc, fix));
+  applyConceptFixes(doc, fact && fact.conceptFixes);
+
+  report({ pct: 84, message: 'Gemini가 정답을 가리고 다시 풉니다.' });
+  try {
+    const solved = await ask('blind', {
+      system: '정답을 보지 않고 중등 영문법 문항만 푸는 채점자. JSON만 반환하라.',
+      prompt: blindPrompt(doc),
+      items: listProblems(doc).map((p) => ({ id: p.id, type: p.type, question: p.question }))
+    });
+    const bad = mismatches(doc, solved).slice(0, 8);
+    if (bad.length) {
+      report({ pct: 90, message: '답이 갈린 문항 ' + bad.length + '개를 다시 씁니다.' });
+      const rewritten = await ask('rewrite', {
+        system: '답이 갈린 문항만 새로 쓰는 출제자.\n' + RULES,
+        prompt: rewritePrompt(bad),
+        items: bad
+      });
+      asArray(rewritten && rewritten.items).forEach((item) => applyProblemPatch(doc, item));
+      warnings.push('다시 푼 답과 달라 교체한 문항 ' + bad.length + '개');
+    }
+  } catch (e) {
+    if (e && e.code === 'SKIP_BLIND') warnings.push(e.message);
+    else throw e;
+  }
+
+  let lint = lintUnit(doc, counts);
+  if (lint.hard.length) {
+    report({ pct: 94, message: '금지 표현과 정답 노출을 고칩니다.' });
+    const fixed = await ask('lintfix', {
+      system: '검수 지적만 고치는 편집자.\n' + RULES,
+      prompt: lintFixPrompt(lint.hard, doc)
+    });
+    asArray(fixed && fixed.fixes).forEach((fix) => applyProblemPatch(doc, fix));
+    applyConceptFixes(doc, fixed && fixed.conceptFixes);
+    lint = lintUnit(doc, counts);
+  }
+  if (lint.hard.length) {
+    const err = new Error(lint.hard.slice(0, 4).join(' '));
+    err.statusCode = 502;
+    throw err;
+  }
+  report({ pct: 97, message: '조판합니다.' });
+  return {
+    doc,
+    warnings: warnings.concat(lint.soft),
+    counts
+  };
+}
+
+async function runReviewDraft(ctx, ask, onProgress) {
+  const report = onProgress || function () {};
+  const counts = reviewCounts(ctx.unit);
+  report({ pct: 12, message: '이번 달 단원을 모아 정리합니다. 새 개념은 넣지 않습니다.' });
+  let summary = await ask('review-summary', {
+    system: '중등 영문법 누적복습 정리 편집자. 새 문법을 도입하지 마라.\n' + RULES,
+    prompt: reviewSummaryPrompt(ctx)
+  });
+  if (asArray(teachRoot(summary).concepts).length < 3) {
+    report({ pct: 22, message: '정리 카드가 부족해 다시 씁니다.' });
+    const again = await ask('review-summary', {
+      system: '중등 영문법 누적복습 정리 편집자. 새 문법을 도입하지 마라.\n' + RULES,
+      prompt: reviewSummaryPrompt(ctx) + '\nconcepts는 최상위 배열로 4개다. 각 원소에 subtitle과 explanation을 넣어라.'
+    });
+    if (asArray(teachRoot(again).concepts).length >= 3) summary = again;
+  }
+  report({ pct: 36, message: '누적 문제를 씁니다. 출제 범위는 이 달까지입니다.' });
+  const buckets = {};
+  const order = ['concept_check', 'basic', 'advanced'];
+  for (let i = 0; i < order.length; i++) {
+    const bucket = order[i];
+    buckets[bucket] = await ask('problems', {
+      system: '중등 영문법 누적복습 출제자. 지정된 선행 범위 밖 문법은 넣지 마라.\n' + RULES,
+      prompt: problemsPrompt(ctx, bucket, counts[bucket], [], {
+        csat: bucket === 'advanced' && counts.heavy
+      }) + '\n범위: ' + ctx.unit.prerequisite + '\n이번 달 단원: ' + JSON.stringify(ctx.monthUnits || []),
+      bucket,
+      count: counts[bucket]
+    });
+  }
+  const doc = assembleDoc(ctx, summary, buckets, counts);
+  doc.unit_kind = 'review';
+  const warnings = [];
+  const checked = await verifyDraft(doc, counts, ask, report, warnings);
+  checked.counts = counts;
+  return checked;
+}
+
+module.exports = {
+  BANNED,
+  targetCounts,
+  buildContext,
+  attachNeighbors,
+  extractJson,
+  lintUnit,
+  sameAnswer,
+  runDraft,
+  runReviewDraft,
+  reviewCounts,
+  assembleDoc,
+  listProblems
+};

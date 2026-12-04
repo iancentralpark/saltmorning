@@ -4022,6 +4022,7 @@ const {
 const grammarClinic = require('./services/grammarClinicService');
 const grammarLecture = require('./services/grammarLectureSlidesService');
 const grammarWorksheet = require('./services/grammarWorksheetService');
+const grammarTextbook = require('./services/grammarTextbook/service');
 
 router.get('/grammar-clinic/catalog', requireRole('teacher', 'admin'), async (req, res) => {
   try {
@@ -4283,6 +4284,99 @@ router.get('/grammar-clinic/worksheet/jobs/:id/html', requireRole('teacher', 'ad
     res.send(job.htmlPreview);
   } catch (e) {
     res.status(e.statusCode || 500).json({ error: e.message || 'Could not download worksheet.' });
+  }
+});
+
+router.get('/grammar-clinic/textbook', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    res.json(await grammarTextbook.listTextbook());
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not list textbook units.' });
+  }
+});
+
+router.put('/grammar-clinic/textbook/units/:n/curriculum', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    const saved = await grammarTextbook.saveCurriculum(req.params.n, req.body || {});
+    res.json(saved);
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not save curriculum.' });
+  }
+});
+
+router.post('/grammar-clinic/textbook/units/:n/generate', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    const started = await grammarTextbook.startGenerateJob(req.params.n, grammarOwnerKey(req), req.body || {});
+    res.status(202).json(started);
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not start textbook draft.' });
+  }
+});
+
+router.get('/grammar-clinic/textbook/jobs/:id', requireRole('teacher', 'admin'), (req, res) => {
+  const job = grammarTextbook.getGenerateJob(req.params.id, req.query.edition);
+  if (!job) return res.status(404).json({ error: 'Job not found.' });
+  res.json(job);
+});
+
+router.post('/grammar-clinic/textbook/volumes/:n/generate', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    const started = await grammarTextbook.startVolumeJob(req.params.n, grammarOwnerKey(req));
+    res.status(202).json(started);
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not start the monthly draft.' });
+  }
+});
+
+router.get('/grammar-clinic/textbook/volumes/:n/book', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    const book = await grammarTextbook.renderVolume(req.params.n, req.query.edition);
+    res.json(book);
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not build the monthly book.' });
+  }
+});
+
+router.get('/grammar-clinic/textbook/units/:n/preview', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    const out = await grammarTextbook.renderUnit(req.params.n, req.query.edition, req.query.source);
+    res.json({
+      ready: true,
+      phase: out.phase,
+      edition: out.edition,
+      pageCount: out.pageCount,
+      even: out.even,
+      overflowPx: out.overflowPx,
+      pages: out.pages,
+      html: out.html,
+      unit: {
+        number: out.unit.number,
+        code: out.unit.code,
+        kind: out.unit.kind,
+        title: out.unit.title,
+        part: out.unit.part,
+        volume: out.unit.volume
+      }
+    });
+  } catch (e) {
+    res.status(e.statusCode || 500).json({
+      ready: false,
+      error: e.message || 'Could not paginate textbook unit.',
+      unit: e.unit || null
+    });
+  }
+});
+
+router.get('/grammar-clinic/textbook/units/:n/pdf', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    const out = await grammarTextbook.renderUnitPdf(req.params.n, req.query.edition, req.query.source);
+    const edition = out.rendered.edition;
+    const code = String(out.rendered.unit.code || out.rendered.unit.number).padStart(3, '0');
+    res.set('Content-Type', 'application/pdf');
+    res.set('Content-Disposition', 'inline; filename="unit-' + code + '-' + edition + '.pdf"');
+    res.send(out.pdf);
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not render textbook PDF.' });
   }
 });
 
