@@ -65,16 +65,20 @@
     .side, .main {
       background: rgba(255,255,255,0.9); border: 1px solid var(--line); border-radius: 16px;
       box-shadow: var(--shadow); padding: 1rem;
+      min-width: 0;
     }
     .side h2, .main h2 {
       font-family: Fraunces, Georgia, serif; margin: 0 0 0.65rem; font-size: 1.25rem; color: var(--accent);
     }
-    .form-grid { display: grid; gap: 0.55rem; margin-bottom: 0.85rem; }
-    label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.75rem; font-weight: 700; color: var(--muted); }
+    .form-grid { display: grid; gap: 0.55rem; margin-bottom: 0.85rem; min-width: 0; }
+    label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.75rem; font-weight: 700; color: var(--muted); min-width: 0; }
     input, select, textarea {
+      width: 100%; max-width: 100%; box-sizing: border-box;
       border: 1px solid var(--line); border-radius: 9px; padding: 0.45rem 0.55rem; font: inherit; color: var(--ink);
       background: #fff;
     }
+    #textbookBox { min-width: 0; }
+    #textbookBox .btn { width: 100%; text-align: center; white-space: normal; }
     textarea { resize: vertical; min-height: 2.6rem; }
     .hint { font-size: 0.8rem; color: var(--muted); margin: 0 0 0.6rem; line-height: 1.4; }
     .grade-tabs { display: flex; gap: 0.35rem; flex-wrap: wrap; margin-bottom: 0.55rem; }
@@ -129,7 +133,7 @@
       display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center;
       justify-content: space-between; margin-bottom: 0.75rem;
     }
-    .tabs { display: flex; gap: 0.35rem; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; min-width: 0; }
     .tab {
       border: 1px solid var(--line); background: #fff; border-radius: 999px;
       padding: 0.35rem 0.8rem; font-weight: 700; cursor: pointer; color: var(--accent); font: inherit;
