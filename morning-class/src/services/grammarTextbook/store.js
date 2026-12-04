@@ -9,6 +9,7 @@ const FILE_PATH = process.env.GRAMMAR_TEXTBOOK_STORE
 
 const rows = new Map();
 let loaded = false;
+let loadPromise = null;
 let schemaReady = false;
 
 function blankRow(unitNumber) {
@@ -34,6 +35,7 @@ function normalizeCurriculum(input) {
 function resetForTests() {
   rows.clear();
   loaded = false;
+  loadPromise = null;
   schemaReady = false;
 }
 
@@ -71,9 +73,37 @@ function writeFile() {
   fs.writeFileSync(FILE_PATH, JSON.stringify(list));
 }
 
-async function ensureLoaded() {
-  if (loaded) return;
-  loaded = true;
+async function recoverFromJobs() {
+  const result = await query(
+    'SELECT DISTINCT ON ((result->>\'unitNumber\')::int) result ' +
+      'FROM ' + table('grammar_clinic_jobs') + ' ' +
+      "WHERE result->>'kind' = 'textbook' " +
+      "AND jsonb_typeof(result->'document') = 'object' " +
+      "ORDER BY (result->>'unitNumber')::int, updated_at DESC"
+  );
+  for (const found of result.rows) {
+    const payload = found.result || {};
+    const n = Number(payload.unitNumber);
+    const doc = payload.document;
+    if (!n || !doc || typeof doc !== 'object') continue;
+    const existing = rows.get(n);
+    if (existing && existing.hasDocument) continue;
+    const row = existing || blankRow(n);
+    row.document = doc;
+    row.documentLoaded = true;
+    row.hasDocument = true;
+    row.warnings = payload.warnings || row.warnings || [];
+    row.pages = payload.pages || row.pages || null;
+    rows.set(n, row);
+    try {
+      await persist(n);
+    } catch (e) {
+      console.warn('textbook recover persist failed', n, e.message);
+    }
+  }
+}
+
+async function loadRows() {
   if (isOpsDbEnabled()) {
     try {
       await ensureSchema();
@@ -93,6 +123,12 @@ async function ensureLoaded() {
           updatedAt: Date.now()
         });
       });
+      try {
+        await recoverFromJobs();
+      } catch (e) {
+        console.warn('textbook job recovery skipped', e.message);
+      }
+      loaded = true;
       return;
     } catch (e) {
       console.warn('textbook store db load failed', e.message);
@@ -103,6 +139,18 @@ async function ensureLoaded() {
     row.documentLoaded = true;
     row.hasDocument = !!row.document;
   });
+  loaded = true;
+}
+
+async function ensureLoaded() {
+  if (loaded) return;
+  if (!loadPromise) {
+    loadPromise = loadRows().catch((err) => {
+      loadPromise = null;
+      throw err;
+    });
+  }
+  return loadPromise;
 }
 
 async function persist(unitNumber) {
@@ -110,14 +158,18 @@ async function persist(unitNumber) {
   if (!row) return;
   row.updatedAt = Date.now();
   if (isOpsDbEnabled()) {
+    await ensureSchema();
+    // Curriculum-only saves must not erase a document that is still in Postgres
+    // and has not been loaded into this process.
+    const keepStoredDocument = row.documentLoaded !== true;
     try {
-      await ensureSchema();
       await query(
         'INSERT INTO ' + table('grammar_textbook_units') +
           ' (unit_number, curriculum, document, warnings, pages, updated_at) VALUES (' +
           '$1,$2::jsonb,$3::jsonb,$4::jsonb,$5::jsonb,to_timestamp($6/1000.0)' +
         ') ON CONFLICT (unit_number) DO UPDATE SET ' +
-          'curriculum = EXCLUDED.curriculum, document = EXCLUDED.document, ' +
+          'curriculum = EXCLUDED.curriculum, ' +
+          'document = CASE WHEN $7::boolean THEN ' + table('grammar_textbook_units') + '.document ELSE EXCLUDED.document END, ' +
           'warnings = EXCLUDED.warnings, pages = EXCLUDED.pages, updated_at = EXCLUDED.updated_at',
         [
           row.unitNumber,
@@ -125,13 +177,17 @@ async function persist(unitNumber) {
           row.document ? JSON.stringify(row.document) : null,
           JSON.stringify(row.warnings || []),
           row.pages ? JSON.stringify(row.pages) : null,
-          row.updatedAt
+          row.updatedAt,
+          keepStoredDocument
         ]
       );
-      return;
     } catch (e) {
-      console.warn('textbook store db save failed', e.message);
+      console.error('textbook store db save failed', e.message);
+      const err = new Error('단원을 데이터베이스에 저장하지 못했습니다.');
+      err.statusCode = 503;
+      throw err;
     }
+    return;
   }
   writeFile();
 }

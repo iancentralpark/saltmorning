@@ -1279,9 +1279,11 @@
                 if (tbCatalog.savedUnits.indexOf(n) < 0) tbCatalog.savedUnits.push(n);
                 tbCatalog.overrides = tbCatalog.overrides || {};
                 tbCatalog.overrides[n] = tbCurriculumBody();
-                setStatus('생성 완료 · ' + (job.pageCount || '') + '쪽' + warn, 'ok');
+                setStatus('저장 완료 · ' + (job.pageCount || '') + '쪽' + warn + ' · 새로고침해도 남습니다.', 'ok');
                 unlockTb();
+                fillTbUnits();
                 showTbMeta();
+                rememberTbSelection();
               } else if (job.status === 'error') {
                 stopTbPoll();
                 setStatus(job.error || '생성 실패', 'error');
@@ -1301,6 +1303,22 @@
       });
   }
 
+  function rememberTbSelection() {
+    try {
+      localStorage.setItem('tbVolume', $('tbVolume').value);
+      localStorage.setItem('tbUnit', $('tbUnit').value);
+      localStorage.setItem('tbEdition', tbEdition);
+    } catch (e) { /* private mode */ }
+  }
+
+  function applyTbEdition(edition) {
+    var allowed = { student: 1, teacher: 1, answer: 1 };
+    tbEdition = allowed[edition] ? edition : 'student';
+    document.querySelectorAll('#tbEdition .tab').forEach(function (el) {
+      el.classList.toggle('active', el.getAttribute('data-edition') === tbEdition);
+    });
+  }
+
   function loadTextbook() {
     if (tbCatalog) return;
     toolFetch('/api/grammar-clinic/textbook').then(function (data) {
@@ -1308,13 +1326,34 @@
       $('tbVolume').innerHTML = (data.volumes || []).map(function (v) {
         return '<option value="' + v.volume + '">' + v.volume + '권 · ' + v.title + '</option>';
       }).join('');
-      $('tbVolume').value = '3';
+      var savedVol = '';
+      var savedUnit = '';
+      var savedEdition = '';
+      try {
+        savedVol = localStorage.getItem('tbVolume') || '';
+        savedUnit = localStorage.getItem('tbUnit') || '';
+        savedEdition = localStorage.getItem('tbEdition') || '';
+      } catch (e) { /* ignore */ }
+      if ([].some.call($('tbVolume').options, function (o) { return o.value === savedVol; })) {
+        $('tbVolume').value = savedVol;
+      } else {
+        $('tbVolume').value = '3';
+      }
+      applyTbEdition(savedEdition);
       fillTbUnits();
-      if ([].some.call($('tbUnit').options, function (o) { return o.value === '21'; })) {
+      if (savedUnit && [].some.call($('tbUnit').options, function (o) { return o.value === savedUnit; })) {
+        $('tbUnit').value = savedUnit;
+      } else if ([].some.call($('tbUnit').options, function (o) { return o.value === '21'; })) {
         $('tbUnit').value = '21';
       }
       fillTbEditors();
       showTbMeta();
+      rememberTbSelection();
+      var n = Number($('tbUnit').value);
+      if ((data.savedUnits || []).indexOf(n) >= 0) {
+        setStatus(n + '강 저장된 본문을 다시 엽니다.');
+        renderTextbook();
+      }
     }).catch(function (err) {
       setStatus(err.message || '교재 목록을 불러오지 못했습니다.', 'error');
     });
@@ -1538,17 +1577,21 @@
     fillTbUnits();
     fillTbEditors();
     showTbMeta();
+    rememberTbSelection();
+    var n = Number($('tbUnit').value);
+    if (tbCatalog && (tbCatalog.savedUnits || []).indexOf(n) >= 0) renderTextbook();
   });
   $('tbUnit').addEventListener('change', function () {
     fillTbEditors();
     showTbMeta();
+    rememberTbSelection();
+    var n = Number($('tbUnit').value);
+    if (tbCatalog && (tbCatalog.savedUnits || []).indexOf(n) >= 0) renderTextbook();
   });
   document.querySelectorAll('#tbEdition .tab').forEach(function (btn) {
     btn.addEventListener('click', function () {
-      tbEdition = btn.getAttribute('data-edition') || 'student';
-      document.querySelectorAll('#tbEdition .tab').forEach(function (el) {
-        el.classList.toggle('active', el === btn);
-      });
+      applyTbEdition(btn.getAttribute('data-edition') || 'student');
+      rememberTbSelection();
       if (tbView === 'book') renderBook();
       else if (last && last.htmlPreview) renderTextbook();
     });
