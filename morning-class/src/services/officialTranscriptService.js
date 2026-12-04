@@ -400,25 +400,8 @@ async function renderTranscriptHtml(data, lang) {
 }
 
 async function renderTranscriptPdf(html) {
-  let chromium;
-  let puppeteer;
-  try {
-    chromium = require('@sparticuz/chromium');
-    puppeteer = require('puppeteer-core');
-  } catch (e) {
-    const err = new Error('PDF engine is not installed on this server.');
-    err.status = 503;
-    err.code = 'PDF_ENGINE_MISSING';
-    throw err;
-  }
-
-  const executablePath = await chromium.executablePath();
-  const browser = await puppeteer.launch({
-    args: chromium.args,
-    defaultViewport: chromium.defaultViewport,
-    executablePath,
-    headless: chromium.headless
-  });
+  const { launchChromium } = require('./chromiumLaunch');
+  const browser = await launchChromium();
   try {
     const page = await browser.newPage();
     await page.setContent(html, { waitUntil: 'networkidle0', timeout: 45000 });
