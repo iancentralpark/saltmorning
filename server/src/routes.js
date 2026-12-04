@@ -8,6 +8,7 @@ const {
   updateClass,
   reorderClasses,
   deleteClass,
+  ensureOnlineClass,
   getStudentSchoolGrade,
   setStudentSchoolGrade
 } = require('./supabaseStudentService');
@@ -26,8 +27,11 @@ const {
   saveAndPostHomework,
   syncHomeworkClassroomForClassDate,
   getStudentHomeworkStatus,
+  getStudentHomeworkCheck,
   setHomeworkCompletion,
+  setHomeworkCompletionBulk,
   setHomeworkFixNote,
+  setHomeworkCheckOverride,
   getClassPendingHomework,
   isClassroomConfigured
 } = require('./homeworkService');
@@ -50,48 +54,42 @@ const {
   verifyTeacherToken,
   readTeacherTokenFromRequest,
   requireTeacherAuth,
+  teacherAllowedClassIds,
+  teacherClassAllowed,
   setTeacherAuthCookie,
   clearTeacherAuthCookie
 } = require('./teacherAuth');
 const { getBuddyStatus, askEnglishBuddy, streamEnglishBuddy, listBuddyUsageForClass, listBuddyMonitorRoster, refillBuddyUsage, refillBuddyUsageForClass, getTeacherBuddyStatus, streamTeacherVirtualMrPark, TEACHER_BUDDY_ID, TEACHER_BUDDY_CLASS } = require('./englishBuddyService');
 const { getBuddyChatHistory, clearBuddyChatHistory } = require('./englishBuddyHistoryService');
 const { listAbuseFlagsForClass, listAbuseFlagsAll, reviewAbuseFlag, getAbuseFlagChatLog, unlockBuddyAbuse } = require('./englishBuddyAbuseService');
+const { listTeacherActivity } = require('./teacherActivityService');
 const {
-  getPlacementMeta,
-  scorePlacement,
-  deepDiveWord,
-  nextTargetFreq,
-  updateAbility,
-  shouldStopPlacement
-} = require('./vocabPlacementService');
-const {
-  configureVocabLearning,
   bulkUpsertWords,
   listWords: listVocabWords,
   getWordBankStats,
   deleteWord: deleteVocabWord,
-  savePlacementResult,
-  getDailyQueue,
-  recordReview,
-  recordDailyTestResult,
-  getStudentVocabSummary,
   getClassSettings: getVocabClassSettings,
   saveClassSettings: saveVocabClassSettings,
   getClassOverview: getVocabClassOverview,
+  getStudentVocabDetail,
   overrideStudentState: overrideVocabStudentState,
+  setStudentLadder: setVocabStudentLadder,
+  grantExtraDailySessions: grantVocabExtraDailySessions,
+  setStudentDailySetsCap: setVocabStudentDailySetsCap,
   manualGrantReward: manualGrantVocabReward,
   getGenerationJob: getVocabGenerationJob,
-  listActiveGenerationJobs: listActiveVocabGenerationJobs,
-  buildPlacementItem
+  listActiveGenerationJobs: listActiveVocabGenerationJobs
 } = require('./vocabLearningService');
-
-configureVocabLearning({
-  tenantId: process.env.VOCAB_TENANT_ID || 'mrpark',
-  skipLuckyDraw: process.env.VOCAB_SKIP_LUCKY_DRAW === 'true'
-});
-const vocabV1Routes = require('./vocabV1Routes');
-const vocabPlatformRoutes = require('./vocabPlatformRoutes');
-const { startGenerationJob: startVocabGenerationJob, cancelGenerationJob: cancelVocabGenerationJob } = require('./vocabWordGenService');
+const {
+  startGenerationJob: startVocabGenerationJob,
+  startEnrichmentJob: startVocabEnrichmentJob,
+  cancelGenerationJob: cancelVocabGenerationJob
+} = require('./vocabWordGenService');
+const {
+  getClassOverview: getGrammarClassOverview,
+  getQuestionStats: getGrammarQuestionStats
+} = require('./grammarLearningService');
+const { listTenants: listGrammarTenants } = require('./grammarTenant');
 const {
   getThread,
   markMessagesRead,
@@ -102,23 +100,35 @@ const {
   getUnreadTotalGlobal,
   studentSendMessage,
   teacherSendMessage,
-  deleteThread
+  deleteThread,
+  studentSendAttachment,
+  teacherSendAttachment
 } = require('./messageService');
+const {
+  getMessengerLock,
+  setMessengerFreeze
+} = require('./messengerLockService');
 const {
   groupLuckyTickets,
   saveLuckyDrawTicket,
   purchaseLuckyDrawTicket,
+  saveLuckyDrawTicketsBulk,
+  purchaseLuckyDrawTicketsBulk,
   studentPurchaseLuckyDraw,
   getStudentLuckySpinStatus,
   listStudentLuckyTickets,
   redeemLuckyTicket,
   transferLuckyTicket,
   studentTransferLuckyTicket,
+  listThiefStealTargets,
+  peekThiefTargetTickets,
+  useThiefSteal,
+  ackThiefVictimNotice,
   listLuckyTransfersForClass,
   fuseLuckyTickets,
   sellLuckyTickets,
+  listTicketSellPrices,
   listFusionRecipes,
-  listLuckySellPrices,
   executeUnluckyDraw
 } = require('./luckyDrawService');
 const {
@@ -140,8 +150,8 @@ const {
   createPlannedAttendance,
   cancelPlannedAttendance
 } = require('./plannedAttendanceService');
-const { addEnrolledStudent, reorderClassStudents } = require('./studentListService');
-const { applyDollarAdjustment, getStudentDollarBalance } = require('./dollarService');
+const { addEnrolledStudent, renameStudent, reorderClassStudents, moveStudentToClass } = require('./studentListService');
+const { applyDollarAdjustment, getStudentDollarBalance, listDollarTransactions } = require('./dollarService');
 const { toggleChambitRead, setChambitComboManual } = require('./chambitService');
 const {
   getStampBoard,
@@ -161,6 +171,51 @@ const {
   saveTextbookProgress
 } = require('./textbookService');
 const {
+  uploadLessonPlanSource,
+  listLessonPlanSources,
+  deleteLessonPlanSource,
+  generateLessonPlans,
+  listLessonPlans,
+  updateLessonPlan,
+  deleteLessonPlan,
+  setLessonPlanStatus,
+  assignSequentialDates,
+  setLessonPlanDate,
+  pushLessonPlanAndFollowing
+} = require('./lessonPlanService');
+const {
+  uploadSource: uploadTntSource,
+  listSources: listTntSources,
+  deleteSource: deleteTntSource,
+  generateQuestions: generateTntQuestions,
+  listDecks: listTntDecks,
+  getDeck: getTntDeck,
+  saveDeck: saveTntDeck,
+  deleteDeck: deleteTntDeck,
+  listCategories: listTntCategories,
+  createCategory: createTntCategory,
+  deleteCategory: deleteTntCategory,
+  listBankQuestions: listTntBankQuestions,
+  saveBankQuestions: saveTntBankQuestions,
+  deleteBankQuestion: deleteTntBankQuestion,
+  buildDeckFromBank: buildTntDeckFromBank
+} = require('./tntDiceService');
+const { generateVocabWorksheet, saveVocabWorksheet, listVocabWorksheets, getVocabWorksheet, deleteVocabWorksheet } = require('./vocabTestService');
+const {
+  uploadBook,
+  listBooks,
+  getBook,
+  deleteBook,
+  generateUnitQuestions,
+  listClassStudents: listBookClassStudents,
+  assignUnits,
+  listResults,
+  getAssignmentForTeacher,
+  listForStudent,
+  getAssignmentForStudent,
+  submitAssignment
+} = require('./bookHomeworkService');
+const {
   getClassRules,
   saveClassRules,
   getClassAnnouncement,
@@ -178,17 +233,46 @@ const {
 } = require('./sidebarService');
 const { getClassCalendarData } = require('./calendarService');
 const { saveClassLogEntry, getClassLogEntry } = require('./classLogService');
-const { isGeminiConfigured, askGemini, streamAskGemini, teacherGeminiOptions, getGeminiCallStats } = require('./geminiService');
+const { isGeminiConfigured, getGeminiCallStats } = require('./geminiService');
+const {
+  isClaudeConfigured,
+  askClaude,
+  streamAskClaude,
+  teacherClaudeOptions,
+  getClaudeCallStats
+} = require('./claudeService');
 const { notifyNewMessage, notifyThreadRead, notifyThreadCleared, isRealtimeEnabled } = require('./realtime');
 const { buildRequestContext } = require('./sheets');
-const { TEACHER_GATE_PASSWORD, LUCKY_DRAW_PURCHASE_COST } = require('./config');
+const { TEACHER_GATE_PASSWORD, LUCKY_DRAW_PURCHASE_COST, isTeacherLoginId, isBrooksLogin, BROOKS_PASSWORD, BROOKS_CLASS_IDS, BROOKS_HOME } = require('./config');
 
 const router = express.Router();
+
+function teacherChatPersona(req) {
+  return req.teacherSession && req.teacherSession.persona === 'brooks' ? 'brooks' : 'mrpark';
+}
+
+function studentChatPersona(req) {
+  const raw = String((req.query && req.query.teacher) || (req.body && req.body.teacher) || '').toLowerCase();
+  if (raw !== 'brooks') return 'mrpark';
+  const classId = req.studentSession && req.studentSession.classId;
+  if (BROOKS_CLASS_IDS.indexOf(String(classId)) < 0) return 'mrpark';
+  return 'brooks';
+}
+
+function chatTeachersForClass(classId) {
+  const teachers = [{ id: 'mrpark', name: 'Mr. Park' }];
+  if (BROOKS_CLASS_IDS.indexOf(String(classId)) >= 0) {
+    teachers.push({ id: 'brooks', name: 'Ms. Brooks' });
+  }
+  return teachers;
+}
 
 const PUBLIC_API_ROUTES = new Set([
   'GET /health',
   'POST /teacher/login',
   'POST /teacher-gate',
+  'POST /teacher/logout',
+  'POST /portal/login',
   'POST /student/login'
 ]);
 
@@ -196,33 +280,121 @@ function isPublicApiRoute(req) {
   const key = req.method + ' ' + req.path;
   if (PUBLIC_API_ROUTES.has(key)) return true;
   if (req.path.startsWith('/student/')) return true;
-  // Multi-tenant Vocab Booster API has its own session / tenant-secret auth.
+  // Multi-tenant Vocab engine surface — auth is VOCAB_ENGINE_TOKEN inside vocabV1Routes.
   if (req.path === '/vocab/v1' || req.path.startsWith('/vocab/v1/')) return true;
   // Platform admin has its own login + session (not teacher gate).
   if (req.path === '/vocab/platform' || req.path.startsWith('/vocab/platform/')) return true;
+  // Multi-tenant Grammar Booster — auth is X-Tenant-API-Key / GRAMMAR_ENGINE_TOKEN inside grammarV1Routes.
+  if (req.path === '/v1/grammar' || req.path.startsWith('/v1/grammar/')) return true;
   return false;
 }
 
-function issueTeacherLogin(req, res) {
-  if (!TEACHER_GATE_PASSWORD) {
-    return res.status(503).json({ error: 'Teacher access is not configured yet.' });
-  }
-  const password = String((req.body && req.body.password) || '');
-  if (password !== TEACHER_GATE_PASSWORD) {
-    return res.status(401).json({ error: 'Incorrect password.' });
-  }
-  const token = signTeacherToken();
-  setTeacherAuthCookie(res, req, token);
-  res.json({ ok: true, token });
+function readRememberFlag(body) {
+  body = body || {};
+  if (body.rememberMe != null) return !!body.rememberMe;
+  if (body.stayLoggedIn != null) return !!body.stayLoggedIn;
+  if (body.remember != null) return !!body.remember;
+  return true;
 }
 
-router.use('/vocab/v1', vocabV1Routes);
-router.use('/vocab/platform', vocabPlatformRoutes);
+function issueTeacherLogin(req, res) {
+  const body = req.body || {};
+  const loginId = String(body.loginId || body.username || '').trim();
+  const password = String(body.password || '');
+  const rememberMe = readRememberFlag(body);
+  const { teacherTtlMs } = require('./teacherAuth');
+  let tokenOpts = { rememberMe: rememberMe };
+  let persona = 'mrpark';
+  let home = '/class';
+
+  if (isBrooksLogin(loginId)) {
+    if (password !== BROOKS_PASSWORD) {
+      return res.status(401).json({ error: 'Incorrect login ID or password.' });
+    }
+    persona = 'brooks';
+    home = BROOKS_HOME;
+    tokenOpts.persona = 'brooks';
+    tokenOpts.classIds = BROOKS_CLASS_IDS.slice();
+  } else {
+    if (!TEACHER_GATE_PASSWORD) {
+      return res.status(503).json({ error: 'Teacher access is not configured yet.' });
+    }
+    // Unified portal requires ID; legacy password-only still allowed when ID omitted.
+    if (loginId && !isTeacherLoginId(loginId)) {
+      return res.status(401).json({ error: 'Incorrect login ID or password.' });
+    }
+    if (password !== TEACHER_GATE_PASSWORD) {
+      return res.status(401).json({ error: 'Incorrect login ID or password.' });
+    }
+  }
+
+  const token = signTeacherToken(tokenOpts);
+  setTeacherAuthCookie(res, req, token, rememberMe
+    ? { maxAgeSec: Math.floor(teacherTtlMs(true) / 1000) }
+    : { sessionOnly: true });
+  res.json({ ok: true, role: 'teacher', persona: persona, home: home, token, rememberMe: rememberMe });
+}
+
+async function issuePortalLogin(req, res) {
+  const body = req.body || {};
+  const loginId = String(body.loginId || body.username || '').trim();
+  const password = String(body.password || '');
+  const rememberMe = readRememberFlag(body);
+  if (!loginId || !password) {
+    return res.status(400).json({ error: 'Enter login ID and password.' });
+  }
+
+  if (isBrooksLogin(loginId) || isTeacherLoginId(loginId)) {
+    return issueTeacherLogin(req, res);
+  }
+
+  try {
+    const result = await studentLogin(loginId, password, { rememberMe: rememberMe });
+    res.json(Object.assign({ ok: true, role: 'student', rememberMe: rememberMe }, result));
+  } catch (e) {
+    console.error('POST /portal/login student', e.message || e);
+    res.status(401).json({ error: e.message || 'Incorrect login ID or password.' });
+  }
+}
 
 router.use((req, res, next) => {
   if (isPublicApiRoute(req)) return next();
   return requireTeacherAuth(req, res, next);
 });
+
+router.use((req, res, next) => {
+  const ids = teacherAllowedClassIds(req.teacherSession);
+  if (!ids) return next();
+  if (req.path === '/classes/online' || req.path === '/classes/reorder') {
+    return res.status(403).json({ error: 'That class is not on this page.' });
+  }
+  if (req.path === '/classes' && req.method === 'POST') {
+    return res.status(403).json({ error: 'That class is not on this page.' });
+  }
+  const found = [];
+  if (req.query && req.query.classId) found.push(req.query.classId);
+  const body = req.body;
+  if (body && typeof body === 'object' && !Array.isArray(body)) {
+    if (body.classId) found.push(body.classId);
+    if (body.class_id) found.push(body.class_id);
+    if (body.newClassId) found.push(body.newClassId);
+  }
+  for (let i = 0; i < found.length; i++) {
+    if (!teacherClassAllowed(req.teacherSession, found[i])) {
+      return res.status(403).json({ error: 'That class is not on this page.' });
+    }
+  }
+  next();
+});
+
+router.param('classId', function(req, res, next, classId) {
+  if (!teacherClassAllowed(req.teacherSession, classId)) {
+    return res.status(403).json({ error: 'That class is not on this page.' });
+  }
+  next();
+});
+
+router.post('/portal/login', issuePortalLogin);
 
 router.post('/teacher/login', issueTeacherLogin);
 
@@ -237,14 +409,23 @@ router.get('/teacher/session', (req, res) => {
   const token = readTeacherTokenFromRequest(req);
   const session = verifyTeacherToken(token);
   if (!session) return res.status(401).json({ error: 'Teacher login required.' });
-  res.json({ ok: true, token: token });
+  const brooks = session.persona === 'brooks';
+  res.json({
+    ok: true,
+    token: token,
+    persona: session.persona,
+    classIds: session.classIds,
+    home: brooks ? BROOKS_HOME : '/class',
+    displayName: brooks ? 'Ms. Brooks' : 'Mr. Park',
+    title: brooks ? "Ms. Brooks's Class" : "Mr. Park's Class"
+  });
 });
 
 router.get('/health', (req, res) => {
   res.json({
     ok: true,
     service: 'mrpark-class-api',
-    portalBuild: '2026-12-04.01',
+    portalBuild: '2026-07-09.22',
     pwaEnabled: true,
     phase: 5,
     supabase: isSupabaseEnabled(),
@@ -268,15 +449,23 @@ router.get('/health', (req, res) => {
     classroomViaGas: process.env.CLASSROOM_ON_NODE !== 'true',
     gemini: isGeminiConfigured(),
     geminiCallsToday: getGeminiCallStats(),
+    claude: isClaudeConfigured(),
+    claudeCallsToday: getClaudeCallStats(),
+    chatProvider: isClaudeConfigured() ? 'claude' : (isGeminiConfigured() ? 'gemini' : 'none'),
     telegram: !!(
       String(process.env.TELEGRAM_BOT_TOKEN || '').trim() &&
       String(process.env.TELEGRAM_CHAT_ID || '').trim()
-    )
+    ),
+    webPush: require('./webPushService').vapidConfigured()
   });
 });
 
 router.get('/gemini/status', (req, res) => {
-  res.json({ configured: isGeminiConfigured() });
+  // Ask Genius now uses Claude; keep this path for the existing Teacher UI.
+  res.json({
+    configured: isClaudeConfigured(),
+    provider: isClaudeConfigured() ? 'claude' : 'none'
+  });
 });
 
 router.post('/gemini/ask', async (req, res) => {
@@ -284,7 +473,7 @@ router.post('/gemini/ask', async (req, res) => {
     const prompt = String(req.body.prompt || '').trim();
     if (!prompt) return res.status(400).json({ error: 'prompt is required' });
     const history = Array.isArray(req.body.history) ? req.body.history : [];
-    const result = await askGemini(prompt, history, teacherGeminiOptions());
+    const result = await askClaude(prompt, history, teacherClaudeOptions());
     if (!result.ok) {
       return res.status(result.fallbackWeb ? 503 : 502).json(result);
     }
@@ -300,7 +489,7 @@ router.post('/gemini/ask-stream', async (req, res) => {
     const prompt = String(req.body.prompt || '').trim();
     if (!prompt) return res.status(400).json({ error: 'prompt is required' });
     const history = Array.isArray(req.body.history) ? req.body.history : [];
-    await streamAskGemini(res, prompt, history, teacherGeminiOptions());
+    await streamAskClaude(res, prompt, history, teacherClaudeOptions());
   } catch (e) {
     console.error('POST /gemini/ask-stream', e);
     if (!res.headersSent) {
@@ -309,50 +498,20 @@ router.post('/gemini/ask-stream', async (req, res) => {
   }
 });
 
-const {
-  generateJeopardyBoard,
-  createBlankJeopardyBoard
-} = require('./jeopardyService');
-
-router.post('/jeopardy/generate', requireTeacherAuth, async (req, res) => {
-  try {
-    const body = req.body || {};
-    const board = await generateJeopardyBoard({
-      subject: body.subject || body.topic,
-      title: body.title,
-      difficulty: body.difficulty,
-      language: body.language,
-      teamCount: body.teamCount
-    });
-    res.json({ ok: true, game: board });
-  } catch (e) {
-    console.error('POST /jeopardy/generate', e);
-    res.status(e.statusCode || 500).json({ error: e.message || 'Could not generate Jeopardy board.' });
-  }
-});
-
-router.post('/jeopardy/blank', requireTeacherAuth, async (req, res) => {
-  try {
-    const body = req.body || {};
-    res.json({
-      ok: true,
-      game: createBlankJeopardyBoard({
-        subject: body.subject || body.topic || 'Jeopardy',
-        title: body.title,
-        difficulty: body.difficulty,
-        language: body.language,
-        teamCount: body.teamCount
-      })
-    });
-  } catch (e) {
-    console.error('POST /jeopardy/blank', e);
-    res.status(400).json({ error: e.message || 'Could not create blank board.' });
-  }
-});
+function filterClassesForTeacher(session, classes) {
+  const ids = teacherAllowedClassIds(session);
+  if (!ids) return classes || [];
+  return (classes || []).filter(function(c) {
+    return c && ids.indexOf(String(c.id)) >= 0;
+  });
+}
 
 router.get('/initial', async (req, res) => {
   try {
-    res.json(await getInitialData());
+    const data = await getInitialData();
+    res.json({
+      classes: filterClassesForTeacher(req.teacherSession, data && data.classes)
+    });
   } catch (e) {
     console.error('GET /initial', e);
     res.status(500).json({ error: e.message || 'Server error' });
@@ -364,9 +523,21 @@ router.get('/classes', requireTeacherAuth, async (req, res) => {
     if (!isSupabaseEnabled()) {
       return res.status(503).json({ error: 'Class management requires Supabase.' });
     }
-    res.json({ classes: await listManagedClasses() });
+    res.json({ classes: filterClassesForTeacher(req.teacherSession, await listManagedClasses()) });
   } catch (e) {
     console.error('GET /classes', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.get('/classes/online', requireTeacherAuth, async (req, res) => {
+  try {
+    if (!isSupabaseEnabled()) {
+      return res.status(503).json({ error: 'Class management requires Supabase.' });
+    }
+    res.json({ class: await ensureOnlineClass() });
+  } catch (e) {
+    console.error('GET /classes/online', e);
     res.status(500).json({ error: e.message || 'Server error' });
   }
 });
@@ -428,7 +599,7 @@ router.get('/session', async (req, res) => {
     const classId = req.query.classId;
     const date = req.query.date || '';
     if (!classId) return res.status(400).json({ error: 'classId is required' });
-    res.json(await getClassSessionData(classId, date));
+    res.json(await getClassSessionData(classId, date, { persona: teacherChatPersona(req) }));
   } catch (e) {
     console.error('GET /session', e);
     res.status(500).json({ error: e.message || 'Server error' });
@@ -439,7 +610,7 @@ router.get('/work', async (req, res) => {
   try {
     const { classId, date } = req.query;
     if (!classId || !date) return res.status(400).json({ error: 'classId and date are required' });
-    res.json(await getClassWorkData(classId, date));
+    res.json(await getClassWorkData(classId, date, { persona: teacherChatPersona(req) }));
   } catch (e) {
     console.error('GET /work', e);
     res.status(500).json({ error: e.message || 'Server error' });
@@ -474,7 +645,7 @@ router.get('/homework', async (req, res) => {
     const { classId, date } = req.query;
     if (!classId || !date) return res.status(400).json({ error: 'classId and date are required' });
     const ctx = await buildRequestContext(classId);
-    res.json(await buildClassHomeworkFromCtx(ctx, date));
+    res.json(await buildClassHomeworkFromCtx(ctx, date, { persona: teacherChatPersona(req) }));
   } catch (e) {
     console.error('GET /homework', e);
     res.status(500).json({ error: e.message || 'Server error' });
@@ -681,6 +852,24 @@ router.get('/dollar/balance', async (req, res) => {
   }
 });
 
+router.get('/dollar/transactions', async (req, res) => {
+  try {
+    const classId = req.query.classId;
+    const studentId = req.query.studentId;
+    if (!classId && !studentId) {
+      return res.status(400).json({ error: 'classId or studentId is required' });
+    }
+    res.json(await listDollarTransactions({
+      classId: classId || '',
+      studentId: studentId || '',
+      limit: req.query.limit
+    }));
+  } catch (e) {
+    console.error('GET /dollar/transactions', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
 router.post('/dollar', async (req, res) => {
   try {
     const { classId, studentId, amount, reason } = req.body || {};
@@ -775,7 +964,9 @@ router.post('/class-log', async (req, res) => {
     if (!classId || !dateStr) {
       return res.status(400).json({ error: 'classId and dateStr are required.' });
     }
-    res.json(await saveClassLogEntry(classId, dateStr, lesson, homework, writing));
+    res.json(await saveClassLogEntry(classId, dateStr, lesson, homework, writing, {
+      persona: teacherChatPersona(req)
+    }));
   } catch (e) {
     console.error('POST /class-log', e);
     res.status(500).json({ error: e.message });
@@ -788,7 +979,7 @@ router.get('/class-log', async (req, res) => {
     if (!classId || !date) {
       return res.status(400).json({ error: 'classId and date are required.' });
     }
-    res.json(await getClassLogEntry(classId, date));
+    res.json(await getClassLogEntry(classId, date, { persona: teacherChatPersona(req) }));
   } catch (e) {
     console.error('GET /class-log', e);
     res.status(500).json({ error: e.message || 'Server error' });
@@ -861,6 +1052,424 @@ router.post('/textbook/:textbookId/complete', async (req, res) => {
   } catch (e) {
     console.error('POST /textbook/complete', e);
     res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+// ---- TNT Dice Challenge (Class Tools novel quiz + push-your-luck) ----
+
+router.get('/tnt/sources', async (req, res) => {
+  try {
+    const classId = req.query.classId;
+    if (!classId) return res.status(400).json({ error: 'classId is required' });
+    res.json({ sources: await listTntSources(classId) });
+  } catch (e) {
+    console.error('GET /tnt/sources', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.post('/tnt/sources', async (req, res) => {
+  try {
+    const { classId, title, fileName, dataBase64 } = req.body || {};
+    if (!classId || !dataBase64) return res.status(400).json({ error: 'classId and dataBase64 are required' });
+    const base64 = String(dataBase64).replace(/^data:[^;]+;base64,/, '');
+    const buffer = Buffer.from(base64, 'base64');
+    if (buffer.length > 30 * 1024 * 1024) {
+      return res.status(413).json({ error: 'PDF is too large (max ~30MB).' });
+    }
+    res.json(await uploadTntSource({ classId, title, fileName, buffer }));
+  } catch (e) {
+    console.error('POST /tnt/sources', e);
+    res.status(400).json({ error: e.message || 'Upload failed' });
+  }
+});
+
+router.delete('/tnt/sources/:sourceId', async (req, res) => {
+  try {
+    const classId = (req.query && req.query.classId) || (req.body && req.body.classId);
+    res.json(await deleteTntSource(req.params.sourceId, classId));
+  } catch (e) {
+    console.error('DELETE /tnt/sources', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.post('/book-homework/books', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const base64 = String(body.dataBase64 || '').replace(/^data:[^;]+;base64,/, '');
+    const buffer = Buffer.from(base64, 'base64');
+    if (!base64 || buffer.length < 100) return res.status(400).json({ error: 'Upload a PDF.' });
+    if (buffer.length > 30 * 1024 * 1024) return res.status(413).json({ error: 'PDF is too large (max about 30MB).' });
+    res.json(await uploadBook({
+      persona: teacherChatPersona(req),
+      title: body.title,
+      fileName: body.fileName,
+      buffer: buffer
+    }));
+  } catch (e) {
+    console.error('POST /book-homework/books', e);
+    res.status(400).json({ error: e.message || 'Upload failed' });
+  }
+});
+
+router.get('/book-homework/books', async (req, res) => {
+  try {
+    res.json({ books: await listBooks(teacherChatPersona(req)) });
+  } catch (e) {
+    console.error('GET /book-homework/books', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.get('/book-homework/books/:bookId', async (req, res) => {
+  try {
+    res.json(await getBook(req.params.bookId, teacherChatPersona(req)));
+  } catch (e) {
+    console.error('GET /book-homework/books/:id', e);
+    res.status(400).json({ error: e.message || 'Could not load that book' });
+  }
+});
+
+router.delete('/book-homework/books/:bookId', async (req, res) => {
+  try {
+    res.json(await deleteBook(req.params.bookId, teacherChatPersona(req)));
+  } catch (e) {
+    console.error('DELETE /book-homework/books/:id', e);
+    res.status(400).json({ error: e.message || 'Could not delete that book' });
+  }
+});
+
+router.post('/book-homework/units/:unitId/questions', async (req, res) => {
+  try {
+    res.json(await generateUnitQuestions(req.params.unitId, teacherChatPersona(req)));
+  } catch (e) {
+    console.error('POST /book-homework/units/:id/questions', e);
+    res.status(400).json({ error: e.message || 'Could not write questions' });
+  }
+});
+
+router.get('/book-homework/classes/:classId/students', async (req, res) => {
+  try {
+    res.json({ students: await listBookClassStudents(req.params.classId) });
+  } catch (e) {
+    console.error('GET /book-homework/classes/:id/students', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.post('/book-homework/assign', async (req, res) => {
+  try {
+    const body = req.body || {};
+    res.json(await assignUnits({
+      persona: teacherChatPersona(req),
+      classId: body.classId,
+      studentIds: body.studentIds,
+      unitIds: body.unitIds
+    }));
+  } catch (e) {
+    console.error('POST /book-homework/assign', e);
+    res.status(400).json({ error: e.message || 'Could not assign homework' });
+  }
+});
+
+router.get('/book-homework/books/:bookId/results', async (req, res) => {
+  try {
+    res.json(await listResults(req.params.bookId, teacherChatPersona(req)));
+  } catch (e) {
+    console.error('GET /book-homework/books/:id/results', e);
+    res.status(400).json({ error: e.message || 'Could not load results' });
+  }
+});
+
+router.get('/book-homework/assignments/:assignmentId', async (req, res) => {
+  try {
+    res.json(await getAssignmentForTeacher(req.params.assignmentId, teacherChatPersona(req)));
+  } catch (e) {
+    console.error('GET /book-homework/assignments/:id', e);
+    res.status(400).json({ error: e.message || 'Could not load that result' });
+  }
+});
+
+router.post('/vocab-test/generate', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const worksheet = await generateVocabWorksheet(body);
+    let saved = null;
+    try {
+      saved = await saveVocabWorksheet({
+        persona: teacherChatPersona(req),
+        classId: body.classId,
+        worksheet: worksheet
+      });
+    } catch (saveError) {
+      console.error('POST /vocab-test/generate save', saveError);
+    }
+    res.json({ ok: true, worksheet: worksheet, saved: saved });
+  } catch (e) {
+    console.error('POST /vocab-test/generate', e);
+    res.status(400).json({ error: e.message || 'Could not generate the worksheet' });
+  }
+});
+
+router.get('/vocab-test/sheets', async (req, res) => {
+  try {
+    res.json({ sheets: await listVocabWorksheets(teacherChatPersona(req)) });
+  } catch (e) {
+    console.error('GET /vocab-test/sheets', e);
+    res.status(500).json({ error: e.message || 'Could not load saved sheets' });
+  }
+});
+
+router.get('/vocab-test/sheets/:id', async (req, res) => {
+  try {
+    const worksheet = await getVocabWorksheet(req.params.id, teacherChatPersona(req));
+    if (!worksheet) return res.status(404).json({ error: 'That saved sheet was not found.' });
+    res.json({ ok: true, worksheet: worksheet });
+  } catch (e) {
+    console.error('GET /vocab-test/sheets/:id', e);
+    res.status(500).json({ error: e.message || 'Could not open that sheet' });
+  }
+});
+
+router.delete('/vocab-test/sheets/:id', async (req, res) => {
+  try {
+    res.json(await deleteVocabWorksheet(req.params.id, teacherChatPersona(req)));
+  } catch (e) {
+    console.error('DELETE /vocab-test/sheets/:id', e);
+    res.status(500).json({ error: e.message || 'Could not remove that sheet' });
+  }
+});
+
+router.post('/tnt/generate', async (req, res) => {
+  try {
+    const body = req.body || {};
+    if (!body.sourceId) return res.status(400).json({ error: 'sourceId is required' });
+    res.json(await generateTntQuestions(body));
+  } catch (e) {
+    console.error('POST /tnt/generate', e);
+    res.status(400).json({ error: e.message || 'Could not generate questions' });
+  }
+});
+
+router.get('/tnt/decks', async (req, res) => {
+  try {
+    if (!req.query.classId) return res.status(400).json({ error: 'classId is required' });
+    res.json({ decks: await listTntDecks(req.query.classId) });
+  } catch (e) {
+    console.error('GET /tnt/decks', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.get('/tnt/decks/:deckId', async (req, res) => {
+  try {
+    res.json({ deck: await getTntDeck(req.params.deckId, req.query.classId) });
+  } catch (e) {
+    console.error('GET /tnt/decks/:id', e);
+    res.status(404).json({ error: e.message || 'Deck not found' });
+  }
+});
+
+router.post('/tnt/decks', async (req, res) => {
+  try {
+    res.json({ deck: await saveTntDeck(req.body || {}) });
+  } catch (e) {
+    console.error('POST /tnt/decks', e);
+    res.status(400).json({ error: e.message || 'Could not save deck' });
+  }
+});
+
+router.delete('/tnt/decks/:deckId', async (req, res) => {
+  try {
+    const classId = (req.query && req.query.classId) || (req.body && req.body.classId);
+    res.json(await deleteTntDeck(req.params.deckId, classId));
+  } catch (e) {
+    console.error('DELETE /tnt/decks', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.get('/tnt/bank/categories', async (req, res) => {
+  try {
+    if (!req.query.classId) return res.status(400).json({ error: 'classId is required' });
+    res.json({ categories: await listTntCategories(req.query.classId) });
+  } catch (e) {
+    console.error('GET /tnt/bank/categories', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.post('/tnt/bank/categories', async (req, res) => {
+  try {
+    const { classId, name } = req.body || {};
+    res.json({ category: await createTntCategory(classId, name) });
+  } catch (e) {
+    console.error('POST /tnt/bank/categories', e);
+    res.status(400).json({ error: e.message || 'Could not create category' });
+  }
+});
+
+router.delete('/tnt/bank/categories/:categoryId', async (req, res) => {
+  try {
+    const classId = (req.query && req.query.classId) || (req.body && req.body.classId);
+    res.json(await deleteTntCategory(req.params.categoryId, classId));
+  } catch (e) {
+    console.error('DELETE /tnt/bank/categories', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.get('/tnt/bank/questions', async (req, res) => {
+  try {
+    if (!req.query.classId) return res.status(400).json({ error: 'classId is required' });
+    res.json({ questions: await listTntBankQuestions(req.query.classId, req.query.categoryId) });
+  } catch (e) {
+    console.error('GET /tnt/bank/questions', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.post('/tnt/bank/questions', async (req, res) => {
+  try {
+    res.json(await saveTntBankQuestions(req.body || {}));
+  } catch (e) {
+    console.error('POST /tnt/bank/questions', e);
+    res.status(400).json({ error: e.message || 'Could not save questions' });
+  }
+});
+
+router.delete('/tnt/bank/questions/:questionId', async (req, res) => {
+  try {
+    const classId = (req.query && req.query.classId) || (req.body && req.body.classId);
+    res.json(await deleteTntBankQuestion(req.params.questionId, classId));
+  } catch (e) {
+    console.error('DELETE /tnt/bank/questions', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.post('/tnt/bank/build-deck', async (req, res) => {
+  try {
+    res.json({ deck: await buildTntDeckFromBank(req.body || {}) });
+  } catch (e) {
+    console.error('POST /tnt/bank/build-deck', e);
+    res.status(400).json({ error: e.message || 'Could not build deck' });
+  }
+});
+
+// ---- Lesson Plan Generator (AI-assisted daily lesson plans) ----
+
+router.get('/lesson-plans/sources', async (req, res) => {
+  try {
+    const { classId, textbookId } = req.query;
+    if (!classId) return res.status(400).json({ error: 'classId is required' });
+    res.json({ sources: await listLessonPlanSources(classId, textbookId) });
+  } catch (e) {
+    console.error('GET /lesson-plans/sources', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.post('/lesson-plans/sources', async (req, res) => {
+  try {
+    const { classId, textbookId, kind, fileName, dataBase64 } = req.body || {};
+    if (!classId || !dataBase64) return res.status(400).json({ error: 'classId and dataBase64 are required' });
+    const base64 = String(dataBase64).replace(/^data:[^;]+;base64,/, '');
+    const buffer = Buffer.from(base64, 'base64');
+    if (buffer.length > 30 * 1024 * 1024) {
+      return res.status(413).json({ error: 'PDF is too large (max ~30MB).' });
+    }
+    res.json(await uploadLessonPlanSource({ classId, textbookId, kind, fileName, buffer }));
+  } catch (e) {
+    console.error('POST /lesson-plans/sources', e);
+    res.status(400).json({ error: e.message || 'Upload failed' });
+  }
+});
+
+router.delete('/lesson-plans/sources/:sourceId', async (req, res) => {
+  try {
+    res.json(await deleteLessonPlanSource(req.params.sourceId));
+  } catch (e) {
+    console.error('DELETE /lesson-plans/sources', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.get('/lesson-plans', async (req, res) => {
+  try {
+    const { classId, textbookId } = req.query;
+    if (!classId) return res.status(400).json({ error: 'classId is required' });
+    res.json({ plans: await listLessonPlans(classId, textbookId) });
+  } catch (e) {
+    console.error('GET /lesson-plans', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.post('/lesson-plans/generate', async (req, res) => {
+  try {
+    const plans = await generateLessonPlans(req.body || {});
+    res.json({ plans });
+  } catch (e) {
+    console.error('POST /lesson-plans/generate', e);
+    res.status(400).json({ error: e.message || 'Generation failed' });
+  }
+});
+
+router.post('/lesson-plans/assign-dates', async (req, res) => {
+  try {
+    const { classId, textbookId, startDate } = req.body || {};
+    if (!classId || !textbookId) return res.status(400).json({ error: 'classId and textbookId are required' });
+    res.json({ plans: await assignSequentialDates(classId, textbookId, startDate) });
+  } catch (e) {
+    console.error('POST /lesson-plans/assign-dates', e);
+    res.status(400).json({ error: e.message || 'Could not assign dates' });
+  }
+});
+
+router.put('/lesson-plans/:id', async (req, res) => {
+  try {
+    res.json(await updateLessonPlan(req.params.id, req.body || {}));
+  } catch (e) {
+    console.error('PUT /lesson-plans', e);
+    res.status(400).json({ error: e.message || 'Update failed' });
+  }
+});
+
+router.delete('/lesson-plans/:id', async (req, res) => {
+  try {
+    res.json(await deleteLessonPlan(req.params.id));
+  } catch (e) {
+    console.error('DELETE /lesson-plans', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.post('/lesson-plans/:id/status', async (req, res) => {
+  try {
+    res.json(await setLessonPlanStatus(req.params.id, (req.body || {}).status));
+  } catch (e) {
+    console.error('POST /lesson-plans/status', e);
+    res.status(400).json({ error: e.message || 'Update failed' });
+  }
+});
+
+router.post('/lesson-plans/:id/date', async (req, res) => {
+  try {
+    res.json(await setLessonPlanDate(req.params.id, (req.body || {}).date));
+  } catch (e) {
+    console.error('POST /lesson-plans/date', e);
+    res.status(400).json({ error: e.message || 'Update failed' });
+  }
+});
+
+router.post('/lesson-plans/:id/push', async (req, res) => {
+  try {
+    res.json({ plans: await pushLessonPlanAndFollowing(req.params.id) });
+  } catch (e) {
+    console.error('POST /lesson-plans/push', e);
+    res.status(400).json({ error: e.message || 'Could not push lesson plan forward' });
   }
 });
 
@@ -1015,10 +1624,24 @@ router.post('/classroom/link', async (req, res) => {
 
 router.post('/homework/post', async (req, res) => {
   try {
-    const { classId, dateStr, title, items, description, skipClassroom } = req.body || {};
+    const {
+      classId,
+      dateStr,
+      title,
+      items,
+      description,
+      skipClassroom,
+      includeChambit,
+      includeVocabBooster
+    } = req.body || {};
     if (!classId || !dateStr) return res.status(400).json({ error: 'classId and dateStr are required' });
     const itemList = items || (description ? [{ title: description }] : null);
-    res.json(await saveAndPostHomework(classId, dateStr, title, itemList, { skipClassroom: !!skipClassroom }));
+    res.json(await saveAndPostHomework(classId, dateStr, title, itemList, {
+      skipClassroom: !!skipClassroom,
+      includeChambit: includeChambit !== false,
+      includeVocabBooster: includeVocabBooster !== false,
+      persona: teacherChatPersona(req)
+    }));
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -1026,12 +1649,23 @@ router.post('/homework/post', async (req, res) => {
 
 router.post('/homework/sync-classroom', async (req, res) => {
   try {
-    const { classId, dateStr, title, description, items } = req.body || {};
+    const {
+      classId,
+      dateStr,
+      title,
+      description,
+      items,
+      includeChambit,
+      includeVocabBooster
+    } = req.body || {};
     if (!classId || !dateStr) return res.status(400).json({ error: 'classId and dateStr are required' });
     res.json(await syncHomeworkClassroomForClassDate(classId, dateStr, {
       title,
       description,
-      items
+      items,
+      includeChambit: includeChambit !== false,
+      includeVocabBooster: includeVocabBooster !== false,
+      persona: teacherChatPersona(req)
     }));
   } catch (e) {
     console.error('POST /homework/sync-classroom', e);
@@ -1049,6 +1683,17 @@ router.get('/homework/student', async (req, res) => {
   }
 });
 
+router.get('/homework/student-check', async (req, res) => {
+  try {
+    const { classId, studentId, assignedDate } = req.query;
+    if (!classId || !studentId) return res.status(400).json({ error: 'classId and studentId are required' });
+    res.json(await getStudentHomeworkCheck(classId, studentId, assignedDate));
+  } catch (e) {
+    console.error('GET /homework/student-check', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
 router.get('/homework/class-pending', async (req, res) => {
   try {
     const { classId } = req.query;
@@ -1061,10 +1706,26 @@ router.get('/homework/class-pending', async (req, res) => {
 
 router.post('/homework/completion', async (req, res) => {
   try {
-    const { itemId, homeworkId, studentId, completed, classId } = req.body || {};
+    const { itemId, homeworkId, studentId, completed, classId, checkOutcome } = req.body || {};
     const id = itemId || homeworkId;
     if (!id || !studentId) return res.status(400).json({ error: 'itemId and studentId are required' });
-    res.json(await setHomeworkCompletion(id, studentId, completed, classId));
+    const options = {};
+    if (Object.prototype.hasOwnProperty.call(req.body || {}, 'checkOutcome')) {
+      options.checkOutcome = checkOutcome;
+    }
+    res.json(await setHomeworkCompletion(id, studentId, completed, classId, options));
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/homework/completion/bulk', async (req, res) => {
+  try {
+    const { itemIds, studentId, classId } = req.body || {};
+    if (!Array.isArray(itemIds) || !studentId || !classId) {
+      return res.status(400).json({ error: 'itemIds, studentId, and classId are required' });
+    }
+    res.json(await setHomeworkCompletionBulk(itemIds, studentId, classId));
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -1077,6 +1738,23 @@ router.post('/homework/fix-note', async (req, res) => {
     res.json(await setHomeworkFixNote(itemId, studentId, fixNote, classId));
   } catch (e) {
     res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/homework/check-override', async (req, res) => {
+  try {
+    const { classId, studentId, checkDate, done, total, clear } = req.body || {};
+    if (!classId || !studentId || !checkDate) {
+      return res.status(400).json({ error: 'classId, studentId, and checkDate are required' });
+    }
+    res.json(await setHomeworkCheckOverride(classId, studentId, checkDate, {
+      clear: !!clear,
+      done: done,
+      total: total
+    }));
+  } catch (e) {
+    console.error('POST /homework/check-override', e);
+    res.status(500).json({ error: e.message || 'Server error' });
   }
 });
 
@@ -1151,6 +1829,28 @@ router.post('/lucky-draw/ticket', async (req, res) => {
   } catch (e) {
     console.error('POST /lucky-draw/ticket', e);
     res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.post('/lucky-draw/tickets/bulk', async (req, res) => {
+  try {
+    const { classId, studentId, prizes, paid } = req.body || {};
+    if (!classId || !studentId || !Array.isArray(prizes)) {
+      return res.status(400).json({ error: 'classId, studentId, and prizes are required' });
+    }
+    const result = paid
+      ? await purchaseLuckyDrawTicketsBulk(classId, studentId, prizes, LUCKY_DRAW_PURCHASE_COST)
+      : await saveLuckyDrawTicketsBulk(classId, studentId, prizes);
+    res.json(result);
+  } catch (e) {
+    console.error('POST /lucky-draw/tickets/bulk', e);
+    const status = e.code === 'INSUFFICIENT_DOLLARS' ? 402 : 500;
+    res.status(status).json({
+      error: e.message || 'Save failed',
+      code: e.code || undefined,
+      balance: e.balance,
+      cost: e.cost
+    });
   }
 });
 
@@ -1348,6 +2048,31 @@ router.post('/students/reorder', async (req, res) => {
   }
 });
 
+router.put('/students/:studentId/name', async (req, res) => {
+  try {
+    const { classId, name } = req.body || {};
+    res.json(await renameStudent(classId, req.params.studentId, name));
+  } catch (e) {
+    console.error('PUT /students/name', e);
+    res.status(400).json({ error: e.message || 'Rename failed' });
+  }
+});
+
+router.post('/students/move-class', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const classId = body.classId;
+    const newClassId = body.newClassId;
+    if (!teacherClassAllowed(req.teacherSession, classId) || !teacherClassAllowed(req.teacherSession, newClassId)) {
+      return res.status(403).json({ error: 'That class is not on this page.' });
+    }
+    res.json(await moveStudentToClass(classId, body.studentId, newClassId));
+  } catch (e) {
+    console.error('POST /students/move-class', e);
+    res.status(400).json({ error: e.message || 'Could not move student' });
+  }
+});
+
 router.get('/students/:studentId/school-grade', requireTeacherAuth, async (req, res) => {
   try {
     if (!isSupabaseEnabled()) {
@@ -1419,6 +2144,34 @@ router.post('/student/change-password', requireStudentAuth, async (req, res) => 
   }
 });
 
+router.get('/student/book-homework', requireStudentAuth, async (req, res) => {
+  try {
+    res.json({ assignments: await listForStudent(req.studentSession.studentId) });
+  } catch (e) {
+    console.error('GET /student/book-homework', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.get('/student/book-homework/:assignmentId', requireStudentAuth, async (req, res) => {
+  try {
+    res.json(await getAssignmentForStudent(req.params.assignmentId, req.studentSession.studentId));
+  } catch (e) {
+    console.error('GET /student/book-homework/:id', e);
+    res.status(400).json({ error: e.message || 'Could not open that homework' });
+  }
+});
+
+router.post('/student/book-homework/:assignmentId/submit', requireStudentAuth, async (req, res) => {
+  try {
+    const body = req.body || {};
+    res.json(await submitAssignment(req.params.assignmentId, req.studentSession.studentId, body.answers));
+  } catch (e) {
+    console.error('POST /student/book-homework/:id/submit', e);
+    res.status(400).json({ error: e.message || 'Could not submit' });
+  }
+});
+
 router.get('/student/dashboard', requireStudentAuth, async (req, res) => {
   try {
     const { studentId, classId } = req.studentSession;
@@ -1459,14 +2212,14 @@ router.post('/student/lucky-draw/sell', requireStudentAuth, async (req, res) => 
   } catch (e) {
     console.error('POST /student/lucky-draw/sell', e);
     const msg = e.message || 'Sell failed';
-    const status = /select|not found|own tickets|Duplicate|use your own/i.test(msg) ? 400 : 500;
+    const status = /select|not found|Duplicate|own tickets/i.test(msg) ? 400 : 500;
     res.status(status).json({ error: msg });
   }
 });
 
 router.get('/student/lucky-draw/sell-prices', requireStudentAuth, async (req, res) => {
   try {
-    res.json({ sellPrices: listLuckySellPrices() });
+    res.json({ prices: listTicketSellPrices() });
   } catch (e) {
     console.error('GET /student/lucky-draw/sell-prices', e);
     res.status(500).json({ error: e.message || 'Server error' });
@@ -1485,7 +2238,64 @@ router.post('/student/lucky-draw/transfer', requireStudentAuth, async (req, res)
   } catch (e) {
     console.error('POST /student/lucky-draw/transfer', e);
     const msg = e.message || 'Transfer failed';
-    const status = /own|not found|expired|already|not in|enrolled/i.test(msg) ? 400 : 500;
+    const status = /own|not found|expired|already|not in|enrolled|Thief|cannot be given/i.test(msg) ? 400 : 500;
+    res.status(status).json({ error: msg });
+  }
+});
+
+router.get('/student/lucky-draw/thief/targets', requireStudentAuth, async (req, res) => {
+  try {
+    const { studentId, classId } = req.studentSession;
+    res.json(await listThiefStealTargets(classId, studentId));
+  } catch (e) {
+    console.error('GET /student/lucky-draw/thief/targets', e);
+    const status = e.code === 'NO_THIEF' || /Thief|need/i.test(e.message || '') ? 400 : 500;
+    res.status(status).json({ error: e.message || 'Could not load targets', code: e.code || null });
+  }
+});
+
+router.get('/student/lucky-draw/thief/peek', requireStudentAuth, async (req, res) => {
+  try {
+    const { studentId, classId } = req.studentSession;
+    const targetStudentId = String((req.query && req.query.studentId) || '').trim();
+    if (!targetStudentId) {
+      return res.status(400).json({ error: 'studentId is required' });
+    }
+    res.json(await peekThiefTargetTickets(classId, studentId, targetStudentId));
+  } catch (e) {
+    console.error('GET /student/lucky-draw/thief/peek', e);
+    const status = e.code === 'NO_THIEF' || /Thief|need|yourself|not found|not in|enrolled/i.test(e.message || '') ? 400 : 500;
+    res.status(status).json({ error: e.message || 'Could not peek tickets', code: e.code || null });
+  }
+});
+
+router.post('/student/lucky-draw/thief/steal', requireStudentAuth, async (req, res) => {
+  try {
+    const { studentId, classId } = req.studentSession;
+    const body = req.body || {};
+    res.json(await useThiefSteal(
+      classId,
+      studentId,
+      body.thiefTicketId,
+      body.targetTicketId
+    ));
+  } catch (e) {
+    console.error('POST /student/lucky-draw/thief/steal', e);
+    const msg = e.message || 'Steal failed';
+    const status = /Thief|not found|expired|already|cannot|required|cancelled|yourself|not in/i.test(msg) ? 400 : 500;
+    res.status(status).json({ error: msg });
+  }
+});
+
+router.post('/student/lucky-draw/thief/ack', requireStudentAuth, async (req, res) => {
+  try {
+    const { studentId, classId } = req.studentSession;
+    const noticeId = req.body && (req.body.noticeId || req.body.transferId);
+    res.json(await ackThiefVictimNotice(classId, studentId, noticeId));
+  } catch (e) {
+    console.error('POST /student/lucky-draw/thief/ack', e);
+    const msg = e.message || 'Could not dismiss notice';
+    const status = /required|not found|already/i.test(msg) ? 400 : 500;
     res.status(status).json({ error: msg });
   }
 });
@@ -1539,14 +2349,22 @@ router.get('/student/stamp-board', requireStudentAuth, async (req, res) => {
 router.get('/student/messages', requireStudentAuth, async (req, res) => {
   try {
     const { studentId, classId } = req.studentSession;
-    const messages = await getThread(classId, studentId, req.query.limit);
+    const persona = studentChatPersona(req);
+    const messages = await getThread(classId, studentId, req.query.limit, persona);
+    const lock = await getMessengerLock(studentId, classId);
     try {
-      const marked = await markMessagesRead(classId, studentId, 'student');
+      const marked = await markMessagesRead(classId, studentId, 'student', persona);
       if (marked > 0) notifyThreadRead(classId, studentId, 'student');
     } catch (readErr) {
       console.error('GET /student/messages mark read', readErr);
     }
-    res.json({ messages });
+    res.json({
+      messages,
+      teacher: persona,
+      teachers: chatTeachersForClass(classId),
+      messengerFrozen: !!lock.locked,
+      messengerLock: lock
+    });
   } catch (e) {
     console.error('GET /student/messages', e);
     res.status(500).json({ error: e.message || 'Server error' });
@@ -1556,7 +2374,8 @@ router.get('/student/messages', requireStudentAuth, async (req, res) => {
 router.post('/student/messages/mark-read', requireStudentAuth, async (req, res) => {
   try {
     const { studentId, classId } = req.studentSession;
-    const marked = await markMessagesRead(classId, studentId, 'student');
+    const persona = studentChatPersona(req);
+    const marked = await markMessagesRead(classId, studentId, 'student', persona);
     if (marked > 0) notifyThreadRead(classId, studentId, 'student');
     res.json({ ok: true });
   } catch (e) {
@@ -1570,12 +2389,102 @@ router.post('/student/messages', requireStudentAuth, async (req, res) => {
     const { studentId, classId } = req.studentSession;
     const body = req.body && req.body.body;
     const studentName = req.body && req.body.studentName;
-    const message = await studentSendMessage(studentId, classId, studentName, body);
-    notifyNewMessage(classId, studentId, message);
+    const persona = studentChatPersona(req);
+    const message = await studentSendMessage(studentId, classId, studentName, body, persona);
+    notifyNewMessage(classId, studentId, message, persona);
     res.json({ ok: true, message });
   } catch (e) {
     console.error('POST /student/messages', e);
-    res.status(400).json({ error: e.message || 'Send failed' });
+    const frozen = e && (e.code === 'MESSENGER_FROZEN' || /frozen/i.test(String(e.message || '')));
+    res.status(frozen ? 403 : 400).json({
+      error: e.message || 'Send failed',
+      messengerFrozen: !!frozen,
+      code: frozen ? 'MESSENGER_FROZEN' : undefined
+    });
+  }
+});
+
+router.post('/student/messages/attachment', requireStudentAuth, async (req, res) => {
+  try {
+    const { studentId, classId } = req.studentSession;
+    const b = req.body || {};
+    const persona = studentChatPersona(req);
+    const message = await studentSendAttachment(studentId, classId, b.studentName, {
+      name: b.name, type: b.type, data: b.data
+    }, persona);
+    notifyNewMessage(classId, studentId, message, persona);
+    res.json({ ok: true, message });
+  } catch (e) {
+    console.error('POST /student/messages/attachment', e.message || e);
+    const frozen = e && (e.code === 'MESSENGER_FROZEN' || /frozen/i.test(String(e.message || '')));
+    res.status(frozen ? 403 : 400).json({
+      error: e.message || 'Upload failed',
+      messengerFrozen: !!frozen,
+      code: frozen ? 'MESSENGER_FROZEN' : undefined
+    });
+  }
+});
+
+router.get('/student/push/vapid-public-key', requireStudentAuth, async (req, res) => {
+  try {
+    const { vapidConfigured, getVapidPublicKey, countSubscriptions, ROLE_STUDENT } = require('./webPushService');
+    if (!vapidConfigured()) {
+      return res.status(503).json({ error: 'Web Push is not configured on the server.', configured: false });
+    }
+    const { studentId } = req.studentSession;
+    res.json({
+      configured: true,
+      publicKey: getVapidPublicKey(),
+      subscriptionCount: await countSubscriptions(ROLE_STUDENT, studentId)
+    });
+  } catch (e) {
+    console.error('GET /student/push/vapid-public-key', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.post('/student/push/subscribe', requireStudentAuth, async (req, res) => {
+  try {
+    const { upsertSubscription, ROLE_STUDENT } = require('./webPushService');
+    const { studentId } = req.studentSession;
+    const body = req.body || {};
+    res.json(await upsertSubscription({
+      role: ROLE_STUDENT,
+      subjectId: studentId,
+      subscription: body.subscription || body,
+      userAgent: req.get('user-agent') || ''
+    }));
+  } catch (e) {
+    console.error('POST /student/push/subscribe', e);
+    res.status(400).json({ error: e.message || 'Could not save subscription' });
+  }
+});
+
+router.post('/student/push/unsubscribe', requireStudentAuth, async (req, res) => {
+  try {
+    const { removeSubscription } = require('./webPushService');
+    const endpoint = (req.body && (req.body.endpoint || (req.body.subscription && req.body.subscription.endpoint))) || '';
+    res.json(await removeSubscription(endpoint));
+  } catch (e) {
+    console.error('POST /student/push/unsubscribe', e);
+    res.status(400).json({ error: e.message || 'Could not remove subscription' });
+  }
+});
+
+router.post('/student/push/test', requireStudentAuth, async (req, res) => {
+  try {
+    const { sendStudentWebPush } = require('./webPushService');
+    const { studentId } = req.studentSession;
+    const result = await sendStudentWebPush(studentId, {
+      title: 'Mr.Park Class',
+      body: 'Push notifications are working on this device.',
+      url: '/student',
+      tag: 'student-push-test'
+    });
+    res.json(result);
+  } catch (e) {
+    console.error('POST /student/push/test', e);
+    res.status(500).json({ error: e.message || 'Test push failed' });
   }
 });
 
@@ -1649,6 +2558,20 @@ router.get('/english-buddy/monitor', requireTeacherAuth, async (req, res) => {
     res.json(await listBuddyMonitorRoster());
   } catch (e) {
     console.error('GET /english-buddy/monitor', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.get('/teacher/activity', requireTeacherAuth, async (req, res) => {
+  try {
+    res.json(await listTeacherActivity({
+      days: req.query.days,
+      classId: req.query.classId,
+      studentId: req.query.studentId,
+      limit: req.query.limit
+    }));
+  } catch (e) {
+    console.error('GET /teacher/activity', e);
     res.status(500).json({ error: e.message || 'Server error' });
   }
 });
@@ -1795,6 +2718,18 @@ router.post('/vocab/words/generate/:jobId/cancel', requireTeacherAuth, async (re
   }
 });
 
+// Backfill secondary sense + syn/ant on existing bank rows (no re-upload).
+router.post('/vocab/words/enrich-hard-types', requireTeacherAuth, async (req, res) => {
+  try {
+    const limit = req.body && req.body.limit != null ? Number(req.body.limit) : null;
+    const result = await startVocabEnrichmentJob({ limit: limit }, 'teacher');
+    res.json({ ok: true, jobId: result.jobId, total: result.total });
+  } catch (e) {
+    console.error('POST /vocab/words/enrich-hard-types', e);
+    res.status(400).json({ error: e.message || 'Could not start enrichment job' });
+  }
+});
+
 router.delete('/vocab/words/:wordId', requireTeacherAuth, async (req, res) => {
   try {
     res.json(await deleteVocabWord(req.params.wordId));
@@ -1804,12 +2739,124 @@ router.delete('/vocab/words/:wordId', requireTeacherAuth, async (req, res) => {
   }
 });
 
+router.get('/vocab/rankings', requireTeacherAuth, async (req, res) => {
+  try {
+    const size = Math.max(1, Math.min(20, Number(req.query.size) || 10));
+    const [weekly, hallOfFame] = await Promise.all([
+      require('./vocabEngagementService').getWeeklyLeague(null, { size: size }),
+      require('./vocabPromotionService').getVocabHallOfFame(null, { size: size })
+    ]);
+    res.json({ weekly: weekly, hallOfFame: hallOfFame });
+  } catch (e) {
+    console.error('GET /vocab/rankings', e);
+    res.status(400).json({ error: e.message || 'Could not load rankings' });
+  }
+});
+
 router.get('/vocab/class/:classId/overview', requireTeacherAuth, async (req, res) => {
   try {
     res.json(await getVocabClassOverview(req.params.classId));
   } catch (e) {
     console.error('GET /vocab/class/overview', e);
     res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+// ── Grammar Booster (teacher LMS console) ──────────────────────────────────
+router.get('/grammar/class/:classId/overview', requireTeacherAuth, async (req, res) => {
+  try {
+    res.json(await getGrammarClassOverview(req.params.classId));
+  } catch (e) {
+    console.error('GET /grammar/class/overview', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.get('/grammar/questions/stats', requireTeacherAuth, async (req, res) => {
+  try {
+    res.json(await getGrammarQuestionStats());
+  } catch (e) {
+    console.error('GET /grammar/questions/stats', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.get('/grammar/tenants', requireTeacherAuth, async (req, res) => {
+  try {
+    res.json({ tenants: await listGrammarTenants() });
+  } catch (e) {
+    console.error('GET /grammar/tenants', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.post('/grammar/generate', requireTeacherAuth, async (req, res) => {
+  try {
+    const { generateAndPersist, generateFullBank } = require('./grammarQuestionGenService');
+    const body = req.body || {};
+    if (body.fullBank) {
+      // Kick async — don't block HTTP for 12×2 Gemini calls
+      const job = { startedAt: new Date().toISOString(), status: 'running' };
+      setImmediate(function () {
+        generateFullBank({
+          perTopic: body.perTopic || 12,
+          grades: body.grades,
+          onProgress: function (p) {
+            console.log('[grammar/generate]', p.phase, p.grade, p.topic,
+              p.result && (p.result.count || p.result.error));
+          }
+        }).then(function (r) {
+          console.log('[grammar/generate] full bank done', r.totalUpserted);
+        }).catch(function (err) {
+          console.error('[grammar/generate] full bank failed', err);
+        });
+      });
+      return res.json({ ok: true, started: true, mode: 'fullBank', job: job });
+    }
+    const grade = body.gradeLevel != null ? body.gradeLevel : body.grade;
+    const topic = body.grammarTopic || body.topic;
+    const size = body.batchSize || body.size || 12;
+    if (!grade || !topic) {
+      return res.status(400).json({ error: 'gradeLevel and grammarTopic are required (or fullBank:true).' });
+    }
+    res.json(await generateAndPersist(grade, topic, size));
+  } catch (e) {
+    console.error('POST /grammar/generate', e);
+    res.status(400).json({ error: e.message || 'Generation failed' });
+  }
+});
+
+router.get('/game/teacher/class/:classId', requireTeacherAuth, async (req, res) => {
+  try {
+    if (!require('./vocabTenant').isHostTenant()) return res.status(403).json({ error: 'Magic Academy is Mr.Park only.' });
+    res.json(await require('./gameTeacherService').classOverview(req.params.classId, req.query.days));
+  } catch (e) {
+    console.error('GET /game/teacher/class', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.get('/game/teacher/class/:classId/trail', requireTeacherAuth, async (req, res) => {
+  try {
+    if (!require('./vocabTenant').isHostTenant()) return res.status(403).json({ error: 'Magic Academy is Mr.Park only.' });
+    res.json(await require('./gameTeacherService').classTrail(req.params.classId));
+  } catch (e) {
+    console.error('GET /game/teacher/class/trail', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.post('/game/teacher/class/:classId/settings', requireTeacherAuth, async (req, res) => {
+  try {
+    if (!require('./vocabTenant').isHostTenant()) return res.status(403).json({ error: 'Magic Academy is Mr.Park only.' });
+    const body = req.body || {};
+    res.json(await require('./gameTeacherService').saveSettings(req.params.classId, {
+      enabled: body.enabled,
+      duelsPerDay: body.duelsPerDay
+    }));
+  } catch (e) {
+    console.error('POST /game/teacher/class/settings', e);
+    res.status(400).json({ error: e.message || 'Could not save settings' });
   }
 });
 
@@ -1829,7 +2876,10 @@ router.post('/vocab/class/:classId/settings', requireTeacherAuth, async (req, re
       dailyTarget: body.dailyTarget,
       passThreshold: body.passThreshold,
       rewardTier: body.rewardTier,
-      maxDailySessions: body.maxDailySessions
+      maxDailySessions: body.maxDailySessions,
+      readingEnabled: body.readingEnabled,
+      readingRequired: body.readingRequired,
+      gameEnabled: body.gameEnabled
     }));
   } catch (e) {
     console.error('POST /vocab/class/settings', e);
@@ -1840,13 +2890,134 @@ router.post('/vocab/class/:classId/settings', requireTeacherAuth, async (req, re
 router.post('/vocab/student/:studentId/override', requireTeacherAuth, async (req, res) => {
   try {
     const body = req.body || {};
-    res.json(await overrideVocabStudentState(req.params.studentId, {
+    const skillOnly = body.gradeLevel == null && body.resetPlacement == null &&
+      (body.vocabLevel != null || body.readingLevel != null || body.srScore != null);
+    const out = skillOnly ? { ok: true } : await overrideVocabStudentState(req.params.studentId, {
       gradeLevel: body.gradeLevel,
       resetPlacement: body.resetPlacement !== false
-    }));
+    });
+    const skills = await require('./readingLearningService').overrideSkillLevels(req.params.studentId, {
+      vocabLevel: body.vocabLevel,
+      readingLevel: body.readingLevel,
+      srScore: body.srScore
+    });
+    if (skills) {
+      try {
+        await require('./teacherActivityService').logStudentActivity({
+          studentId: req.params.studentId,
+          studentName: '',
+          kind: 'vocab_skill_override',
+          title: 'Skill levels set',
+          detail: (skills.vocabLevel != null ? 'Vocab ' + skills.vocabLevel + ' ' : '') +
+            (skills.readingLevel != null ? 'Reading ' + skills.readingLevel + (body.srScore != null ? ' (SR ' + body.srScore + ')' : '') : ''),
+          meta: Object.assign({ srScore: body.srScore != null ? body.srScore : null }, skills)
+        });
+      } catch (logErr) {
+        console.warn('skill override log', logErr.message || logErr);
+      }
+    }
+    res.json(Object.assign({}, out, { skills: skills }));
   } catch (e) {
     console.error('POST /vocab/student/override', e);
     res.status(400).json({ error: e.message || 'Could not override student state' });
+  }
+});
+
+router.post('/vocab/student/:studentId/ladder', requireTeacherAuth, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const classId = String(body.classId || '').trim();
+    if (!classId) return res.status(400).json({ error: 'classId is required' });
+    res.json(await setVocabStudentLadder(req.params.studentId, classId, {
+      gradeLevel: body.gradeLevel,
+      promotionScore: body.promotionScore,
+      shieldCount: body.shieldCount,
+      promotionTestStatus: body.promotionTestStatus,
+      resetTestRecord: !!body.resetTestRecord,
+      touchLastActive: body.touchLastActive !== false,
+      notifyUnlock: body.notifyUnlock
+    }));
+  } catch (e) {
+    console.error('POST /vocab/student/ladder', e);
+    res.status(400).json({ error: e.message || 'Could not update student ladder' });
+  }
+});
+
+router.post('/vocab/student/:studentId/extra-sets', requireTeacherAuth, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const classId = String(body.classId || '').trim();
+    if (!classId) return res.status(400).json({ error: 'classId is required' });
+    const addCount = body.addCount != null ? body.addCount : body.count;
+    res.json(await grantVocabExtraDailySessions(req.params.studentId, classId, addCount));
+  } catch (e) {
+    console.error('POST /vocab/student/extra-sets', e);
+    res.status(400).json({ error: e.message || 'Could not grant extra sets' });
+  }
+});
+
+router.post('/vocab/student/:studentId/daily-sets-cap', requireTeacherAuth, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const classId = String(body.classId || '').trim();
+    if (!classId) return res.status(400).json({ error: 'classId is required' });
+    const raw = body.dailySetsCap != null ? body.dailySetsCap : body.cap;
+    res.json(await setVocabStudentDailySetsCap(req.params.studentId, classId, raw));
+  } catch (e) {
+    console.error('POST /vocab/student/daily-sets-cap', e);
+    res.status(400).json({ error: e.message || 'Could not update daily sets cap' });
+  }
+});
+
+router.get('/reading/bank/stats', requireTeacherAuth, async (req, res) => {
+  try {
+    res.json(await require('./readingLearningService').getReadingBankStats());
+  } catch (e) {
+    console.error('GET /reading/bank/stats', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.get('/reading/bank/passages', requireTeacherAuth, async (req, res) => {
+  try {
+    res.json({
+      passages: await require('./readingLearningService').listReadingPassages({
+        grade: req.query.grade, type: req.query.type, status: req.query.status, limit: req.query.limit
+      })
+    });
+  } catch (e) {
+    console.error('GET /reading/bank/passages', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.post('/reading/bank/passages/:id/status', requireTeacherAuth, async (req, res) => {
+  try {
+    const body = req.body || {};
+    res.json(await require('./readingLearningService').setPassageStatus(req.params.id, body.status, body.reason));
+  } catch (e) {
+    console.error('POST /reading/bank/passages/status', e);
+    res.status(400).json({ error: e.message || 'Could not update passage' });
+  }
+});
+
+router.get('/reading/student/:studentId/attempts', requireTeacherAuth, async (req, res) => {
+  try {
+    res.json({ attempts: await require('./readingLearningService').getStudentReadingAttempts(req.params.studentId, req.query.limit) });
+  } catch (e) {
+    console.error('GET /reading/student/attempts', e);
+    res.status(400).json({ error: e.message || 'Could not load reading attempts' });
+  }
+});
+
+router.get('/vocab/student/:studentId/detail', requireTeacherAuth, async (req, res) => {
+  try {
+    const classId = String(req.query.classId || '').trim();
+    const days = req.query.days != null ? Number(req.query.days) : 30;
+    res.json(await getStudentVocabDetail(req.params.studentId, classId, { days: days }));
+  } catch (e) {
+    console.error('GET /vocab/student/detail', e);
+    res.status(400).json({ error: e.message || 'Could not load student vocab detail' });
   }
 });
 
@@ -1906,191 +3077,9 @@ router.delete('/student/english-buddy/history', requireStudentAuth, async (req, 
   }
 });
 
-router.get('/student/vocab/placement/meta', requireStudentAuth, async (req, res) => {
-  try {
-    res.json(getPlacementMeta());
-  } catch (e) {
-    console.error('GET /student/vocab/placement/meta', e);
-    res.status(500).json({ error: e.message || 'Server error' });
-  }
-});
-
-router.post('/student/vocab/placement/score', requireStudentAuth, async (req, res) => {
-  try {
-    const { studentId, classId } = req.studentSession;
-    const result = scorePlacement(req.body || {});
-    try {
-      await savePlacementResult(studentId, classId, result);
-    } catch (persistErr) {
-      console.error('savePlacementResult', persistErr.message || persistErr);
-      result.persisted = false;
-    }
-    res.json(result);
-  } catch (e) {
-    console.error('POST /student/vocab/placement/score', e);
-    res.status(400).json({ error: e.message || 'Could not score placement' });
-  }
-});
-
-router.post('/student/vocab/placement/next', requireStudentAuth, async (req, res) => {
-  try {
-    const body = req.body || {};
-    const ability = updateAbility(body.abilityGrade, {
-      correct: !!body.correct,
-      seconds: body.seconds,
-      questionType: body.questionType,
-      frequencyLevel: body.frequencyLevel != null ? body.frequencyLevel : body.targetGrade
-    });
-    const abilityTrail = Array.isArray(body.abilityTrail)
-      ? body.abilityTrail.map(Number).concat([ability])
-      : [ability];
-    res.json({
-      abilityGrade: ability,
-      nextTargetGrade: nextTargetFreq(ability, Number(body.questionIndex) || 0),
-      stop: shouldStopPlacement(abilityTrail),
-      abilityTrail: abilityTrail
-    });
-  } catch (e) {
-    console.error('POST /student/vocab/placement/next', e);
-    res.status(400).json({ error: e.message || 'Could not adapt difficulty' });
-  }
-});
-
-router.post('/student/vocab/placement/item', requireStudentAuth, async (req, res) => {
-  try {
-    const body = req.body || {};
-    const item = await buildPlacementItem({
-      abilityGrade: body.abilityGrade,
-      questionIndex: body.questionIndex,
-      avoidWordIds: body.avoidWordIds,
-      abilityTrail: body.abilityTrail
-    });
-    res.json(item);
-  } catch (e) {
-    console.error('POST /student/vocab/placement/item', e);
-    res.status(400).json({ error: e.message || 'Could not build placement item' });
-  }
-});
-
-router.post('/student/vocab/deep-dive', requireStudentAuth, async (req, res) => {
-  try {
-    const body = req.body || {};
-    res.json(await deepDiveWord({
-      word: body.word,
-      partOfSpeech: body.partOfSpeech || body.part_of_speech,
-      focus: body.focus,
-      levelHint: body.levelHint,
-      studentLevel: body.studentLevel
-    }));
-  } catch (e) {
-    console.error('POST /student/vocab/deep-dive', e);
-    res.status(400).json({ error: e.message || 'Deep-dive failed' });
-  }
-});
-
-// ---- Daily Quest: SRS review queue -> mini test -> auto reward (Round 2) ----
-
-router.get('/student/vocab/summary', requireStudentAuth, async (req, res) => {
-  try {
-    const { studentId, classId } = req.studentSession;
-    res.json(await getStudentVocabSummary(studentId, classId));
-  } catch (e) {
-    console.error('GET /student/vocab/summary', e);
-    res.status(400).json({ error: e.message || 'Could not load vocab summary' });
-  }
-});
-
-router.get('/student/vocab/daily-queue', requireStudentAuth, async (req, res) => {
-  try {
-    const { studentId, classId } = req.studentSession;
-    res.json(await getDailyQueue(studentId, classId));
-  } catch (e) {
-    console.error('GET /student/vocab/daily-queue', e);
-    res.status(400).json({ error: e.message || 'Could not load today\'s queue' });
-  }
-});
-
-router.post('/student/vocab/review', requireStudentAuth, async (req, res) => {
-  try {
-    const { studentId, classId } = req.studentSession;
-    const body = req.body || {};
-    res.json(await recordReview(studentId, classId, body.wordId, !!body.correct));
-  } catch (e) {
-    console.error('POST /student/vocab/review', e);
-    res.status(400).json({ error: e.message || 'Could not record review' });
-  }
-});
-
-router.post('/student/vocab/daily-test/submit', requireStudentAuth, async (req, res) => {
-  try {
-    const { studentId, classId } = req.studentSession;
-    const body = req.body || {};
-    if (Array.isArray(body.answers)) {
-      for (const a of body.answers) {
-        if (!a || !a.wordId || !a.correct) continue;
-        try {
-          await recordReview(studentId, classId, a.wordId, true);
-        } catch (err) {
-          console.warn('daily-test answer sync', err.message || err);
-        }
-      }
-    }
-    res.json(await recordDailyTestResult(
-      studentId,
-      classId,
-      body.correctCount,
-      body.totalCount,
-      body.answers
-    ));
-  } catch (e) {
-    console.error('POST /student/vocab/daily-test/submit', e);
-    res.status(400).json({ error: e.message || 'Could not submit daily test' });
-  }
-});
-
-const {
-  getPromotionTestStatus,
-  startPromotionTest,
-  submitPromotionTest,
-  ackPromotionTest
-} = require('./vocabPromotionTestService');
-
-router.get('/student/vocab/promotion-test/status', requireStudentAuth, async (req, res) => {
-  try {
-    res.json(await getPromotionTestStatus(req.studentSession.studentId));
-  } catch (e) {
-    console.error('GET /student/vocab/promotion-test/status', e);
-    res.status(400).json({ error: e.message || 'Could not load promotion test' });
-  }
-});
-
-router.post('/student/vocab/promotion-test/start', requireStudentAuth, async (req, res) => {
-  try {
-    const { studentId, classId } = req.studentSession;
-    res.json(await startPromotionTest(studentId, classId));
-  } catch (e) {
-    console.error('POST /student/vocab/promotion-test/start', e);
-    res.status(e.statusCode || 400).json({ error: e.message || 'Could not start promotion test', code: e.code });
-  }
-});
-
-router.post('/student/vocab/promotion-test/submit', requireStudentAuth, async (req, res) => {
-  try {
-    res.json(await submitPromotionTest(req.studentSession.studentId, req.body || {}));
-  } catch (e) {
-    console.error('POST /student/vocab/promotion-test/submit', e);
-    res.status(e.statusCode || 400).json({ error: e.message || 'Could not submit promotion test' });
-  }
-});
-
-router.post('/student/vocab/promotion-test/ack', requireStudentAuth, async (req, res) => {
-  try {
-    res.json(await ackPromotionTest(req.studentSession.studentId, req.body || {}));
-  } catch (e) {
-    console.error('POST /student/vocab/promotion-test/ack', e);
-    res.status(400).json({ error: e.message || 'Could not ack promotion test' });
-  }
-});
+router.use('/student', require('./vocabStudentRoutes').createVocabStudentRouter({ auth: requireStudentAuth }));
+router.use('/student/game', require('./gameRoutes').createGameRouter({ auth: requireStudentAuth }));
+router.use('/game/master', require('./gameRoutes').createMasterRouter({ auth: requireTeacherAuth }));
 
 router.post('/student/english-buddy', requireStudentAuth, async (req, res) => {
   try {
@@ -2166,7 +3155,7 @@ router.post('/teacher/virtual-mr-park/stream', requireTeacherAuth, async (req, r
 
 router.get('/messages/inbox-all', async (req, res) => {
   try {
-    res.json({ inbox: await getGlobalInbox() });
+    res.json({ inbox: await getGlobalInbox(teacherChatPersona(req)) });
   } catch (e) {
     console.error('GET /messages/inbox-all', e);
     res.status(500).json({ error: e.message || 'Server error' });
@@ -2175,7 +3164,7 @@ router.get('/messages/inbox-all', async (req, res) => {
 
 router.get('/messages/unread-total-all', async (req, res) => {
   try {
-    res.json({ count: await getUnreadTotalGlobal() });
+    res.json({ count: await getUnreadTotalGlobal(teacherChatPersona(req)) });
   } catch (e) {
     console.error('GET /messages/unread-total-all', e);
     res.status(500).json({ error: e.message || 'Server error' });
@@ -2186,7 +3175,7 @@ router.get('/messages/inbox', async (req, res) => {
   try {
     const classId = req.query.classId;
     if (!classId) return res.status(400).json({ error: 'classId is required' });
-    res.json({ inbox: await getInboxForClass(classId) });
+    res.json({ inbox: await getInboxForClass(classId, teacherChatPersona(req)) });
   } catch (e) {
     console.error('GET /messages/inbox', e);
     res.status(500).json({ error: e.message || 'Server error' });
@@ -2199,17 +3188,107 @@ router.get('/messages/thread', async (req, res) => {
     if (!classId || !studentId) {
       return res.status(400).json({ error: 'classId and studentId are required' });
     }
-    const messages = await getThread(classId, studentId, req.query.limit);
+    const persona = teacherChatPersona(req);
+    const messages = await getThread(classId, studentId, req.query.limit, persona);
+    const lock = await getMessengerLock(studentId, classId);
     try {
-      const marked = await markMessagesRead(classId, studentId, 'teacher');
+      const marked = await markMessagesRead(classId, studentId, 'teacher', persona);
       if (marked > 0) notifyThreadRead(classId, studentId, 'teacher');
     } catch (readErr) {
       console.error('GET /messages/thread mark read', readErr);
     }
-    res.json({ messages });
+    res.json({
+      messages,
+      messengerFrozen: !!lock.locked,
+      messengerLock: lock
+    });
   } catch (e) {
     console.error('GET /messages/thread', e);
     res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.get('/push/vapid-public-key', requireTeacherAuth, async (req, res) => {
+  try {
+    const { vapidConfigured, getVapidPublicKey, countTeacherSubscriptions } = require('./webPushService');
+    if (!vapidConfigured()) {
+      return res.status(503).json({ error: 'Web Push is not configured on the server.', configured: false });
+    }
+    res.json({
+      configured: true,
+      publicKey: getVapidPublicKey(),
+      teacherSubscriptionCount: await countTeacherSubscriptions()
+    });
+  } catch (e) {
+    console.error('GET /push/vapid-public-key', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.post('/push/subscribe', requireTeacherAuth, async (req, res) => {
+  try {
+    const { upsertSubscription, ROLE_TEACHER } = require('./webPushService');
+    const body = req.body || {};
+    res.json(await upsertSubscription({
+      role: ROLE_TEACHER,
+      subjectId: teacherChatPersona(req) === 'brooks' ? 'teacher:brooks' : 'teacher:mrpark',
+      subscription: body.subscription || body,
+      userAgent: req.get('user-agent') || ''
+    }));
+  } catch (e) {
+    console.error('POST /push/subscribe', e);
+    res.status(400).json({ error: e.message || 'Could not save subscription' });
+  }
+});
+
+router.post('/push/unsubscribe', requireTeacherAuth, async (req, res) => {
+  try {
+    const { removeSubscription } = require('./webPushService');
+    const endpoint = (req.body && (req.body.endpoint || (req.body.subscription && req.body.subscription.endpoint))) || '';
+    res.json(await removeSubscription(endpoint));
+  } catch (e) {
+    console.error('POST /push/unsubscribe', e);
+    res.status(400).json({ error: e.message || 'Could not remove subscription' });
+  }
+});
+
+router.post('/push/test', requireTeacherAuth, async (req, res) => {
+  try {
+    const { sendTeacherWebPush } = require('./webPushService');
+    const result = await sendTeacherWebPush({
+      title: 'Mr.Park Class',
+      body: 'Push notifications are working on this device.',
+      url: '/class',
+      tag: 'push-test'
+    });
+    res.json(result);
+  } catch (e) {
+    console.error('POST /push/test', e);
+    res.status(500).json({ error: e.message || 'Test push failed' });
+  }
+});
+
+router.post('/messages/freeze', requireTeacherAuth, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const classId = String(body.classId || '').trim();
+    const studentId = String(body.studentId || '').trim();
+    const locked = body.locked !== false && body.locked !== 'false' && body.locked !== 0;
+    if (!classId || !studentId) {
+      return res.status(400).json({ error: 'classId and studentId are required' });
+    }
+    const lock = await setMessengerFreeze(studentId, classId, locked, body.note);
+    res.json({
+      ok: true,
+      messengerFrozen: !!lock.locked,
+      messengerLock: lock,
+      message: lock.locked
+        ? 'Student messenger chat is frozen.'
+        : 'Student messenger chat unlocked.'
+    });
+  } catch (e) {
+    console.error('POST /messages/freeze', e);
+    res.status(400).json({ error: e.message || 'Could not update freeze' });
   }
 });
 
@@ -2219,8 +3298,9 @@ router.post('/messages/mark-read', async (req, res) => {
     if (!classId || !studentId) {
       return res.status(400).json({ error: 'classId and studentId are required' });
     }
-    const marked = await markMessagesRead(classId, studentId, 'teacher');
-    if (marked > 0) notifyThreadRead(classId, studentId, 'teacher');
+    const persona = teacherChatPersona(req);
+    const marked = await markMessagesRead(classId, studentId, 'teacher', persona);
+    if (marked > 0) notifyThreadRead(classId, studentId, 'teacher', persona);
     res.json({ ok: true });
   } catch (e) {
     console.error('POST /messages/mark-read', e);
@@ -2234,12 +3314,31 @@ router.post('/messages', async (req, res) => {
     if (!classId || !studentId) {
       return res.status(400).json({ error: 'classId and studentId are required' });
     }
-    const message = await teacherSendMessage(classId, studentId, studentName, body);
-    notifyNewMessage(classId, studentId, message);
+    const persona = teacherChatPersona(req);
+    const message = await teacherSendMessage(classId, studentId, studentName, body, persona);
+    notifyNewMessage(classId, studentId, message, persona);
     res.json({ ok: true, message });
   } catch (e) {
     console.error('POST /messages', e);
     res.status(400).json({ error: e.message || 'Send failed' });
+  }
+});
+
+router.post('/messages/attachment', requireTeacherAuth, async (req, res) => {
+  try {
+    const b = req.body || {};
+    if (!b.classId || !b.studentId) {
+      return res.status(400).json({ error: 'classId and studentId are required' });
+    }
+    const persona = teacherChatPersona(req);
+    const message = await teacherSendAttachment(b.classId, b.studentId, b.studentName, {
+      name: b.name, type: b.type, data: b.data
+    }, persona);
+    notifyNewMessage(b.classId, b.studentId, message, persona);
+    res.json({ ok: true, message });
+  } catch (e) {
+    console.error('POST /messages/attachment', e.message || e);
+    res.status(400).json({ error: e.message || 'Upload failed' });
   }
 });
 
@@ -2250,8 +3349,9 @@ router.post('/messages/thread/clear', requireTeacherAuth, async (req, res) => {
     if (!classId || !studentId) {
       return res.status(400).json({ error: 'classId and studentId are required' });
     }
-    const result = await deleteThread(classId, studentId);
-    notifyThreadCleared(classId, studentId);
+    const persona = teacherChatPersona(req);
+    const result = await deleteThread(classId, studentId, persona);
+    notifyThreadCleared(classId, studentId, persona);
     res.json(result);
   } catch (e) {
     console.error('POST /messages/thread/clear', e);
@@ -2263,11 +3363,20 @@ router.get('/messages/unread-total', async (req, res) => {
   try {
     const classId = req.query.classId;
     if (!classId) return res.status(400).json({ error: 'classId is required' });
-    res.json({ count: await getUnreadTotalForClass(classId) });
+    res.json({ count: await getUnreadTotalForClass(classId, teacherChatPersona(req)) });
   } catch (e) {
     console.error('GET /messages/unread-total', e);
     res.status(500).json({ error: e.message || 'Server error' });
   }
 });
+
+// Multi-tenant Vocab Booster surface for sister apps (Salt Morning thin-proxy).
+router.use('/vocab/v1', require('./vocabV1Routes'));
+
+// Vocab Platform Admin console — /api/vocab/platform/*
+router.use('/vocab/platform', require('./vocabPlatformRoutes'));
+
+// Multi-tenant Grammar Booster Engine — /api/v1/grammar/*
+router.use('/v1/grammar', require('./grammarV1Routes'));
 
 module.exports = router;

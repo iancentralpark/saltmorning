@@ -41,6 +41,9 @@ async function findStudentByLogin(loginId, password) {
   if (!loginId || !password) {
     throw new Error('Enter login ID and password.');
   }
+  if (/^vocabbooster$/i.test(loginId) || loginId === 'VOCAB_BOOSTER') {
+    throw new Error('Login ID or password is incorrect.');
+  }
 
   const { data, error } = await db
     .from('students')
@@ -50,13 +53,14 @@ async function findStudentByLogin(loginId, password) {
 
   if (error) throw new Error(error.message || 'Database error.');
   if (!data) throw new Error('Login ID or password is incorrect.');
-
+  if (String(data.id || '') === 'VOCAB_BOOSTER') {
+    throw new Error('Login ID or password is incorrect.');
+  }
   const ok = await verifyPassword(password, data.password_hash);
   if (!ok) throw new Error('Login ID or password is incorrect.');
 
-  if (String(data.status || '').trim() !== 'Enrolled') {
-    throw new Error('This account is not active.');
-  }
+  const { assertStudentPortalAccess } = require('./studentPortalAccess');
+  await assertStudentPortalAccess(data.id, data.class_id);
 
   return mapStudentRow(data);
 }
@@ -86,12 +90,42 @@ async function getStudentSchoolGrade(studentId) {
   const row = await getStudentById(studentId);
   if (!row) throw new Error('Student not found.');
   const grade = row.school_grade != null ? Number(row.school_grade) : null;
-  return {
+  const out = {
     studentId: String(row.id),
     name: String(row.name || ''),
     classId: String(row.class_id || ''),
-    schoolGrade: Number.isFinite(grade) && grade >= 1 && grade <= 12 ? Math.round(grade) : null
+    schoolGrade: Number.isFinite(grade) && grade >= 1 && grade <= 12 ? Math.round(grade) : null,
+    vocabTierName: null,
+    vocabTierLevel: null,
+    vocabTierLabel: null,
+    vocabPromotionScore: null,
+    vocabPromotionScoreMax: null,
+    vocabGradeLevel: null,
+    vocabPlaced: false
   };
+  try {
+    const db = getSupabase();
+    const { tierLevelFromPromotionScore, formatTierLabel, promoteAtForTierName } = require('./vocabPromotionService');
+    const { data: st } = await db.from('vocab_student_state')
+      .select('tier_name, grade_level, placement_at, promotion_score')
+      .eq('tenant_id', require('./vocabTenant').VOCAB_TENANT_ID)
+      .eq('student_id', String(row.id))
+      .maybeSingle();
+    if (st && st.placement_at) {
+      const score = Math.max(0, Number(st.promotion_score) || 0);
+      const promoMax = promoteAtForTierName(st.tier_name);
+      out.vocabPlaced = true;
+      out.vocabTierName = st.tier_name || null;
+      out.vocabTierLevel = tierLevelFromPromotionScore(score, promoMax);
+      out.vocabTierLabel = formatTierLabel(st.tier_name, score);
+      out.vocabPromotionScore = score;
+      out.vocabPromotionScoreMax = promoMax;
+      out.vocabGradeLevel = st.grade_level != null ? Number(st.grade_level) : null;
+    }
+  } catch (e) {
+    console.warn('getStudentSchoolGrade vocab', e.message || e);
+  }
+  return out;
 }
 
 async function setStudentSchoolGrade(studentId, schoolGrade) {
@@ -137,8 +171,10 @@ async function getClassNameMap() {
   const map = {};
   (data || []).forEach(function(row) {
     const id = String(row.id || '').trim();
-    if (id) map[id] = String(row.name || id);
+    if (!id) return;
+    map[id] = String(row.name || id);
   });
+  map.SYS = map.SYS || 'VocabBooster';
   return map;
 }
 
@@ -153,6 +189,21 @@ async function getClassLabel(classId) {
   return data ? String(data.name || classId) : String(classId);
 }
 
+/** Hidden class for students outside regular classes (portal-only). */
+const ONLINE_CLASS_ID = 'ONLINE';
+const ONLINE_CLASS_NAME = 'Mr. Park Online';
+const HIDDEN_CLASS_IDS = ['SYS', ONLINE_CLASS_ID];
+
+function classRowToClient(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    scheduleType: row.schedule_type || '',
+    allowedDays: Array.isArray(row.allowed_days) ? row.allowed_days : [],
+    sortOrder: row.sort_order != null ? Number(row.sort_order) || 0 : 0
+  };
+}
+
 async function getInitialClasses() {
   const db = getSupabase();
   const { data, error } = await db
@@ -161,15 +212,41 @@ async function getInitialClasses() {
     .order('sort_order', { ascending: true })
     .order('name', { ascending: true });
   if (error) throw new Error(error.message || 'Database error.');
-  return (data || []).map(function(row) {
-    return {
-      id: row.id,
-      name: row.name,
-      scheduleType: row.schedule_type || '',
-      allowedDays: Array.isArray(row.allowed_days) ? row.allowed_days : [],
-      sortOrder: row.sort_order != null ? Number(row.sort_order) || 0 : 0
-    };
-  });
+  return (data || []).filter(function(row) {
+    return HIDDEN_CLASS_IDS.indexOf(String(row.id || '').toUpperCase()) < 0;
+  }).map(classRowToClient);
+}
+
+/** Get (creating on first use) the hidden Mr. Park Online class. */
+async function ensureOnlineClass() {
+  const db = getSupabase();
+  const { data, error } = await db
+    .from('classes')
+    .select('id, name, schedule_type, allowed_days, sort_order')
+    .eq('id', ONLINE_CLASS_ID)
+    .maybeSingle();
+  if (error) throw new Error(error.message || 'Database error.');
+  let row = data;
+  if (!row) {
+    const ins = await db
+      .from('classes')
+      .upsert({
+        id: ONLINE_CLASS_ID,
+        name: ONLINE_CLASS_NAME,
+        schedule_type: 'Online',
+        allowed_days: [],
+        sort_order: 9999,
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'id' })
+      .select('id, name, schedule_type, allowed_days, sort_order')
+      .maybeSingle();
+    if (ins.error) throw new Error(ins.error.message || 'Could not create online class.');
+    row = ins.data;
+  }
+  const out = classRowToClient(row);
+  out.hidden = true;
+  out.studentCount = await countStudentsInClass(ONLINE_CLASS_ID).catch(function() { return 0; });
+  return out;
 }
 
 async function nextClassSortOrder() {
@@ -369,6 +446,9 @@ async function deleteClass(classId) {
   const db = getSupabase();
   classId = String(classId || '').trim();
   if (!classId) throw new Error('classId is required.');
+  if (HIDDEN_CLASS_IDS.indexOf(classId.toUpperCase()) >= 0) {
+    throw new Error('This built-in class cannot be deleted.');
+  }
 
   const studentCount = await countStudentsInClass(classId);
   if (studentCount > 0) {
@@ -563,9 +643,8 @@ async function changeStudentPassword(studentId, currentPassword, newPassword) {
 
   if (error) throw new Error(error.message || 'Database error.');
   if (!data) throw new Error('Student not found.');
-  if (String(data.status || '').trim() !== 'Enrolled') {
-    throw new Error('This account is not active.');
-  }
+  const { assertStudentPortalAccess } = require('./studentPortalAccess');
+  await assertStudentPortalAccess(data.id);
 
   const ok = await verifyPassword(currentPassword, data.password_hash);
   if (!ok) throw new Error('Current password is incorrect.');
@@ -586,6 +665,8 @@ module.exports = {
   getClassLabel,
   getInitialClasses,
   listManagedClasses,
+  ensureOnlineClass,
+  ONLINE_CLASS_ID,
   createClass,
   updateClass,
   reorderClasses,

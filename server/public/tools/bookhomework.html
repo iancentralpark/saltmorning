@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Book Homework</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,620&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+  <style>
+    :root { --ink:#1d3148; --muted:#5d6d80; --line:#d5e2ee; --sea:#1f6fbf; --paper:#fffdf8; }
+    * { box-sizing: border-box; }
+    body { margin:0; color:var(--ink); font-family:Nunito, sans-serif; background:linear-gradient(160deg,#e7f6ff,#fff8ec 55%,#e7f8f1); }
+    button, input, select { font:inherit; color:inherit; }
+    button { cursor:pointer; }
+    .app { max-width:1100px; margin:0 auto; padding:1.1rem; display:grid; grid-template-columns:280px minmax(0,1fr); gap:1rem; }
+    h1 { font-family:Fraunces, serif; font-size:1.7rem; margin:0 0 .2rem; }
+    .kicker { margin:0; color:var(--sea); font-weight:800; letter-spacing:.04em; text-transform:uppercase; font-size:.78rem; }
+    .card { background:var(--paper); border:1px solid var(--line); border-radius:16px; padding:1rem; }
+    .stack { display:flex; flex-direction:column; gap:.7rem; }
+    label { font-weight:800; font-size:.86rem; }
+    input[type=text], input[type=file], select { width:100%; border:1px solid var(--line); border-radius:10px; padding:.55rem .7rem; background:#fff; }
+    .btn { border:0; border-radius:999px; padding:.55rem .9rem; font-weight:800; background:var(--sea); color:#fff; }
+    .btn.secondary { background:#e8f2fb; color:var(--sea); }
+    .btn.danger { background:#fde8e4; color:#a33b2b; }
+    .btn:disabled { opacity:.55; cursor:wait; }
+    .note { color:var(--muted); font-size:.88rem; min-height:1.2em; }
+    .book { text-align:left; border:1px solid var(--line); background:#fff; border-radius:12px; padding:.55rem .7rem; }
+    .book.active { border-color:var(--sea); background:#e7f4fb; }
+    .unit { border:1px solid var(--line); border-radius:14px; padding:.75rem; margin-bottom:.7rem; background:#fff; }
+    .row { display:flex; gap:.5rem; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+    .pill { font-size:.75rem; font-weight:800; border-radius:999px; padding:.15rem .5rem; background:#eef3f8; }
+    .pill.ready { background:#e5f6ee; color:#1f8a62; }
+    .pill.failed { background:#fde8e4; color:#a33b2b; }
+    .q { margin:.45rem 0; font-size:.92rem; }
+    .checks { display:flex; flex-wrap:wrap; gap:.4rem .8rem; }
+    .checks label { font-weight:700; }
+    table { width:100%; border-collapse:collapse; font-size:.9rem; }
+    th, td { text-align:left; padding:.4rem .35rem; border-bottom:1px solid var(--line); }
+    .detail { margin-top:.6rem; background:#f7fbff; border-radius:12px; padding:.7rem; }
+    @media (max-width:800px) { .app { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="card stack">
+      <div>
+        <p class="kicker">Admin</p>
+        <h1>Book Homework</h1>
+      </div>
+      <label for="title">Book title</label>
+      <input id="title" type="text" placeholder="Holes">
+      <label for="file">PDF</label>
+      <input id="file" type="file" accept="application/pdf,.pdf">
+      <button class="btn" id="uploadBtn" type="button">Upload book</button>
+      <p class="note" id="sideNote"></p>
+      <div id="bookList"></div>
+    </aside>
+    <main class="stack">
+      <section class="card">
+        <div class="row">
+          <h2 id="bookTitle" style="margin:0;font-family:Fraunces,serif">Upload a book</h2>
+          <button class="btn secondary" id="writeAllBtn" type="button" hidden>Write all questions</button>
+        </div>
+        <p class="note" id="splitNote"></p>
+        <div id="units"></div>
+      </section>
+      <section class="card stack" id="assignCard" hidden>
+        <h2 style="margin:0;font-size:1.1rem">Assign extra homework</h2>
+        <p class="note">Questions stay saved. Assign the same chapters again later to other students, including Mr. Park Online.</p>
+        <label for="classPick">Class</label>
+        <select id="classPick"></select>
+        <div class="checks" id="studentChecks"></div>
+        <div class="row">
+          <button class="btn" id="assignBtn" type="button">Assign selected chapters</button>
+          <button class="btn secondary" id="resultsBtn" type="button">Refresh scores</button>
+        </div>
+        <p class="note" id="assignNote"></p>
+        <div id="results"></div>
+      </section>
+    </main>
+  </div>
+  <script>
+    var params = new URLSearchParams(location.search);
+    var book = null;
+    var writing = false;
+
+    function note(id, text) { document.getElementById(id).textContent = text || ''; }
+    function escapeHtml(value) {
+      return String(value || '').replace(/[&<>"']/g, function(ch) {
+        return ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[ch];
+      });
+    }
+    async function api(path, options) {
+      var opts = options || {};
+      var res = await fetch('/api' + path, {
+        method: opts.method || 'GET',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        credentials: 'same-origin',
+        body: opts.body ? JSON.stringify(opts.body) : undefined
+      });
+      var data = {};
+      try { data = await res.json(); } catch (e) { data = {}; }
+      if (res.status === 401) throw new Error('Log in on the teacher page, then open Book Homework from Admin.');
+      if (!res.ok) throw new Error(data.error || 'Request failed.');
+      return data;
+    }
+
+    async function loadBooks() {
+      var data = await api('/book-homework/books');
+      var box = document.getElementById('bookList');
+      box.innerHTML = (data.books || []).map(function(item) {
+        return '<button type="button" class="book' + (book && book.id === item.id ? ' active' : '') + '" data-id="' + escapeHtml(item.id) + '"><strong>' +
+          escapeHtml(item.title) + '</strong><br><span class="note">' + item.readyCount + '/' + item.unitCount + ' ready</span></button>';
+      }).join('');
+      box.querySelectorAll('.book').forEach(function(button) {
+        button.addEventListener('click', function() { openBook(button.getAttribute('data-id')); });
+      });
+    }
+
+    async function openBook(id) {
+      book = await api('/book-homework/books/' + encodeURIComponent(id));
+      document.getElementById('bookTitle').textContent = book.title;
+      note('splitNote', book.splitNote);
+      document.getElementById('writeAllBtn').hidden = false;
+      document.getElementById('assignCard').hidden = false;
+      renderUnits();
+      loadBooks();
+      loadResults();
+    }
+
+    function renderUnits() {
+      var html = (book.units || []).map(function(unit) {
+        var questions = (unit.questions || []).map(function(q, index) {
+          var body = '<div class="q"><strong>' + (index + 1) + '. ' + escapeHtml(q.prompt) + '</strong>';
+          if (q.kind === 'mc') {
+            body += '<div>' + (q.choices || []).map(function(choice, i) {
+              var letter = 'ABCD'[i];
+              return (letter === q.answerKey ? '<b>' : '') + letter + '. ' + escapeHtml(choice) + (letter === q.answerKey ? '</b>' : '');
+            }).join('<br>') + '</div>';
+          } else {
+            body += '<div class="note">Answer: ' + escapeHtml(q.answerKey) + '</div>';
+          }
+          return body + '</div>';
+        }).join('');
+        return '<article class="unit"><div class="row"><label><input type="checkbox" class="unit-check" value="' + escapeHtml(unit.id) + '"' +
+          (unit.questionStatus === 'ready' ? '' : ' disabled') + '> ' + escapeHtml(unit.title) + '</label><span class="pill ' +
+          escapeHtml(unit.questionStatus) + '">' + escapeHtml(unit.questionStatus) + '</span></div>' +
+          (unit.questionError ? '<p class="note">' + escapeHtml(unit.questionError) + '</p>' : '') +
+          '<div class="row" style="margin-top:.4rem"><button type="button" class="btn secondary write-one" data-id="' + escapeHtml(unit.id) + '">' +
+          (unit.questionStatus === 'ready' ? 'Rewrite questions' : 'Write questions') + '</button></div>' + questions + '</article>';
+      }).join('');
+      document.getElementById('units').innerHTML = html || '<p class="note">No chapters yet.</p>';
+      document.querySelectorAll('.write-one').forEach(function(button) {
+        button.addEventListener('click', function() { writeOne(button.getAttribute('data-id')); });
+      });
+    }
+
+    async function writeOne(unitId) {
+      if (writing) return;
+      writing = true;
+      note('splitNote', 'Claude is writing this chapter…');
+      try {
+        await api('/book-homework/units/' + encodeURIComponent(unitId) + '/questions', { method: 'POST', body: {} });
+        await openBook(book.id);
+        note('splitNote', 'Questions are ready.');
+      } catch (error) {
+        note('splitNote', error.message);
+        if (book) await openBook(book.id);
+      } finally {
+        writing = false;
+      }
+    }
+
+    async function writeAll() {
+      if (!book || writing) return;
+      var pending = (book.units || []).filter(function(unit) { return unit.questionStatus !== 'ready'; });
+      for (var i = 0; i < pending.length; i++) {
+        note('splitNote', 'Writing ' + (i + 1) + ' of ' + pending.length + '…');
+        writing = true;
+        try {
+          await api('/book-homework/units/' + encodeURIComponent(pending[i].id) + '/questions', { method: 'POST', body: {} });
+        } catch (error) {
+          note('splitNote', error.message);
+          break;
+        } finally {
+          writing = false;
+        }
+      }
+      if (book) await openBook(book.id);
+    }
+
+    async function loadClasses() {
+      var data = await api('/classes');
+      var classes = (data.classes || []).slice();
+      try {
+        var online = await api('/classes/online');
+        if (online.class && online.class.id && !classes.some(function(cls) { return cls.id === online.class.id; })) {
+          classes.push(online.class);
+        }
+      } catch (e) { /* this teacher page does not include the online class */ }
+      var select = document.getElementById('classPick');
+      var preferred = params.get('classId') || '';
+      select.innerHTML = classes.map(function(cls) {
+        return '<option value="' + escapeHtml(cls.id) + '">' + escapeHtml(cls.name) + '</option>';
+      }).join('');
+      if (preferred) select.value = preferred;
+      select.addEventListener('change', loadStudents);
+      loadStudents();
+    }
+
+    async function loadStudents() {
+      var classId = document.getElementById('classPick').value;
+      var box = document.getElementById('studentChecks');
+      if (!classId) { box.innerHTML = ''; return; }
+      var data = await api('/book-homework/classes/' + encodeURIComponent(classId) + '/students');
+      box.innerHTML = (data.students || []).map(function(student) {
+        return '<label><input type="checkbox" class="student-check" value="' + escapeHtml(student.id) + '" checked> ' + escapeHtml(student.name) + '</label>';
+      }).join('') || '<span class="note">No students in this class.</span>';
+    }
+
+    function checked(selector) {
+      return Array.prototype.map.call(document.querySelectorAll(selector + ':checked'), function(input) { return input.value; });
+    }
+
+    async function assign() {
+      if (!book) return;
+      note('assignNote', 'Assigning…');
+      try {
+        var data = await api('/book-homework/assign', {
+          method: 'POST',
+          body: {
+            classId: document.getElementById('classPick').value,
+            studentIds: checked('.student-check'),
+            unitIds: checked('.unit-check')
+          }
+        });
+        note('assignNote', 'Assigned ' + data.created + (data.skipped ? ' (' + data.skipped + ' already assigned)' : '') + '.');
+        loadResults();
+      } catch (error) {
+        note('assignNote', error.message);
+      }
+    }
+
+    async function loadResults() {
+      if (!book) return;
+      var data = await api('/book-homework/books/' + encodeURIComponent(book.id) + '/results');
+      var rows = data.assignments || [];
+      if (!rows.length) {
+        document.getElementById('results').innerHTML = '<p class="note">No one has this homework yet.</p>';
+        return;
+      }
+      document.getElementById('results').innerHTML = '<table><thead><tr><th>Student</th><th>Chapter</th><th>Score</th></tr></thead><tbody>' +
+        rows.map(function(row) {
+          var score = row.status === 'graded' ? (row.score + ' / ' + row.maxScore) : 'Not submitted';
+          return '<tr data-id="' + escapeHtml(row.id) + '" style="cursor:pointer"><td>' + escapeHtml(row.studentName) + '</td><td>' +
+            escapeHtml(row.unitTitle) + '</td><td>' + escapeHtml(score) + '</td></tr>';
+        }).join('') + '</tbody></table><div class="detail" id="resultDetail" hidden></div>';
+      document.querySelectorAll('#results tr[data-id]').forEach(function(row) {
+        row.addEventListener('click', function() { openResult(row.getAttribute('data-id')); });
+      });
+    }
+
+    async function openResult(id) {
+      var data = await api('/book-homework/assignments/' + encodeURIComponent(id));
+      var box = document.getElementById('resultDetail');
+      box.hidden = false;
+      box.innerHTML = '<strong>' + escapeHtml(data.bookTitle) + ' · ' + escapeHtml(data.unitTitle) + '</strong>' +
+        (data.questions || []).map(function(q, index) {
+          return '<div class="q"><strong>' + (index + 1) + '.</strong> ' + escapeHtml(q.prompt) +
+            '<div>Student: ' + escapeHtml(q.response || '—') + '</div>' +
+            '<div class="note">' + (q.score || 0) + '/' + (q.points || 0) + ' · ' + escapeHtml(q.feedback || '') + '</div></div>';
+        }).join('');
+    }
+
+    document.getElementById('uploadBtn').addEventListener('click', async function() {
+      var file = document.getElementById('file').files[0];
+      if (!file) { note('sideNote', 'Choose a PDF first.'); return; }
+      note('sideNote', 'Reading the PDF…');
+      document.getElementById('uploadBtn').disabled = true;
+      try {
+        var dataUrl = await new Promise(function(resolve, reject) {
+          var reader = new FileReader();
+          reader.onload = function() { resolve(reader.result); };
+          reader.onerror = function() { reject(new Error('Could not read that file.')); };
+          reader.readAsDataURL(file);
+        });
+        var created = await api('/book-homework/books', {
+          method: 'POST',
+          body: { title: document.getElementById('title').value, fileName: file.name, dataBase64: dataUrl }
+        });
+        note('sideNote', 'Chapters are ready. Write the questions next.');
+        await openBook(created.id);
+      } catch (error) {
+        note('sideNote', error.message);
+      } finally {
+        document.getElementById('uploadBtn').disabled = false;
+      }
+    });
+    document.getElementById('writeAllBtn').addEventListener('click', writeAll);
+    document.getElementById('assignBtn').addEventListener('click', assign);
+    document.getElementById('resultsBtn').addEventListener('click', loadResults);
+    loadBooks().catch(function(error) { note('sideNote', error.message); });
+    loadClasses().catch(function(error) { note('assignNote', error.message); });
+  </script>
+</body>
+</html>

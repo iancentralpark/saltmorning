@@ -1,14 +1,19 @@
 const WORK_CACHE_SEC = 300;
 const workCache = new Map();
 
-function getWorkCache(classId, dateStr) {
-  const entry = workCache.get(String(classId) + '|' + String(dateStr));
+function workCacheKey(classId, dateStr, persona) {
+  const base = String(classId) + '|' + String(dateStr);
+  return persona ? base + '|' + persona : base;
+}
+
+function getWorkCache(classId, dateStr, persona) {
+  const entry = workCache.get(workCacheKey(classId, dateStr, persona));
   if (!entry || Date.now() >= entry.expires) return null;
   return entry.data;
 }
 
-function setWorkCache(classId, dateStr, data) {
-  workCache.set(String(classId) + '|' + String(dateStr), {
+function setWorkCache(classId, dateStr, data, persona) {
+  workCache.set(workCacheKey(classId, dateStr, persona), {
     data,
     expires: Date.now() + WORK_CACHE_SEC * 1000
   });
@@ -16,7 +21,10 @@ function setWorkCache(classId, dateStr, data) {
 
 function invalidateWorkCache(classId, dateStr) {
   if (classId != null && classId !== '' && dateStr) {
-    workCache.delete(String(classId) + '|' + String(dateStr));
+    const prefix = String(classId) + '|' + String(dateStr);
+    for (const key of workCache.keys()) {
+      if (key === prefix || key.startsWith(prefix + '|')) workCache.delete(key);
+    }
     return;
   }
   if (classId != null && classId !== '') {

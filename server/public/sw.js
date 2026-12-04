@@ -1,4 +1,4 @@
-const CACHE = 'mrpark-shell-2026-12-04.01';
+const CACHE = 'mrpark-shell-2026-11-26.1';
 const SHELL = [
   '/',
   '/offline.html',
@@ -12,13 +12,30 @@ const SHELL = [
 ];
 
 function isAppHtml(pathname) {
-  if (pathname === '/class' || pathname === '/teacher' || pathname === '/teacher-login' || pathname === '/student') {
+  // Always network-first for app shells — never serve a stale Teacher/Student HTML
+  // from Cache Storage (that was replaying the old Placement grade prompt).
+  if (
+    pathname === '/class' ||
+    pathname === '/teacher' ||
+    pathname === '/brooks' ||
+    pathname === '/teacher-login' ||
+    pathname === '/student' ||
+    pathname === '/Teacher.html' ||
+    pathname === '/Student.html' ||
+    pathname === '/TeacherLogin.html' ||
+    pathname === '/Home.html' ||
+    pathname === '/magic' ||
+    pathname === '/MagicAcademy.html' ||
+    pathname === '/' ||
+    pathname === '/index.html'
+  ) {
     return true;
   }
   return pathname.startsWith('/tools/');
 }
 
 self.addEventListener('install', (event) => {
+  self.skipWaiting();
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
 });
 
@@ -48,6 +65,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Magic Academy art changes often — never serve stale sprites from Cache Storage.
+  if (url.pathname.startsWith('/img/magic/')) {
+    event.respondWith(
+      fetch(event.request).catch(() => caches.match(event.request))
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(event.request).then((cached) => {
       const networkFetch = fetch(event.request).then((res) => {
@@ -62,6 +87,53 @@ self.addEventListener('fetch', (event) => {
         return cached;
       }
       return networkFetch;
+    })
+  );
+});
+
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch (e) {
+    try {
+      data = { body: event.data ? event.data.text() : '' };
+    } catch (e2) {
+      data = {};
+    }
+  }
+  const title = String(data.title || 'Mr.Park Class');
+  const options = {
+    body: String(data.body || 'New message'),
+    icon: '/apple-touch-icon.png',
+    badge: '/favicon-32.png',
+    tag: String(data.tag || 'mrpark-message'),
+    renotify: true,
+    data: {
+      url: String(data.url || '/class'),
+      classId: data.classId || '',
+      studentId: data.studentId || ''
+    }
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/class';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (let i = 0; i < clientList.length; i++) {
+        const client = clientList[i];
+        if (client.url && 'focus' in client) {
+          try {
+            client.postMessage({ type: 'mrpark-push-open', data: event.notification.data || {} });
+          } catch (e) { /* ignore */ }
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
+      return undefined;
     })
   );
 });

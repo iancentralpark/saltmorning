@@ -8,6 +8,7 @@ const {
   updateClassLogRange,
   batchClassLogUpdate,
   getClassLogSheetId,
+  ensureClassLogColumnCount,
   colLetter,
   a1Cell
 } = require('./classLogSheets');
@@ -54,6 +55,19 @@ function findClassIdForTab(tabName) {
     if (String(cfg.tab || '').trim() === target) return classId;
   }
   return null;
+}
+
+function dateFromClassLogLabel(label, monthFirstDay) {
+  const short = parseShortDateLabel(label);
+  if (short) return short;
+  const normalized = normalizeWeekdayLabel(label);
+  if (!normalized || !monthFirstDay || !/[a-z]/i.test(normalized)) return '';
+  const dayMatch = normalized.match(/(\d{1,2})\s*$/);
+  if (!dayMatch) return '';
+  const day = Number(dayMatch[1]);
+  if (day < 1 || day > 31) return '';
+  const ds = monthFirstDay.slice(0, 8) + String(day).padStart(2, '0');
+  return normalizeWeekdayLabel(formatLongDateLabel(ds)) === normalized ? ds : '';
 }
 
 function parseShortDateLabel(shortLabel, fallbackYear) {
@@ -138,52 +152,6 @@ function englishNameTokens(name) {
     .map(function(t) { return t.toLowerCase(); });
 }
 
-function editDistance(a, b) {
-  const s = String(a || '');
-  const t = String(b || '');
-  if (s === t) return 0;
-  if (!s.length) return t.length;
-  if (!t.length) return s.length;
-  const prev = new Array(t.length + 1);
-  const cur = new Array(t.length + 1);
-  for (let j = 0; j <= t.length; j++) prev[j] = j;
-  for (let i = 1; i <= s.length; i++) {
-    cur[0] = i;
-    for (let j = 1; j <= t.length; j++) {
-      const cost = s.charCodeAt(i - 1) === t.charCodeAt(j - 1) ? 0 : 1;
-      cur[j] = Math.min(cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost);
-    }
-    for (let j = 0; j <= t.length; j++) prev[j] = cur[j];
-  }
-  return prev[t.length];
-}
-
-/**
- * True when two English "First Last" names look like a rename of the same person
- * (e.g. Diane Nam → Dayeon Nam). Requires shared last name + similar first name.
- * Surname uniqueness across the roster is enforced by matchStudentName.
- */
-function isLikelyNameRename(nameA, nameB) {
-  const aToks = englishNameTokens(nameA);
-  const bToks = englishNameTokens(nameB);
-  if (aToks.length < 2 || bToks.length < 2) return false;
-  const aLast = aToks[aToks.length - 1];
-  const bLast = bToks[bToks.length - 1];
-  if (aLast !== bLast || aLast.length < 2) return false;
-  const aFirst = aToks[0];
-  const bFirst = bToks[0];
-  if (aFirst === bFirst) return false; // identical given name — not a rename signal
-  if (aFirst.charAt(0) !== bFirst.charAt(0)) return false;
-  const dist = editDistance(aFirst, bFirst);
-  const maxLen = Math.max(aFirst.length, bFirst.length);
-  return dist > 0 && dist <= Math.max(3, Math.ceil(maxLen * 0.55));
-}
-
-function lastEnglishToken(name) {
-  const toks = englishNameTokens(name);
-  return toks.length ? toks[toks.length - 1] : '';
-}
-
 /** True when sheet English tokens safely align with a roster English name. */
 function englishTokensCompatible(rosterToks, sheetToks) {
   if (!rosterToks.length || !sheetToks.length) return false;
@@ -204,8 +172,6 @@ function englishTokensCompatible(rosterToks, sheetToks) {
  * Exact / full-name contains, plus historical "한글 EnglishFirst" ↔ "EnglishFirst Last"
  * when that English token set uniquely identifies one roster student
  * (so "Paul Lee" must not hit "Sean Lee").
- * Also treats clear given-name renames with the same unique surname
- * (Diane Nam → Dayeon Nam) as the same student so history stays on one row.
  */
 function matchStudentName(backendName, logName, roster) {
   const bn = normalizeCell(backendName);
@@ -216,26 +182,15 @@ function matchStudentName(backendName, logName, roster) {
 
   const bToks = englishNameTokens(backendName);
   const lToks = englishNameTokens(logName);
-  if (englishTokensCompatible(bToks, lToks)) {
-    if (!Array.isArray(roster) || !roster.length) return true;
-    const hits = roster.filter(function(s) {
-      return englishTokensCompatible(englishNameTokens(s.name), lToks);
-    });
-    if (hits.length === 1 && normalizeCell(hits[0].name) === bn) return true;
-  }
+  if (!englishTokensCompatible(bToks, lToks)) return false;
 
-  // Given-name rename with shared surname (Diane Nam ↔ Dayeon Nam).
-  if (!isLikelyNameRename(backendName, logName)) return false;
   if (!Array.isArray(roster) || !roster.length) return true;
-  const last = lastEnglishToken(logName);
-  if (!last) return false;
-  const surnameHits = roster.filter(function(s) {
-    return lastEnglishToken(s.name) === last;
+
+  const hits = roster.filter(function(s) {
+    return englishTokensCompatible(englishNameTokens(s.name), lToks);
   });
-  // Only auto-match when this surname uniquely identifies one enrolled student.
-  if (surnameHits.length !== 1) return false;
-  if (normalizeCell(surnameHits[0].name) !== bn) return false;
-  return isLikelyNameRename(surnameHits[0].name, logName);
+  if (hits.length !== 1) return false;
+  return normalizeCell(hits[0].name) === bn;
 }
 
 async function resolveBlockEnd(tabName, monthStart0) {
@@ -324,7 +279,7 @@ function findNextMonthStart(colA, fromRow) {
   return colA.length;
 }
 
-function rowOffset(config, key) {
+function rowOffset(config, key, shift) {
   const split = config.layout === 'split';
   const map = {
     date: 1,
@@ -336,7 +291,46 @@ function rowOffset(config, key) {
     shortDate: split ? 7 : 6,
     students: split ? 8 : 7
   };
-  return map[key];
+  let off = map[key];
+  if (shift && key !== 'date') off += shift;
+  return off;
+}
+
+function classLogPersona(value) {
+  return String(value || '').trim().toLowerCase() === 'brooks' ? 'brooks' : 'mrpark';
+}
+
+function classLogHeaderPersona(value) {
+  const t = String(value || '').replace(/[\s.]+/g, '').toLowerCase();
+  if (t === 'msbrooks') return 'brooks';
+  if (t === 'mrpark') return 'mrpark';
+  return '';
+}
+
+function classLogTeacherHeader(persona) {
+  return classLogPersona(persona) === 'brooks' ? 'Ms.Brooks' : 'Mr.Park';
+}
+
+function normalizeWeekdayLabel(value) {
+  return String(value || '').trim().toLowerCase()
+    .replace(/tueday/g, 'tuesday')
+    .replace(/firday/g, 'friday')
+    .replace(/\s+/g, ' ');
+}
+
+function stripCommonHomework(text) {
+  const src = String(text || '').replace(/\r/g, '').trim();
+  const match = src.match(/(?:^|\n+)\s*공통숙제\s*(?:\n|$)/);
+  if (!match) return src;
+  return src.slice(0, match.index).trim();
+}
+
+function withCommonHomework(own, common) {
+  const base = stripCommonHomework(own);
+  const shared = String(common || '').trim();
+  if (!shared) return base;
+  if (!base) return '공통숙제\n' + shared;
+  return base + '\n\n공통숙제\n' + shared;
 }
 
 async function readSheetRow(tabName, row1) {
@@ -347,13 +341,21 @@ async function readSheetRow(tabName, row1) {
 function findDateColumnInRow(row, dateStr) {
   const longLabel = formatLongDateLabel(dateStr);
   const shortLabel = formatShortDateLabel(dateStr);
+  const want = normalizeWeekdayLabel(longLabel);
+  const wantDay = Number(String(dateStr || '').slice(8, 10));
+  let dayMatch = -1;
+  let dayMatches = 0;
   for (let c = 1; c < row.length; c++) {
     const v = String(row[c] || '').trim();
     if (!v) continue;
-    if (v === longLabel || v === shortLabel) return c;
-    if (v.replace(/\s+/g, ' ') === longLabel) return c;
+    if (v === longLabel || v === shortLabel || normalizeWeekdayLabel(v) === want) return c;
+    const day = v.match(/(\d{1,2})\s*$/);
+    if (day && Number(day[1]) === wantDay && /[A-Za-z]/.test(v)) {
+      dayMatches += 1;
+      if (dayMatch < 0) dayMatch = c;
+    }
   }
-  return -1;
+  return dayMatches === 1 ? dayMatch : -1;
 }
 
 function findLastUsedColumn(dateRow) {
@@ -364,8 +366,8 @@ function findLastUsedColumn(dateRow) {
   return last;
 }
 
-async function findStudentRow(tabName, monthStart0, config, studentName, blockEnd0, roster) {
-  const startRow1 = monthStart0 + rowOffset(config, 'students') + 1;
+async function findStudentRow(tabName, monthStart0, config, studentName, blockEnd0, roster, shift) {
+  const startRow1 = monthStart0 + rowOffset(config, 'students', shift) + 1;
   const endRow1 = blockEnd0 > 0 ? blockEnd0 : await resolveBlockEnd(tabName, monthStart0);
   const rows = await getClassLogValues(tabName, `A${startRow1}:A${endRow1}`);
   const target = normalizeCell(studentName);
@@ -407,8 +409,8 @@ async function deleteClassLogRows(tabName, row1List) {
  * student row). Do not treat trailing template blanks as deletable rows —
  * mass-deleting those was wiping Chambit history / formatting in 5Days.
  */
-async function readPackedStudentNameRows(tabName, monthStart0, config) {
-  const startRow1 = monthStart0 + rowOffset(config, 'students') + 1;
+async function readPackedStudentNameRows(tabName, monthStart0, config, shift) {
+  const startRow1 = monthStart0 + rowOffset(config, 'students', shift) + 1;
   const end0 = await resolveBlockEnd(tabName, monthStart0);
   if (end0 < startRow1) return { startRow1, end0, nameRows: [] };
   const rows = await getClassLogValues(tabName, `A${startRow1}:A${end0}`);
@@ -422,70 +424,18 @@ async function readPackedStudentNameRows(tabName, monthStart0, config) {
   return { startRow1, end0, nameRows };
 }
 
-async function renameStudentMarksInStore(classId, oldName, newName) {
-  oldName = String(oldName || '').trim();
-  newName = String(newName || '').trim();
-  if (!oldName || !newName || normalizeCell(oldName) === normalizeCell(newName)) return { updated: 0 };
-  try {
-    const { isSupabaseEnabled } = require('./supabaseClient');
-    if (!isSupabaseEnabled()) return { updated: 0 };
-    return await require('./supabaseClassLogStore').renameStudentMarks(classId, oldName, newName);
-  } catch (err) {
-    console.error('renameStudentMarksInStore', err.message || err);
-    return { updated: 0, error: err.message || String(err) };
-  }
-}
-
-/**
- * Rename a student across every month block on their class-log tab, and mirror
- * Supabase mark rows. Preserves all O/X history on the same sheet row.
- */
-async function renameStudentInClassLog(classId, oldName, newName) {
-  classId = String(classId || '').trim();
-  oldName = String(oldName || '').trim();
-  newName = String(newName || '').trim();
-  if (!classId || !oldName || !newName) {
-    return { renamed: 0, reason: 'missing_args' };
-  }
-  if (normalizeCell(oldName) === normalizeCell(newName)) {
-    return { renamed: 0, reason: 'same_name' };
-  }
-
-  const config = getTabConfig(classId);
-  let sheetRenamed = 0;
-  if (config) {
-    const colA = await getClassLogColumnA(config.tab, 500);
-    const target = normalizeCell(oldName);
-    for (let i = 0; i < colA.length; i++) {
-      const cell = colA[i] && colA[i][0];
-      if (!cell || !String(cell).trim()) continue;
-      if (MONTH_HEADER_RE.test(String(cell).trim())) continue;
-      if (normalizeCell(cell) !== target) continue;
-      await updateClassLogRange(config.tab, `A${i + 1}`, [[newName]]);
-      sheetRenamed += 1;
-    }
-  }
-
-  const storeResult = await renameStudentMarksInStore(classId, oldName, newName);
-  return {
-    renamed: sheetRenamed,
-    storeUpdated: (storeResult && storeResult.updated) || 0,
-    tab: config ? config.tab : null
-  };
-}
-
 /**
  * Keep one row per roster student. Only delete *duplicate* rows of a matched
  * student. Never delete unmatched historical names (e.g. "호윤혁 Ethan" when
  * the roster says "Ethan Ho") and never delete trailing blank padding.
- * Fuzzy-matched / likely-rename rows are renamed in place so marks stay intact.
+ * Fuzzy-matched rows are renamed in place so marks stay intact.
  * New students get one row with prior date columns left blank.
  */
-async function ensureStudentRows(tabName, monthStart0, config, blockEnd0, classId, monthFirstDay) {
+async function ensureStudentRows(tabName, monthStart0, config, blockEnd0, classId, monthFirstDay, shift) {
   const roster = await getClassLogRosterForMonth(classId, monthFirstDay);
-  const shortRow1 = monthStart0 + rowOffset(config, 'shortDate') + 1;
+  const shortRow1 = monthStart0 + rowOffset(config, 'shortDate', shift) + 1;
 
-  let { startRow1, nameRows } = await readPackedStudentNameRows(tabName, monthStart0, config);
+  let { startRow1, nameRows } = await readPackedStudentNameRows(tabName, monthStart0, config, shift);
 
   if (nameRows.length) {
     const markCols = Math.max(
@@ -546,13 +496,13 @@ async function ensureStudentRows(tabName, monthStart0, config, blockEnd0, classI
         });
       } else {
         await deleteClassLogRows(tabName, toDelete);
-        ({ startRow1, nameRows } = await readPackedStudentNameRows(tabName, monthStart0, config));
+        ({ startRow1, nameRows } = await readPackedStudentNameRows(tabName, monthStart0, config, shift));
       }
     } else if ([...bestByRosterKey.values()].some(v =>
       normalizeCell(v.sheetName) !== normalizeCell(v.rosterName)
     )) {
       // Names were renamed — refresh local list.
-      ({ startRow1, nameRows } = await readPackedStudentNameRows(tabName, monthStart0, config));
+      ({ startRow1, nameRows } = await readPackedStudentNameRows(tabName, monthStart0, config, shift));
     }
   }
 
@@ -608,7 +558,8 @@ async function restoreChambitMarksFromDaily(classId, monthFirstDayStr) {
   const monthStart0 = findMonthBlockStart(colA, monthHeader);
   if (monthStart0 < 0) throw new Error('Month block not found: ' + monthHeader);
 
-  const shortRow1 = monthStart0 + rowOffset(config, 'shortDate') + 1;
+  const layout = await prepareMonthLayout(config.tab, monthStart0, config, false);
+  const shortRow1 = monthStart0 + rowOffset(config, 'shortDate', layout.shift) + 1;
   const shortRow = await readSheetRow(config.tab, shortRow1);
   const dateCols = [];
   for (let c = 1; c < shortRow.length; c++) {
@@ -640,14 +591,14 @@ async function restoreChambitMarksFromDaily(classId, monthFirstDayStr) {
   }
 
   const blockEnd0 = await ensureStudentRows(
-    config.tab, monthStart0, config, 0, classId, monthFirstDayStr
+    config.tab, monthStart0, config, 0, classId, monthFirstDayStr, layout.shift
   );
   const startCol = dateCols[0].col;
   const endCol = dateCols[dateCols.length - 1].col;
   const studentRows = [];
   let restored = 0;
   for (const st of roster) {
-    const row1 = await findStudentRow(config.tab, monthStart0, config, st.name, blockEnd0, roster);
+    const row1 = await findStudentRow(config.tab, monthStart0, config, st.name, blockEnd0, roster, layout.shift);
     if (row1 < 0) continue;
     studentRows.push(row1);
     const marks = dateCols.map(function(dc) {
@@ -765,31 +716,31 @@ function formatFields(keys) {
   return 'userEnteredFormat(' + keys.concat('borders').join(',') + ')';
 }
 
-function borderedColumnRows(monthStart0, config, blockEnd0) {
+function borderedColumnRows(monthStart0, config, blockEnd0, shift) {
   const rows = [
-    { row1: monthStart0 + rowOffset(config, 'date') + 1, format: longDateCellFormat() },
-    { row1: monthStart0 + rowOffset(config, 'lesson') + 1, format: lessonCellFormat() },
-    { row1: monthStart0 + rowOffset(config, 'homework') + 1, format: homeworkCellFormat() },
-    { row1: monthStart0 + rowOffset(config, 'writing') + 1, format: writingCellFormat() }
+    { row1: monthStart0 + rowOffset(config, 'date', shift) + 1, format: longDateCellFormat() },
+    { row1: monthStart0 + rowOffset(config, 'lesson', shift) + 1, format: lessonCellFormat() },
+    { row1: monthStart0 + rowOffset(config, 'homework', shift) + 1, format: homeworkCellFormat() },
+    { row1: monthStart0 + rowOffset(config, 'writing', shift) + 1, format: writingCellFormat() }
   ];
   if (config.layout === 'split') {
     rows.push({
-      row1: monthStart0 + rowOffset(config, 'classLabel') + 1,
+      row1: monthStart0 + rowOffset(config, 'classLabel', shift) + 1,
       format: classLabelCellFormat()
     });
   }
   rows.push({
-    row1: monthStart0 + rowOffset(config, 'shortDate') + 1,
+    row1: monthStart0 + rowOffset(config, 'shortDate', shift) + 1,
     format: shortDateCellFormat()
   });
 
-  const studentStart1 = monthStart0 + rowOffset(config, 'students') + 1;
+  const studentStart1 = monthStart0 + rowOffset(config, 'students', shift) + 1;
   return { rows, studentStart1, blockEnd0 };
 }
 
-async function applyNewDateColumnFormats(tabName, monthStart0, config, blockEnd0, col, dateRow1, shortRow1) {
+async function applyNewDateColumnFormats(tabName, monthStart0, config, blockEnd0, col, dateRow1, shortRow1, shift) {
   const sheetId = await getClassLogSheetId(tabName);
-  const { rows, studentStart1 } = borderedColumnRows(monthStart0, config, blockEnd0);
+  const { rows, studentStart1 } = borderedColumnRows(monthStart0, config, blockEnd0, shift);
   const requests = rows.map(function(entry) {
     const keys = Object.keys(entry.format).filter(function(k) { return k !== 'borders'; });
     return repeatCellFormat(sheetId, entry.row1, col, entry.format, formatFields(keys));
@@ -857,7 +808,7 @@ async function applyChambitMarkFormatRange(tabName, startRow1, endRow1, startCol
   ]);
 }
 
-async function fillStatusMarksForDateColumn(tabName, monthStart0, config, blockEnd0, classId, dateStr, col) {
+async function fillStatusMarksForDateColumn(tabName, monthStart0, config, blockEnd0, classId, dateStr, col, shift) {
   const { getActiveLeavesByClass } = require('./leaveService');
   const monthFirstDay = monthHeaderToFirstDay(
     String((await getClassLogColumnA(tabName, monthStart0 + 1))[monthStart0][0] || '').trim()
@@ -869,26 +820,150 @@ async function fillStatusMarksForDateColumn(tabName, monthStart0, config, blockE
   for (const st of roster) {
     const mark = getChambitMarkForStudent(st.id, dateStr, false, leaveMap, withdrawalMap);
     if (mark !== '휴원' && mark !== '퇴원') continue;
-    const row1 = await findStudentRow(tabName, monthStart0, config, st.name, blockEnd0, roster);
+    const row1 = await findStudentRow(tabName, monthStart0, config, st.name, blockEnd0, roster, shift);
     if (row1 < 0) continue;
     await updateClassLogRange(tabName, a1Cell(row1, col), [[mark]]);
     await applyChambitMarkFormat(tabName, row1, col);
   }
 }
 
-async function ensureDateColumn(tabName, monthStart0, config, blockEnd0, dateStr, classId) {
+async function detectTeacherHeader(tabName, monthStart0, config) {
   const dateRow1 = monthStart0 + rowOffset(config, 'date') + 1;
+  const underRow1 = dateRow1 + 1;
+  const under = await readSheetRow(tabName, underRow1);
+  const label = String(under[0] || '').trim();
+  const hasHeader = under.some(cell => classLogHeaderPersona(cell));
+  if (hasHeader && /^lesson$/i.test(label)) {
+    return { shift: 0, namesOnLessonRow: true, dateRow1, teacherRow1: 0 };
+  }
+  if (hasHeader) {
+    return { shift: 1, namesOnLessonRow: false, dateRow1, teacherRow1: underRow1 };
+  }
+  return { shift: 0, namesOnLessonRow: false, dateRow1, teacherRow1: 0 };
+}
+
+async function promoteTeacherHeaderRow(tabName, dateRow1) {
+  const sheetId = await getClassLogSheetId(tabName);
+  const insertAt = dateRow1 + 1;
+  await batchClassLogUpdate([{
+    insertDimension: {
+      range: {
+        sheetId,
+        dimension: 'ROWS',
+        startIndex: insertAt - 1,
+        endIndex: insertAt
+      },
+      inheritFromBefore: false
+    }
+  }]);
+  const lessonRow1 = insertAt + 1;
+  const lessonRow = await readSheetRow(tabName, lessonRow1);
+  const header = [''];
+  const cleared = [lessonRow[0] || ''];
+  const width = Math.max(lessonRow.length, 2);
+  for (let c = 1; c < width; c++) {
+    const who = classLogHeaderPersona(lessonRow[c]);
+    if (who) {
+      header[c] = classLogTeacherHeader(who);
+      cleared[c] = '';
+    } else {
+      header[c] = '';
+      cleared[c] = lessonRow[c] || '';
+    }
+  }
+  const lastCol = Math.max(header.length, cleared.length) - 1;
+  await updateClassLogRange(tabName, `A${insertAt}:${colLetter(lastCol)}${insertAt}`, [header]);
+  await updateClassLogRange(tabName, `A${lessonRow1}:${colLetter(lastCol)}${lessonRow1}`, [cleared]);
+  invalidateClassLogColumnACache(tabName);
+}
+
+async function prepareMonthLayout(tabName, monthStart0, config, mutate) {
+  let layout = await detectTeacherHeader(tabName, monthStart0, config);
+  if (mutate && layout.namesOnLessonRow) {
+    await promoteTeacherHeaderRow(tabName, layout.dateRow1);
+    layout = await detectTeacherHeader(tabName, monthStart0, config);
+  }
+  return layout;
+}
+
+async function ensureBrooksColumn(tabName, dateRow1, teacherRow1, dateCol) {
+  const teacherRow = await readSheetRow(tabName, teacherRow1);
+  if (classLogHeaderPersona(teacherRow[dateCol + 1]) === 'brooks') return dateCol + 1;
+  const dateRow = await readSheetRow(tabName, dateRow1);
+  const nextOccupied = String(teacherRow[dateCol + 1] || '').trim() || String(dateRow[dateCol + 1] || '').trim();
+  const sheetId = await getClassLogSheetId(tabName);
+  if (nextOccupied) {
+    await ensureClassLogColumnCount(tabName, dateCol + 3);
+    await batchClassLogUpdate([{
+      insertDimension: {
+        range: {
+          sheetId,
+          dimension: 'COLUMNS',
+          startIndex: dateCol + 1,
+          endIndex: dateCol + 2
+        },
+        inheritFromBefore: false
+      }
+    }]);
+  } else {
+    await ensureClassLogColumnCount(tabName, dateCol + 2);
+  }
+  const left = classLogHeaderPersona(teacherRow[dateCol]);
+  const writes = [];
+  if (!left) writes.push(updateClassLogRange(tabName, a1Cell(teacherRow1, dateCol), [['Mr.Park']]));
+  writes.push(updateClassLogRange(tabName, a1Cell(teacherRow1, dateCol + 1), [['Ms.Brooks']]));
+  await Promise.all(writes);
+  await batchClassLogUpdate([{
+    mergeCells: {
+      range: {
+        sheetId,
+        startRowIndex: dateRow1 - 1,
+        endRowIndex: dateRow1,
+        startColumnIndex: dateCol,
+        endColumnIndex: dateCol + 2
+      },
+      mergeType: 'MERGE_ALL'
+    }
+  }]);
+  return dateCol + 1;
+}
+
+function columnAfterLastPair(dateRow, teacherRow) {
+  let last = 0;
+  for (let c = 1; c < dateRow.length; c++) {
+    if (String(dateRow[c] || '').trim()) last = c;
+  }
+  if (teacherRow && classLogHeaderPersona(teacherRow[last + 1]) === 'brooks') return last + 2;
+  return Math.max(last + 1, 1);
+}
+
+async function ensureDateColumn(tabName, monthStart0, config, blockEnd0, dateStr, classId, shift) {
+  const dateRow1 = monthStart0 + rowOffset(config, 'date', shift) + 1;
   const dateRow = await readSheetRow(tabName, dateRow1);
   let col = findDateColumnInRow(dateRow, dateStr);
   if (col >= 0) return { col, dateRow1, created: false, blockEnd0 };
 
-  const shortRow1 = monthStart0 + rowOffset(config, 'shortDate') + 1;
+  const shortRow1 = monthStart0 + rowOffset(config, 'shortDate', shift) + 1;
   const shortRow = await readSheetRow(tabName, shortRow1);
   col = findDateColumnInRow(shortRow, dateStr);
   if (col >= 0) return { col, dateRow1, created: false, blockEnd0 };
 
-  col = findLastUsedColumn(dateRow) + 1;
+  const teacherRow1 = shift ? dateRow1 + 1 : 0;
+  let teacherRow = teacherRow1 ? await readSheetRow(tabName, teacherRow1) : null;
+  if (shift && teacherRow) {
+    let last = 0;
+    for (let c = 1; c < dateRow.length; c++) {
+      if (String(dateRow[c] || '').trim()) last = c;
+    }
+    if (last > 0 && classLogHeaderPersona(teacherRow[last]) === 'mrpark' &&
+        classLogHeaderPersona(teacherRow[last + 1]) !== 'brooks') {
+      await ensureBrooksColumn(tabName, dateRow1, teacherRow1, last);
+      teacherRow = await readSheetRow(tabName, teacherRow1);
+    }
+  }
+  col = shift ? columnAfterLastPair(dateRow, teacherRow) : findLastUsedColumn(dateRow) + 1;
   if (col < 1) col = 1;
+  await ensureClassLogColumnCount(tabName, col + (shift ? 2 : 1));
 
   const longLabel = formatLongDateLabel(dateStr);
   const shortLabel = formatShortDateLabel(dateStr);
@@ -896,15 +971,37 @@ async function ensureDateColumn(tabName, monthStart0, config, blockEnd0, dateStr
 
   await updateClassLogRange(tabName, a1Cell(dateRow1, col), [[longLabel]]);
   await updateClassLogRange(tabName, a1Cell(shortRow1, col), [[shortLabel]]);
+  if (shift && teacherRow1) {
+    await updateClassLogRange(tabName, a1Cell(teacherRow1, col), [['Mr.Park']]);
+    await updateClassLogRange(tabName, a1Cell(teacherRow1, col + 1), [['Ms.Brooks']]);
+    const sheetId = await getClassLogSheetId(tabName);
+    await batchClassLogUpdate([{
+      mergeCells: {
+        range: {
+          sheetId,
+          startRowIndex: dateRow1 - 1,
+          endRowIndex: dateRow1,
+          startColumnIndex: col,
+          endColumnIndex: col + 2
+        },
+        mergeType: 'MERGE_ALL'
+      }
+    }]);
+  }
 
   blockEnd0 = await ensureStudentRows(
-    tabName, monthStart0, config, blockEnd0, classId, monthFirstDay
+    tabName, monthStart0, config, blockEnd0, classId, monthFirstDay, shift
   );
   await applyNewDateColumnFormats(
-    tabName, monthStart0, config, blockEnd0, col, dateRow1, shortRow1
+    tabName, monthStart0, config, blockEnd0, col, dateRow1, shortRow1, shift
   );
+  if (shift) {
+    await applyNewDateColumnFormats(
+      tabName, monthStart0, config, blockEnd0, col + 1, dateRow1, shortRow1, shift
+    );
+  }
   await fillStatusMarksForDateColumn(
-    tabName, monthStart0, config, blockEnd0, classId, dateStr, col
+    tabName, monthStart0, config, blockEnd0, classId, dateStr, col, shift
   );
 
   return { col, dateRow1, created: true, blockEnd0 };
@@ -924,13 +1021,13 @@ async function applyLessonHomeworkFormat(tabName, lessonRow1, hwRow1, col) {
   ]);
 }
 
-async function findDateColumnForDate(tabName, monthStart0, config, dateStr) {
-  const dateRow1 = monthStart0 + rowOffset(config, 'date') + 1;
+async function findDateColumnForDate(tabName, monthStart0, config, dateStr, shift) {
+  const dateRow1 = monthStart0 + rowOffset(config, 'date', shift) + 1;
   const dateRow = await readSheetRow(tabName, dateRow1);
   let col = findDateColumnInRow(dateRow, dateStr);
   if (col >= 0) return col;
 
-  const shortRow1 = monthStart0 + rowOffset(config, 'shortDate') + 1;
+  const shortRow1 = monthStart0 + rowOffset(config, 'shortDate', shift) + 1;
   const shortRow = await readSheetRow(tabName, shortRow1);
   return findDateColumnInRow(shortRow, dateStr);
 }
@@ -1002,6 +1099,12 @@ async function syncChambitToClassLog(classId, studentName, dateStr, read) {
         return { synced: false, reason: 'month_block_not_found', monthHeader };
       }
     }
+    const layout = await prepareMonthLayout(config.tab, monthStart0, config, true);
+    const shift = layout.shift;
+    if (layout.shift) {
+      invalidateClassLogColumnACache(config.tab);
+      colA = await getClassLogColumnA(config.tab, 400);
+    }
     let blockEnd0 = findNextMonthStart(colA, monthStart0);
 
     const roster = await getClassLogRosterForMonth(classId, monthFirstDay);
@@ -1015,10 +1118,10 @@ async function syncChambitToClassLog(classId, studentName, dateStr, read) {
     ]);
 
     // Hot path: date column + student row already exist → one read + one write.
-    const existingCol = await findDateColumnForDate(config.tab, monthStart0, config, dateStr);
+    const existingCol = await findDateColumnForDate(config.tab, monthStart0, config, dateStr, shift);
     if (existingCol >= 0) {
       const studentRow1 = await findStudentRow(
-        config.tab, monthStart0, config, student.name, blockEnd0, roster
+        config.tab, monthStart0, config, student.name, blockEnd0, roster, shift
       );
       if (studentRow1 >= 0) {
         return writeMarkAt(studentRow1, existingCol, student, leaveMap, withdrawalMap);
@@ -1027,21 +1130,21 @@ async function syncChambitToClassLog(classId, studentName, dateStr, read) {
 
     // Cold path: reconcile roster / create date column only when needed.
     blockEnd0 = await ensureStudentRows(
-      config.tab, monthStart0, config, blockEnd0, classId, monthFirstDay
+      config.tab, monthStart0, config, blockEnd0, classId, monthFirstDay, shift
     );
 
     const dateInfo = await ensureDateColumn(
-      config.tab, monthStart0, config, blockEnd0, dateStr, classId
+      config.tab, monthStart0, config, blockEnd0, dateStr, classId, shift
     );
     const col = dateInfo.col;
     if (dateInfo.blockEnd0) blockEnd0 = dateInfo.blockEnd0;
     else blockEnd0 = await resolveBlockEnd(config.tab, monthStart0);
 
     blockEnd0 = await ensureStudentRows(
-      config.tab, monthStart0, config, blockEnd0, classId, monthFirstDay
+      config.tab, monthStart0, config, blockEnd0, classId, monthFirstDay, shift
     );
     const studentRow1 = await findStudentRow(
-      config.tab, monthStart0, config, student.name, blockEnd0, roster
+      config.tab, monthStart0, config, student.name, blockEnd0, roster, shift
     );
     if (studentRow1 < 0) {
       return { synced: false, reason: 'student_row_not_found', studentName };
@@ -1067,38 +1170,63 @@ async function syncChambitToClassLog(classId, studentName, dateStr, read) {
   }
 }
 
-async function saveClassLogEntry(classId, dateStr, lesson, homework, writing) {
+async function saveClassLogEntry(classId, dateStr, lesson, homework, writing, options) {
+  options = options || {};
   const config = getTabConfig(classId);
   if (!config) throw new Error('No class log tab configured for this class.');
 
   dateStr = formatSheetDate(dateStr);
+  const persona = classLogPersona(options.persona);
   const monthHeader = monthHeaderForDate(dateStr);
   const monthFirstDay = monthHeaderToFirstDay(monthHeader);
   const monthStart0 = await ensureMonthBlockStart(config.tab, config, monthHeader, classId);
+  const layout = await prepareMonthLayout(config.tab, monthStart0, config, true);
+  const shift = layout.shift;
+  invalidateClassLogColumnACache(config.tab);
   let blockEnd0 = await resolveBlockEnd(config.tab, monthStart0);
   blockEnd0 = await ensureStudentRows(
-    config.tab, monthStart0, config, blockEnd0, classId, monthFirstDay
+    config.tab, monthStart0, config, blockEnd0, classId, monthFirstDay, shift
   );
   const dateInfo = await ensureDateColumn(
-    config.tab, monthStart0, config, blockEnd0, dateStr, classId
+    config.tab, monthStart0, config, blockEnd0, dateStr, classId, shift
   );
-  const col = dateInfo.col;
+  const dateCol = dateInfo.col;
+  let col = dateCol;
+  let brooksCol = -1;
+  if (shift && layout.teacherRow1) {
+    brooksCol = await ensureBrooksColumn(config.tab, layout.dateRow1, layout.teacherRow1, dateCol);
+    col = persona === 'brooks' ? brooksCol : dateCol;
+  }
 
-  const lessonRow1 = monthStart0 + rowOffset(config, 'lesson') + 1;
-  const hwRow1 = monthStart0 + rowOffset(config, 'homework') + 1;
-  const writingRow1 = monthStart0 + rowOffset(config, 'writing') + 1;
+  const lessonRow1 = monthStart0 + rowOffset(config, 'lesson', shift) + 1;
+  const hwRow1 = monthStart0 + rowOffset(config, 'homework', shift) + 1;
+  const writingRow1 = monthStart0 + rowOffset(config, 'writing', shift) + 1;
+  const commonHomework = String(options.commonHomework || '').trim();
+  const homeworkText = commonHomework
+    ? withCommonHomework(homework, commonHomework)
+    : String(homework || '').trim();
 
   let wroteLessonOrHw = false;
   if (lesson != null && String(lesson).trim()) {
     await updateClassLogRange(config.tab, a1Cell(lessonRow1, col), [[String(lesson).trim()]]);
     wroteLessonOrHw = true;
   }
-  if (homework != null && String(homework).trim()) {
-    await updateClassLogRange(config.tab, a1Cell(hwRow1, col), [[String(homework).trim()]]);
+  if (homeworkText) {
+    await updateClassLogRange(config.tab, a1Cell(hwRow1, col), [[homeworkText]]);
     wroteLessonOrHw = true;
   }
   if (writing != null && String(writing).trim()) {
     await updateClassLogRange(config.tab, a1Cell(writingRow1, col), [[String(writing).trim()]]);
+  }
+  if (shift && commonHomework && brooksCol >= 0) {
+    const otherCol = persona === 'brooks' ? dateCol : brooksCol;
+    if (otherCol !== col) {
+      const hwRow = await readSheetRow(config.tab, hwRow1);
+      const updated = withCommonHomework(hwRow[otherCol], commonHomework);
+      if (updated !== String(hwRow[otherCol] || '').trim()) {
+        await updateClassLogRange(config.tab, a1Cell(hwRow1, otherCol), [[updated]]);
+      }
+    }
   }
   if (wroteLessonOrHw) {
     await applyLessonHomeworkFormat(config.tab, lessonRow1, hwRow1, col);
@@ -1127,37 +1255,52 @@ async function saveClassLogEntry(classId, dateStr, lesson, homework, writing) {
   return result;
 }
 
-async function getClassLogEntry(classId, dateStr) {
+async function getClassLogEntry(classId, dateStr, options) {
+  options = options || {};
   const config = getTabConfig(classId);
   if (!config) {
     return { configured: false, found: false, lesson: '', homework: '', writing: '' };
   }
 
   dateStr = formatSheetDate(dateStr);
+  const persona = classLogPersona(options.persona);
   const monthHeader = monthHeaderForDate(dateStr);
   const colA = await getClassLogColumnA(config.tab, 250);
   const monthStart0 = findMonthBlockStart(colA, monthHeader);
   if (monthStart0 >= 0) {
-    const dateRow1 = monthStart0 + rowOffset(config, 'date') + 1;
+    const layout = await prepareMonthLayout(config.tab, monthStart0, config, false);
+    const shift = layout.shift;
+    const dateRow1 = monthStart0 + rowOffset(config, 'date', shift) + 1;
     let dateRow = await readSheetRow(config.tab, dateRow1);
     let col = findDateColumnInRow(dateRow, dateStr);
     if (col < 0) {
-      const shortRow1 = monthStart0 + rowOffset(config, 'shortDate') + 1;
+      const shortRow1 = monthStart0 + rowOffset(config, 'shortDate', shift) + 1;
       const shortRow = await readSheetRow(config.tab, shortRow1);
       col = findDateColumnInRow(shortRow, dateStr);
     }
+    if (col >= 0 && persona === 'brooks') {
+      const headerRow1 = layout.teacherRow1 || (layout.namesOnLessonRow ? layout.dateRow1 + 1 : 0);
+      if (headerRow1) {
+        const teacherRow = await readSheetRow(config.tab, headerRow1);
+        if (classLogHeaderPersona(teacherRow[col + 1]) === 'brooks') col += 1;
+      }
+    }
     if (col >= 0) {
-      const lessonRow1 = monthStart0 + rowOffset(config, 'lesson') + 1;
-      const hwRow1 = monthStart0 + rowOffset(config, 'homework') + 1;
-      const writingRow1 = monthStart0 + rowOffset(config, 'writing') + 1;
+      const lessonRow1 = monthStart0 + rowOffset(config, 'lesson', shift) + 1;
+      const hwRow1 = monthStart0 + rowOffset(config, 'homework', shift) + 1;
+      const writingRow1 = monthStart0 + rowOffset(config, 'writing', shift) + 1;
       const lessonRow = await readSheetRow(config.tab, lessonRow1);
       const hwRow = await readSheetRow(config.tab, hwRow1);
       const writingRow = await readSheetRow(config.tab, writingRow1);
-      const lesson = String(lessonRow[col] || '').trim();
+      let lesson = String(lessonRow[col] || '').trim();
+      if (classLogHeaderPersona(lesson)) lesson = '';
       const homework = String(hwRow[col] || '').trim();
       const writing = String(writingRow[col] || '').trim();
       if (lesson || homework || writing) {
         return { configured: true, found: true, lesson, homework, writing, source: 'sheet' };
+      }
+      if (shift || layout.namesOnLessonRow) {
+        return { configured: true, found: false, lesson: '', homework: '', writing: '', source: 'sheet' };
       }
     }
   }
@@ -1178,6 +1321,36 @@ function monthEndDate(dateStr) {
   return y + '-' + String(m).padStart(2, '0') + '-' + String(last).padStart(2, '0');
 }
 
+/** Date columns in range, including the Ms.Brooks half of a paired day. */
+async function dateColumnsForRange(tabName, monthStart0, config, shift, monthFirstDay, fromDateStr, toDateStr) {
+  const dateRow1 = monthStart0 + rowOffset(config, 'date', shift) + 1;
+  const shortRow1 = monthStart0 + rowOffset(config, 'shortDate', shift) + 1;
+  const teacherRow1 = shift ? dateRow1 + 1 : 0;
+  const dateRow = await readSheetRow(tabName, dateRow1);
+  const shortRow = await readSheetRow(tabName, shortRow1);
+  const teacherRow = teacherRow1 ? await readSheetRow(tabName, teacherRow1) : [];
+  const width = Math.max(dateRow.length, shortRow.length, teacherRow.length);
+  const cols = [];
+  const seen = {};
+  function add(col) {
+    if (col < 1 || seen[col]) return;
+    seen[col] = true;
+    cols.push(col);
+  }
+  for (let c = 1; c < width; c++) {
+    const colDate = dateFromClassLogLabel(shortRow[c], monthFirstDay) ||
+      dateFromClassLogLabel(dateRow[c], monthFirstDay);
+    if (!colDate) continue;
+    if (compareDateStr(colDate, fromDateStr) < 0 || compareDateStr(colDate, toDateStr) > 0) continue;
+    add(c);
+    const partner = c + 1;
+    const partnerDate = dateFromClassLogLabel(shortRow[partner], monthFirstDay) ||
+      dateFromClassLogLabel(dateRow[partner], monthFirstDay);
+    if (!partnerDate && classLogHeaderPersona(teacherRow[partner]) === 'brooks') add(partner);
+  }
+  return cols;
+}
+
 /** Write 퇴원/휴원 (or other mark) across existing date columns from fromDate through toDate. */
 async function backfillClassLogMarkRange(classId, studentName, fromDateStr, toDateStr, mark) {
   const config = getTabConfig(classId);
@@ -1194,23 +1367,22 @@ async function backfillClassLogMarkRange(classId, studentName, fromDateStr, toDa
   if (monthStart0 < 0) return;
 
   const blockEnd0 = findNextMonthStart(colA, monthStart0);
+  const layout = await prepareMonthLayout(tabName, monthStart0, config, false);
   const monthFirstDay = monthHeaderToFirstDay(monthHeader);
   const roster = monthFirstDay
     ? await getClassLogRosterForMonth(classId, monthFirstDay)
     : null;
   const studentRow1 = await findStudentRow(
-    tabName, monthStart0, config, studentName, blockEnd0, roster
+    tabName, monthStart0, config, studentName, blockEnd0, roster, layout.shift
   );
   if (studentRow1 < 0) return; // caller should ensureStudentRows first if needed
 
-  const shortRow1 = monthStart0 + rowOffset(config, 'shortDate') + 1;
-  const shortRow = await readSheetRow(tabName, shortRow1);
-  for (let c = 1; c < shortRow.length; c++) {
-    const colDate = parseShortDateLabel(shortRow[c]);
-    if (!colDate) continue;
-    if (compareDateStr(colDate, fromDateStr) < 0 || compareDateStr(colDate, toDateStr) > 0) continue;
-    await updateClassLogRange(tabName, a1Cell(studentRow1, c), [[mark]]);
-    await applyChambitMarkFormat(tabName, studentRow1, c);
+  const cols = await dateColumnsForRange(
+    tabName, monthStart0, config, layout.shift, monthFirstDay, fromDateStr, toDateStr
+  );
+  for (let i = 0; i < cols.length; i++) {
+    await updateClassLogRange(tabName, a1Cell(studentRow1, cols[i]), [[mark]]);
+    await applyChambitMarkFormat(tabName, studentRow1, cols[i]);
   }
 
   const { isSupabaseEnabled } = require('./supabaseClient');
@@ -1246,22 +1418,22 @@ async function clearWithdrawnMarksInClassLog(classId, studentName, fromDateStr) 
   if (monthStart0 < 0) return;
 
   const blockEnd0 = findNextMonthStart(colA, monthStart0);
+  const layout = await prepareMonthLayout(tabName, monthStart0, config, false);
   const monthFirstDay = monthHeaderToFirstDay(monthHeader);
   const roster = monthFirstDay
     ? await getClassLogRosterForMonth(classId, monthFirstDay)
     : null;
   const studentRow1 = await findStudentRow(
-    tabName, monthStart0, config, studentName, blockEnd0, roster
+    tabName, monthStart0, config, studentName, blockEnd0, roster, layout.shift
   );
   if (studentRow1 < 0) return;
 
-  const shortRow1 = monthStart0 + rowOffset(config, 'shortDate') + 1;
-  const shortRow = await readSheetRow(tabName, shortRow1);
   const studentRow = await readSheetRow(tabName, studentRow1);
-  for (let c = 1; c < shortRow.length; c++) {
-    const colDate = parseShortDateLabel(shortRow[c]);
-    if (!colDate) continue;
-    if (compareDateStr(colDate, fromDateStr) < 0 || compareDateStr(colDate, toDateStr) > 0) continue;
+  const cols = await dateColumnsForRange(
+    tabName, monthStart0, config, layout.shift, monthFirstDay, fromDateStr, toDateStr
+  );
+  for (let i = 0; i < cols.length; i++) {
+    const c = cols[i];
     if (String(studentRow[c] || '').trim() !== '퇴원') continue;
     await updateClassLogRange(tabName, a1Cell(studentRow1, c), [['']]);
     await applyChambitMarkFormat(tabName, studentRow1, c);
@@ -1283,17 +1455,31 @@ async function backfillLeaveInClassLog(classId, studentName, startDate, endDate)
   await backfillClassLogMarkRange(classId, studentName, startDate, endDate, '휴원');
 }
 
+/**
+ * Add the current roster (including a student who just moved in) to this month's
+ * class-log block. Does not copy or delete another class's rows.
+ */
+async function addStudentToCurrentClassLog(classId) {
+  const config = getTabConfig(classId);
+  if (!config) return { ok: false, skipped: true, reason: 'no_tab' };
+  const today = formatSheetDate(new Date());
+  const monthHeader = monthHeaderForDate(today);
+  const monthFirstDay = monthHeaderToFirstDay(monthHeader) || today.slice(0, 7) + '-01';
+  const monthStart0 = await ensureMonthBlockStart(config.tab, config, monthHeader, classId);
+  await ensureStudentRows(config.tab, monthStart0, config, 0, classId, monthFirstDay);
+  return { ok: true, tab: config.tab, month: monthHeader };
+}
+
 module.exports = {
   syncChambitToClassLog,
   saveClassLogEntry,
   getClassLogEntry,
   getTabConfig,
   matchStudentName,
-  isLikelyNameRename,
-  renameStudentInClassLog,
   getClassLogRosterForMonth,
   backfillWithdrawnInClassLog,
   clearWithdrawnMarksInClassLog,
   backfillLeaveInClassLog,
-  restoreChambitMarksFromDaily
+  restoreChambitMarksFromDaily,
+  addStudentToCurrentClassLog
 };

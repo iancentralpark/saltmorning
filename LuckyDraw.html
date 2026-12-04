@@ -723,25 +723,275 @@
             100% { transform: translateY(100vh) rotate(720deg); opacity: 0; }
         }
 
-        .sym-weird { background: linear-gradient(135deg, #636e72, #b2bec3); }
-        .sym-common { background: linear-gradient(135deg, #95a5a6, #7f8c8d); }
-        .sym-rare { background: linear-gradient(135deg, #3498db, #2980b9); }
-        .sym-unique { background: linear-gradient(135deg, #9b59b6, #8e44ad); }
-        .sym-legendary { background: linear-gradient(135deg, #e67e22, #d35400); }
-        .sym-mythical { background: linear-gradient(135deg, #e84393, #fd79a8); }
-        .sym-celestial { background: linear-gradient(135deg, #00cec9, #0984e3); }
-        .sym-godlike { background: linear-gradient(135deg, #c0392b, #f1c40f); }
-        .sym-custom { background: linear-gradient(135deg, #636e72, #2d3436); }
+        .sym-useless, .tier-useless { background: linear-gradient(135deg, #7a6552, #3e342a); }
+        .sym-weird, .tier-weird { background: linear-gradient(135deg, #a4b06b, #5f6b2e); }
+        .sym-common, .tier-common { background: linear-gradient(135deg, #b8c2cc, #6f7e8c); }
+        .sym-rare, .tier-rare { background: linear-gradient(135deg, #4aa3ff, #1565c0); }
+        .sym-unique, .tier-unique { background: linear-gradient(135deg, #b86bff, #6a1b9a); }
+        .sym-legendary, .tier-legendary { background: linear-gradient(135deg, #ffb300, #e65100); }
+        .sym-mythical, .tier-mythical { background: linear-gradient(135deg, #ff5fa2, #ad1457); }
+        .sym-celestial, .tier-celestial {
+            background:
+                radial-gradient(circle at 18% 28%, rgba(255,255,255,0.95) 0 1.5px, transparent 2px),
+                radial-gradient(circle at 72% 62%, rgba(255,255,255,0.85) 0 1px, transparent 1.6px),
+                radial-gradient(circle at 52% 16%, rgba(255,255,255,0.75) 0 1px, transparent 1.6px),
+                radial-gradient(circle at 86% 24%, rgba(255,255,255,0.8) 0 1.2px, transparent 1.8px),
+                linear-gradient(135deg, #0b1a4a 0%, #1e3a8a 50%, #22d3ee 100%);
+            box-shadow: 0 0 12px rgba(34, 211, 238, 0.55);
+        }
+        .sym-godlike, .tier-godlike {
+            background: linear-gradient(120deg, #ff1744, #ff9100, #ffea00, #00e676, #00b0ff, #d500f9, #ff1744);
+            background-size: 300% 300%;
+            animation: tier-holo 3s linear infinite;
+            box-shadow: 0 0 0 2px #ffd700, 0 0 14px rgba(255, 215, 0, 0.7);
+            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+        }
+        @keyframes tier-holo { from { background-position: 0% 50%; } to { background-position: 300% 50%; } }
+        .sym-custom, .tier-custom { background: linear-gradient(135deg, #636e72, #2d3436); }
 
-        .tier-weird { background: linear-gradient(135deg, #636e72, #b2bec3); }
-        .tier-common { background: linear-gradient(135deg, #95a5a6, #7f8c8d); }
-        .tier-rare { background: linear-gradient(135deg, #3498db, #2980b9); }
-        .tier-unique { background: linear-gradient(135deg, #9b59b6, #8e44ad); }
-        .tier-legendary { background: linear-gradient(135deg, #e67e22, #d35400); }
-        .tier-mythical { background: linear-gradient(135deg, #e84393, #fd79a8); }
-        .tier-celestial { background: linear-gradient(135deg, #00cec9, #0984e3); }
-        .tier-godlike { background: linear-gradient(135deg, #c0392b, #f1c40f); }
-        .tier-custom { background: linear-gradient(135deg, #636e72, #2d3436); }
+        /* —— Multi draw (up to 20 at once) —— */
+        .multi-draw-row {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.35rem;
+            margin-top: 0.45rem;
+            flex-wrap: wrap;
+        }
+        .shell:has(.result-panel.show) .multi-draw-row { display: none; }
+        .multi-draw-label {
+            font-family: 'Fredoka', sans-serif;
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: #8e44ad;
+        }
+        .multi-step {
+            width: 28px; height: 28px;
+            border-radius: 50%;
+            border: 2px solid rgba(155, 89, 182, 0.45);
+            background: #fff;
+            color: #8e44ad;
+            font-weight: 800;
+            cursor: pointer;
+            line-height: 1;
+        }
+        .multi-count {
+            width: 50px;
+            text-align: center;
+            font-family: 'Fredoka', sans-serif;
+            font-weight: 700;
+            font-size: 0.95rem;
+            border: 2px solid rgba(155, 89, 182, 0.45);
+            border-radius: 10px;
+            padding: 0.2rem 0.25rem;
+            color: #2d3436;
+        }
+        .btn-multi {
+            border: none;
+            border-radius: 999px;
+            padding: 0.45rem 1rem;
+            font-family: 'Fredoka', sans-serif;
+            font-weight: 700;
+            font-size: 0.88rem;
+            cursor: pointer;
+            color: #fff;
+            background: linear-gradient(135deg, #9b59b6, #e84393);
+            box-shadow: 0 4px 0 #6c3483;
+        }
+        .btn-multi:hover { transform: translateY(-2px); }
+        .btn-multi:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+        .mega-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 90;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 0.6rem;
+            background: radial-gradient(circle at 50% 40%, rgba(60, 20, 90, 0.92), rgba(8, 4, 20, 0.96));
+        }
+        .mega-overlay.show { display: flex; animation: mega-fade 0.3s ease-out; }
+        @keyframes mega-fade { from { opacity: 0; } to { opacity: 1; } }
+        .mega-panel {
+            width: min(97vw, 1200px);
+            max-height: 94vh;
+            overflow-y: auto;
+            text-align: center;
+            color: #fff;
+            padding: 0.6rem 0.4rem 0.8rem;
+        }
+        .mega-title {
+            font-family: 'Fredoka', sans-serif;
+            font-size: 1.45rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            background: linear-gradient(90deg, #f1c40f, #fd79a8, #74b9ff, #f1c40f);
+            background-size: 300% 100%;
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            animation: mega-title-shine 2.5s linear infinite;
+        }
+        @keyframes mega-title-shine { to { background-position: 300% 0; } }
+        .mega-sub {
+            font-size: 0.85rem;
+            font-weight: 700;
+            color: rgba(255, 255, 255, 0.8);
+            min-height: 1.2em;
+            margin: 0.15rem 0 0.6rem;
+        }
+        .mega-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+            gap: 0.6rem;
+            perspective: 900px;
+            padding: 0.3rem;
+        }
+        .mega-card {
+            height: 132px;
+            position: relative;
+            animation: mega-deal 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+            animation-delay: calc(var(--i) * 35ms);
+        }
+        @keyframes mega-deal {
+            from { opacity: 0; transform: translateY(40px) scale(0.6) rotate(-8deg); }
+            to { opacity: 1; transform: none; }
+        }
+        .mega-card-inner {
+            position: absolute;
+            inset: 0;
+            transform-style: preserve-3d;
+            transition: transform 0.55s cubic-bezier(0.34, 1.4, 0.64, 1);
+        }
+        .mega-card.flipped .mega-card-inner { transform: rotateY(180deg); }
+        .mega-face {
+            position: absolute;
+            inset: 0;
+            border-radius: 14px;
+            backface-visibility: hidden;
+            -webkit-backface-visibility: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+        .mega-back {
+            background:
+                repeating-linear-gradient(45deg, rgba(255,255,255,0.07) 0 8px, transparent 8px 16px),
+                linear-gradient(145deg, #4a148c, #1a237e);
+            border: 3px solid #f1c40f;
+            box-shadow: 0 0 10px rgba(241, 196, 15, 0.45);
+            color: #f1c40f;
+            font-size: 2rem;
+        }
+        .mega-back::after {
+            content: '';
+            position: absolute;
+            top: -50%; left: -120%;
+            width: 60%; height: 200%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.55), transparent);
+            transform: rotate(20deg);
+        }
+        .mega-grid.charging .mega-back::after { animation: mega-sweep 0.9s ease-in-out infinite; animation-delay: calc(var(--i) * 60ms); }
+        @keyframes mega-sweep { to { left: 160%; } }
+        .mega-grid.charging .mega-card:not(.flipped) {
+            animation: mega-shake 0.18s ease-in-out infinite alternate;
+            animation-delay: calc(var(--i) * -37ms);
+        }
+        .mega-grid.charging .mega-back { animation: mega-glow 0.6s ease-in-out infinite alternate; }
+        @keyframes mega-shake {
+            0% { transform: translate(-2px, 1px) rotate(-2.5deg); }
+            50% { transform: translate(2px, -2px) rotate(2deg); }
+            100% { transform: translate(-1px, 2px) rotate(-1deg) scale(1.03); }
+        }
+        @keyframes mega-glow {
+            from { box-shadow: 0 0 10px var(--glow, rgba(241,196,15,0.5)); }
+            to { box-shadow: 0 0 26px 6px var(--glow, rgba(241,196,15,0.9)); }
+        }
+        .mega-front {
+            transform: rotateY(180deg);
+            color: #fff;
+            padding: 0.4rem;
+            border: 3px solid rgba(255,255,255,0.85);
+        }
+        .mega-tier {
+            font-family: 'Fredoka', sans-serif;
+            font-size: 0.66rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            background: rgba(0,0,0,0.25);
+            border-radius: 999px;
+            padding: 0.1rem 0.5rem;
+            margin-bottom: 0.3rem;
+        }
+        .mega-prize {
+            font-family: 'Fredoka', sans-serif;
+            font-size: 0.82rem;
+            font-weight: 700;
+            line-height: 1.2;
+            text-shadow: 0 1px 2px rgba(0,0,0,0.35);
+            word-break: break-word;
+        }
+        .mega-grid.compact { grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 0.45rem; }
+        .mega-grid.compact .mega-card { height: 100px; }
+        .mega-grid.compact .mega-back { font-size: 1.4rem; }
+        .mega-grid.compact .mega-prize { font-size: 0.7rem; }
+        .mega-grid.compact .mega-tier { font-size: 0.56rem; padding: 0.08rem 0.4rem; }
+        /* Wide stage: the window was widened for multi draw — bigger cards & text. */
+        @media (min-width: 760px) {
+            .mega-title { font-size: 2rem; }
+            .mega-sub { font-size: 1rem; }
+            .mega-grid, .mega-grid.compact { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 0.7rem; }
+            .mega-card, .mega-grid.compact .mega-card { height: 152px; }
+            .mega-back, .mega-grid.compact .mega-back { font-size: 2.4rem; }
+            .mega-tier, .mega-grid.compact .mega-tier { font-size: 0.8rem; padding: 0.15rem 0.65rem; }
+            .mega-prize, .mega-grid.compact .mega-prize { font-size: 1.08rem; }
+            .mega-chip { font-size: 0.95rem; padding: 0.3rem 0.85rem; }
+            .mega-btn { font-size: 1.05rem; padding: 0.6rem 1.6rem; }
+        }
+        @media (min-width: 760px) and (max-height: 780px) {
+            .mega-card, .mega-grid.compact .mega-card { height: 128px; }
+        }
+        .mega-card.flipped.big { animation: mega-big-pop 0.7s ease-out both; z-index: 2; }
+        .mega-card.flipped.big .mega-front { box-shadow: 0 0 22px 6px var(--glow, #f1c40f); }
+        @keyframes mega-big-pop {
+            0% { transform: scale(1); }
+            40% { transform: scale(1.18) rotate(-3deg); }
+            100% { transform: scale(1.04); }
+        }
+        .mega-summary {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 0.35rem;
+            margin-top: 0.8rem;
+            min-height: 1.6rem;
+        }
+        .mega-chip {
+            font-family: 'Fredoka', sans-serif;
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: #fff;
+            border-radius: 999px;
+            padding: 0.2rem 0.65rem;
+            animation: pop-in 0.35s ease-out both;
+        }
+        .mega-actions { margin-top: 0.8rem; display: flex; gap: 0.5rem; justify-content: center; }
+        .mega-btn {
+            border: none;
+            border-radius: 999px;
+            padding: 0.5rem 1.3rem;
+            font-family: 'Fredoka', sans-serif;
+            font-weight: 700;
+            font-size: 0.92rem;
+            cursor: pointer;
+        }
+        .mega-btn-skip { background: rgba(255,255,255,0.15); color: #fff; }
+        .mega-btn-done { background: linear-gradient(135deg, #f1c40f, #f39c12); color: #fff; box-shadow: 0 4px 0 #d68910; }
+        .mega-btn[hidden] { display: none; }
 
         .machine-shake { animation: machine-shake 0.35s ease-in-out; }
         @keyframes machine-shake {
@@ -880,6 +1130,14 @@
         </div>
         <div class="lever-label" id="leverLabel">Pull the lever!</div>
 
+        <div class="multi-draw-row" id="multiDrawRow">
+            <span class="multi-draw-label">Multi draw</span>
+            <button type="button" class="multi-step" id="multiMinusBtn" aria-label="Fewer">−</button>
+            <input type="number" class="multi-count" id="multiDrawCount" min="2" max="20" value="10" aria-label="Number of draws">
+            <button type="button" class="multi-step" id="multiPlusBtn" aria-label="More">+</button>
+            <button type="button" class="btn-multi" id="multiDrawBtn">Draw ×10</button>
+        </div>
+
         <div class="result-panel" id="resultPanel">
             <div id="tierBadge" class="tier-badge tier-common">Common</div>
             <div id="prizeText" class="prize-text">Prize</div>
@@ -890,6 +1148,19 @@
     </div>
 
     <div class="confetti" id="confetti" aria-hidden="true"></div>
+
+    <div class="mega-overlay" id="megaOverlay" aria-hidden="true">
+        <div class="mega-panel" role="dialog" aria-labelledby="megaTitle">
+            <div class="mega-title" id="megaTitle">Lucky Draw ×10</div>
+            <div class="mega-sub" id="megaSub"></div>
+            <div class="mega-grid" id="megaGrid"></div>
+            <div class="mega-summary" id="megaSummary"></div>
+            <div class="mega-actions">
+                <button type="button" class="mega-btn mega-btn-skip" id="megaSkipBtn">Reveal all</button>
+                <button type="button" class="mega-btn mega-btn-done" id="megaDoneBtn" hidden>Done</button>
+            </div>
+        </div>
+    </div>
 
     <div class="config-overlay" id="configOverlay" aria-hidden="true">
         <div class="config-panel" role="dialog" aria-labelledby="configPanelTitle">
@@ -929,7 +1200,7 @@
             { id: 'celestial', name: 'Celestial', weight: 2, items: ['Starlight Pass','4 Minutes Freedom Bell','Celestial Timestone','Orbit Seat'] },
             { id: 'godlike', name: 'Godlike', weight: 1, items: ['The Forbidden Word','5 Minutes Freedom Bell','Double Dollars'] }
         ];
-        var KNOWN_TIER_STYLE_IDS = ['weird', 'common', 'rare', 'unique', 'legendary', 'mythical', 'celestial', 'godlike'];
+        var KNOWN_TIER_STYLE_IDS = ['useless', 'weird', 'common', 'rare', 'unique', 'legendary', 'mythical', 'celestial', 'godlike'];
         var LUCKY_DRAW_TIERS = [];
         var configReady = false;
 
@@ -944,8 +1215,8 @@
             'Here we go!'
         ];
         var ITEM_H = 80;
-        var SPIN_FAST_MS = 3200;
-        var SPIN_SLOW_MS = 3800;
+        var SPIN_FAST_MS = 2240;
+        var SPIN_SLOW_MS = 2660;
         var currentPrize = null;
         var isSpinning = false;
         var tierById = {};
@@ -956,16 +1227,38 @@
         /* —— Fun SFX (Web Audio) —— */
         var audioCtx = null;
         function ensureAudio() {
-            if (!audioCtx) {
-                var AC = window.AudioContext || window.webkitAudioContext;
-                if (!AC) return null;
+            var AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return null;
+            // Hidden iframes / overlay toggles can leave the context interrupted.
+            if (!audioCtx || audioCtx.state === 'closed' || audioCtx.state === 'interrupted') {
+                try {
+                    if (audioCtx && audioCtx.state !== 'closed') audioCtx.close();
+                } catch (e) { /* ignore */ }
                 audioCtx = new AC();
             }
-            if (audioCtx.state === 'suspended') audioCtx.resume();
+            if (audioCtx.state === 'suspended') {
+                try { audioCtx.resume(); } catch (e) { /* ignore */ }
+            }
             return audioCtx;
         }
-        function beep(freq, dur, type, gain, when) {
+        function unlockAudio() {
             var ctx = ensureAudio();
+            if (!ctx) return Promise.resolve(null);
+            if (ctx.state === 'running') return Promise.resolve(ctx);
+            return ctx.resume().then(function() {
+                return ctx;
+            }).catch(function() {
+                try {
+                    var AC = window.AudioContext || window.webkitAudioContext;
+                    audioCtx = new AC();
+                    return audioCtx.resume().then(function() { return audioCtx; });
+                } catch (e) {
+                    return null;
+                }
+            });
+        }
+        function beep(freq, dur, type, gain, when, ctxOpt) {
+            var ctx = ctxOpt || ensureAudio();
             if (!ctx) return;
             var t0 = when != null ? when : ctx.currentTime;
             var o = ctx.createOscillator();
@@ -973,15 +1266,14 @@
             o.type = type || 'square';
             o.frequency.value = freq;
             g.gain.setValueAtTime(0.0001, t0);
-            g.gain.exponentialRampToValueAtTime(gain || 0.08, t0 + 0.01);
+            g.gain.exponentialRampToValueAtTime(gain || 0.22, t0 + 0.01);
             g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
             o.connect(g);
             g.connect(ctx.destination);
             o.start(t0);
             o.stop(t0 + dur + 0.02);
         }
-        function playSpinTicks(durationMs) {
-            var ctx = ensureAudio();
+        function scheduleSpinTicks(ctx, durationMs) {
             if (!ctx) return;
             var start = ctx.currentTime;
             var end = start + durationMs / 1000;
@@ -990,25 +1282,31 @@
             while (t < end) {
                 var progress = (t - start) / (end - start);
                 step = 0.035 + progress * 0.11;
-                beep(480 + progress * 320, 0.03, 'square', 0.04 * (1 - progress * 0.35), t);
+                beep(480 + progress * 320, 0.035, 'square', 0.18 * (1 - progress * 0.3), t, ctx);
                 t += step;
             }
         }
+        function playSpinTicks(durationMs) {
+            unlockAudio().then(function(ctx) {
+                scheduleSpinTicks(ctx, durationMs);
+            });
+        }
         /** 축하축하~ fanfare on win */
         function playCelebrateFanfare(big) {
-            var ctx = ensureAudio();
-            if (!ctx) return;
-            var t0 = ctx.currentTime;
-            var notes = big
-                ? [523.25, 659.25, 783.99, 1046.5, 1318.5, 1568]
-                : [523.25, 659.25, 783.99, 1046.5];
-            notes.forEach(function(f, i) {
-                beep(f, 0.2 + (big ? 0.08 : 0), 'triangle', 0.11, t0 + i * 0.11);
+            unlockAudio().then(function(ctx) {
+                if (!ctx) return;
+                var t0 = ctx.currentTime;
+                var notes = big
+                    ? [523.25, 659.25, 783.99, 1046.5, 1318.5, 1568]
+                    : [523.25, 659.25, 783.99, 1046.5];
+                notes.forEach(function(f, i) {
+                    beep(f, 0.22 + (big ? 0.08 : 0), 'triangle', 0.36, t0 + i * 0.11, ctx);
+                });
+                beep(big ? 1760 : 1318.5, 0.55, 'triangle', 0.32, t0 + notes.length * 0.11, ctx);
+                // little "ta-da" sparkle
+                beep(2093, 0.18, 'sine', 0.22, t0 + notes.length * 0.11 + 0.15, ctx);
+                beep(2637, 0.24, 'sine', 0.18, t0 + notes.length * 0.11 + 0.28, ctx);
             });
-            beep(big ? 1760 : 1318.5, 0.5, 'triangle', 0.09, t0 + notes.length * 0.11);
-            // little "ta-da" sparkle
-            beep(2093, 0.15, 'sine', 0.06, t0 + notes.length * 0.11 + 0.15);
-            beep(2637, 0.2, 'sine', 0.05, t0 + notes.length * 0.11 + 0.28);
         }
 
         function apiJson(res) {
@@ -1249,11 +1547,22 @@
             return tier.items[Math.floor(Math.random() * tier.items.length)];
         }
 
+        /** Saved tier ids vary ("God Like", "Celestial", "useless") — match loosely. */
+        function tierStyleKey(tierId) {
+            var key = String(tierId || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+            if (KNOWN_TIER_STYLE_IDS.indexOf(key) >= 0) return key;
+            var tier = tierById[tierId];
+            if (tier && tier.name) {
+                key = String(tier.name).trim().toLowerCase().replace(/[\s_-]+/g, '');
+                if (KNOWN_TIER_STYLE_IDS.indexOf(key) >= 0) return key;
+            }
+            return 'custom';
+        }
         function symClass(tierId) {
-            return 'sym-' + (KNOWN_TIER_STYLE_IDS.indexOf(tierId) >= 0 ? tierId : 'custom');
+            return 'sym-' + tierStyleKey(tierId);
         }
         function tierClass(tierId) {
-            return 'tier-' + (KNOWN_TIER_STYLE_IDS.indexOf(tierId) >= 0 ? tierId : 'custom');
+            return 'tier-' + tierStyleKey(tierId);
         }
 
         function prizeItemHtml(phrase) {
@@ -1443,6 +1752,7 @@
             document.getElementById('leverLabel').textContent = paidDrawMode
                 ? ('Spend $' + LUCKY_DRAW_COST + ' to spin')
                 : 'Pull the lever!';
+            if (document.getElementById('multiDrawBtn')) updateMultiBtnLabel();
             var hint = document.getElementById('paidModeHint');
             if (hint) {
                 hint.textContent = '$' + LUCKY_DRAW_COST + ' will be deducted from this student’s dollars';
@@ -1521,11 +1831,11 @@
             document.getElementById('resultPanel').classList.add('show');
             document.getElementById('leverLabel').textContent = 'Nice pull!';
 
-            var id = tier.id;
-            var bigWin = id === 'legendary' || id === 'mythical' || id === 'godlike';
+            var id = tierStyleKey(tier.id);
+            var bigWin = id === 'legendary' || id === 'mythical' || id === 'celestial' || id === 'godlike';
             playCelebrateFanfare(bigWin);
             if (bigWin) {
-                showConfetti(id === 'godlike' ? 70 : id === 'mythical' ? 50 : 35);
+                showConfetti(id === 'godlike' ? 70 : id === 'celestial' ? 60 : id === 'mythical' ? 50 : 35);
             }
             document.getElementById('slotMachine').classList.add('machine-shake');
             setTimeout(function() {
@@ -1626,7 +1936,7 @@
 
             isSpinning = true;
             currentPrize = pickPrize();
-            ensureAudio();
+            unlockAudio();
             playSpinTicks(SPIN_FAST_MS + SPIN_SLOW_MS);
 
             var lever = document.getElementById('leverBtn');
@@ -1661,11 +1971,291 @@
             }
         }
 
+        /* —— Multi draw —— */
+        var MULTI_MAX = 20;
+        var MULTI_MIN = 2;
+        var TIER_GLOW = {
+            useless: 'rgba(122,101,82,0.7)', weird: 'rgba(164,176,107,0.7)', common: 'rgba(184,194,204,0.7)',
+            rare: 'rgba(74,163,255,0.85)', unique: 'rgba(184,107,255,0.95)', legendary: 'rgba(255,145,0,1)',
+            mythical: 'rgba(255,64,150,1)', celestial: 'rgba(34,211,238,1)', godlike: 'rgba(255,215,0,1)'
+        };
+        var megaRevealTimer = null;
+        var megaState = null;
+
+        function tierRank(tierId) {
+            var i = KNOWN_TIER_STYLE_IDS.indexOf(tierStyleKey(tierId));
+            return i >= 0 ? i : 1;
+        }
+        function isBigTier(tierId) { return tierRank(tierId) >= tierRank('legendary'); }
+
+        function clampMultiCount(v) {
+            v = Math.round(Number(v) || 0);
+            return Math.max(MULTI_MIN, Math.min(MULTI_MAX, v));
+        }
+        function getMultiCount() {
+            var input = document.getElementById('multiDrawCount');
+            var n = clampMultiCount(input.value);
+            input.value = n;
+            return n;
+        }
+        function updateMultiBtnLabel() {
+            var n = clampMultiCount(document.getElementById('multiDrawCount').value);
+            document.getElementById('multiDrawBtn').textContent = paidDrawMode
+                ? ('Draw ×' + n + ' ($' + (n * LUCKY_DRAW_COST) + ')')
+                : ('Draw ×' + n);
+        }
+
+        function playFlipSound(tierId, ctx) {
+            if (!ctx) return;
+            var r = tierRank(tierId);
+            var t0 = ctx.currentTime;
+            beep(360 + r * 90, 0.07, 'square', 0.16, t0, ctx);
+            if (r >= tierRank('unique')) beep(900 + r * 110, 0.12, 'triangle', 0.22, t0 + 0.06, ctx);
+            if (isBigTier(tierId)) {
+                beep(1568, 0.2, 'sine', 0.24, t0 + 0.14, ctx);
+                beep(2093, 0.28, 'sine', 0.2, t0 + 0.26, ctx);
+            }
+        }
+        function playChargeSound(durationMs) {
+            unlockAudio().then(function(ctx) {
+                if (!ctx) return;
+                var start = ctx.currentTime;
+                var end = start + durationMs / 1000;
+                for (var t = start; t < end; t += 0.06) {
+                    var p = (t - start) / (end - start);
+                    beep(220 + p * 700, 0.05, 'sawtooth', 0.07 + p * 0.08, t, ctx);
+                }
+            });
+        }
+
+        function buildMegaCards(prizes) {
+            var grid = document.getElementById('megaGrid');
+            grid.innerHTML = prizes.map(function(p, i) {
+                var id = p.tier.id;
+                var glow = tierRank(id) >= tierRank('unique') ? (TIER_GLOW[tierStyleKey(id)] || '') : '';
+                return '<div class="mega-card" data-idx="' + i + '" style="--i:' + i + ';' +
+                    (glow ? '--glow:' + glow + ';' : '') + '">' +
+                    '<div class="mega-card-inner">' +
+                    '<div class="mega-face mega-back"><i class="fa-solid fa-star"></i></div>' +
+                    '<div class="mega-face mega-front ' + tierClass(id) + '">' +
+                    '<span class="mega-tier">' + escapeHtml(p.tier.name) + '</span>' +
+                    '<span class="mega-prize">' + escapeHtml(p.phrase) + '</span>' +
+                    '</div></div></div>';
+            }).join('');
+        }
+
+        function renderMegaSummary(prizes) {
+            var counts = {};
+            var order = [];
+            prizes.forEach(function(p) {
+                if (!counts[p.tier.id]) { counts[p.tier.id] = { tier: p.tier, n: 0 }; order.push(p.tier.id); }
+                counts[p.tier.id].n++;
+            });
+            order.sort(function(a, b) { return tierRank(b) - tierRank(a); });
+            document.getElementById('megaSummary').innerHTML = order.map(function(id, i) {
+                return '<span class="mega-chip ' + tierClass(id) + '" style="animation-delay:' + (i * 60) + 'ms">' +
+                    escapeHtml(counts[id].tier.name) + ' ×' + counts[id].n + '</span>';
+            }).join('');
+        }
+
+        function finishMegaReveal() {
+            if (!megaState || megaState.finished) return;
+            megaState.finished = true;
+            clearTimeout(megaRevealTimer);
+            document.querySelectorAll('#megaGrid .mega-card').forEach(function(card) {
+                card.classList.add('flipped');
+            });
+            var prizes = megaState.prizes;
+            renderMegaSummary(prizes);
+            var best = prizes.reduce(function(m, p) { return Math.max(m, tierRank(p.tier.id)); }, 0);
+            var big = best >= tierRank('legendary');
+            playCelebrateFanfare(big);
+            if (big) showConfetti(best >= tierRank('godlike') ? 90 : best >= tierRank('mythical') ? 65 : 45);
+            document.getElementById('megaSkipBtn').hidden = true;
+            document.getElementById('megaDoneBtn').hidden = false;
+        }
+
+        function revealMegaCards() {
+            var cards = Array.prototype.slice.call(document.querySelectorAll('#megaGrid .mega-card'));
+            var i = 0;
+            unlockAudio().then(function(ctx) {
+                function next() {
+                    if (!megaState || megaState.finished) return;
+                    if (i >= cards.length) { finishMegaReveal(); return; }
+                    var card = cards[i];
+                    var prize = megaState.prizes[i];
+                    card.classList.add('flipped');
+                    if (isBigTier(prize.tier.id)) card.classList.add('big');
+                    playFlipSound(prize.tier.id, ctx);
+                    i++;
+                    var delay = isBigTier(prize.tier.id) ? 520 : (cards.length > 12 ? 140 : 190);
+                    megaRevealTimer = setTimeout(next, delay);
+                }
+                next();
+            });
+        }
+
+        var MEGA_WIDE_TARGET = 1080;
+        var megaSavedWindow = null;
+
+        function isEmbeddedTool() {
+            try { return window.parent && window.parent !== window; } catch (e) { return true; }
+        }
+
+        /** Widen the stage for multi draw only: resize the popup, or ask the embedding page to. */
+        function widenForMegaDraw() {
+            if (isEmbeddedTool()) {
+                try {
+                    window.parent.postMessage({ type: 'mrpark-tool-resize', width: MEGA_WIDE_TARGET }, '*');
+                } catch (e) { /* ignore */ }
+                return;
+            }
+            try {
+                var availW = (screen.availWidth || MEGA_WIDE_TARGET) - 20;
+                var targetW = Math.min(availW, MEGA_WIDE_TARGET);
+                if (window.outerWidth >= targetW) return;
+                megaSavedWindow = {
+                    w: window.outerWidth, h: window.outerHeight,
+                    x: window.screenX, y: window.screenY
+                };
+                var screenLeft = screen.availLeft || 0;
+                var newX = Math.round(window.screenX - (targetW - window.outerWidth) / 2);
+                newX = Math.max(screenLeft, Math.min(newX, screenLeft + availW - targetW));
+                window.resizeTo(targetW, window.outerHeight);
+                window.moveTo(newX, window.screenY);
+            } catch (e) { /* browser may block resizing — overlay still works */ }
+        }
+
+        function restoreAfterMegaDraw() {
+            if (isEmbeddedTool()) {
+                try { window.parent.postMessage({ type: 'mrpark-tool-resize-reset' }, '*'); } catch (e) { /* ignore */ }
+                return;
+            }
+            if (!megaSavedWindow) return;
+            try {
+                window.resizeTo(megaSavedWindow.w, megaSavedWindow.h);
+                window.moveTo(megaSavedWindow.x, megaSavedWindow.y);
+            } catch (e) { /* ignore */ }
+            megaSavedWindow = null;
+        }
+
+        function closeMegaOverlay() {
+            restoreAfterMegaDraw();
+            clearTimeout(megaRevealTimer);
+            megaState = null;
+            var overlay = document.getElementById('megaOverlay');
+            overlay.classList.remove('show');
+            overlay.setAttribute('aria-hidden', 'true');
+            document.getElementById('megaGrid').innerHTML = '';
+            document.getElementById('megaSummary').innerHTML = '';
+            isSpinning = false;
+            document.getElementById('leverBtn').disabled = false;
+            document.getElementById('multiDrawBtn').disabled = false;
+            var sel = document.getElementById('studentSelect');
+            if (sel) sel.disabled = false;
+        }
+
+        function saveMultiDraw(studentId, prizes) {
+            return fetch(NODE_API + '/api/lucky-draw/tickets/bulk', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    classId: CLASS_ID,
+                    studentId: studentId,
+                    paid: paidDrawMode,
+                    prizes: prizes.map(function(p) { return { tier: p.tier.name, prizeText: p.phrase }; })
+                })
+            }).then(function(res) { return apiJson(res); });
+        }
+
+        async function runMultiDraw() {
+            if (isSpinning || !configReady) return;
+            var sel = document.getElementById('studentSelect');
+            var studentId = sel ? sel.value : '';
+            if (!CLASS_ID || !studentId) {
+                alert('Please select a student first.');
+                return;
+            }
+            var n = getMultiCount();
+            if (paidDrawMode && currentStudentBalance != null && currentStudentBalance < n * LUCKY_DRAW_COST) {
+                alert('Not enough dollars. ' + n + ' draws cost $' + (n * LUCKY_DRAW_COST) +
+                    ' (balance: $' + currentStudentBalance + ').');
+                return;
+            }
+            var studentName = sel.options[sel.selectedIndex].text || 'student';
+            var prizes = [];
+            for (var k = 0; k < n; k++) prizes.push(pickPrize());
+
+            isSpinning = true;
+            unlockAudio();
+            document.getElementById('leverBtn').disabled = true;
+            document.getElementById('multiDrawBtn').disabled = true;
+            sel.disabled = true;
+
+            widenForMegaDraw();
+            megaState = { prizes: prizes, finished: false };
+            document.getElementById('megaTitle').textContent = '✨ Lucky Draw ×' + n + ' ✨';
+            document.getElementById('megaSub').textContent = 'Charging luck for ' + studentName + '…';
+            document.getElementById('megaSkipBtn').hidden = true;
+            document.getElementById('megaDoneBtn').hidden = true;
+            document.getElementById('megaSummary').innerHTML = '';
+            buildMegaCards(prizes);
+            var grid = document.getElementById('megaGrid');
+            grid.classList.toggle('compact', n > 10);
+            var overlay = document.getElementById('megaOverlay');
+            overlay.classList.add('show');
+            overlay.setAttribute('aria-hidden', 'false');
+
+            var CHARGE_MS = 1900;
+            setTimeout(function() { grid.classList.add('charging'); playChargeSound(CHARGE_MS - 400); }, 400);
+            var minWait = new Promise(function(r) { setTimeout(r, CHARGE_MS); });
+
+            try {
+                var results = await Promise.all([saveMultiDraw(studentId, prizes), minWait]);
+                var data = results[0] || {};
+                if (data.newBalance != null) updateStudentBalanceDisplay(data.newBalance);
+                notifyParentRosterUpdate({
+                    studentId: studentId,
+                    ticketCount: data.ticketCount,
+                    newBalance: data.newBalance
+                });
+                grid.classList.remove('charging');
+                document.getElementById('megaSub').textContent = paidDrawMode
+                    ? ('Paid $' + (data.cost || n * LUCKY_DRAW_COST) + ' — ' + n + ' tickets saved for ' + studentName + '!')
+                    : (n + ' tickets saved for ' + studentName + '!');
+                document.getElementById('megaSkipBtn').hidden = false;
+                revealMegaCards();
+            } catch (err) {
+                console.error(err);
+                closeMegaOverlay();
+                alert(err.message || 'Could not save tickets — try again.');
+            }
+        }
+
         initStudentSelect();
         initDrawModeToggle();
         loadLuckyDrawConfig();
         document.getElementById('leverBtn').addEventListener('click', pullLever);
         document.getElementById('drawAgainBtn').addEventListener('click', resetForNewSpin);
+        document.getElementById('multiDrawBtn').addEventListener('click', runMultiDraw);
+        document.getElementById('multiDrawCount').addEventListener('input', updateMultiBtnLabel);
+        document.getElementById('multiDrawCount').addEventListener('change', function() {
+            getMultiCount();
+            updateMultiBtnLabel();
+        });
+        document.getElementById('multiMinusBtn').addEventListener('click', function() {
+            var input = document.getElementById('multiDrawCount');
+            input.value = clampMultiCount(Number(input.value) - 1);
+            updateMultiBtnLabel();
+        });
+        document.getElementById('multiPlusBtn').addEventListener('click', function() {
+            var input = document.getElementById('multiDrawCount');
+            input.value = clampMultiCount(Number(input.value) + 1);
+            updateMultiBtnLabel();
+        });
+        document.getElementById('megaSkipBtn').addEventListener('click', finishMegaReveal);
+        document.getElementById('megaDoneBtn').addEventListener('click', closeMegaOverlay);
+        updateMultiBtnLabel();
         document.getElementById('editPrizesBtn').addEventListener('click', openConfigEditor);
         document.getElementById('configCloseBtn').addEventListener('click', closeConfigEditor);
         document.getElementById('configCancelBtn').addEventListener('click', closeConfigEditor);

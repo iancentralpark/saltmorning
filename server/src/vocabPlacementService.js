@@ -1,10 +1,11 @@
 /**
- * Vocab Placement + AI Deep-Dive (DB-free first).
- * Scoring helpers can run server-side for consistency; deep-dive uses Gemini when configured.
+ * Vocab Placement + AI Deep-Dive.
+ * Adaptive Test: ability moves only by Item Grade (via next-item pick) +
+ * correct/incorrect with variable step size. Question type never affects score —
+ * types are ability-weighted mix only.
  */
 const { isGeminiConfigured, askGemini, formatGeminiClientError } = require('./geminiService');
 
-// Grade 1-12 <-> gamified tier name, 1:1 ladder (replaces the old frequency-1..6000 bands).
 const TIER_BANDS = [
   { id: 1, name: 'Rookie', gradeLevel: 1, label: 'Grade 1' },
   { id: 2, name: 'Iron', gradeLevel: 2, label: 'Grade 2' },
@@ -17,19 +18,115 @@ const TIER_BANDS = [
   { id: 9, name: 'Ascendant', gradeLevel: 9, label: 'Grade 9' },
   { id: 10, name: 'Master', gradeLevel: 10, label: 'Grade 10' },
   { id: 11, name: 'Grandmaster', gradeLevel: 11, label: 'Grade 11' },
-  { id: 12, name: 'Legend', gradeLevel: 12, label: 'Grade 12' }
+  { id: 12, name: 'Legend', gradeLevel: 12, label: 'Grade 12' },
+  // Hidden prestige ladder (XP-only; no promotion test). Words from Ascendant–Legend pool.
+  { id: 13, name: 'Mythical', gradeLevel: 13, label: 'Hidden 1', hidden: true },
+  { id: 14, name: 'Eternal', gradeLevel: 14, label: 'Hidden 2', hidden: true },
+  { id: 15, name: 'Transcendent', gradeLevel: 15, label: 'Hidden 3', hidden: true },
+  { id: 16, name: 'Singularity', gradeLevel: 16, label: 'Hidden 4', hidden: true },
+  { id: 17, name: 'Omega', gradeLevel: 17, label: 'Hidden 5', hidden: true }
 ];
 
 const GRADE_MIN = 1;
-const GRADE_MAX = 12;
-/** @deprecated use PLACEMENT_MAX — kept for older clients that show a fixed count */
-const PLACEMENT_QUESTION_COUNT = 24;
-const PLACEMENT_MIN = 15;
-const PLACEMENT_MAX = 24;
-const PLACEMENT_STABLE_WINDOW = 4;
-const PLACEMENT_STABLE_RANGE = 0.25;
-/** Fallback Placement start when teacher has not set school_grade */
+/** Word-bank / placement ceiling (Legend). */
+const CONTENT_GRADE_MAX = 12;
+/** Last standard tier before hidden XP ladder (= Legend). */
+const STANDARD_TIER_MAX = 12;
+/** Full student ladder ceiling (Omega). */
+const LADDER_GRADE_MAX = 17;
+/** Ascendant→Legend content pool for hidden (post-Legend) tiers. */
+const HIDDEN_CONTENT_CYCLE_START = 9;
+const HIDDEN_CONTENT_CYCLE_LEN = 4;
+/** @deprecated Prefer CONTENT_GRADE_MAX for words; LADDER_GRADE_MAX for ranks. */
+const GRADE_MAX = CONTENT_GRADE_MAX;
+/** @deprecated use PLACEMENT_MAX */
+const PLACEMENT_QUESTION_COUNT = 18;
+const PLACEMENT_MIN = 12;
+const PLACEMENT_MAX = 18;
+/** Early-stop: last N abilities' population SD ≤ threshold (after min questions) */
+const PLACEMENT_STABLE_WINDOW = 5;
+const PLACEMENT_STABLE_SD = 0.3;
 const DEFAULT_PLACEMENT_START = 4;
+
+/** Soft widen when exact Math.round(ability) grade has few words */
+const PLACEMENT_PICK_RADIUS = 1;
+
+/**
+ * Spelling in the product mix = whichWord (definition → pick the word).
+ * Polysemy/Sense = secondaryMeaning + senseCloze.
+ */
+const PLACEMENT_ALL_TYPES = [
+  'meaning',
+  'sentence',
+  'whichWord',
+  'synonym',
+  'antonym',
+  'secondaryMeaning',
+  'senseCloze'
+];
+
+/** @deprecated scoring no longer uses easy/hard; kept for callers / labels */
+const PLACEMENT_EASY_TYPES = { meaning: 1, whichWord: 1 };
+const PLACEMENT_HARD_TYPES = { synonym: 1, antonym: 1, secondaryMeaning: 1, senseCloze: 1 };
+
+/**
+ * Ability-band type mix. Weights sum to 100.
+ * Spelling → whichWord; Synonym/Antonym split evenly; Polysemy/Sense split evenly.
+ */
+function placementTypeWeights(abilityGrade) {
+  const a = Number(abilityGrade);
+  const ability = Number.isFinite(a) ? a : DEFAULT_PLACEMENT_START;
+  if (ability < 5) {
+    // Meaning 50%, Sentence 30%, Spelling 20%
+    return {
+      meaning: 50,
+      sentence: 30,
+      whichWord: 20
+    };
+  }
+  if (ability < 8) {
+    // Syn/Ant 40%, Spelling 30%, Sentence 20%, Meaning 10%
+    return {
+      synonym: 20,
+      antonym: 20,
+      whichWord: 30,
+      sentence: 20,
+      meaning: 10
+    };
+  }
+  // Syn/Ant 40%, Polysemy/Sense 40%, Spelling 20% — Meaning banned
+  return {
+    synonym: 20,
+    antonym: 20,
+    secondaryMeaning: 20,
+    senseCloze: 20,
+    whichWord: 20
+  };
+}
+
+function pickWeightedPlacementType(abilityGrade, rng) {
+  const weights = placementTypeWeights(abilityGrade);
+  const entries = Object.keys(weights).map(function (k) {
+    return { type: k, w: Math.max(0, Number(weights[k]) || 0) };
+  }).filter(function (e) { return e.w > 0; });
+  const total = entries.reduce(function (s, e) { return s + e.w; }, 0);
+  if (!total) return 'meaning';
+
+  let r = (typeof rng === 'function' ? rng() : Math.random()) * total;
+  for (let i = 0; i < entries.length; i++) {
+    r -= entries[i].w;
+    if (r <= 0) return entries[i].type;
+  }
+  return entries[entries.length - 1].type;
+}
+
+function isHardPlacementType(type) {
+  return !!PLACEMENT_HARD_TYPES[String(type || '')];
+}
+
+function isEasyPlacementType(type) {
+  return !!PLACEMENT_EASY_TYPES[String(type || '')];
+}
 
 function clamp(n, lo, hi) {
   return Math.max(lo, Math.min(hi, n));
@@ -48,56 +145,150 @@ function placementStartAbility(raw) {
     : DEFAULT_PLACEMENT_START;
 }
 
+function clampLadderGrade(grade) {
+  return clamp(Math.round(Number(grade) || GRADE_MIN), GRADE_MIN, LADDER_GRADE_MAX);
+}
+
+function clampContentGrade(grade) {
+  return clamp(Math.round(Number(grade) || GRADE_MIN), GRADE_MIN, CONTENT_GRADE_MAX);
+}
+
 function tierForGrade(grade) {
-  const g = clamp(Math.round(Number(grade) || GRADE_MIN), GRADE_MIN, GRADE_MAX);
-  return TIER_BANDS[g - 1];
+  const g = clampLadderGrade(grade);
+  return TIER_BANDS[g - 1] || TIER_BANDS[0];
 }
 
 /**
- * Adaptive ability update after one item, on a discrete Grade 1-12 scale.
- * Small steps so one lucky hit cannot jump tiers — harder items answered
- * consistently raise ability gradually. No speed multipliers.
- * @param {number} abilityGrade estimated grade level (1-12, float)
- * @param {{ correct: boolean, seconds?: number, questionType?: string, frequencyLevel?: number }} item
+ * Map student ladder grade → primary vocab_words.grade_level for standard tiers.
+ * Hidden tiers draw from the full Ascendant–Legend pool (see contentGradeBandForLadderGrade).
  */
-function updateAbility(abilityGrade, item) {
-  let ability = clamp(Number(abilityGrade) || DEFAULT_PLACEMENT_START, GRADE_MIN - 0.5, GRADE_MAX + 0.5);
-  const correct = !!(item && item.correct);
-  const type = String((item && item.questionType) || 'meaning');
-  const itemGrade = Number(item && (item.frequencyLevel != null ? item.frequencyLevel : item.targetGrade));
-
-  // Base step ~0.35 so roughly 3 consistent hits ≈ +1 grade.
-  let step = 0.35;
-  if (type === 'cloze' || type === 'sentence') step = 0.38;
-  if (type === 'whichWord') step = 0.36;
-  if (type === 'nuance') step = 0.4;
-
-  if (correct) {
-    // Easy items (well below current ability) barely move the needle.
-    if (Number.isFinite(itemGrade) && itemGrade < ability - 0.75) {
-      ability += step * 0.35;
-    } else {
-      ability += step;
-    }
-  } else {
-    // Missing a much harder item hurts less than missing at your level.
-    if (Number.isFinite(itemGrade) && itemGrade > ability + 0.75) {
-      ability -= step * 0.5;
-    } else {
-      ability -= step;
-    }
-  }
-  return clamp(Math.round(ability * 100) / 100, GRADE_MIN - 0.5, GRADE_MAX + 0.5);
+function contentGradeForLadderGrade(ladderGrade) {
+  return clampContentGrade(ladderGrade);
 }
 
-function nextTargetFreq(abilityGrade, questionIndex) {
-  const wobble = questionIndex < 4 ? ((questionIndex % 2) * 0.5 - 0.25) : 0;
-  return clamp(Math.round((Number(abilityGrade) || 6) + wobble), GRADE_MIN, GRADE_MAX);
+/** Inclusive grade band used when picking words for this ladder grade. */
+function contentGradeBandForLadderGrade(ladderGrade) {
+  const g = Math.round(Number(ladderGrade) || GRADE_MIN);
+  if (isHiddenLadderGrade(g)) {
+    return {
+      min: HIDDEN_CONTENT_CYCLE_START,
+      max: CONTENT_GRADE_MAX,
+      grades: [9, 10, 11, 12]
+    };
+  }
+  const one = clampContentGrade(g);
+  return { min: one, max: one, grades: [one] };
+}
+
+function isHiddenLadderGrade(grade) {
+  return clampLadderGrade(grade) > STANDARD_TIER_MAX;
+}
+
+/** Promotion Test only while climbing toward Legend (grades 1–11). */
+function usesPromotionTest(grade) {
+  return clampLadderGrade(grade) < STANDARD_TIER_MAX;
+}
+
+/** Legend+ advances by XP only (no BO3 test). */
+function usesAutoXpPromote(grade) {
+  return clampLadderGrade(grade) >= STANDARD_TIER_MAX;
+}
+
+function readItemGrade(item) {
+  const raw = item && (item.frequencyLevel != null ? item.frequencyLevel : item.targetGrade);
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
 }
 
 /**
- * Early-stop when we have enough items and recent ability estimates have converged.
- * @param {number[]} abilityTrail chronological ability values after each answer
+ * Variable step by 1-based question number.
+ * Q1–4: ±1.2 | Q5–10: ±0.6 | Q11–18: ±0.25
+ */
+function stepSizeForQuestion(questionNumber) {
+  const n = Math.max(1, Math.round(Number(questionNumber) || 1));
+  if (n <= 4) return 1.2;
+  if (n <= 10) return 0.6;
+  return 0.25;
+}
+
+/** Normalize 0-based questionIndex → 1-based question number */
+function questionNumberFromItem(item) {
+  if (item && item.questionNumber != null && Number.isFinite(Number(item.questionNumber))) {
+    return Math.max(1, Math.round(Number(item.questionNumber)));
+  }
+  if (item && item.questionIndex != null && Number.isFinite(Number(item.questionIndex))) {
+    return Math.max(1, Math.round(Number(item.questionIndex)) + 1);
+  }
+  return 1;
+}
+
+function formatPlacementLog(detail) {
+  const q = detail.questionNumber;
+  const g = detail.itemGrade != null ? detail.itemGrade : '?';
+  const ox = detail.correct ? 'O' : 'X';
+  const stepSigned = detail.delta >= 0 ? ('+' + detail.delta) : String(detail.delta);
+  return '[Q' + q + '] 난이도: Grade ' + g + ' | 정답여부: ' + ox +
+    ' | ability: ' + detail.prev + ' -> ' + detail.ability + ' (Step: ' + stepSigned + ')';
+}
+
+/**
+ * Adaptive ability update after one item.
+ * Only correct/incorrect + question-index step size.
+ * No type multipliers, no soft-miss, no overshoot softening.
+ */
+function updateAbilityDetailed(abilityGrade, item) {
+  const prev = clamp(Number(abilityGrade) || DEFAULT_PLACEMENT_START, GRADE_MIN - 0.5, GRADE_MAX + 0.5);
+  const correct = !!(item && item.correct);
+  const itemGrade = readItemGrade(item);
+  const questionNumber = questionNumberFromItem(item);
+  const step = stepSizeForQuestion(questionNumber);
+  const qType = item && (item.questionType || item.type) || '';
+
+  let delta = correct ? step : -step;
+  delta = Math.round(delta * 100) / 100;
+  const ability = clamp(Math.round((prev + delta) * 100) / 100, GRADE_MIN - 0.5, GRADE_MAX + 0.5);
+  return {
+    ability: ability,
+    prev: prev,
+    step: step,
+    delta: delta,
+    correct: correct,
+    itemGrade: itemGrade,
+    questionNumber: questionNumber,
+    questionType: qType || null,
+    hardType: isHardPlacementType(qType)
+  };
+}
+
+function updateAbility(abilityGrade, item) {
+  return updateAbilityDetailed(abilityGrade, item).ability;
+}
+
+/**
+ * Next item target = Math.round(ability).
+ */
+function nextTargetFreq(abilityGrade) {
+  const ability = Number(abilityGrade);
+  const base = Number.isFinite(ability) ? ability : DEFAULT_PLACEMENT_START;
+  return clamp(Math.round(base), GRADE_MIN, GRADE_MAX);
+}
+
+/** Population standard deviation */
+function populationStdDev(values) {
+  const arr = (Array.isArray(values) ? values : [])
+    .map(Number)
+    .filter(function (n) { return Number.isFinite(n); });
+  if (arr.length < 2) return Infinity;
+  const mean = arr.reduce(function (s, x) { return s + x; }, 0) / arr.length;
+  const variance = arr.reduce(function (s, x) {
+    const d = x - mean;
+    return s + d * d;
+  }, 0) / arr.length;
+  return Math.sqrt(variance);
+}
+
+/**
+ * Stop at max, or after min questions when last 5 abilities' SD ≤ 0.3.
  */
 function shouldStopPlacement(abilityTrail) {
   const n = Array.isArray(abilityTrail) ? abilityTrail.length : 0;
@@ -105,29 +296,32 @@ function shouldStopPlacement(abilityTrail) {
   if (n < PLACEMENT_MIN) return false;
   const window = abilityTrail.slice(-PLACEMENT_STABLE_WINDOW);
   if (window.length < PLACEMENT_STABLE_WINDOW) return false;
-  const lo = Math.min.apply(null, window);
-  const hi = Math.max.apply(null, window);
-  return (hi - lo) <= PLACEMENT_STABLE_RANGE;
+  return populationStdDev(window) <= PLACEMENT_STABLE_SD;
 }
 
-/**
- * Score a finished placement session.
- * @param {{ answers: Array<{ correct: boolean, seconds?: number, questionType?: string, frequencyLevel?: number }>, startAbility?: number, schoolGrade?: number }} payload
- *   `frequencyLevel` on each answer is actually the Grade (1-12) that question targeted;
- *   kept as the wire field name for client backward-compat.
- */
 function scorePlacement(payload) {
   const answers = Array.isArray(payload && payload.answers) ? payload.answers : [];
   const startRaw = payload && (payload.startAbility != null ? payload.startAbility : payload.schoolGrade);
-  let ability = placementStartAbility(startRaw);
+  const startAbility = placementStartAbility(startRaw);
+  let ability = startAbility;
   const trail = [];
 
   for (let i = 0; i < answers.length; i++) {
-    ability = updateAbility(ability, answers[i]);
+    const ans = Object.assign({}, answers[i], {
+      questionIndex: answers[i] && answers[i].questionIndex != null
+        ? answers[i].questionIndex
+        : i
+    });
+    const detail = updateAbilityDetailed(ability, ans);
+    ability = detail.ability;
+    console.log(formatPlacementLog(detail));
     trail.push({
       index: i,
       abilityGrade: ability,
-      correct: !!(answers[i] && answers[i].correct)
+      correct: detail.correct,
+      step: detail.step,
+      delta: detail.delta,
+      itemGrade: detail.itemGrade
     });
   }
 
@@ -142,7 +336,7 @@ function scorePlacement(payload) {
     correctCount: correctCount,
     accuracy: Math.round(accuracy * 1000) / 10,
     abilityGrade: ability,
-    startAbility: placementStartAbility(startRaw),
+    startAbility: startAbility,
     gradeLevel: gradeLevel,
     tier: tier,
     trail: trail,
@@ -209,7 +403,6 @@ async function deepDiveWord(opts) {
     const text = String((result && (result.answer || result.text)) || '').trim();
     if (!text || (result && result.ok === false)) return mockDeepDive(word, focus);
 
-    // Soft-split examples if model numbered them
     const examples = [];
     const lines = text.split(/\n+/);
     const body = [];
@@ -244,9 +437,23 @@ function getPlacementMeta() {
     questionMin: PLACEMENT_MIN,
     questionMax: PLACEMENT_MAX,
     gradeMin: GRADE_MIN,
-    gradeMax: GRADE_MAX,
-    tiers: TIER_BANDS,
-    questionTypes: ['meaning', 'sentence', 'whichWord'],
+    gradeMax: CONTENT_GRADE_MAX,
+    ladderGradeMax: LADDER_GRADE_MAX,
+    pickRadius: PLACEMENT_PICK_RADIUS,
+    stepSizes: { early: 1.2, mid: 0.6, late: 0.25 },
+    earlyStop: {
+      minQuestions: PLACEMENT_MIN,
+      window: PLACEMENT_STABLE_WINDOW,
+      maxStdDev: PLACEMENT_STABLE_SD
+    },
+    tiers: TIER_BANDS.filter(function (t) { return !t.hidden; }),
+    // Intentionally omit hiddenTiers from public placement meta (spoilers).
+    questionTypes: PLACEMENT_ALL_TYPES.slice(),
+    typeWeightsByAbility: {
+      below5: placementTypeWeights(4),
+      from5: placementTypeWeights(5),
+      from8: placementTypeWeights(8)
+    },
     dbFree: false
   };
 }
@@ -255,17 +462,46 @@ module.exports = {
   TIER_BANDS,
   GRADE_MIN,
   GRADE_MAX,
+  CONTENT_GRADE_MAX,
+  STANDARD_TIER_MAX,
+  LADDER_GRADE_MAX,
+  HIDDEN_CONTENT_CYCLE_START,
+  HIDDEN_CONTENT_CYCLE_LEN,
   PLACEMENT_QUESTION_COUNT,
   PLACEMENT_MIN,
   PLACEMENT_MAX,
+  PLACEMENT_STABLE_WINDOW,
+  PLACEMENT_STABLE_SD,
   DEFAULT_PLACEMENT_START,
+  PLACEMENT_PICK_RADIUS,
+  PLACEMENT_ALL_TYPES,
+  PLACEMENT_HARD_TYPES,
+  PLACEMENT_EASY_TYPES,
+  /** @deprecated soft pick radius only; kept for callers */
+  MAX_ITEM_GRADE_DISTANCE: PLACEMENT_PICK_RADIUS,
+  clamp,
+  clampLadderGrade,
+  clampContentGrade,
   tierForGrade,
+  contentGradeForLadderGrade,
+  contentGradeBandForLadderGrade,
+  isHiddenLadderGrade,
+  usesPromotionTest,
+  usesAutoXpPromote,
   normalizeSchoolGrade,
   placementStartAbility,
+  stepSizeForQuestion,
   updateAbility,
+  updateAbilityDetailed,
+  formatPlacementLog,
   nextTargetFreq,
   shouldStopPlacement,
+  populationStdDev,
   scorePlacement,
   deepDiveWord,
-  getPlacementMeta
+  getPlacementMeta,
+  placementTypeWeights,
+  pickWeightedPlacementType,
+  isHardPlacementType,
+  isEasyPlacementType
 };
