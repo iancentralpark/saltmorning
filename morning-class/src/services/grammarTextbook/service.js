@@ -1300,30 +1300,43 @@ async function liveAsk(stage, payload) {
     err.statusCode = 503;
     throw err;
   }
-  try {
-    const result = await askGemini(payload.prompt, {
-      provider,
-      noGeminiFallback: true,
-      systemInstruction: payload.system,
-      maxOutputTokens: stage === 'outline' ? 4000 : 16000,
-      timeoutMs: 120000,
-      responseMimeType: 'application/json',
-      model: provider === 'gemini' ? geminiModel() : claudeModel()
-    });
-    const text = (result && (result.answer || result.text)) || result;
-    const parsed = draft.extractJson(text);
-    if (!parsed || typeof parsed !== 'object') {
-      const err = new Error(provider + '가 JSON을 반환하지 않았습니다.');
-      err.statusCode = 502;
-      throw err;
+  let prompt = payload.prompt;
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const result = await askGemini(prompt, {
+        provider,
+        noGeminiFallback: true,
+        systemInstruction: payload.system,
+        maxOutputTokens: stage === 'outline' ? 8000 : 32000,
+        timeoutMs: stage === 'outline' ? 90000 : 180000,
+        responseMimeType: 'application/json',
+        jsonThinking: provider === 'claude' ? 'off' : undefined,
+        model: provider === 'gemini' ? geminiModel() : claudeModel()
+      });
+      const text = (result && (result.answer || result.text)) || '';
+      const parsed = draft.extractJson(text);
+      const truncated = !!(result && result.stopReason === 'max_tokens');
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && !truncated) return parsed;
+      lastErr = new Error(truncated
+        ? provider + ' 응답이 길어 중간에 잘렸습니다.'
+        : provider + '가 JSON을 반환하지 않았습니다.');
+      lastErr.statusCode = 502;
+      console.warn('[textbook]', stage, 'json fail', {
+        attempt,
+        truncated,
+        stop: result && result.stopReason,
+        len: String(text).length
+      });
+    } catch (e) {
+      if (e && (e.code === 'SKIP_BLIND' || e.statusCode)) throw e;
+      lastErr = new Error(formatGeminiClientError(e));
+      lastErr.statusCode = 502;
+      console.warn('[textbook]', stage, 'ask fail', lastErr.message);
     }
-    return parsed;
-  } catch (e) {
-    if (e.code === 'SKIP_BLIND' || e.statusCode) throw e;
-    const err = new Error(formatGeminiClientError(e));
-    err.statusCode = 502;
-    throw err;
+    prompt = payload.prompt + '\n이전 응답이 잘렸거나 JSON이 아니었다. 문장은 짧게 쓰고, 완전한 JSON 객체 하나만 반환하라.';
   }
+  throw lastErr;
 }
 
 function contextFor(record) {
