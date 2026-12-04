@@ -26,8 +26,8 @@ function libDir() {
 /**
  * @sparticuz/chromium is built for Amazon Linux 2023. It only unpacks
  * libnspr4.so and the rest of that lib set on Lambda and Vercel. Railway
- * is Debian, so the binary at /tmp/chromium exits 127 unless we unpack
- * those libraries ourselves and put them on LD_LIBRARY_PATH.
+ * is Debian, so prefer an apt Chromium when present. The bundled binary
+ * remains a fallback with AL2023 libs forced onto LD_LIBRARY_PATH.
  */
 function markAmazonLinuxCompatible() {
   if (
@@ -64,6 +64,11 @@ async function ensureServerChromium(chromium) {
   return executablePath;
 }
 
+function isTargetClosed(err) {
+  const msg = String((err && err.message) || err || '');
+  return /target closed|session closed|browser has disconnected|protocol error/i.test(msg);
+}
+
 async function launchChromium(options) {
   options = options || {};
   let puppeteer;
@@ -81,7 +86,13 @@ async function launchChromium(options) {
       executablePath: local,
       headless: 'new',
       defaultViewport: options.defaultViewport,
-      args: ['--no-sandbox', '--disable-dev-shm-usage', '--font-render-hinting=none'].concat(extraArgs)
+      args: [
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-dev-shm-usage',
+        '--font-render-hinting=none',
+        '--disable-gpu'
+      ].concat(extraArgs)
     });
   }
   let chromium;
@@ -92,20 +103,26 @@ async function launchChromium(options) {
     err.statusCode = 503;
     throw err;
   }
-  if (typeof chromium.setGraphicsMode === 'boolean' || 'setGraphicsMode' in chromium) {
+  try {
     chromium.setGraphicsMode = false;
-  }
+  } catch (e) { /* older builds */ }
   const executablePath = await ensureServerChromium(chromium);
+  const headless = 'shell';
+  const args = typeof puppeteer.defaultArgs === 'function'
+    ? puppeteer.defaultArgs({ args: (chromium.args || []).concat(extraArgs), headless })
+    : (chromium.args || []).concat(extraArgs);
   return puppeteer.launch({
-    args: (chromium.args || []).concat(extraArgs),
+    args,
     defaultViewport: options.defaultViewport || chromium.defaultViewport,
     executablePath,
-    headless: chromium.headless
+    headless
   });
 }
 
 module.exports = {
   launchChromium,
   ensureServerChromium,
-  libDir
+  libDir,
+  isTargetClosed,
+  localBrowserPath
 };
