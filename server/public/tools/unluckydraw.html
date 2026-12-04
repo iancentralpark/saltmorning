@@ -748,51 +748,74 @@
         }
 
         function ensureAudio() {
-            if (audioCtx) return audioCtx;
             var AC = window.AudioContext || window.webkitAudioContext;
             if (!AC) return null;
-            audioCtx = new AC();
+            if (!audioCtx || audioCtx.state === 'closed' || audioCtx.state === 'interrupted') {
+                try {
+                    if (audioCtx && audioCtx.state !== 'closed') audioCtx.close();
+                } catch (e) { /* ignore */ }
+                audioCtx = new AC();
+            }
+            if (audioCtx.state === 'suspended') {
+                try { audioCtx.resume(); } catch (e) { /* ignore */ }
+            }
             return audioCtx;
         }
 
+        function unlockAudio() {
+            var ctx = ensureAudio();
+            if (!ctx) return Promise.resolve(null);
+            if (ctx.state === 'running') return Promise.resolve(ctx);
+            return ctx.resume().then(function() { return ctx; }).catch(function() {
+                try {
+                    var AC = window.AudioContext || window.webkitAudioContext;
+                    audioCtx = new AC();
+                    return audioCtx.resume().then(function() { return audioCtx; });
+                } catch (e) {
+                    return null;
+                }
+            });
+        }
+
         function playTone(freq, dur, type, gainVal, slideTo) {
-            var ctxA = ensureAudio();
-            if (!ctxA) return;
-            var now = ctxA.currentTime;
-            var osc = ctxA.createOscillator();
-            var gain = ctxA.createGain();
-            osc.type = type || 'sawtooth';
-            osc.frequency.setValueAtTime(freq, now);
-            if (slideTo != null) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), now + dur);
-            gain.gain.setValueAtTime(0.0001, now);
-            gain.gain.exponentialRampToValueAtTime(gainVal || 0.12, now + 0.02);
-            gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-            osc.connect(gain);
-            gain.connect(ctxA.destination);
-            osc.start(now);
-            osc.stop(now + dur + 0.02);
+            unlockAudio().then(function(ctxA) {
+                if (!ctxA) return;
+                var now = ctxA.currentTime;
+                var osc = ctxA.createOscillator();
+                var gain = ctxA.createGain();
+                osc.type = type || 'sawtooth';
+                osc.frequency.setValueAtTime(freq, now);
+                if (slideTo != null) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), now + dur);
+                gain.gain.setValueAtTime(0.0001, now);
+                gain.gain.exponentialRampToValueAtTime(gainVal || 0.28, now + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+                osc.connect(gain);
+                gain.connect(ctxA.destination);
+                osc.start(now);
+                osc.stop(now + dur + 0.02);
+            });
         }
 
         function sfxBoom() {
-            playTone(55, 0.45, 'sine', 0.22, 28);
-            playTone(90, 0.35, 'triangle', 0.08, 40);
+            playTone(55, 0.45, 'sine', 0.45, 28);
+            playTone(90, 0.35, 'triangle', 0.2, 40);
         }
         function sfxTick() {
-            playTone(880 + Math.random() * 220, 0.04, 'square', 0.035);
+            playTone(880 + Math.random() * 220, 0.045, 'square', 0.12);
         }
         function sfxShatter() {
-            playTone(420, 0.18, 'sawtooth', 0.12, 90);
-            playTone(1200, 0.25, 'square', 0.06, 200);
-            playTone(40, 0.7, 'sine', 0.18, 18);
+            playTone(420, 0.18, 'sawtooth', 0.28, 90);
+            playTone(1200, 0.25, 'square', 0.16, 200);
+            playTone(40, 0.7, 'sine', 0.36, 18);
         }
         function sfxShield() {
-            playTone(523.25, 0.28, 'triangle', 0.11);
-            playTone(659.25, 0.32, 'triangle', 0.09);
-            playTone(783.99, 0.4, 'sine', 0.08);
+            playTone(523.25, 0.28, 'triangle', 0.28);
+            playTone(659.25, 0.32, 'triangle', 0.24);
+            playTone(783.99, 0.4, 'sine', 0.22);
         }
         function sfxShieldBreak() {
-            playTone(880, 0.14, 'square', 0.08, 220);
-            playTone(90, 0.55, 'sine', 0.14, 40);
+            playTone(880, 0.14, 'square', 0.22, 220);
+            playTone(90, 0.55, 'sine', 0.32, 40);
         }
 
         function setStatus(msg, kind) {
@@ -1000,8 +1023,8 @@
                 renderStats();
                 executeBtn.disabled = false;
                 setStatus(tickets.length
-                    ? 'Tickets detected. Ready to sacrifice.'
-                    : 'No tickets — shadows will steal dollars.', 'ok');
+                    ? 'Chaos reel ready — tickets and −$1…−$10 mixed in.'
+                    : 'No tickets — shadows will hunt −$1…−$10.', 'ok');
                 showIdle();
             }).catch(function(err) {
                 setStatus(err.message || 'Inventory load failed', 'error');
@@ -1029,21 +1052,107 @@
             return { count: sequence.length, finalIndex: sequence.length - 1 };
         }
 
-        function buildDollarReel(finalAmount) {
-            var amounts = [-2, -3, -4, -5];
+        /** Mixed chaos reel: Lucky tickets + −$1…−$10 so the landing feels unpredictable. */
+        function buildChaosReel(opts) {
+            opts = opts || {};
+            var ticketItems = Array.isArray(opts.tickets) ? opts.tickets.slice() : [];
+            var dollarAmounts = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+            var pool = [];
+
+            ticketItems.forEach(function(t) {
+                pool.push({
+                    kind: 'ticket',
+                    id: String(t.id || ''),
+                    title: String(t.title || 'Ticket'),
+                    tier: String(t.tier || 'ticket')
+                });
+            });
+            dollarAmounts.forEach(function(n) {
+                pool.push({
+                    kind: 'dollar',
+                    amount: n,
+                    title: '−$' + n,
+                    tier: 'shadow tax'
+                });
+            });
+            // If no tickets, pad with more dollar rows so the strip still feels dense.
+            if (!ticketItems.length) {
+                dollarAmounts.forEach(function(n) {
+                    pool.push({
+                        kind: 'dollar',
+                        amount: n,
+                        title: '−$' + n,
+                        tier: 'shadow tax'
+                    });
+                });
+            }
+
+            function shuffleInPlace(arr) {
+                for (var i = arr.length - 1; i > 0; i--) {
+                    var j = Math.floor(Math.random() * (i + 1));
+                    var tmp = arr[i];
+                    arr[i] = arr[j];
+                    arr[j] = tmp;
+                }
+                return arr;
+            }
+
             var sequence = [];
-            for (var i = 0; i < 28; i++) sequence.push(amounts[i % amounts.length]);
-            sequence.push(-Math.abs(finalAmount));
+            var loops = 36;
+            for (var i = 0; i < loops; i++) {
+                var batch = shuffleInPlace(pool.slice());
+                for (var b = 0; b < batch.length; b++) sequence.push(batch[b]);
+            }
+
+            var finalEntry;
+            if (opts.finalKind === 'ticket') {
+                var wantId = String(opts.finalTicketId || '');
+                finalEntry = ticketItems.find(function(t) { return String(t.id) === wantId; });
+                if (!finalEntry && ticketItems.length) finalEntry = ticketItems[0];
+                if (!finalEntry) {
+                    finalEntry = {
+                        id: wantId || 'ticket',
+                        title: opts.finalTicketTitle || 'Ticket',
+                        tier: opts.finalTicketTier || 'ticket'
+                    };
+                }
+                finalEntry = {
+                    kind: 'ticket',
+                    id: String(finalEntry.id || wantId),
+                    title: String(finalEntry.title || 'Ticket'),
+                    tier: String(finalEntry.tier || 'ticket')
+                };
+            } else {
+                var amt = Math.max(1, Math.min(10, Math.abs(Number(opts.finalAmount) || 1)));
+                finalEntry = {
+                    kind: 'dollar',
+                    amount: amt,
+                    title: '−$' + amt,
+                    tier: 'shadow tax'
+                };
+            }
+            sequence.push(finalEntry);
+
             var html = '<div class="reel-window"><div class="reel-pointer"></div><div class="reel-strip" id="reelStrip">' +
-                sequence.map(function(n, idx) {
+                sequence.map(function(entry, idx) {
                     var isFinal = idx === sequence.length - 1;
-                    return '<div class="reel-item dollar-item' + (isFinal ? ' is-final' : '') + '"' +
-                        (isFinal ? ' data-final="1"' : '') + '>' +
-                        '<div class="tier">shadow tax</div>' +
-                        '<div class="title-text">' + n + '</div></div>';
+                    var isDollar = entry.kind === 'dollar';
+                    return '<div class="reel-item' + (isDollar ? ' dollar-item' : '') + (isFinal ? ' is-final' : '') + '"' +
+                        (isFinal ? ' data-final="1"' : '') +
+                        (isDollar ? ' data-amount="-' + entry.amount + '"' : '') + '>' +
+                        '<div class="tier">' + escapeHtml(entry.tier || (isDollar ? 'shadow tax' : 'ticket')) +
+                        '</div><div class="title-text">' + escapeHtml(entry.title) + '</div></div>';
                 }).join('') + '</div></div>';
             setStageHtml(html);
             return { count: sequence.length, finalIndex: sequence.length - 1 };
+        }
+
+        function buildDollarReel(finalAmount) {
+            return buildChaosReel({
+                tickets: tickets.slice(),
+                finalKind: 'dollar',
+                finalAmount: finalAmount
+            });
         }
 
         function getReelMetrics() {
@@ -1399,7 +1508,7 @@
                 setStatus('Select a student first.', 'error');
                 return;
             }
-            ensureAudio();
+            unlockAudio();
             sfxBoom();
             state = 'loading';
             executeBtn.disabled = true;
@@ -1471,7 +1580,6 @@
                 });
                 setStatus(result.message || 'Shield protected the tickets!', 'ok');
             } else if (result.mode === 'ticket' && result.ticket) {
-                // Ensure ticket exists in local list for reel
                 var local = tickets.slice();
                 if (!local.some(function(t) { return t.id === result.ticket.ticketId; })) {
                     local.push({
@@ -1490,8 +1598,14 @@
                     }];
                 }
                 state = 'spinning';
-                setStatus('Sacrificing a lucky ticket…');
-                var reel = buildTicketReel(local, result.ticket.ticketId);
+                setStatus('The chaos reel spins…');
+                var reel = buildChaosReel({
+                    tickets: local,
+                    finalKind: 'ticket',
+                    finalTicketId: result.ticket.ticketId,
+                    finalTicketTitle: result.ticket.prizeText || 'Ticket',
+                    finalTicketTier: result.ticket.tier || ''
+                });
                 await spinToEnd(reel.finalIndex);
                 state = 'landed';
                 highlightLandedReel();
@@ -1504,7 +1618,6 @@
                     tier: result.ticket.tier || ''
                 });
                 tickets = tickets.filter(function(t) { return t.id !== result.ticket.ticketId; });
-                // remainingCount is authoritative
                 if (result.remainingCount != null) {
                     while (tickets.length > result.remainingCount) tickets.pop();
                 }
@@ -1517,11 +1630,14 @@
                 setStatus('DESTROYED! Ticket consumed.', 'ok');
             } else if (result.mode === 'dollars') {
                 state = 'spinning';
-                setStageHtml('<div class="warn-banner">NO TICKETS FOUND TO SACRIFICE!</div>');
-                await sleep(900);
+                setStatus('The chaos reel spins…');
                 var amount = Number(result.amount) || 0;
-                var reel2 = buildDollarReel(amount || result.rolled || 2);
-                setStatus('Stealing dollars from the shadows…');
+                var showAmount = amount > 0 ? amount : (Number(result.rolled) || 1);
+                var reel2 = buildChaosReel({
+                    tickets: tickets.slice(),
+                    finalKind: 'dollar',
+                    finalAmount: showAmount
+                });
                 await spinToEnd(reel2.finalIndex);
                 state = 'landed';
                 highlightLandedReel();
@@ -1534,10 +1650,13 @@
                     await stealDollarsVisual(amount, Number(result.newBalance) || 0);
                 }
                 dollars = Number(result.newBalance) || 0;
+                if (result.remainingCount != null) {
+                    while (tickets.length > result.remainingCount) tickets.pop();
+                }
                 renderStats();
                 notifyParent({
                     studentId: studentId,
-                    ticketCount: 0,
+                    ticketCount: result.remainingCount != null ? result.remainingCount : tickets.length,
                     newBalance: result.newBalance
                 });
                 setStatus(amount > 0 ? ('Stolen $' + amount + '.') : 'Nothing left to take.', 'ok');

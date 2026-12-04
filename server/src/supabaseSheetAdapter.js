@@ -32,14 +32,36 @@ const HEADERS = {
   [DOLLAR_SHEETS.BALANCES]: ['StudentID', 'Balance'],
   [DOLLAR_SHEETS.TRANSACTIONS]: ['Timestamp', 'ClassID', 'StudentID', 'Amount', 'NewBalance', 'Reason'],
   [HOMEWORK_SHEETS.MAP]: ['ClassID', 'CourseID', 'CourseName'],
-  [HOMEWORK_SHEETS.LOG]: ['HomeworkID', 'ClassID', 'AssignedDate', 'Title', 'Description', 'ClassroomWorkId', 'PostedAt'],
+  [HOMEWORK_SHEETS.LOG]: ['HomeworkID', 'ClassID', 'AssignedDate', 'Title', 'Description', 'ClassroomWorkId', 'PostedAt', 'TeacherPersona'],
   [HOMEWORK_SHEETS.ITEMS]: ['ItemID', 'HomeworkID', 'SortOrder', 'Title', 'Description', 'TargetStudentIDs'],
-  [HOMEWORK_SHEETS.COMPLETION]: ['ItemID', 'StudentID', 'Completed', 'CompletedAt', 'FixNote']
+  [HOMEWORK_SHEETS.COMPLETION]: ['ItemID', 'StudentID', 'Completed', 'CompletedAt', 'FixNote', 'CheckOutcome']
 };
 
 function usesSupabaseSheet(sheetName) {
   if (!isSupabaseEnabled()) return false;
   return MIGRATED_SHEETS.has(sheetName) || phase3.PHASE3_SHEETS.has(sheetName);
+}
+
+/** PostgREST silently caps at ~1000 rows unless paginated. */
+const SUPABASE_PAGE_SIZE = 1000;
+
+/**
+ * Fetch all rows for a query builder that supports .range().
+ * @param {function(from:number,to:number): Promise<{data:any[], error:any}>} fetchPage
+ */
+async function fetchAllSupabasePages(fetchPage) {
+  const all = [];
+  let from = 0;
+  for (;;) {
+    const to = from + SUPABASE_PAGE_SIZE - 1;
+    const { data, error } = await fetchPage(from, to);
+    if (error) throw new Error(error.message || String(error));
+    const chunk = data || [];
+    for (let i = 0; i < chunk.length; i++) all.push(chunk[i]);
+    if (chunk.length < SUPABASE_PAGE_SIZE) break;
+    from += SUPABASE_PAGE_SIZE;
+  }
+  return all;
 }
 
 function colToIndex(col) {
@@ -87,6 +109,8 @@ async function getRows(sheetName) {
     if (error) throw new Error(error.message);
     const rows = [header];
     (data || []).forEach(function(r) {
+      // 'SYS' is an internal placeholder class (Vocab Booster bot messages) — never a real teaching class.
+      if (String(r.id || '') === 'SYS') return;
       const days = Array.isArray(r.allowed_days) ? r.allowed_days.join(',') : '';
       rows.push([r.id, r.name, r.schedule_type || '', days]);
     });
@@ -174,7 +198,7 @@ async function getRows(sheetName) {
   if (sheetName === HOMEWORK_SHEETS.LOG) {
     const { data, error } = await db
       .from('homework_log')
-      .select('homework_id, class_id, assigned_date, title, description, classroom_work_id, posted_at')
+      .select('homework_id, class_id, assigned_date, title, description, classroom_work_id, posted_at, teacher_persona')
       .order('assigned_date', { ascending: false });
     if (error) throw new Error(error.message);
     const rows = [header];
@@ -186,21 +210,24 @@ async function getRows(sheetName) {
         r.title || '',
         r.description || '',
         r.classroom_work_id || '',
-        r.posted_at ? String(r.posted_at) : ''
+        r.posted_at ? String(r.posted_at) : '',
+        r.teacher_persona || 'mrpark'
       ]);
     });
     return rows;
   }
 
   if (sheetName === HOMEWORK_SHEETS.ITEMS) {
-    const { data, error } = await db
-      .from('homework_items')
-      .select('item_id, homework_id, sort_order, title, description, target_student_ids')
-      .order('homework_id')
-      .order('sort_order');
-    if (error) throw new Error(error.message);
+    const data = await fetchAllSupabasePages(function(from, to) {
+      return db
+        .from('homework_items')
+        .select('item_id, homework_id, sort_order, title, description, target_student_ids')
+        .order('homework_id')
+        .order('sort_order')
+        .range(from, to);
+    });
     const rows = [header];
-    (data || []).forEach(function(r) {
+    data.forEach(function(r) {
       rows.push([
         r.item_id,
         r.homework_id,
@@ -214,20 +241,25 @@ async function getRows(sheetName) {
   }
 
   if (sheetName === HOMEWORK_SHEETS.COMPLETION) {
-    const { data, error } = await db
-      .from('homework_completion')
-      .select('item_id, student_id, completed, completed_at, fix_note')
-      .order('item_id')
-      .order('student_id');
-    if (error) throw new Error(error.message);
+    // Must paginate: MW (C005) completions sit past the default 1000-row cap when
+    // ordered by item_id, so unpaginated reads look like "no MW homework".
+    const data = await fetchAllSupabasePages(function(from, to) {
+      return db
+        .from('homework_completion')
+        .select('item_id, student_id, completed, completed_at, fix_note, check_outcome')
+        .order('item_id')
+        .order('student_id')
+        .range(from, to);
+    });
     const rows = [header];
-    (data || []).forEach(function(r) {
+    data.forEach(function(r) {
       rows.push([
         r.item_id,
         r.student_id,
         r.completed ? 'TRUE' : 'FALSE',
         r.completed_at ? String(r.completed_at) : '',
-        r.fix_note || ''
+        r.fix_note || '',
+        r.check_outcome || ''
       ]);
     });
     return rows;
@@ -308,7 +340,8 @@ async function appendRows(sheetName, rows) {
         title: String(row[3] || ''),
         description: String(row[4] || ''),
         classroom_work_id: String(row[5] || ''),
-        posted_at: row[6] ? new Date(row[6]).toISOString() : null
+        posted_at: row[6] ? new Date(row[6]).toISOString() : null,
+        teacher_persona: String(row[7] || '').toLowerCase() === 'brooks' ? 'brooks' : 'mrpark'
       };
     });
     const { error } = await db.from('homework_log').upsert(payload, { onConflict: 'homework_id' });
@@ -339,7 +372,8 @@ async function appendRows(sheetName, rows) {
         student_id: String(row[1]),
         completed: sheetBool(row[2]),
         completed_at: row[3] ? new Date(row[3]).toISOString() : null,
-        fix_note: String(row[4] || '')
+        fix_note: String(row[4] || ''),
+        check_outcome: String(row[5] || '')
       };
     });
     const { error } = await db.from('homework_completion').upsert(payload, {
@@ -430,6 +464,7 @@ async function updateRange(sheetName, a1, values) {
       if (c === 2) patch.completed = sheetBool(v);
       else if (c === 3) patch.completed_at = v ? new Date(v).toISOString() : null;
       else if (c === 4) patch.fix_note = String(v || '');
+      else if (c === 5) patch.check_outcome = String(v || '');
     }
     const { error } = await db.from('homework_completion').update(patch).match({
       item_id: String(dataRow[0]),

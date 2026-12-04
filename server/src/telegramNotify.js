@@ -4,17 +4,10 @@ function truncate(text, max) {
   return t.slice(0, max - 1) + '…';
 }
 
-async function sendStudentMessageTelegram({ studentName, classLabel, body }) {
+async function sendTelegramText(text) {
   const token = String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
   const chatId = String(process.env.TELEGRAM_CHAT_ID || '').trim();
   if (!token || !chatId) return { sent: false, reason: 'not_configured' };
-
-  const text =
-    '📩 새 학생 메시지\n' +
-    truncate(studentName || 'Student', 40) +
-    ' (' + truncate(classLabel || 'Class', 40) + ')\n"' +
-    truncate(body, 220) +
-    '"';
 
   const res = await fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
     method: 'POST',
@@ -29,4 +22,23 @@ async function sendStudentMessageTelegram({ studentName, classLabel, body }) {
   return { sent: true };
 }
 
-module.exports = { sendStudentMessageTelegram };
+async function sendStudentMessageTelegram({ studentName, classLabel, body }) {
+  const text =
+    '📩 새 학생 메시지\n' +
+    truncate(studentName || 'Student', 40) +
+    ' (' + truncate(classLabel || 'Class', 40) + ')\n"' +
+    truncate(body, 220) +
+    '"';
+  return sendTelegramText(text);
+}
+
+/** VocabBooster virtual account → teacher Telegram (mirrors messenger body). */
+async function sendVocabBoosterTelegram(body) {
+  const text = '📚 VocabBooster\n' + truncate(body, 3500);
+  return sendTelegramText(text);
+}
+
+module.exports = {
+  sendStudentMessageTelegram,
+  sendVocabBoosterTelegram
+};

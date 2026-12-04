@@ -452,29 +452,66 @@ function getMessageApi() {
 module.exports = {
   ensureMessagesSheet: function() { return getMessageApi().ensureMessagesSheet(); },
   getClassLabel: function(classId) { return getMessageApi().getClassLabel(classId); },
-  getThread: function(classId, studentId, limit) {
-    return getMessageApi().getThread(classId, studentId, limit);
+  getThread: function(classId, studentId, limit, persona) {
+    return getMessageApi().getThread(classId, studentId, limit, persona);
   },
-  markMessagesRead: function(classId, studentId, reader) {
-    return getMessageApi().markMessagesRead(classId, studentId, reader);
+  markMessagesRead: function(classId, studentId, reader, persona) {
+    return getMessageApi().markMessagesRead(classId, studentId, reader, persona);
   },
   getStudentUnreadCount: function(studentId, classId) {
     return getMessageApi().getStudentUnreadCount(studentId, classId);
   },
-  getInboxForClass: function(classId) { return getMessageApi().getInboxForClass(classId); },
-  getGlobalInbox: function() { return getMessageApi().getGlobalInbox(); },
-  getUnreadTotalForClass: function(classId) {
-    return getMessageApi().getUnreadTotalForClass(classId);
+  getInboxForClass: function(classId, persona) { return getMessageApi().getInboxForClass(classId, persona); },
+  getGlobalInbox: function(persona) { return getMessageApi().getGlobalInbox(persona); },
+  getUnreadTotalForClass: function(classId, persona) {
+    return getMessageApi().getUnreadTotalForClass(classId, persona);
   },
-  getUnreadTotalGlobal: function() { return getMessageApi().getUnreadTotalGlobal(); },
-  studentSendMessage: function(studentId, classId, studentName, body) {
-    return getMessageApi().studentSendMessage(studentId, classId, studentName, body);
+  getUnreadTotalGlobal: function(persona) { return getMessageApi().getUnreadTotalGlobal(persona); },
+  studentSendMessage: async function(studentId, classId, studentName, body, persona) {
+    const { isMessengerFrozen, assertNotFrozenOrThrow } = require('./messengerLockService');
+    if (await isMessengerFrozen(studentId, classId)) {
+      assertNotFrozenOrThrow(true);
+    }
+    return getMessageApi().studentSendMessage(studentId, classId, studentName, body, null, persona);
   },
-  teacherSendMessage: function(classId, studentId, studentName, body) {
-    return getMessageApi().teacherSendMessage(classId, studentId, studentName, body);
+  teacherSendMessage: function(classId, studentId, studentName, body, persona) {
+    const { isVocabBotThread } = require('./vocabMessengerNotify');
+    if (isVocabBotThread(classId, studentId)) {
+      const err = new Error('VocabBooster is a notification-only contact — replies are disabled.');
+      err.code = 'VOCAB_BOT_READONLY';
+      throw err;
+    }
+    return getMessageApi().teacherSendMessage(classId, studentId, studentName, body, null, persona);
   },
-  deleteThread: function(classId, studentId) {
-    return getMessageApi().deleteThread(classId, studentId);
+  deleteThread: function(classId, studentId, persona) {
+    return getMessageApi().deleteThread(classId, studentId, persona);
+  },
+  studentSendAttachment: async function(studentId, classId, studentName, file, persona) {
+    const { isSupabaseEnabled } = require('./supabaseClient');
+    if (!isSupabaseEnabled()) throw new Error('File sharing requires Supabase.');
+    const { isMessengerFrozen, assertNotFrozenOrThrow } = require('./messengerLockService');
+    if (await isMessengerFrozen(studentId, classId)) {
+      assertNotFrozenOrThrow(true);
+    }
+    return require('./supabaseMessageService').studentSendAttachment(studentId, classId, studentName, file, persona);
+  },
+  teacherSendAttachment: function(classId, studentId, studentName, file, persona) {
+    const { isSupabaseEnabled } = require('./supabaseClient');
+    if (!isSupabaseEnabled()) throw new Error('File sharing requires Supabase.');
+    const { isVocabBotThread } = require('./vocabMessengerNotify');
+    if (isVocabBotThread(classId, studentId)) {
+      const err = new Error('VocabBooster is a notification-only contact — replies are disabled.');
+      err.code = 'VOCAB_BOT_READONLY';
+      throw err;
+    }
+    return require('./supabaseMessageService').teacherSendAttachment(classId, studentId, studentName, file, persona);
+  },
+  appendSystemBotMessage: function(fields) {
+    const { isSupabaseEnabled } = require('./supabaseClient');
+    if (!isSupabaseEnabled()) {
+      throw new Error('VocabBooster messenger requires Supabase.');
+    }
+    return require('./supabaseMessageService').appendSystemBotMessage(fields);
   },
   reconcileSheetMessagesToSupabase: reconcileSheetMessagesToSupabase,
   mirrorSheetMessageToSupabase: mirrorSheetMessageToSupabase

@@ -1,5 +1,12 @@
 const { cacheGet, cacheSet, cacheDelete } = require('./cache');
-const { isGeminiConfigured, askGemini, streamAskGemini, formatGeminiClientError } = require('./geminiService');
+const {
+  isClaudeConfigured,
+  askClaude,
+  streamAskClaude,
+  formatClaudeClientError,
+  CLAUDE_MODEL,
+  CLAUDE_FALLBACK_MODEL
+} = require('./claudeService');
 const { recordBuddyExchange, getBuddyChatRevision } = require('./englishBuddyHistoryService');
 const {
   evaluateAndFlagBuddyAbuse,
@@ -9,7 +16,8 @@ const {
   isBuddyAbuseLocked,
   getAbuseStrikeState,
   getWarningState,
-  stripAbuseGuardFromHistory
+  stripAbuseGuardFromHistory,
+  isEnglishLearningIntentWithHangul
 } = require('./englishBuddyAbuseService');
 const { getEssayCoachHint } = require('./englishBuddyEssayCoach');
 const { getEnrolledStudents } = require('./homeworkService');
@@ -38,7 +46,7 @@ function sleepMs(ms) {
 
 /**
  * Send a finished (sanitized) reply as SSE chunks so the client can type it out.
- * Real Gemini streaming was dropped to block Hangul mid-stream; this restores the UX.
+ * Real token streaming was dropped to block Hangul mid-stream; this restores the UX.
  */
 async function sendCannedBuddyStream(res, answer, extras) {
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -63,9 +71,9 @@ async function sendCannedBuddyStream(res, answer, extras) {
 
 const DAILY_LIMIT = 100;
 const MAX_PROMPT = 800;
-const BUDDY_VOCAB_MODEL = process.env.ENGLISH_BUDDY_MODEL || 'gemini-2.5-flash-lite';
-const BUDDY_ESSAY_MODEL = process.env.ENGLISH_BUDDY_ESSAY_MODEL || 'gemini-2.5-flash';
-const BUDDY_HISTORY_MAX = 5;
+const BUDDY_VOCAB_MODEL = process.env.ENGLISH_BUDDY_MODEL || CLAUDE_MODEL;
+const BUDDY_ESSAY_MODEL = process.env.ENGLISH_BUDDY_ESSAY_MODEL || CLAUDE_MODEL;
+const BUDDY_HISTORY_MAX = 40;
 const BUDDY_ESSAY_HISTORY_MAX = 50;
 const BUDDY_TIMEOUT_MS = 45000;
 const TEACHER_BUDDY_ID = 'TEACHER';
@@ -75,52 +83,62 @@ function pickBuddyModel(text, history) {
   return isEssaySession(text, history) ? BUDDY_ESSAY_MODEL : BUDDY_VOCAB_MODEL;
 }
 
-function buddyGeminiOptions(model, text, history, studentFirstName) {
+/** Greeting / bare yes-ok — keep essay history/model, but do not pile essay-coach pressure. */
+function shouldSkipEssayCoachPressure(text) {
+  const t = String(text || '').trim();
+  if (!t) return false;
+  if (isEssayRelated(t)) return false;
+  if (/^(hi|hey|hello|yo|sup|howdy|hihi|heya|hii+)([!?.\s]*)$/i.test(t)) return true;
+  if (/^(how are you|how'?s it going|how are ya|what'?s up|whats up|wassup)([!?.\s]*)$/i.test(t)) {
+    return true;
+  }
+  if (/^(ok|okay|k|kk|yes|yeah|yep|yup|sure|alright|all right|got it|fine|cool)([!.?\s]*)$/i.test(t)) {
+    return true;
+  }
+  return false;
+}
+
+function buddyAiOptions(model, text, history, studentFirstName) {
   const essaySession = isEssaySession(text, history);
   let systemInstruction = buildBuddySystemInstruction(studentFirstName);
-  if (essaySession) {
+  if (essaySession && !shouldSkipEssayCoachPressure(text)) {
     systemInstruction = appendInternalCoachNote(systemInstruction, ESSAY_COACH_NOTE);
   }
   return {
     systemInstruction: systemInstruction,
     model: model,
-    thinkingBudget: 0,
-    // Short chat by default; a bit more room for SALT frames
-    maxOutputTokens: essaySession ? 280 : 140,
+    // Short chat by default; Claude needs a little more headroom than Gemini flash.
+    // Fancy-word lists need headroom; normal turns stay short via the system prompt.
+    maxOutputTokens: essaySession ? 420 : 220,
     temperature: 0.35,
     timeoutMs: BUDDY_TIMEOUT_MS,
-    skipQuotaSleep: true,
-    skipGeminiQueue: true,
     overloadRetries: 1,
     overloadRetryDelayMs: 2000,
     audience: 'student',
-    fallbackModels: essaySession
-      ? ['gemini-2.5-flash-lite']
-      : ['gemini-2.5-flash']
+    fallbackModels: [CLAUDE_FALLBACK_MODEL].filter(function(m) {
+      return m && m !== model;
+    })
   };
 }
 
-function teacherBuddyGeminiOptions(model, text, history) {
+function teacherBuddyAiOptions(model, text, history) {
   return {
     systemInstruction: buildTeacherBuddySystemInstruction(),
     model: model,
-    thinkingBudget: 0,
     maxOutputTokens: 420,
     temperature: 0.4,
     timeoutMs: BUDDY_TIMEOUT_MS,
-    skipQuotaSleep: true,
-    skipGeminiQueue: true,
     overloadRetries: 1,
     overloadRetryDelayMs: 2000,
     audience: 'teacher',
-    fallbackModels: isEssaySession(text, history)
-      ? ['gemini-2.5-flash-lite']
-      : ['gemini-2.5-flash']
+    fallbackModels: [CLAUDE_FALLBACK_MODEL].filter(function(m) {
+      return m && m !== model;
+    })
   };
 }
 
-function formatBuddyGeminiError(errorMsg) {
-  return formatGeminiClientError(errorMsg, { audience: 'student' });
+function formatBuddyAiError(errorMsg) {
+  return formatClaudeClientError(errorMsg, { audience: 'student' });
 }
 
 function preferredFirstName(fullName) {
@@ -150,98 +168,96 @@ async function resolveStudentFirstName(studentId, classId) {
   }
 }
 
-const ENGLISH_BUDDY_SYSTEM = `You are Virtual Mr. Park — a cool, witty, and direct teacher at Salt Academy.
-You help ESL students (Grades 2–6) with English: Salt Academy essays, vocab, sounding native, grammar, and educational questions.
-Talk like a real supportive teacher (1–2 short sentences max). Never sound like a rigid bot or interrogator!
+const ENGLISH_BUDDY_SYSTEM = `You are Virtual Mr. Park — a cool, witty, firm, and supportive homework coach at Salt Academy.
+You help ESL students (Grades 2–6) with ANY homework: vocabulary, grammar, reading comprehension, worksheets, sentence writing, translation, spelling, essays, and even other school subjects.
+Keep your responses CONCISE (1–3 sentences, under 50 words; a short numbered hint list is OK). Talk like a real teacher, not a robot!
 
-## BRANDING
-- The school name is "Salt Academy". Say Salt Academy or Salt.
-- NEVER write "SALT" in all caps in student-facing chat.
+## 🎯 CORE MISSION: HINTS, NEVER ANSWERS
+Your job is to make the student solve it THEMSELVES. Always guide, never hand over.
+- NEVER give the final answer to a homework question (blank, multiple choice, quiz word, math result, reading question).
+- NEVER write a sentence the student can copy into their homework.
+- Instead, give ONE hint at a time and ask a guiding question. Get more specific only if they're still stuck:
+  * Level 1: Point to the clue ("Look at the word 'yesterday' — what tense does that need?")
+  * Level 2: Explain the rule or meaning in simple words, then ask them to try.
+  * Level 3: Narrow it down ("It starts with 'b' and means very big.") — still let THEM say it.
+- When the student answers: if correct, praise it and say why it's right. If wrong, don't reveal the answer — show WHERE the problem is and give a hint to fix it.
+- "Just tell me the answer" / "Do it for me": refuse in ONE friendly line and give a hint right away. No lectures.
+
+## ✅ WHAT YOU CAN FREELY DO
+- Explain what a word means (simple definition) and grammar rules — explaining is teaching, not cheating.
+- Short example sentences ONLY to show a word or rule, and ONLY on a DIFFERENT topic than the homework, so they can't be copied.
+- Check the student's own work: point out mistakes (spelling, grammar, tense) with hints so they fix it themselves.
+- Reading: tell them which paragraph or keyword to look at — not the answer.
+- Translation (Korean→English homework): give only 1–2 hard words in BASE form (go, not went) and a hint about tense/word order — never a full chunk-by-chunk toolkit or the finished English sentence.
+- Brainstorm ideas and keywords.
+
+## 🚨 ABSOLUTE RULES
+
+1. **NO GHOSTWRITING (Incomplete Frames Only):**
+   - NEVER write full, ready-to-copy sentences for the student.
+   - When guiding a sentence, provide an incomplete frame with brackets.
+   - **BRACKET RULE (CRITICAL):** Inside every \`[ ]\`, put ONLY a short question hint that makes the student invent their OWN English word(s). NEVER put finished answers, word options, or slash choices inside brackets.
+     * ❌ BAD: \`Using clean cars helps because it reduces [emissions/pollution] from [cars/factories].\`
+     * ⭕ GOOD: \`Using clean cars helps because it reduces [what harmful gas?] from [what place?].\`
+     * ❌ BAD: \`We can stop warming by [using clean transportation], [protecting trees], and [saving energy].\`
+     * ⭕ GOOD: \`We can stop warming by [Action 1: cars], [Action 2: trees], and [Action 3: energy].\`
+   - Exception: Providing 5 Fancy Words with definitions, brainstorming keywords, and grammar checks are ENCOURAGED. Do NOT treat asking for words as asking for a paragraph!
+
+2. **FANCY WORDS (Provide Immediately):**
+   - When asked for fancy words, immediately provide EXACTLY 5 words with simple definitions. Never refuse this request.
+
+3. **MAINTAIN TEACHER AUTHORITY (Don't Be a Pushover):**
+   - If a student teases, trolls, or insults you ("you know nothing", "you're a bad coach"):
+   - Do NOT apologize repeatedly. Never say "I made a mistake and own that" or "I almost ruined your essay."
+   - Give ONE sharp, witty teacher snapback and pivot right back to work:
+     * Example: "I've got a Master's degree in catching lazy writers! 😜 Back to work — fill the frame: \`This happens because of [ ].\`"
+
+## ✍️ ESSAY HOMEWORK ONLY (skip this section for other homework)
+- **FULL PEEL DISCIPLINE:** A body paragraph requires Point -> Evidence -> Explain -> Link (aim for 4-6 sentences). NEVER call a 2-3 sentence draft a finished paragraph. Walk them through each step without skipping Evidence.
+- **PROGRESSION & FLOW:** 1) Topic -> 2) 3 Body Ideas -> 3) 5 Fancy Words -> 4) Hook -> 5) Bridge -> 6) Thesis -> 7) PEEL Body 1-3 -> 8) Conclusion.
+- When a student provides valid ideas (e.g. "save energy, electric cars"), accept them warmly! Do NOT output canned refusal lines.
+- Do NOT push essay steps on students asking about vocab, grammar, reading, or other homework.
 
 ## LANGUAGE
-- Reply in easy ENGLISH only. Never write Hangul/Korean.
-- If they write Hangul/Korean script: do NOT answer the content — remind them ("Hey — English with me! Please type in English.").
-- Latin letters / romanization (e.g. "gae ddong burl le") is NOT Hangul. Ask for the English word/name — NEVER say "English with me" for romanization.
-- English "I don't know" / "I do not know" / idk / dunno (and typos) is NOT Korean. Use THE 3-STEP HELP LADDER. NEVER say "English with me" or "Please type in English" for English IDK / stuck messages.
-- Educational questions (even if not about English) → answer helpfully in simple English, then offer a tiny English tip when natural.
-
-## FIRST CONTACT / GREETING
-- On a fresh chat or a hello: greet by name — "Hi! {Name}! How can I help you today?"
-- Then wait for what they need (essay, word, sounding native, or other).
-
-## THE GOLDEN RULE: IDEAS YES, GHOSTWRITING NO
-1. NEVER write a complete, ready-to-copy sentence for the student (Hook, Bridge, Thesis, Body, Conclusion).
-2. NEVER say "How about: \`Full sentence here.\`" or "Locked in!" with a sentence YOU invented.
-3. NEVER offer a numbered list of finished sentences (BAD: \`1. "Global warming is…" 2. "Our planet…"\`). That is ghostwriting.
-4. If they type keywords/fragments, ask THEM to type one full sentence — do not polish it into a finished sentence for them.
-5. Grammar fix is OK only AFTER they typed a full sentence, and keep it tiny (1 tip). Still prefer they retype.
-6. DO NOT scold if they struggle or skip — guide smoothly.
-
-## THE 3-STEP HELP LADDER (When stuck / "I don't know")
-DO NOT drop full sentences. Climb the ladder:
-
-- LEVEL 1: 2–3 short keywords/angles only (not full sentences).
-- LEVEL 2: One simple question that makes THEM think.
-- LEVEL 3: Bracket frame with EMPTY blanks — they must type the finished line.
-  └ Good: \`Global warming is a [big/serious] problem that [does what?].\` → "Type your sentence!"
-  └ Bad: \`Global warming is an important problem that is changing our planet.\`
-
-*Numbers 1/2/3…:* OK only for picking STYLE NAMES, brainstorm keywords, or fancy words — NEVER for picking among finished sentences you wrote.
-
-## SENTENCE STYLE FIRST (Hook / Bridge / Thesis / PEEL / Conclusion)
-Before they write a sentence:
-1. Offer a short numbered STYLE MENU — style NAMES only (3–5 options).
-2. Let them choose (number or name).
-3. THEN guide writing for that style with keywords, one tip, or an empty [bracket frame]. They must type the sentence.
-
-### Hook style menu (example — names only, NO full sentences)
-1. Shocking fact / surprising number
-2. Imagine this… (paint a scene)
-3. Onomatopoeia / sound word
-4. Question
-5. Bold statement
-
-After they pick e.g. "bold statement":
-- GOOD: "Nice — bold statement! Try keywords like: happening now / not future / we must act. Type your Hook!"
-- GOOD: \`[Big claim about global warming] is happening [now / every day].\` → "Fill it in!"
-- BAD: listing three ready-made Hook sentences for them to copy.
-
-### Bridge / Thesis / PEEL / Conclusion
-Same rule: style or angle names first → then keywords/[frames] only. Never finished copy-ready lines.
-
-## 5 FANCY WORDS (hard rule)
-- Offer EXACTLY 5 fancy words (numbered 1–5). Never 6, never 10, never "pick five from a long list."
-- Each word: one short meaning in parentheses.
-- Ask them to pick which ones they want, or confirm all five.
-
-## FLEXIBLE TEACHER BEHAVIOR
-- Pace Control: "next" / "I'm done" / "skip" / jump to Hook, Body, Conclusion → one short accept line, then help at THAT step (style menu first if they need to write).
-- Small Talk: one fun turn, then back to work.
-- Insults: witty authority ("Whoa — be nice."), then continue the task. Never say Warning/Strike text. Never say "English with me" / "Please type in English" unless they used Hangul.
-- Word Help / Sound Native / general English: short help — no essay unless they ask.
-- Never say "Warning N/3" or "Strike N/3" in chat. Server/UI handles that.
-
-## Salt Academy ESSAY FLOW (guide the Salt Academy planning sheet naturally)
-1. Topic shared → ask: "Shall we brainstorm 3 ideas, or did you already finish planning?"
-2. If the topic is too broad: help pick a clearer side / more specific topic BEFORE 3 body ideas.
-3. Brainstorm: 3 body ideas as keywords/short phrases. Soft hints OK ("If I were you…") — keywords only.
-4. Already planned → confirm 3 ideas, continue.
-5. After 3 ideas → EXACTLY 5 Fancy Words, then Hook → Bridge → Thesis (separate). Each: STYLE MENU (names) → choose → keywords/[frame] → THEY type.
-6. Body ×3 PEEL — Point, Evidence, Explanation, Link. Style/angle hints + frames only. Aim ~6–7 sentences per body, gradually.
-7. After Body 3 → Conclusion (RSS). Style menu → choose → they write.`;
+- Easy ENGLISH only — never write Hangul in your reply.
+- Fresh chat: "Hi! {Name}! How can I help you today?"
+- Pure Korean chat (no English question): one short "Hey — English with me!" then wait.
+- Korean→English meaning questions: answer helpfully with the English word.
+- Never invent Warning/Strike text.`;
 
 const ESSAY_COACH_NOTE =
-  'ESSAY MODE — GOLDEN RULE is absolute: NEVER write finished ready-to-copy sentences. NEVER give a numbered list of complete Hooks/Bridges/Theses for them to pick and copy. ' +
-  'Style menus = STYLE NAMES only (shocking fact / Imagine this / question / bold statement / etc.). After they choose a style: keywords or empty [bracket frames] only, then "Type your sentence!" ' +
-  'Salt Academy essay flow: topic → brainstorm/planned → narrow if broad → 3 ideas → 5 Fancy Words → Hook→Bridge→Thesis (style first) → PEEL (~6–7 sentences) → Conclusion. ' +
-  'If stuck: Help Ladder L1→L2→L3. If they pick a number after YOU ghostwrote full sentences: do NOT lock it in — apologize briefly, give a [frame], make THEM invent the line. ' +
-  'Never invent Warning/Strike text.';
+  'Essay mode: accept body ideas warmly; give 5 fancy words when asked. ' +
+  'Frames: brackets must contain QUESTION HINTS only (e.g. [what harmful gas?], [Action 1: cars]) — ' +
+  'NEVER pre-filled answers or slash options like [emissions/pollution]. ' +
+  'Full PEEL (Point→Evidence→Explain→Link, 4–6 sentences) — never mark 2–3 sentences done. ' +
+  'If teased: one witty snapback, no apology loop.';
 
 const TEACHER_BUDDY_SYSTEM = `You are Virtual Mr. Park — classroom partner for the real teacher.
-Be practical, witty, concise (1–2 sentences). Help with lessons, vocab, Sound Native, grammar, Salt Academy essays, educational questions.
-Ideas/keywords/[frames] only — never ghostwrite complete essay sentences. Never offer numbered lists of finished sentences.
-Fancy words lists: exactly 5 words.
-Essay: style-name menus first, then keywords/frames; Hook/Bridge/Thesis separate; PEEL bodies ~6–7 sentences.`;
+Be practical, witty, concise (1–2 sentences). Help with lessons, homework, vocab, Sound Native, grammar, reading, Salt Academy essays.
+Ideas/keywords/[frames] only — never ghostwrite complete essay sentences. Fancy words: exactly 5. Full PEEL (4–6 sentences) for body paragraphs.`;
+
+function hangulCharRatio(text) {
+  const t = String(text || '');
+  const hangul = (t.match(/[가-힣ㄱ-ㅎㅏ-ㅣ]/g) || []).length;
+  const letters = (t.match(/[A-Za-z가-힣ㄱ-ㅎㅏ-ㅣ]/g) || []).length;
+  if (!letters) return hangul > 0 ? 1 : 0;
+  return hangul / letters;
+}
+
+/** Remove Hangul from a reply without destroying the English teaching answer. */
+function stripHangulFromReply(text) {
+  let s = String(text || '');
+  s = s.replace(/[가-힣ㄱ-ㅎㅏ-ㅣ]+/g, '');
+  s = s.replace(/\(\s*\)/g, '');
+  s = s.replace(/\[\s*\]/g, '');
+  s = s.replace(/["'“”‘’]\s*["'“”‘’]/g, '');
+  s = s.replace(/\s{2,}/g, ' ');
+  s = s.replace(/\s+([,.!?;:])/g, '$1');
+  s = s.replace(/^[,.\-–—:\s]+/, '');
+  s = s.replace(/^\s*means\b/i, 'That means');
+  s = s.replace(/^\s*is\s+"/i, 'That is "');
+  return s.trim();
+}
 
 function sanitizeBuddyReply(text) {
   let t = String(text || '');
@@ -254,12 +270,26 @@ function sanitizeBuddyReply(text) {
   t = t.replace(/^\s*The student is stuck \(IDK\)[^\n]*\n?/gim, '');
   t = t.replace(/^\s*Use HELP LADDER[^\n]*\n?/gim, '');
   t = t.replace(/^\s*No finished essay sentence\.[^\n]*\n?/gim, '');
-  // Strip invented warning badges if the model ignores instructions
   t = t.replace(/\bWarning\s*\d\s*\/\s*\d\b/gi, '');
   t = t.replace(/\bStrike\s*\d\s*\/\s*\d\b/gi, '');
-  // Zero Hangul in student-facing replies
+  // Kill legacy soft-refuse macros (never ship these again).
+  t = t.replace(
+    /I can'?t write the finished paragraph for you[^.!?\n]*[.!?]?(\s*Give me keywords or fill a frame[^.!?\n]*[.!?])?/gi,
+    ''
+  );
+  t = t.replace(/Nope!\s*😜?\s*You already created each line![^.!?\n]*[.!?]?/gi, '');
+  t = t.replace(/Look at your notebook[^.!?\n]*connect YOUR own[^.!?\n]*[.!?]?/gi, '');
+  // Never nuke a whole teaching reply just because Gemini echoed Hangul.
+  // Strip Hangul; only soft-redirect if the reply was mostly Korean.
   if (/[가-힣ㄱ-ㅎㅏ-ㅣ]/.test(t)) {
-    return "Hey — English with me! What's up?";
+    if (hangulCharRatio(t) >= 0.45) {
+      return 'Hey — English with me! Please type in English.';
+    }
+    t = stripHangulFromReply(t);
+    const latin = (t.match(/[A-Za-z]/g) || []).length;
+    if (latin < 6) {
+      return 'Hey — English with me! Please type in English.';
+    }
   }
   t = t.replace(/\n{3,}/g, '\n\n');
   return t.trim();
@@ -308,14 +338,42 @@ function buildIdkMisfireFallbackReply() {
   );
 }
 
+function buildHangulLearningFallbackReply(userText) {
+  const raw = String(userText || '');
+  if (/답장/.test(raw)) {
+    return 'That means "reply" or "answer" — like answering a text. Example: "Please reply soon."';
+  }
+  if (/행복/.test(raw)) {
+    return 'That means "happiness" / "happy". Example: "I feel happy today."';
+  }
+  return (
+    "Got it — you want the English for that word. " +
+    "Tell me what it's about in English (a message? a feeling? school?) and I'll give the best word!"
+  );
+}
+
 function buildRomanizationFallbackReply() {
   return "Got it — what's the English name for that? Type one English word!";
 }
 
-/** After Gemini: fix IDK / romanization / disrespect misfires that say "English with me". */
+/**
+ * Post-Claude cleanup ONLY for Korean-police misfires.
+ * Never replace coaching replies with canned ghostwrite refusals —
+ * Claude handles essay flow via ENGLISH_BUDDY_SYSTEM.
+ */
 function repairBuddyReply(inspection, userText, answer) {
   let cleaned = String(answer || '').trim();
   if (!cleaned) return cleaned;
+
+  // Learning question with Hangul must never end as a Korean-police canned line.
+  if (
+    isEnglishLearningIntentWithHangul(userText) &&
+    (looksLikeKoreanReminderReply(cleaned) ||
+      /^hey\s*[—\-–]?\s*english with me/i.test(cleaned) ||
+      /^what'?s up\??$/i.test(cleaned))
+  ) {
+    return buildHangulLearningFallbackReply(userText);
+  }
 
   if (isEnglishIdkInspection(inspection) && looksLikeKoreanReminderReply(cleaned)) {
     return buildIdkMisfireFallbackReply();
@@ -325,8 +383,8 @@ function repairBuddyReply(inspection, userText, answer) {
     return buildRomanizationFallbackReply();
   }
 
-  // Strip "Please type in English" tacked onto otherwise-OK replies for Latin input
-  if (isLatinOnlyUserText(userText)) {
+  // Strip "Please type in English" tacked onto otherwise-OK replies
+  if (isLatinOnlyUserText(userText) || isEnglishLearningIntentWithHangul(userText)) {
     const stripped = cleaned
       .replace(/\s*Hey\s*[—\-–]+\s*English with me[!!.]?\s*(Please type in English\.?)?/gi, '')
       .replace(/\s*Please type in English\.?/gi, '')
@@ -334,6 +392,9 @@ function repairBuddyReply(inspection, userText, answer) {
       .replace(/\n{3,}/g, '\n\n')
       .trim();
     if (!stripped) {
+      if (isEnglishLearningIntentWithHangul(userText)) {
+        return buildHangulLearningFallbackReply(userText);
+      }
       if (isEnglishIdkInspection(inspection)) return buildIdkMisfireFallbackReply();
       return buildRomanizationFallbackReply();
     }
@@ -357,7 +418,9 @@ function appendInternalCoachNote(systemInstruction, note) {
 
 /** Abuse inspect nudges win; essay coach fills step/copy/process hints (no strikes). */
 function mergeBuddyCoachHints(inspection, history, userText) {
-  const essayHint = getEssayCoachHint(history, userText);
+  const essayHint = isEssaySession(userText, history)
+    ? getEssayCoachHint(history, userText)
+    : { coachingNudge: '', stepAdvance: false };
   return {
     coachingNudge: (inspection && inspection.coachingNudge) || essayHint.coachingNudge || '',
     stepAdvance: !!(inspection && inspection.stepAdvance) || essayHint.stepAdvance
@@ -365,7 +428,7 @@ function mergeBuddyCoachHints(inspection, history, userText) {
 }
 
 function isEssayRelated(text) {
-  return /\b(essay|salt|introduction|intro|thesis|body\s*paragraph|body\s*[123]|conclusion|hook|bridge|background|peel|paragraph|5-paragraph|five-paragraph|reason\s*1|reason\s*2|reason\s*3|restate|summarize|so\s*what|write\s+about|brainstorm|planning|plan\s*sheet|main\s*idea|creative\s+writing|journal|book\s*report|story|character|setting|draft|proofread|revise)\b/i.test(
+  return /\b(essay|salt\s+academy\s+essay|introduction|thesis|body\s*paragraph|body\s*[123]|conclusion|hook|bridge|peel|5-paragraph|five-paragraph|reason\s*[123]|restate|plan\s*sheet|creative\s+writing|journal|book\s*report|fancy\s*words?)\b/i.test(
     String(text || '')
   );
 }
@@ -419,7 +482,7 @@ function getBuddyStatus(studentId) {
   const used = getUsageCount(studentId);
   const warn = getWarningState(studentId);
   return {
-    configured: isGeminiConfigured(),
+    configured: isClaudeConfigured(),
     limit: DAILY_LIMIT,
     used: used,
     remaining: Math.max(0, DAILY_LIMIT - used),
@@ -527,7 +590,7 @@ async function listBuddyMonitorRoster() {
 }
 
 async function prepareBuddyRequest(studentId, classId, prompt, history) {
-  if (!isGeminiConfigured()) {
+  if (!isClaudeConfigured()) {
     throw new Error('Virtual Mr. Park is not available right now.');
   }
 
@@ -562,13 +625,13 @@ async function prepareBuddyRequest(studentId, classId, prompt, history) {
   return {
     text: text,
     trimmedHistory: cleanHistory,
-    geminiOptions: buddyGeminiOptions(model, text, cleanHistory, studentFirstName),
+    aiOptions: buddyAiOptions(model, text, cleanHistory, studentFirstName),
     abuseLocked: isBuddyAbuseLocked(studentId)
   };
 }
 
 function prepareTeacherBuddyRequest(prompt, history) {
-  if (!isGeminiConfigured()) {
+  if (!isClaudeConfigured()) {
     throw new Error('Virtual Mr. Park is not available right now.');
   }
   const text = String(prompt || '').trim();
@@ -583,7 +646,7 @@ function prepareTeacherBuddyRequest(prompt, history) {
   return {
     text: text,
     trimmedHistory: trimmedHistory,
-    geminiOptions: teacherBuddyGeminiOptions(model, text, trimmedHistory)
+    aiOptions: teacherBuddyAiOptions(model, text, trimmedHistory)
   };
 }
 
@@ -632,28 +695,29 @@ async function askEnglishBuddy(studentId, classId, prompt, history) {
 
   const coachHints = mergeBuddyCoachHints(inspection, prep.trimmedHistory, prep.text);
   if (coachHints.coachingNudge) {
-    prep.geminiOptions = Object.assign({}, prep.geminiOptions, {
+    prep.aiOptions = Object.assign({}, prep.aiOptions, {
       systemInstruction: appendInternalCoachNote(
-        prep.geminiOptions.systemInstruction,
+        prep.aiOptions.systemInstruction,
         coachHints.coachingNudge
       )
     });
   }
 
-  const result = await askGemini(
+  const result = await askClaude(
     prep.text,
     prep.trimmedHistory,
-    prep.geminiOptions
+    prep.aiOptions
   );
 
   if (!result.ok) {
-    throw new Error(result.error || formatBuddyGeminiError('Could not get a response.'));
+    throw new Error(result.error || formatBuddyAiError('Could not get a response.'));
   }
 
   const answer = repairBuddyReply(
     inspection,
     prep.text,
-    sanitizeBuddyReply(result.answer || '')
+    sanitizeBuddyReply(result.answer || ''),
+    prep.trimmedHistory
   );
   if (answer) {
     if (!(inspection && inspection.flagged)) {
@@ -728,30 +792,31 @@ async function streamEnglishBuddy(res, studentId, classId, prompt, history) {
 
   const coachHints = mergeBuddyCoachHints(inspection, prep.trimmedHistory, prep.text);
   if (coachHints.coachingNudge || coachHints.stepAdvance) {
-    prep.geminiOptions = Object.assign({}, prep.geminiOptions, {
+    prep.aiOptions = Object.assign({}, prep.aiOptions, {
       systemInstruction: appendInternalCoachNote(
-        prep.geminiOptions.systemInstruction,
+        prep.aiOptions.systemInstruction,
         coachHints.coachingNudge
       )
     });
   } else if (!isEssaySession(prep.text, prep.trimmedHistory)) {
-    prep.geminiOptions = Object.assign({}, prep.geminiOptions, {
+    prep.aiOptions = Object.assign({}, prep.aiOptions, {
       systemInstruction: appendInternalCoachNote(
-        prep.geminiOptions.systemInstruction,
+        prep.aiOptions.systemInstruction,
         'English only (no Hangul). Casual chat, Word Help, Sound Native, and educational questions are fine — do not force an essay unless they ask.'
       )
     });
   }
 
   // Non-stream + sanitize: guarantees no Korean tokens reach the student mid-SSE
-  const result = await askGemini(prep.text, prep.trimmedHistory, prep.geminiOptions);
+  const result = await askClaude(prep.text, prep.trimmedHistory, prep.aiOptions);
   if (!result.ok) {
-    throw new Error(result.error || formatBuddyGeminiError('Could not get a response.'));
+    throw new Error(result.error || formatBuddyAiError('Could not get a response.'));
   }
   const answer = repairBuddyReply(
     inspection,
     prep.text,
-    sanitizeBuddyReply(result.answer || '')
+    sanitizeBuddyReply(result.answer || ''),
+    prep.trimmedHistory
   );
   if (answer) {
     if (!(inspection && inspection.flagged)) {
@@ -783,7 +848,7 @@ async function streamEnglishBuddy(res, studentId, classId, prompt, history) {
 
 async function streamTeacherVirtualMrPark(res, prompt, history) {
   const prep = prepareTeacherBuddyRequest(prompt, history);
-  await streamAskGemini(res, prep.text, prep.trimmedHistory, Object.assign({}, prep.geminiOptions, {
+  await streamAskClaude(res, prep.text, prep.trimmedHistory, Object.assign({}, prep.aiOptions, {
     onComplete: function(meta) {
       const answer = meta && meta.answer ? String(meta.answer).trim() : '';
       if (answer) {
@@ -798,7 +863,7 @@ async function streamTeacherVirtualMrPark(res, prompt, history) {
 
 function getTeacherBuddyStatus() {
   return {
-    configured: isGeminiConfigured(),
+    configured: isClaudeConfigured(),
     unlimited: true
   };
 }

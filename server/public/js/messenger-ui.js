@@ -61,8 +61,135 @@
 
   function fingerprint(messages) {
     return (messages || []).map(function(m) {
-      return (m.messageId || '') + ':' + (m.read ? '1' : '0') + ':' + (m.body || '');
+      var a = m.attachment ? (m.attachment.url ? 'u' : (m.attachment.expired ? 'x' : 'p')) : '';
+      return (m.messageId || '') + ':' + (m.read ? '1' : '0') + ':' + (m.body || '') + a;
     }).join('|');
+  }
+
+  var ATTACH_MAX_BYTES = 10 * 1024 * 1024;
+  var IMAGE_MAX_EDGE = 1920;
+  var IMAGE_COMPRESS_OVER = 1.5 * 1024 * 1024;
+
+  function formatBytes(n) {
+    n = Number(n) || 0;
+    if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+    if (n >= 1024) return Math.round(n / 1024) + ' KB';
+    return n + ' B';
+  }
+
+  function fileIconClass(name, type) {
+    var ext = (/\.([a-z0-9]+)$/i.exec(name || '') || [])[1] || '';
+    ext = ext.toLowerCase();
+    if (/^image\//.test(type || '')) return 'fa-file-image';
+    if (ext === 'pdf') return 'fa-file-pdf';
+    if (/^(doc|docx|hwp|hwpx|txt)$/.test(ext)) return 'fa-file-lines';
+    if (/^(xls|xlsx|csv)$/.test(ext)) return 'fa-file-excel';
+    if (/^(ppt|pptx)$/.test(ext)) return 'fa-file-powerpoint';
+    if (ext === 'zip') return 'fa-file-zipper';
+    if (/^(mp3|m4a|wav)$/.test(ext)) return 'fa-file-audio';
+    if (/^(mp4|mov)$/.test(ext)) return 'fa-file-video';
+    return 'fa-file';
+  }
+
+  function isInlineImage(att) {
+    return att && /^image\/(jpeg|png|gif|webp)$/i.test(att.type || '');
+  }
+
+  function buildAttachment(att) {
+    var wrap = document.createElement('div');
+    wrap.className = 'msg-attach';
+    if (att.expired || !att.url) {
+      wrap.classList.add('is-expired');
+      wrap.innerHTML = '<i class="fa-solid ' + fileIconClass(att.name, att.type) + '"></i>' +
+        '<span class="msg-attach-name">' + escapeHtml(att.name) + '</span>' +
+        '<span class="msg-attach-size">' + (att.expired ? 'Expired' : '…') + '</span>';
+      return wrap;
+    }
+    var link = document.createElement('a');
+    link.href = att.url;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    if (isInlineImage(att)) {
+      wrap.classList.add('is-image');
+      var img = document.createElement('img');
+      img.src = att.url;
+      img.alt = att.name;
+      img.onload = function() {
+        var el = img.parentNode;
+        while (el && el !== document.body) {
+          var oy = getComputedStyle(el).overflowY;
+          if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight) {
+            if (el.scrollHeight - el.scrollTop - el.clientHeight < img.offsetHeight + 160) {
+              el.scrollTop = el.scrollHeight;
+            }
+            return;
+          }
+          el = el.parentNode;
+        }
+      };
+      link.appendChild(img);
+    } else {
+      link.className = 'msg-attach-file';
+      link.setAttribute('download', att.name);
+      link.innerHTML = '<i class="fa-solid ' + fileIconClass(att.name, att.type) + '"></i>' +
+        '<span class="msg-attach-name">' + escapeHtml(att.name) + '</span>' +
+        '<span class="msg-attach-size">' + escapeHtml(formatBytes(att.size)) + '</span>';
+    }
+    wrap.appendChild(link);
+    return wrap;
+  }
+
+  function readAsDataUrl(blob) {
+    return new Promise(function(resolve, reject) {
+      var r = new FileReader();
+      r.onload = function() { resolve(String(r.result || '')); };
+      r.onerror = function() { reject(new Error('Could not read the file.')); };
+      r.readAsDataURL(blob);
+    });
+  }
+
+  function compressImage(file) {
+    return new Promise(function(resolve) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function() {
+        URL.revokeObjectURL(url);
+        var w = img.naturalWidth, h = img.naturalHeight;
+        var scale = Math.min(1, IMAGE_MAX_EDGE / Math.max(w, h));
+        var canvas = document.createElement('canvas');
+        canvas.width = Math.round(w * scale);
+        canvas.height = Math.round(h * scale);
+        var ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(function(blob) {
+          if (!blob || blob.size >= file.size) return resolve(null);
+          var base = String(file.name || 'photo').replace(/\.[^.]+$/, '');
+          resolve({ blob: blob, name: base + '.jpg', type: 'image/jpeg' });
+        }, 'image/jpeg', 0.85);
+      };
+      img.onerror = function() { URL.revokeObjectURL(url); resolve(null); };
+      img.src = url;
+    });
+  }
+
+  /** File → { name, type, size, data(base64 data URL) }; shrinks large photos first. */
+  function prepareAttachment(file) {
+    if (!file) return Promise.reject(new Error('No file selected.'));
+    var type = file.type || '';
+    var shrink = /^image\/(jpeg|png|webp|heic|heif)$/i.test(type) && file.size > IMAGE_COMPRESS_OVER;
+    return (shrink ? compressImage(file) : Promise.resolve(null)).then(function(small) {
+      var blob = small ? small.blob : file;
+      var name = small ? small.name : (file.name || 'file');
+      var outType = small ? small.type : (type || 'application/octet-stream');
+      if (blob.size > ATTACH_MAX_BYTES) {
+        throw new Error('File is too large (max 10MB). This file is ' + formatBytes(blob.size) + '.');
+      }
+      return readAsDataUrl(blob).then(function(data) {
+        return { name: name, type: outType, size: blob.size, data: data };
+      });
+    });
   }
 
   function autoGrow(textarea, maxPx) {
@@ -88,7 +215,8 @@
   function buildRow(m, index, messages, theme) {
     var t = THEMES[theme] || THEMES.teacher;
     var parts = msgTimeParts(m.createdAt);
-    var mine = m.sender === t.mineSender;
+    var isSystem = String(m.sender || '') === 'system';
+    var mine = !isSystem && m.sender === t.mineSender;
     var next = messages[index + 1];
     var showTime = true;
     if (next && next.sender === m.sender) {
@@ -97,12 +225,19 @@
     }
 
     var rowEl = document.createElement('div');
-    rowEl.className = t.row + ' ' + (mine ? 'mine' : 'theirs');
+    rowEl.className = t.row + ' ' + (isSystem ? 'system' : (mine ? 'mine' : 'theirs'));
     if (m.messageId) rowEl.setAttribute('data-message-id', m.messageId);
 
     var bubble = document.createElement('div');
-    bubble.className = t.bubble + ' ' + (mine ? t.bubbleMine : t.bubbleTheirs);
-    bubble.textContent = m.body || '';
+    bubble.className = t.bubble + ' ' +
+      (isSystem ? 'from-system' : (mine ? t.bubbleMine : t.bubbleTheirs));
+    bubble.style.whiteSpace = 'pre-wrap';
+    if (m.attachment) {
+      bubble.classList.add('has-attachment');
+      bubble.appendChild(buildAttachment(m.attachment));
+    } else {
+      bubble.textContent = m.body || '';
+    }
 
     var meta = document.createElement('span');
     meta.className = t.meta;
@@ -180,6 +315,10 @@
     destroyAutoGrow: destroyAutoGrow,
     buildRow: buildRow,
     renderThread: renderThread,
-    patchReadMarks: patchReadMarks
+    patchReadMarks: patchReadMarks,
+    prepareAttachment: prepareAttachment,
+    formatBytes: formatBytes,
+    ATTACH_MAX_BYTES: ATTACH_MAX_BYTES,
+    ATTACH_ACCEPT: 'image/*,.pdf,.txt,.csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.hwp,.hwpx,.zip,.mp3,.m4a,.wav,.mp4,.mov'
   };
 })(window);

@@ -5,6 +5,24 @@ const { getServiceAccountAuthOptions } = require('./googleCredentials');
 
 let calendarApi = null;
 
+// Google's KR holiday calendar also lists observances (기념일) that are not days off.
+const NON_HOLIDAY_NAME_RES = [
+  /국군의\s*날/, /armed\s*forces\s*day/i,
+  /식목일/, /arbor\s*day/i,
+  /어버이\s*날/, /parents'?\s*day/i,
+  /스승의\s*날/, /teachers'?\s*day/i,
+  /제헌절/, /constitution\s*day/i
+];
+
+/** True only for real days off — skips events Google tags as observances. */
+function isPublicHolidayEvent(item) {
+  if (!item) return false;
+  const name = String(item.summary || '');
+  const desc = String(item.description || '');
+  if (/observance|기념일/i.test(desc)) return false;
+  return !NON_HOLIDAY_NAME_RES.some(function(re) { return re.test(name); });
+}
+
 async function getCalendarApi() {
   if (calendarApi) return calendarApi;
   try {
@@ -48,7 +66,8 @@ async function getHolidayName(dateStr) {
       singleEvents: true
     });
 
-    const name = (res.data.items && res.data.items[0]) ? res.data.items[0].summary : '';
+    const hit = (res.data.items || []).find(isPublicHolidayEvent);
+    const name = hit ? hit.summary : '';
     cacheSet(cacheKey, name || '__NONE__', CACHE_SEC.HOLIDAY);
     return name;
   } catch (e) {
@@ -87,6 +106,7 @@ async function getHolidaysForMonth(year, month) {
     });
 
     for (const item of res.data.items || []) {
+      if (!isPublicHolidayEvent(item)) continue;
       const ds = item.start && item.start.date;
       if (ds && !map[ds]) map[ds] = item.summary || '';
     }

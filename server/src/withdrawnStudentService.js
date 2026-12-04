@@ -55,12 +55,16 @@ function findStudentRow(data, classId, studentId) {
   return -1;
 }
 
-function invalidateStudentCaches_(classId) {
+function invalidateStudentCaches_(classId, studentId) {
   const { invalidateWorkCache } = require('./workCacheService');
   invalidateWorkCache(classId);
   cacheDeletePrefix('sidebar_v1_');
   cacheDelete('classes_v1');
   cacheDelete('portal_logins_v1_' + classId);
+  try {
+    const { invalidatePortalAccessCache } = require('./studentPortalAccess');
+    invalidatePortalAccessCache(studentId, classId);
+  } catch (e) { /* ignore */ }
 }
 
 async function withdrawStudent(classId, studentId) {
@@ -105,7 +109,7 @@ async function withdrawStudent(classId, studentId) {
     withdrawnAt
   ]]);
 
-  invalidateStudentCaches_(classId);
+  invalidateStudentCaches_(classId, studentId);
 
   try {
     const { backfillWithdrawnInClassLog } = require('./classLogService');
@@ -196,7 +200,7 @@ async function reinstateStudent(classId, studentId) {
     await deleteRows(STUDENT_WITHDRAWN_SHEET, rowsToDelete.slice().sort(function(a, b) { return b - a; }));
   }
 
-  invalidateStudentCaches_(classId);
+  invalidateStudentCaches_(classId, studentId);
 
   const fromDate = formatSheetDate(withdrawnAt) || formatSheetDate(formatDateTimeNow(TIMEZONE));
   try {

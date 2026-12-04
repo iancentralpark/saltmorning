@@ -20,22 +20,40 @@ const LUCKY_TICKET_TTL_MS = LUCKY_TICKET_TTL_DAYS * 24 * 60 * 60 * 1000;
 const STUDENT_LUCKY_SPIN_REASON = 'Student Lucky Draw ($' + LUCKY_DRAW_PURCHASE_COST + ')';
 
 /**
- * Unlucky Draw destroy weights — Legendary+ slightly more likely than Weird/Common.
+ * Unlucky Draw destroy weights — Unique+ more likely to be taken.
  * Relative only among owned tickets.
  */
 const UNLUCKY_DESTROY_WEIGHT = {
-  Weird: 1,
-  Common: 1,
-  Rare: 1.15,
-  Unique: 1.3,
-  Legendary: 1.55,
-  Mythical: 1.7,
-  Celestial: 1.85,
-  Godlike: 2
+  Useless: 0.7,
+  Weird: 0.8,
+  Common: 0.9,
+  Rare: 1.1,
+  Unique: 1.7,
+  Legendary: 2.1,
+  Mythical: 2.4,
+  Celestial: 2.7,
+  Godlike: 3
 };
+
+/** Student sell prices (dollars) by tier. */
+const TICKET_SELL_PRICE = {
+  Useless: 0,
+  Weird: 0,
+  Common: 0,
+  Rare: 0.5,
+  Unique: 1,
+  Legendary: 2,
+  Mythical: 3,
+  Celestial: 5,
+  Godlike: 7
+};
+
+const UNLUCKY_DOLLAR_MIN = 1;
+const UNLUCKY_DOLLAR_MAX = 10;
 
 /** Student ticket upgrade ladder (same-tier fuse). */
 const FUSION_RECIPES = [
+  { from: 'Useless', need: 3, to: 'Weird' },
   { from: 'Weird', need: 3, to: 'Common' },
   { from: 'Common', need: 3, to: 'Rare' },
   { from: 'Rare', need: 3, to: 'Unique' },
@@ -46,6 +64,7 @@ const FUSION_RECIPES = [
 ];
 
 const FUSION_PRIZE_FALLBACKS = {
+  Weird: ['Weird Sticker', '1 Tiny Haribo', '10-Second Dance', 'Funny Face Challenge', 'Mystery Marble'],
   Common: ['1 Haribo', '2 Haribos', 'Bathroom/Water Priority', '1 Vocab Hint', 'Free Stationery Rental', '5% Vocab Magic Pass', '3 Haribos'],
   Rare: ['10% Vocab Magic Pass', '2 Vocab Hints', '1 Minute more vocab test', 'Handshake with Mr. Park', "Mr. Park's Silly Face", '5 Haribos'],
   Unique: ['15% Vocab Magic Pass', 'High-five with Mr. Park', '1 Minute Timestone', '1 Day Chambit Pass', 'Combo Shield', 'Wrong Answer Eraser'],
@@ -69,6 +88,7 @@ function normalizeTierName(tier) {
 function canonicalTierName(tier) {
   const key = normalizeTierName(tier).toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
   const aliases = {
+    useless: 'Useless',
     weird: 'Weird',
     common: 'Common',
     rare: 'Rare',
@@ -175,7 +195,8 @@ function groupLuckyTickets(tickets) {
         drawnAt: t.drawnAt || '',
         expiresAt: t.expiresAt || '',
         expiresInDays: t.expiresInDays,
-        ttlDays: LUCKY_TICKET_TTL_DAYS
+        ttlDays: LUCKY_TICKET_TTL_DAYS,
+        isThief: isThiefTicket(t)
       });
       order.push(key);
     }
@@ -190,6 +211,16 @@ function groupLuckyTickets(tickets) {
     }
   }
   return order.map((k) => map.get(k));
+}
+
+/** Match prize text for the special “The Thief” Mythical ticket. */
+function isThiefTicket(ticket) {
+  const prize = String((ticket && (ticket.prizeText || ticket.prize_text)) || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  if (!prize) return false;
+  return prize === 'the thief' || /^the\s+thief$/.test(prize);
 }
 
 // NOTE: Expiry must never delete rows. Expired tickets are hidden from listings
@@ -284,6 +315,74 @@ async function saveLuckyDrawTicket(classId, studentId, tier, prizeText) {
     ttlDays: LUCKY_TICKET_TTL_DAYS,
     ticketCount
   };
+}
+
+const LUCKY_BULK_MAX = 20;
+
+function normalizeBulkPrizes_(prizes) {
+  const list = (Array.isArray(prizes) ? prizes : [])
+    .map(function(p) {
+      return {
+        tier: String((p && p.tier) || '').trim(),
+        prizeText: String((p && p.prizeText) || '').trim()
+      };
+    })
+    .filter(function(p) { return p.prizeText; });
+  if (!list.length) throw new Error('At least one prize is required.');
+  if (list.length > LUCKY_BULK_MAX) {
+    throw new Error('You can give up to ' + LUCKY_BULK_MAX + ' tickets at once.');
+  }
+  return list;
+}
+
+/** Save several tickets for one student in a single write. */
+async function saveLuckyDrawTicketsBulk(classId, studentId, prizes) {
+  await ensureLuckyDrawSheet();
+  classId = String(classId || '');
+  studentId = String(studentId || '');
+  if (!classId || !studentId) throw new Error('classId and studentId are required.');
+  const list = normalizeBulkPrizes_(prizes);
+  const drawnAt = formatDateTimeNow(TIMEZONE);
+  const stamp = Date.now();
+  const rows = list.map(function(p, i) {
+    const ticketId = 'LDT_' + classId + '_' + studentId + '_' + stamp + '_' + i + '_' +
+      Math.random().toString(36).slice(2, 8);
+    return [ticketId, classId, studentId, p.tier, p.prizeText, drawnAt];
+  });
+  await appendRows(LUCKY_DRAW_SHEET, rows);
+  afterLuckyDrawWrite(classId);
+  const ticketCount = await countStudentTickets(classId, studentId);
+  return {
+    tickets: rows.map(function(r) {
+      return { ticketId: r[0], tier: r[3], prizeText: r[4], drawnAt: drawnAt };
+    }),
+    count: rows.length,
+    expiresAt: formatLuckyExpiresAt(drawnAt),
+    ticketCount
+  };
+}
+
+async function purchaseLuckyDrawTicketsBulk(classId, studentId, prizes, unitCost) {
+  unitCost = Number(unitCost);
+  if (!Number.isFinite(unitCost) || unitCost <= 0) unitCost = LUCKY_DRAW_PURCHASE_COST;
+  classId = String(classId);
+  studentId = String(studentId);
+  const list = normalizeBulkPrizes_(prizes);
+  await assertStudentInClass_(classId, studentId);
+  const cost = unitCost * list.length;
+  const balance = await getStudentDollarBalance(studentId);
+  if (balance < cost) {
+    const err = new Error('Not enough dollars. ' + list.length + ' draws cost $' + cost + ' (balance: $' + balance + ').');
+    err.code = 'INSUFFICIENT_DOLLARS';
+    err.balance = balance;
+    err.cost = cost;
+    throw err;
+  }
+  const { newBalance } = await applyDollarAdjustment(
+    classId, studentId, -cost, 'Lucky Draw purchase x' + list.length + ' ($' + cost + ')'
+  );
+  const saved = await saveLuckyDrawTicketsBulk(classId, studentId, list);
+  return Object.assign({}, saved, { cost, previousBalance: balance, newBalance });
 }
 
 async function purchaseLuckyDrawTicket(classId, studentId, tier, prizeText, cost, opts) {
@@ -546,6 +645,25 @@ async function getStudentLuckySpinStatus(classId, studentId) {
   };
 }
 
+function ticketSellPrice(tier) {
+  const key = canonicalTierName(tier);
+  if (Object.prototype.hasOwnProperty.call(TICKET_SELL_PRICE, key)) {
+    return Number(TICKET_SELL_PRICE[key]) || 0;
+  }
+  return 0;
+}
+
+function listTicketSellPrices() {
+  return Object.keys(TICKET_SELL_PRICE).map(function(tier) {
+    return { tier: tier, price: TICKET_SELL_PRICE[tier] };
+  });
+}
+
+function rollUnluckyDollarAmount_() {
+  return UNLUCKY_DOLLAR_MIN +
+    Math.floor(Math.random() * (UNLUCKY_DOLLAR_MAX - UNLUCKY_DOLLAR_MIN + 1));
+}
+
 function pickUnluckyTicketWeighted_(tickets) {
   if (!tickets || !tickets.length) return null;
   if (tickets.length === 1) return tickets[0];
@@ -583,27 +701,66 @@ function findUnluckyDrawShield_(tickets) {
   return null;
 }
 
+async function loadStudentLuckyTicketRows(classId, studentId) {
+  if (!isSupabaseEnabled()) {
+    await ensureLuckyDrawSheet();
+    const data = await getSheetRows(LUCKY_DRAW_SHEET);
+    const rows = [];
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][1]) !== classId || String(data[i][2]) !== studentId) continue;
+      rows.push({
+        ticketId: String(data[i][0]),
+        classId: classId,
+        studentId: studentId,
+        tier: String(data[i][3] || ''),
+        prizeText: String(data[i][4] || ''),
+        drawnAt: String(data[i][5] || '')
+      });
+    }
+    return rows;
+  }
+  // Read this student directly. The all-school sheet read stops at 1000 rows,
+  // which hid newly granted tickets and then rewrote the badge with that short count.
+  const db = getSupabase();
+  const pageSize = 1000;
+  const rows = [];
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await db
+      .from('lucky_draw_tickets')
+      .select('ticket_id, tier, prize_text, drawn_at')
+      .eq('class_id', classId)
+      .eq('student_id', studentId)
+      .order('drawn_at', { ascending: false })
+      .order('ticket_id', { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error) throw new Error(error.message);
+    const chunk = data || [];
+    chunk.forEach(function(r) {
+      rows.push({
+        ticketId: String(r.ticket_id || ''),
+        classId: classId,
+        studentId: studentId,
+        tier: String(r.tier || ''),
+        prizeText: String(r.prize_text || ''),
+        drawnAt: r.drawn_at ? String(r.drawn_at) : ''
+      });
+    });
+    if (chunk.length < pageSize) break;
+  }
+  return rows;
+}
+
 async function listStudentLuckyTickets(classId, studentId) {
-  await ensureLuckyDrawSheet();
   classId = String(classId);
   studentId = String(studentId);
-  const data = await getSheetRows(LUCKY_DRAW_SHEET);
+  const data = await loadStudentLuckyTicketRows(classId, studentId);
   const nowMs = Date.now();
   const active = [];
-  for (let i = 1; i < data.length; i++) {
-    if (String(data[i][1]) !== classId || String(data[i][2]) !== studentId) continue;
-    const ticket = {
-      ticketId: String(data[i][0]),
-      classId,
-      studentId,
-      tier: String(data[i][3] || ''),
-      prizeText: String(data[i][4] || ''),
-      drawnAt: String(data[i][5] || '')
-    };
+  data.forEach(function(ticket) {
     // Soft-expire only: never auto-delete on read (hard deletes caused irreversible loss).
-    if (isLuckyTicketExpired(ticket, nowMs)) continue;
+    if (isLuckyTicketExpired(ticket, nowMs)) return;
     active.push(enrichLuckyTicket(ticket, nowMs));
-  }
+  });
   active.sort((a, b) => (a.drawnAt < b.drawnAt ? 1 : a.drawnAt > b.drawnAt ? -1 : 0));
   return active;
 }
@@ -785,6 +942,9 @@ async function studentTransferLuckyTicket(classId, fromStudentId, ticketId, toSt
   if (String(row.classId) !== classId) {
     throw new Error('Ticket is not in your class.');
   }
+  if (isThiefTicket(row)) {
+    throw new Error('The Thief cannot be given away — tap Use to steal instead!');
+  }
   const remaining = await listStudentLuckyTickets(classId, fromStudentId);
   const result = await transferLuckyTicket(ticketId, toStudentId, {
     fromStudentId: fromStudentId,
@@ -800,6 +960,224 @@ async function studentTransferLuckyTicket(classId, fromStudentId, ticketId, toSt
     },
     previousCount: remaining.length
   });
+}
+
+async function assertOwnsThiefTicket_(classId, studentId) {
+  const owned = await listStudentLuckyTickets(classId, studentId);
+  const thief = owned.find(isThiefTicket);
+  if (!thief) {
+    const err = new Error('You need The Thief ticket to do that.');
+    err.code = 'NO_THIEF';
+    throw err;
+  }
+  return thief;
+}
+
+/**
+ * Classmates + ticket counts for The Thief scout screen.
+ */
+async function listThiefStealTargets(classId, thiefStudentId) {
+  classId = String(classId);
+  thiefStudentId = String(thiefStudentId);
+  await assertOwnsThiefTicket_(classId, thiefStudentId);
+
+  let classmates = [];
+  try {
+    const { getEnrolledStudents } = require('./homeworkService');
+    classmates = await getEnrolledStudents(classId);
+  } catch (e) {
+    console.warn('listThiefStealTargets enrolled', e.message || e);
+    classmates = [];
+  }
+
+  const targets = [];
+  for (let i = 0; i < (classmates || []).length; i++) {
+    const s = classmates[i];
+    const sid = String(s.id || s.studentId || '');
+    if (!sid || sid === thiefStudentId) continue;
+    const tickets = await listStudentLuckyTickets(classId, sid);
+    targets.push({
+      id: sid,
+      name: String(s.name || sid),
+      ticketCount: tickets.length,
+      hasTickets: tickets.length > 0
+    });
+  }
+  targets.sort(function(a, b) {
+    if (a.hasTickets !== b.hasTickets) return a.hasTickets ? -1 : 1;
+    return String(a.name).localeCompare(String(b.name));
+  });
+  return { ok: true, targets: targets };
+}
+
+/**
+ * Peek a classmate’s tickets (only while holding The Thief).
+ */
+async function peekThiefTargetTickets(classId, thiefStudentId, targetStudentId) {
+  classId = String(classId);
+  thiefStudentId = String(thiefStudentId);
+  targetStudentId = String(targetStudentId);
+  if (thiefStudentId === targetStudentId) {
+    throw new Error('You cannot steal from yourself.');
+  }
+  await assertOwnsThiefTicket_(classId, thiefStudentId);
+  const name = await assertStudentInClass_(classId, targetStudentId);
+  const tickets = await listStudentLuckyTickets(classId, targetStudentId);
+  return {
+    ok: true,
+    studentId: targetStudentId,
+    studentName: name,
+    ticketCount: tickets.length,
+    tickets: groupLuckyTickets(tickets)
+  };
+}
+
+/**
+ * Consume The Thief and steal one classmate ticket.
+ */
+async function useThiefSteal(classId, thiefStudentId, thiefTicketId, targetTicketId) {
+  classId = String(classId);
+  thiefStudentId = String(thiefStudentId);
+  thiefTicketId = String(thiefTicketId || '');
+  targetTicketId = String(targetTicketId || '');
+  if (!thiefTicketId || !targetTicketId) {
+    throw new Error('thiefTicketId and targetTicketId are required.');
+  }
+
+  const owned = await listStudentLuckyTickets(classId, thiefStudentId);
+  const thiefTicket = owned.find(function(t) {
+    return String(t.ticketId) === thiefTicketId && isThiefTicket(t);
+  });
+  if (!thiefTicket) {
+    throw new Error('The Thief ticket was not found in your inventory.');
+  }
+
+  const targetRow = await findTicketRow_(targetTicketId);
+  if (!targetRow) throw new Error('That ticket was not found.');
+  if (String(targetRow.classId) !== classId) {
+    throw new Error('That ticket is not in your class.');
+  }
+  if (isLuckyTicketExpired(targetRow.drawnAt)) {
+    throw new Error('That ticket already expired.');
+  }
+  if (String(targetRow.studentId) === thiefStudentId) {
+    throw new Error('You already own that ticket.');
+  }
+  if (isThiefTicket(targetRow)) {
+    throw new Error('You cannot steal another Thief — pick a different card.');
+  }
+
+  const victimId = String(targetRow.studentId);
+  const victimName = await assertStudentInClass_(classId, victimId);
+  const stolenTier = targetRow.tier;
+  const stolenPrize = targetRow.prizeText;
+
+  const transfer = await transferLuckyTicket(targetTicketId, thiefStudentId, {
+    fromStudentId: victimId,
+    actorType: 'thief',
+    actorStudentId: thiefStudentId
+  });
+
+  try {
+    await redeemLuckyTicket(thiefTicketId, {
+      reason: 'thief_used',
+      actorType: 'student',
+      actorStudentId: thiefStudentId
+    });
+  } catch (err) {
+    console.error('useThiefSteal redeem thief failed — rolling back steal', err.message || err);
+    try {
+      await transferLuckyTicket(targetTicketId, victimId, {
+        fromStudentId: thiefStudentId,
+        actorType: 'thief_rollback',
+        actorStudentId: thiefStudentId
+      });
+    } catch (rollbackErr) {
+      console.error('useThiefSteal rollback failed', rollbackErr.message || rollbackErr);
+    }
+    throw new Error('Could not use The Thief. Steal was cancelled.');
+  }
+
+  // Victim sees an in-list Lucky Draw notice (not messenger).
+  // transfer.transfer holds the audit row with transferId.
+
+  const after = await listStudentLuckyTickets(classId, thiefStudentId);
+  return {
+    ok: true,
+    message: 'Stolen! ' + (stolenTier || 'Ticket') + ' “' + (stolenPrize || '') + '” is yours now.',
+    stolen: {
+      ticketId: targetTicketId,
+      tier: stolenTier,
+      prizeText: stolenPrize,
+      fromStudentId: victimId,
+      fromStudentName: victimName
+    },
+    transfer: transfer,
+    luckyDraw: {
+      totalCount: after.length,
+      tickets: groupLuckyTickets(after),
+      recipes: listFusionRecipes()
+    }
+  };
+}
+
+/**
+ * Unacked Thief steal notices for the victim's Lucky Draw list.
+ */
+async function listThiefVictimNotices(classId, studentId) {
+  classId = String(classId);
+  studentId = String(studentId);
+  if (!isSupabaseEnabled()) return [];
+  const db = getSupabase();
+  const { data, error } = await db
+    .from('lucky_draw_transfers')
+    .select('transfer_id, transferred_at, tier, prize_text, actor_type, from_student_id, victim_acked_at')
+    .eq('class_id', classId)
+    .eq('from_student_id', studentId)
+    .eq('actor_type', 'thief')
+    .is('victim_acked_at', null)
+    .order('transferred_at', { ascending: false })
+    .limit(20);
+  if (error) throw new Error(error.message);
+  return (data || []).map(function(r) {
+    const tier = String(r.tier || '');
+    const prize = String(r.prize_text || 'Lucky Draw');
+    const label = (tier ? tier + ' ' : '') + '“' + prize + '”';
+    return {
+      noticeId: String(r.transfer_id),
+      transferId: String(r.transfer_id),
+      tier: tier,
+      prizeText: prize,
+      transferredAt: r.transferred_at ? String(r.transferred_at) : '',
+      message: 'A Thief stole your ' + label + ' card!'
+    };
+  });
+}
+
+async function ackThiefVictimNotice(classId, studentId, noticeId) {
+  classId = String(classId);
+  studentId = String(studentId);
+  noticeId = String(noticeId || '').trim();
+  if (!noticeId) throw new Error('noticeId is required.');
+  if (!isSupabaseEnabled()) {
+    return { ok: true, notices: [] };
+  }
+  const db = getSupabase();
+  const { data, error } = await db
+    .from('lucky_draw_transfers')
+    .update({ victim_acked_at: new Date().toISOString() })
+    .eq('transfer_id', noticeId)
+    .eq('class_id', classId)
+    .eq('from_student_id', studentId)
+    .eq('actor_type', 'thief')
+    .is('victim_acked_at', null)
+    .select('transfer_id');
+  if (error) throw new Error(error.message);
+  if (!data || !data.length) {
+    throw new Error('Notice not found or already dismissed.');
+  }
+  const notices = await listThiefVictimNotices(classId, studentId);
+  return { ok: true, notices: notices };
 }
 
 async function getLuckyDrawCountsByClass(classId) {
@@ -871,6 +1249,37 @@ async function deleteLuckyTicketsOwned_(classId, studentId, ticketIds, opts) {
   await deleteRows(LUCKY_DRAW_SHEET, rowsToDelete);
   afterLuckyDrawWrite(classId);
   return matched;
+}
+
+async function loadFusionPrizeConfig_() {
+  try {
+    const { getLuckyDrawConfig } = require('./luckyDrawConfigService');
+    return await getLuckyDrawConfig();
+  } catch (e) {
+    return null;
+  }
+}
+
+function pickPrizeFromConfig_(config, tierName) {
+  const want = canonicalTierName(tierName).toLowerCase();
+  const tier = config && (config.tiers || []).find(function(t) {
+    return canonicalTierName(t.name).toLowerCase() === want
+      && t.active !== false
+      && Array.isArray(t.items)
+      && t.items.length;
+  });
+  if (tier) {
+    return {
+      tierName: String(tier.name || canonicalTierName(tierName)),
+      prizeText: tier.items[Math.floor(Math.random() * tier.items.length)]
+    };
+  }
+  const canon = canonicalTierName(tierName);
+  const fallback = FUSION_PRIZE_FALLBACKS[canon] || ['Mystery Prize'];
+  return {
+    tierName: canon,
+    prizeText: fallback[Math.floor(Math.random() * fallback.length)]
+  };
 }
 
 async function pickPrizeForTier_(tierName) {
@@ -1003,27 +1412,45 @@ async function fuseLuckyTickets(classId, studentId, ticketIds) {
     throw new Error('Selected tickets cannot be upgraded further.');
   }
 
+  // Pick every prize from one config read, then insert in bulk.
+  // Per-ticket saves were ~1s each, so a big fuse sat on "Fusing…" for 20s.
+  const prizeConfig = await loadFusionPrizeConfig_();
+  const prizeJobs = [];
+  for (let i = 0; i < planned.plans.length; i++) {
+    const plan = planned.plans[i];
+    for (let s = 0; s < plan.sets; s++) {
+      const picked = pickPrizeFromConfig_(prizeConfig, plan.to);
+      prizeJobs.push({
+        tier: picked.tierName,
+        prizeText: picked.prizeText,
+        fromTier: plan.from,
+        toTier: plan.to
+      });
+    }
+  }
+
   // Create every upgraded ticket first, then consume inputs.
   // Never delete-before-insert: a failed save after delete permanently loses tickets.
   const created = [];
   try {
-    for (let i = 0; i < planned.plans.length; i++) {
-      const plan = planned.plans[i];
-      for (let s = 0; s < plan.sets; s++) {
-        const picked = await pickPrizeForTier_(plan.to);
-        const ticket = await saveLuckyDrawTicket(classId, studentId, picked.tierName, picked.prizeText);
+    const BULK = 20;
+    for (let i = 0; i < prizeJobs.length; i += BULK) {
+      const slice = prizeJobs.slice(i, i + BULK);
+      const saved = await saveLuckyDrawTicketsBulk(classId, studentId, slice);
+      (saved.tickets || []).forEach(function(ticket, idx) {
+        const job = slice[idx] || {};
         created.push({
           ticketId: ticket.ticketId,
           tier: ticket.tier,
           prizeText: ticket.prizeText,
           drawnAt: ticket.drawnAt,
-          expiresAt: ticket.expiresAt,
-          expiresInDays: ticket.expiresInDays,
+          expiresAt: saved.expiresAt || '',
+          expiresInDays: luckyExpiresInDays(ticket.drawnAt),
           ttlDays: LUCKY_TICKET_TTL_DAYS,
-          fromTier: plan.from,
-          toTier: plan.to
+          fromTier: job.fromTier || '',
+          toTier: job.toTier || ''
         });
-      }
+      });
     }
     await deleteLuckyTicketsOwned_(classId, studentId, planned.consumedIds, {
       reason: 'fuse',
@@ -1067,9 +1494,89 @@ async function fuseLuckyTickets(classId, studentId, ticketIds) {
     ticketCount: remaining.length,
     luckyDraw: {
       totalCount: remaining.length,
-      tickets: groupLuckyTickets(remaining)
+      tickets: groupLuckyTickets(remaining),
+      sellPrices: listTicketSellPrices(),
+      recipes: listFusionRecipes()
     },
-    recipes: listFusionRecipes()
+    recipes: listFusionRecipes(),
+    sellPrices: listTicketSellPrices()
+  };
+}
+
+/**
+ * Student bulk-sells owned Lucky Draw tickets for dollars.
+ * @param {string[]} ticketIds
+ */
+async function sellLuckyTickets(classId, studentId, ticketIds, opts) {
+  opts = opts || {};
+  classId = String(classId);
+  studentId = String(studentId);
+  if (!Array.isArray(ticketIds) || !ticketIds.length) {
+    throw new Error('Select tickets to sell.');
+  }
+  const uniqueIds = Array.from(new Set(ticketIds.map(String).filter(Boolean)));
+  if (!uniqueIds.length) throw new Error('Select tickets to sell.');
+  if (uniqueIds.length !== ticketIds.length) {
+    throw new Error('Duplicate ticket selected.');
+  }
+
+  const owned = await listStudentLuckyTickets(classId, studentId);
+  const byId = new Map(owned.map(function(t) { return [String(t.ticketId), t]; }));
+  const selected = uniqueIds.map(function(id) {
+    const t = byId.get(id);
+    if (!t) throw new Error('Ticket not found: ' + id);
+    return t;
+  });
+
+  let total = 0;
+  const sold = selected.map(function(t) {
+    const price = ticketSellPrice(t.tier);
+    total += price;
+    return {
+      ticketId: t.ticketId,
+      tier: canonicalTierName(t.tier) || t.tier,
+      prizeText: t.prizeText,
+      price: price
+    };
+  });
+  // Avoid float dust (e.g. 0.5 + 0.5)
+  total = Math.round(total * 100) / 100;
+
+  await deleteLuckyTicketsOwned_(classId, studentId, uniqueIds, {
+    reason: opts.reason || 'sell',
+    actorType: opts.actorType || 'student',
+    actorStudentId: opts.actorStudentId || studentId
+  });
+
+  let newBalance = await getStudentDollarBalance(studentId);
+  if (total > 0) {
+    const note = opts.note
+      ? opts.note + ': ' + sold.length + ' ticket' + (sold.length === 1 ? '' : 's') + ' (+$' + total + ')'
+      : ('Sold ' + sold.length + ' Lucky Draw ticket' + (sold.length === 1 ? '' : 's') + ' (+$' + total + ')');
+    const adj = await applyDollarAdjustment(
+      classId,
+      studentId,
+      total,
+      note
+    );
+    newBalance = adj.newBalance;
+  }
+
+  const remaining = await listStudentLuckyTickets(classId, studentId);
+  return {
+    message: sold.length + ' ticket' + (sold.length === 1 ? '' : 's') +
+      ' sold for $' + total + '.',
+    sold: sold,
+    total: total,
+    ticketCount: remaining.length,
+    dollars: newBalance,
+    balance: newBalance,
+    sellPrices: listTicketSellPrices(),
+    luckyDraw: {
+      totalCount: remaining.length,
+      tickets: groupLuckyTickets(remaining),
+      recipes: listFusionRecipes()
+    }
   };
 }
 
@@ -1112,7 +1619,21 @@ async function executeUnluckyDraw(classId, studentId, opts) {
           : 'Unlucky Draw Shield activated and burned out.'
       };
     }
+  }
 
+  const canTicket = tickets.length > 0;
+  const allowNegative = !!opts.allowNegative;
+  const canDollar = allowNegative || balance > 0;
+
+  // 50/50 ticket vs dollars when both are possible; otherwise take what's available.
+  let preferTicket = canTicket;
+  if (canTicket && canDollar) {
+    preferTicket = Math.random() < 0.5;
+  } else if (!canTicket && canDollar) {
+    preferTicket = false;
+  }
+
+  if (preferTicket && canTicket) {
     const pick = pickUnluckyTicketWeighted_(tickets);
     const redeemed = await redeemLuckyTicket(pick.ticketId, {
       reason: 'unlucky_destroy',
@@ -1133,19 +1654,37 @@ async function executeUnluckyDraw(classId, studentId, opts) {
     };
   }
 
-  const minSteal = Number.isFinite(Number(opts.minSteal)) ? Math.max(1, Number(opts.minSteal)) : 2;
-  const maxSteal = Number.isFinite(Number(opts.maxSteal)) ? Math.max(minSteal, Number(opts.maxSteal)) : 5;
-  const rolled = minSteal + Math.floor(Math.random() * (maxSteal - minSteal + 1));
-  const allowNegative = !!opts.allowNegative;
+  const rolled = rollUnluckyDollarAmount_();
   const amount = allowNegative ? rolled : Math.min(rolled, Math.max(0, balance));
   if (amount <= 0) {
+    // Prefer a ticket if dollars can't be taken — keep the void dangerous.
+    if (canTicket) {
+      const pick = pickUnluckyTicketWeighted_(tickets);
+      const redeemed = await redeemLuckyTicket(pick.ticketId, {
+        reason: 'unlucky_destroy',
+        actorType: 'student',
+        actorStudentId: studentId
+      });
+      return {
+        mode: 'ticket',
+        ticket: {
+          ticketId: pick.ticketId,
+          tier: pick.tier,
+          prizeText: pick.prizeText,
+          drawnAt: pick.drawnAt
+        },
+        remainingCount: redeemed.remainingCount,
+        dollars: balance,
+        message: 'Ticket destroyed.'
+      };
+    }
     return {
       mode: 'dollars',
       amount: 0,
-      rolled,
+      rolled: rolled,
       previousBalance: balance,
       newBalance: balance,
-      remainingCount: 0,
+      remainingCount: tickets.length,
       message: 'No tickets and no dollars to steal.'
     };
   }
@@ -1158,13 +1697,107 @@ async function executeUnluckyDraw(classId, studentId, opts) {
   );
   return {
     mode: 'dollars',
-    amount,
-    rolled,
+    amount: amount,
+    rolled: rolled,
     previousBalance: balance,
-    newBalance,
-    remainingCount: 0,
+    newBalance: newBalance,
+    remainingCount: tickets.length,
     message: 'Dollars stolen by the shadows.'
   };
+}
+
+/** Seoul calendar day when every held Lucky Draw ticket is force-sold before Market Day. */
+const MARKET_DAY_SELL_DATE = '2026-12-15';
+
+function seoulYmd(now) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Seoul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(now || new Date());
+}
+
+async function listActiveLuckyTicketOwners() {
+  const db = getSupabase();
+  const pageSize = 1000;
+  const groups = {};
+  const nowMs = Date.now();
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await db
+      .from('lucky_draw_tickets')
+      .select('ticket_id, class_id, student_id, drawn_at')
+      .order('ticket_id', { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error) throw new Error(error.message || 'Could not load Lucky Draw tickets.');
+    const chunk = data || [];
+    chunk.forEach(function(row) {
+      const drawnAt = row.drawn_at ? String(row.drawn_at) : '';
+      if (isLuckyTicketExpired(drawnAt, nowMs)) return;
+      const classId = String(row.class_id || '');
+      const studentId = String(row.student_id || '');
+      if (!classId || !studentId || !row.ticket_id) return;
+      const key = classId + '\n' + studentId;
+      if (!groups[key]) groups[key] = { classId: classId, studentId: studentId, ticketIds: [] };
+      groups[key].ticketIds.push(String(row.ticket_id));
+    });
+    if (chunk.length < pageSize) break;
+  }
+  return Object.keys(groups).map(function(key) { return groups[key]; });
+}
+
+async function forceSellAllLuckyTickets() {
+  if (!isSupabaseEnabled()) return { ok: false, reason: 'no_supabase' };
+  const owners = await listActiveLuckyTicketOwners();
+  let students = 0;
+  let tickets = 0;
+  let dollars = 0;
+  const errors = [];
+  for (let i = 0; i < owners.length; i++) {
+    const owner = owners[i];
+    try {
+      const sold = await sellLuckyTickets(owner.classId, owner.studentId, owner.ticketIds, {
+        reason: 'market_day_sell',
+        actorType: 'system',
+        note: 'Market Day sell (Dec 15)'
+      });
+      students += 1;
+      tickets += sold.sold.length;
+      dollars = Math.round((dollars + sold.total) * 100) / 100;
+    } catch (error) {
+      errors.push(owner.studentId + ': ' + (error.message || error));
+      console.error('[market-day-sell]', owner.studentId, error.message || error);
+    }
+  }
+  return { ok: errors.length === 0, students: students, tickets: tickets, dollars: dollars, errors: errors };
+}
+
+let marketDaySellRunning = false;
+
+function startMarketDayTicketSellScheduler() {
+  async function tick() {
+    if (seoulYmd() !== MARKET_DAY_SELL_DATE) return;
+    if (marketDaySellRunning) return;
+    marketDaySellRunning = true;
+    try {
+      const result = await forceSellAllLuckyTickets();
+      if (result && (result.tickets || (result.errors && result.errors.length))) {
+        console.log('[market-day-sell]', JSON.stringify({
+          students: result.students,
+          tickets: result.tickets,
+          dollars: result.dollars,
+          errors: result.errors ? result.errors.length : 0
+        }));
+      }
+    } catch (error) {
+      console.error('[market-day-sell]', error.message || error);
+    } finally {
+      marketDaySellRunning = false;
+    }
+  }
+  setTimeout(function() { tick(); }, 20000);
+  setInterval(function() { tick(); }, 10 * 60 * 1000);
+  console.log('[market-day-sell] scheduler armed for ' + MARKET_DAY_SELL_DATE + ' (Seoul)');
 }
 
 module.exports = {
@@ -1175,12 +1808,21 @@ module.exports = {
   groupLuckyTickets,
   saveLuckyDrawTicket,
   purchaseLuckyDrawTicket,
+  saveLuckyDrawTicketsBulk,
+  purchaseLuckyDrawTicketsBulk,
+  LUCKY_BULK_MAX,
   studentPurchaseLuckyDraw,
   getStudentLuckySpinStatus,
   listStudentLuckyTickets,
   redeemLuckyTicket,
   transferLuckyTicket,
   studentTransferLuckyTicket,
+  listThiefStealTargets,
+  peekThiefTargetTickets,
+  useThiefSteal,
+  listThiefVictimNotices,
+  ackThiefVictimNotice,
+  isThiefTicket,
   listLuckyTransfersForClass,
   getLuckyDrawCountsByClass,
   countStudentTickets,
@@ -1189,7 +1831,14 @@ module.exports = {
   planLuckyFusions,
   formatFusionPlanMessage,
   fuseLuckyTickets,
+  sellLuckyTickets,
+  ticketSellPrice,
+  listTicketSellPrices,
+  TICKET_SELL_PRICE,
   executeUnluckyDraw,
+  forceSellAllLuckyTickets,
+  startMarketDayTicketSellScheduler,
+  MARKET_DAY_SELL_DATE,
   isLuckyTicketExpired,
   enrichLuckyTicket,
   formatLuckyExpiresAt,

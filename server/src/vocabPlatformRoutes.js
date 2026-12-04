@@ -21,8 +21,10 @@ const {
   rotateTenantApiSecret,
   getPlatformAnalytics,
   listTenantLearners,
-  getTenantLearnerDetail
+  getTenantLearnerDetail,
+  listTenantClasses
 } = require('./vocabTenantService');
+const { normalizePrizeTable } = require('./vocabGuestLuckyDraw');
 const {
   listPacks,
   getPack,
@@ -37,8 +39,19 @@ const {
 const {
   getWordBankStats,
   listWords,
-  bulkUpsertWords
+  bulkUpsertWords,
+  deleteWord,
+  getClassOverview,
+  getClassOverviewForStudents,
+  getClassSettings,
+  saveClassSettings,
+  getStudentVocabDetail,
+  overrideStudentState,
+  setStudentLadder,
+  grantExtraDailySessions,
+  manualGrantReward
 } = require('./vocabLearningService');
+const { runWithVocabTenant, normalizeTenantId } = require('./vocabTenant');
 
 const router = express.Router();
 
@@ -114,7 +127,16 @@ router.post('/tenants', asyncHandler(async (req, res) => {
 }));
 
 router.patch('/tenants/:tenantId', asyncHandler(async (req, res) => {
-  const tenant = await updateTenant(req.params.tenantId, req.body || {});
+  const body = Object.assign({}, req.body || {});
+  if (body.features && typeof body.features === 'object') {
+    const f = Object.assign({}, body.features);
+    if ('luckyPrizes' in f) f.luckyPrizes = normalizePrizeTable(f.luckyPrizes);
+    if ('luckyDraw' in f) f.luckyDraw = !!f.luckyDraw;
+    if ('sharedRanking' in f) f.sharedRanking = !!f.sharedRanking;
+    if ('rankingLabel' in f) f.rankingLabel = String(f.rankingLabel || '').trim().slice(0, 40);
+    body.features = f;
+  }
+  const tenant = await updateTenant(req.params.tenantId, body);
   res.json({
     tenant: {
       id: tenant.id,
@@ -240,6 +262,139 @@ router.get('/tenants/:tenantId', asyncHandler(async (req, res) => {
     },
     packs
   });
+}));
+
+/* ---------- Classroom LMS (parity with Mr.Park Teacher → Vocab Booster) ---------- */
+
+async function withTenant(tenantId, fn) {
+  const tid = normalizeTenantId(tenantId);
+  const tenant = await getTenantById(tid);
+  if (!tenant) {
+    const err = new Error('Tenant not found');
+    err.statusCode = 404;
+    throw err;
+  }
+  return runWithVocabTenant(tid, function () {
+    return fn(tenant);
+  });
+}
+
+async function classOverviewForTenant(tenant, classId) {
+  const cid = String(classId || '').trim();
+  if (!cid) throw Object.assign(new Error('classId is required'), { statusCode: 400 });
+
+  if (tenant.id === 'mrpark') {
+    return getClassOverview(cid);
+  }
+
+  const listed = await listTenantLearners(tenant.id, { limit: 500 });
+  const students = (listed.learners || [])
+    .filter((l) => String(l.classId || '') === cid)
+    .map((l) => ({ id: l.studentId, name: l.name || l.studentId }));
+  return getClassOverviewForStudents(cid, students);
+}
+
+router.get('/tenants/:tenantId/classes', asyncHandler(async (req, res) => {
+  const tenant = await getTenantById(req.params.tenantId);
+  if (!tenant) return res.status(404).json({ error: 'Tenant not found' });
+  res.json({ classes: await listTenantClasses(tenant.id) });
+}));
+
+router.get('/tenants/:tenantId/classes/:classId/overview', asyncHandler(async (req, res) => {
+  const payload = await withTenant(req.params.tenantId, (tenant) =>
+    classOverviewForTenant(tenant, req.params.classId)
+  );
+  res.json(payload);
+}));
+
+router.get('/tenants/:tenantId/classes/:classId/settings', asyncHandler(async (req, res) => {
+  const settings = await withTenant(req.params.tenantId, () =>
+    getClassSettings(req.params.classId)
+  );
+  res.json(settings);
+}));
+
+router.post('/tenants/:tenantId/classes/:classId/settings', asyncHandler(async (req, res) => {
+  const body = req.body || {};
+  const settings = await withTenant(req.params.tenantId, () =>
+    saveClassSettings(req.params.classId, {
+      dailyTarget: body.dailyTarget,
+      passThreshold: body.passThreshold,
+      rewardTier: body.rewardTier,
+      maxDailySessions: body.maxDailySessions,
+      readingEnabled: body.readingEnabled,
+      readingRequired: body.readingRequired,
+      gameEnabled: body.gameEnabled
+    })
+  );
+  res.json(settings);
+}));
+
+router.get('/tenants/:tenantId/classes/:classId/students/:studentId/detail', asyncHandler(async (req, res) => {
+  const days = req.query.days != null ? Number(req.query.days) : 30;
+  const detail = await withTenant(req.params.tenantId, () =>
+    getStudentVocabDetail(req.params.studentId, req.params.classId, { days })
+  );
+  res.json(detail);
+}));
+
+router.post('/tenants/:tenantId/classes/:classId/students/:studentId/extra-sets', asyncHandler(async (req, res) => {
+  const body = req.body || {};
+  const addCount = body.addCount != null ? body.addCount : body.count;
+  const result = await withTenant(req.params.tenantId, () =>
+    grantExtraDailySessions(req.params.studentId, req.params.classId, addCount)
+  );
+  res.json(result);
+}));
+
+router.post('/tenants/:tenantId/classes/:classId/students/:studentId/ladder', asyncHandler(async (req, res) => {
+  const body = req.body || {};
+  const result = await withTenant(req.params.tenantId, () =>
+    setStudentLadder(req.params.studentId, req.params.classId, {
+      gradeLevel: body.gradeLevel,
+      promotionScore: body.promotionScore,
+      shieldCount: body.shieldCount,
+      promotionTestStatus: body.promotionTestStatus,
+      resetTestRecord: !!body.resetTestRecord,
+      touchLastActive: body.touchLastActive !== false,
+      notifyUnlock: body.notifyUnlock
+    })
+  );
+  res.json(result);
+}));
+
+router.post('/tenants/:tenantId/classes/:classId/students/:studentId/override', asyncHandler(async (req, res) => {
+  const body = req.body || {};
+  const result = await withTenant(req.params.tenantId, () =>
+    overrideStudentState(req.params.studentId, {
+      resetPlacement: body.resetPlacement !== false,
+      gradeLevel: body.gradeLevel
+    })
+  );
+  res.json(result);
+}));
+
+router.post('/tenants/:tenantId/classes/:classId/students/:studentId/skills', asyncHandler(async (req, res) => {
+  const body = req.body || {};
+  const result = await withTenant(req.params.tenantId, () =>
+    require('./readingLearningService').setSkillLevelsForClass(req.params.studentId, req.params.classId, {
+      vocabLevel: body.vocabLevel,
+      readingLevel: body.readingLevel,
+      matchTier: body.matchTier !== false
+    })
+  );
+  res.json(result);
+}));
+
+router.post('/tenants/:tenantId/classes/:classId/students/:studentId/grant-reward', asyncHandler(async (req, res) => {
+  const result = await withTenant(req.params.tenantId, () =>
+    manualGrantReward(req.params.classId, req.params.studentId)
+  );
+  res.json(result);
+}));
+
+router.delete('/words/:wordId', asyncHandler(async (req, res) => {
+  res.json(await deleteWord(req.params.wordId));
 }));
 
 module.exports = router;
