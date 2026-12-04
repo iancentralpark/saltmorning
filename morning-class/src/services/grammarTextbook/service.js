@@ -17,6 +17,11 @@
 
 const crypto = require('crypto');
 const fs = require('fs');
+const path = require('path');
+
+const SALT_EMBLEM = 'data:image/png;base64,' + fs.readFileSync(
+  path.join(__dirname, 'salt-emblem.png')
+).toString('base64');
 
 const curriculum = require('./curriculum.json');
 const sampleUnit021 = require('./sample-unit-021.json');
@@ -149,17 +154,13 @@ function inline(src, edition) {
     const kind = match[1];
     const val = match[2];
     if (kind === 'hl') {
-      out += edition === 'teacher'
-        ? '<mark class="hl">' + escapeHtml(val) + '</mark>'
-        : '<strong class="key-term">' + escapeHtml(val) + '</strong>';
+      out += '<mark class="hl">' + escapeHtml(val) + '</mark>';
     } else if (kind === 'blank') {
       out += edition === 'teacher'
         ? '<span class="blank-answer">' + escapeHtml(val) + '</span>'
         : '<span class="blank-line"><span class="ghost">' + escapeHtml(val) + '</span></span>';
     } else if (kind === 'target') {
-      out += edition === 'teacher'
-        ? '<span class="target">' + escapeHtml(val) + '</span>'
-        : escapeHtml(val);
+      out += '<span class="target">' + escapeHtml(val) + '</span>';
     } else if (kind === 'symbol') {
       const star = String(val).indexOf('star') !== -1;
       out += '<span class="sym ' + (star ? 'sym-star' : 'sym-trap')
@@ -231,7 +232,7 @@ function exampleHtml(ex, index, edition) {
   }
   const tag = edition === 'teacher' && ex.type === 'lecture_only'
     ? '<span class="ex-tag">교사판서</span>' : '';
-  return '<div class="ex-row"><div class="ex-label">예문 ' + (index + 1) + tag + '</div><div class="ex-content">'
+  return '<div class="ex-row"><div class="ex-label">예문' + (index + 1) + tag + '</div><div class="ex-content">'
     + en + ko + '</div></div>';
 }
 
@@ -241,8 +242,8 @@ function keyHtml(answer, edition) {
   return '<div class="q-key q-key-blank"><span class="ghost">' + text + '</span></div>';
 }
 
-function optionsHtml(options, answer, edition) {
-  const long = options.some((o) => o.replace(/^[①②③④⑤]\s*/, '').length > 22);
+function optionsHtml(options, answer, edition, forceStack) {
+  const long = forceStack || options.some((o) => o.replace(/^[①②③④⑤]\s*/, '').length > 22);
   const cls = long ? 'mc-stack' : 'mc-inline';
   return '<div class="' + cls + '">' + options.map((o) => {
     const picked = edition === 'teacher' && answer && o.indexOf(String(answer).trim()) === 0;
@@ -253,17 +254,18 @@ function optionsHtml(options, answer, edition) {
 function questionHtml(q, num, edition) {
   const parsed = parseQuestion(q.question);
   let body;
+  const wide = spanFor(q) === 'full';
   if (parsed.options.length) {
     body = (parsed.instruction ? '<div class="q-inst">' + escapeHtml(parsed.instruction) + '</div>' : '')
       + (parsed.prompt ? '<div class="q-prompt">' + escapeHtml(parsed.prompt) + '</div>' : '')
-      + optionsHtml(parsed.options, q.answer, edition);
+      + optionsHtml(parsed.options, q.answer, edition, wide);
   } else {
     body = '<div class="q-raw">' + escapeHtml(q.question || '') + '</div>';
   }
   const key = parsed.options.length ? '' : keyHtml(q.answer, edition);
-  return '<article class="q-item"><div class="q-meta"><span class="q-num">' + num
-    + '</span><span class="q-type">' + escapeHtml(typeLabel(q.type, edition)) + '</span></div>'
-    + body + key + '</article>';
+  return '<article class="q-item' + (wide ? ' q-wide' : '') + '"><div class="q-meta"><span class="q-num">' + num
+    + '</span><span class="q-type">' + escapeHtml(typeLabel(q.type, edition)) + '</span></div><div class="q-body">'
+    + body + key + '</div></article>';
 }
 
 function bookSpecs(unit) {
@@ -274,8 +276,7 @@ function bookSpecs(unit) {
     role: 'hero',
     html: function (edition) {
       const code = String(unit.unit_number).padStart(3, '0');
-      return '<header class="unit-hero"><div class="hero-num">' + code + '</div><div><div class="hero-kicker">'
-        + escapeHtml(unit.part_title) + '</div><h1>' + escapeHtml(unit.title) + '</h1></div></header>';
+      return heroHtml('UNIT', code, unit.part_title, unit.title);
     }
   });
   specs.push({
@@ -289,8 +290,8 @@ function bookSpecs(unit) {
       const review = unit.unit_kind === 'review';
       return '<section class="sec-block"><div class="sec-head"><span class="step-tag">STEP 1</span><h2>'
         + (review ? '이달의 핵심 정리' : '핵심 정리 &amp; 구조화 노트') + '</h2></div>'
-        + '<div class="note-card"><div class="note-card-title">' + escapeHtml(unit.note_example.display_title) + '</div>'
-        + lines + '</div></section>';
+        + '<div class="note-coach-card"><div class="note-coach-title">' + escapeHtml(unit.note_example.display_title) + '</div>'
+        + '<div class="note-coach-body">' + lines + '</div></div></section>';
     }
   });
   specs.push({
@@ -298,7 +299,10 @@ function bookSpecs(unit) {
     span: 'full',
     role: 'head',
     html: function () {
-      const title = unit.unit_kind === 'review' ? '이번 달 단원 정리' : '핵심 개념과 대표 예문';
+      const continued = unit.unit_kind !== 'review' && unit.concepts.length > 2;
+      const title = unit.unit_kind === 'review'
+        ? '이번 달 단원 정리'
+        : ('핵심 개념과 대표 예문' + (continued ? ' ①' : ''));
       return '<div class="sec-head"><span class="step-tag">STEP 2</span><h2>' + title + '</h2></div>';
     }
   });
@@ -323,10 +327,10 @@ function bookSpecs(unit) {
           '<p class="concept-sentence">' + inline(s, edition) + '</p>'
         ).join('');
         const examples = (concept.examples || []).map((ex, i) => exampleHtml(ex, i, edition)).join('');
-        return '<article class="concept-card"><h3>' + escapeHtml(concept.subtitle || '') + '</h3>'
-          + sentences
+        return '<article class="concept-card"><h3 class="concept-heading">' + escapeHtml(concept.subtitle || '') + '</h3>'
+          + '<div class="concept-desc">' + sentences + '</div>'
           + (concept.teacher_cue ? cueHtml(concept.teacher_cue, edition) : '')
-          + '<div class="examples">' + examples + '</div></article>';
+          + '<div class="examples-panel">' + examples + '</div></article>';
       }
     });
   });
@@ -344,11 +348,12 @@ function bookSpecs(unit) {
           + escapeHtml(box.grading_criteria) + '</p>'
         : '';
       const review = unit.unit_kind === 'review';
-      return '<section class="self-box"><div class="sec-head"><span class="step-tag">' + (review ? 'FIX' : 'WRITE')
-        + '</span><h2>' + (review ? '틀린 문장 다시 쓰기' : '나만의 예문 만들기') + '</h2></div>'
+      return '<section class="self-box"><div class="self-top"><div class="self-title-group"><span class="self-pill">'
+        + (review ? 'FIX' : 'WRITE') + '</span><h2>'
+        + (review ? '틀린 문장 다시 쓰기' : '나만의 예문 만들기') + '</h2></div>'
+        + '<div class="teacher-stamp-slot"><span class="stamp-circle"></span>선생님 확인</div></div>'
         + '<p class="self-inst">' + escapeHtml(box.instruction || '') + '</p>'
-        + prompts + criteria
-        + '<div class="stamp">선생님 확인 ________</div></section>';
+        + prompts + criteria + '</section>';
     }
   });
 
@@ -363,22 +368,30 @@ function bookSpecs(unit) {
       step: 'STEP 3',
       title: review ? '이번 달 확인' : '1차 관문: 개념확인문제',
       items: cc,
-      gate: '통과 기준 ' + Math.ceil(cc.length * 0.8) + '/' + cc.length
-        + ' · 내 점수 ___ / ' + cc.length + ' · ☐ 통과 ☐ 재학습'
+      gate: [
+        '통과 기준 <strong>' + Math.ceil(cc.length * 0.8) + ' / ' + cc.length + '</strong>',
+        '내 점수 ___ / ' + cc.length,
+        '☐ 통과 &nbsp; ☐ 재학습'
+      ]
     },
     {
       key: 'basic',
       step: 'STEP 4',
       title: review ? '앞 범위 누적' : '2차 관문: 기초문제',
       items: basic,
-      gate: '내 점수 ___ / ' + basic.length + ' · 오답노트 완료 ☐'
+      gate: [
+        '내 점수 ___ / ' + basic.length,
+        '오답노트 완료 ☐'
+      ]
     },
     {
       key: 'advanced',
       step: 'STEP 5',
       title: review ? '혼합 실전' : '3차 관문: 실전 & 수능 맛보기',
       items: adv,
-      gate: '실전 ___ / ' + adv.length + (csat ? ' · 수능 맛보기 ☐' : '')
+      gate: [
+        '실전 ___ / ' + adv.length
+      ].concat(csat ? ['수능 맛보기 ☐'] : [])
     }
   ];
   let num = 0;
@@ -389,9 +402,10 @@ function bookSpecs(unit) {
       role: group.key === 'concept_check' ? 'break' : 'head',
       html: function () {
         const count = group.items.length + (group.key === 'advanced' && csat ? 1 : 0);
-        return '<div class="sec-head"><span class="step-tag">' + group.step + '</span><h2>'
-          + escapeHtml(group.title) + ' (' + count + '문항)</h2><span class="gate">'
-          + escapeHtml(group.gate) + '</span></div>';
+        const chips = (group.gate || []).map((part) => '<span>' + part + '</span>').join('<span class="v-div">|</span>');
+        return '<div class="sec-head-gate"><div class="sec-head"><span class="step-tag gate">' + group.step
+          + '</span><h2>' + escapeHtml(group.title) + ' (' + count + '문항)</h2></div><div class="gate-tracker">'
+          + chips + '</div></div>';
       }
     });
     group.items.forEach((q) => {
@@ -436,8 +450,7 @@ function answerSpecs(unit) {
     span: 'full',
     role: 'hero',
     html: function () {
-      return '<header class="unit-hero"><div class="hero-num">' + code + '</div><div><div class="hero-kicker">정답 및 해설</div><h1>'
-        + escapeHtml(unit.title) + '</h1></div></header>';
+      return heroHtml('UNIT', code, '정답 및 해설', unit.title);
     }
   });
   const sections = [
@@ -490,74 +503,108 @@ function answerSpecs(unit) {
   return specs;
 }
 
+function heroHtml(tag, code, kicker, title) {
+  return '<header class="unit-hero"><div class="hero-unit-box"><div class="hero-unit-tag">' + escapeHtml(tag)
+    + '</div><div class="hero-unit-num">' + escapeHtml(code) + '</div></div><div class="hero-title-area"><div class="hero-kicker">'
+    + escapeHtml(kicker) + '</div><h1 class="hero-title">' + escapeHtml(title) + '</h1></div></header>';
+}
+
 function styles() {
   return `
-  :root { --blue:#1B3B7B; --gold:#F2C94C; --ink:#1A202C; --muted:#68768A; --line:#E2E8F0; --teacher:#A63A3A; }
+  :root {
+    --blue:#1F4A98; --blue-deep:#163A7A; --blue-mid:#2855A0; --blue-tint:#F3F7FD; --blue-line:#C9D7F0;
+    --gold:#F0C836; --gold-deep:#C59B1B; --ink:#1A202C; --muted:#68768A; --line:#E2E8F0; --rule:#CBD5E1;
+    --teacher:#A63A3A;
+  }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
-  body { font-family: Pretendard, "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); font-size: 12px; line-height: 1.55; background: #e7edf5; }
-  .a4-sheet { width: 210mm; height: 297mm; padding: 11mm 15mm 11mm 15mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
-  .running-header, .sheet-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-size: 9px; flex: 0 0 auto; }
-  .running-header { border-bottom: 1px solid #CBD5E1; padding-bottom: 4px; margin-bottom: 8px; }
-  .sheet-foot { border-top: 1px solid #CBD5E1; padding-top: 4px; margin-top: 8px; }
-  .badge { border: 1px solid var(--blue); color: var(--blue); font-weight: 800; font-size: 8px; letter-spacing: .04em; padding: 2px 6px; }
-  .badge.teacher { border-color: var(--teacher); color: var(--teacher); }
-  .badge.answer { border-color: #2C6E5F; color: #2C6E5F; }
-  .page-pill { background: var(--blue); color: #fff; font-weight: 800; font-size: 8px; padding: 2px 6px; }
+  body { font-family: Pretendard, "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); font-size: 12px; line-height: 1.58; letter-spacing: -0.02em; background: #DCE3EC; }
+  .a4-sheet { width: 210mm; height: 297mm; padding: 12mm 15mm 12mm 15mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
+  .running-header, .sheet-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-size: 9.5px; flex: 0 0 auto; }
+  .running-header { border-bottom: 1px solid var(--rule); padding-bottom: 6px; margin-bottom: 10px; }
+  .run-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .run-emblem { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; flex: 0 0 auto; }
+  .run-brand { font-weight: 800; color: var(--blue); letter-spacing: 0.06em; }
+  .run-sep { color: var(--rule); }
+  .run-series { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .run-badge { font-size: 8.5px; font-weight: 800; letter-spacing: 0.06em; padding: 2px 7px; border: 1px solid var(--blue); color: var(--blue); background: var(--blue-tint); white-space: nowrap; }
+  .run-badge.teacher { border-color: var(--teacher); color: var(--teacher); background: #FDF5F5; }
+  .run-badge.answer { border-color: #2C6E5F; color: #2C6E5F; background: #F3FAF7; }
+  .sheet-foot { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 8px; }
+  .page-pill { color: var(--blue); font-weight: 800; letter-spacing: 0.05em; background: transparent; }
   .sheet-body { flex: 1 1 auto; min-height: 0; }
   .sheet-body.has-anchor { display: flex; flex-direction: column; }
   .flow-row.anchor { margin-top: auto; }
-  .flow-row + .flow-row, .flow-row + .q-row, .q-row + .flow-row, .q-row + .q-row { margin-top: 8px; }
-  .q-row { display: grid; grid-template-columns: 1fr 1fr; column-gap: 5mm; align-items: start; }
-  .unit-hero { display: flex; gap: 10px; align-items: stretch; margin-bottom: 8px; }
-  .hero-num { background: var(--blue); color: var(--gold); font-weight: 800; font-size: 18px; letter-spacing: .04em; display: flex; align-items: center; padding: 6px 8px; }
-  .hero-kicker { color: var(--blue); font-size: 10px; font-weight: 800; }
-  h1 { font-size: 15px; line-height: 1.35; margin: 2px 0 0; }
-  .sec-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; margin: 2px 0 6px; }
-  .step-tag { background: var(--gold); color: #1B3B7B; font-size: 9px; font-weight: 800; padding: 2px 5px; }
-  .sec-head h2 { font-size: 12.5px; margin: 0; color: var(--blue); }
-  .gate { margin-left: auto; color: var(--muted); font-size: 9px; font-weight: 700; }
-  .note-card, .concept-card, .self-box, .csat-card { border: 1px solid #C7D7EE; background: #F7FAFE; padding: 8px 10px; }
-  .concept-card, .self-box { margin-top: 0; }
-  .note-card-title, .concept-card h3 { margin: 0 0 4px; font-size: 12px; color: var(--blue); }
-  .note-line { font-size: 11px; line-height: 1.5; }
-  .key-term { color: var(--blue); }
-  mark.hl { background: #FFF099; color: inherit; }
-  .blank-line { display: inline-block; border-bottom: 1px solid #64748B; line-height: 1; vertical-align: baseline; }
-  .blank-answer { border-bottom: 1.5px solid var(--teacher); color: var(--teacher); font-weight: 800; }
-  .target { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 2px; }
+  .flow-row + .flow-row, .flow-row + .q-row, .q-row + .flow-row { margin-top: 8px; }
+  .q-row + .q-row { margin-top: 0; }
+  .q-row { display: grid; grid-template-columns: 1fr 1fr; column-gap: 5mm; align-items: stretch; background-image: linear-gradient(var(--blue-line), var(--blue-line)); background-size: 1px 100%; background-repeat: no-repeat; background-position: center; }
+  .unit-hero { display: flex; align-items: stretch; gap: 12px; padding-bottom: 8px; margin-bottom: 10px; border-bottom: 2.5px solid var(--blue); position: relative; }
+  .unit-hero::after { content: ""; position: absolute; right: 0; bottom: -2.5px; width: 92px; height: 4px; background: var(--gold); }
+  .hero-unit-box { background: var(--blue); color: #fff; min-width: 68px; padding: 7px 10px 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; border-bottom: 4px solid var(--gold); }
+  .hero-unit-tag { color: var(--gold); font-size: 9px; font-weight: 800; letter-spacing: 0.14em; }
+  .hero-unit-num { font-size: 26px; font-weight: 800; line-height: 1; letter-spacing: -0.04em; }
+  .hero-title-area { flex: 1; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+  .hero-kicker { color: var(--blue-mid); font-size: 11px; font-weight: 800; }
+  .hero-title, h1.hero-title { font-size: 18px; line-height: 1.28; margin: 2px 0 0; letter-spacing: -0.03em; font-weight: 800; }
+  .sec-head { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
+  .step-tag { background: var(--blue); color: #fff; font-size: 9.5px; font-weight: 800; letter-spacing: 0.08em; padding: 3px 8px; }
+  .step-tag.gate { background: var(--gold); color: var(--blue-deep); }
+  .sec-head h2 { font-size: 14px; margin: 0; color: var(--ink); font-weight: 800; letter-spacing: -0.02em; }
+  .sec-head-gate { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-bottom: 5px; margin-bottom: 2px; border-bottom: 1.5px solid var(--blue); }
+  .sec-head-gate .sec-head { margin: 0; min-width: 0; }
+  .gate-tracker { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; font-size: 9px; color: #3D4856; background: var(--blue-tint); border: 1px solid var(--blue-line); padding: 2px 8px; white-space: nowrap; }
+  .v-div { color: var(--blue-line); }
+  .note-coach-card { background: var(--blue-tint); border: 1.5px solid var(--blue-line); border-left: 5px solid var(--blue); padding: 10px 12px; }
+  .note-coach-title { font-size: 13px; font-weight: 800; color: var(--blue); margin-bottom: 6px; padding-bottom: 4px; border-bottom: 1.5px solid var(--blue-line); }
+  .note-line { font-size: 11.5px; line-height: 1.62; font-weight: 600; }
+  mark.hl { background: #FFF099; color: inherit; padding: 0 1px; font-weight: 800; }
+  .blank-line { display: inline-block; border-bottom: 1.4px solid var(--blue); line-height: 1; vertical-align: baseline; min-width: 4.2em; }
+  .blank-answer { border-bottom: 1.4px solid var(--teacher); color: var(--teacher); font-weight: 800; }
+  .target { text-decoration: underline; text-decoration-color: var(--blue); text-decoration-thickness: 1.6px; text-underline-offset: 2px; font-weight: 700; color: var(--blue); }
   .sym { font-size: 11px; }
   .sym-star { color: #D97706; }
-  .sym-trap { color: #B45309; }
+  .sym-trap { color: #DC2626; }
   .sym-hold, .ghost, .cue-quiet { visibility: hidden; }
-  .concept-sentence { margin: 0 0 3px; font-size: 11.2px; }
+  .concept-card { border-top: 1.5px solid #1E293B; padding-top: 7px; }
+  .concept-heading { margin: 0 0 4px; font-size: 13px; color: var(--blue); font-weight: 800; }
+  .concept-sentence { margin: 0 0 2px; font-size: 11.3px; line-height: 1.55; }
   .teacher-cue { margin: 4px 0; padding: 3px 6px; background: #FDF5F5; border-left: 2.5px solid var(--teacher); color: var(--teacher); font-size: 10px; line-height: 1.4; }
   .cue-quiet { background: transparent; border-left-color: transparent; }
-  .ex-row { display: grid; grid-template-columns: 52px 1fr; gap: 6px; padding: 3px 0; border-top: 1px solid #E2E8F0; }
-  .ex-label { font-size: 9px; font-weight: 800; color: var(--muted); }
-  .ex-tag { display: block; color: var(--teacher); }
-  .ex-en { font-weight: 700; font-size: 11px; }
-  .ex-ko { color: #3D4856; font-size: 10px; }
-  .dictation { border-bottom: 1px dashed #94A3B8; }
-  .self-inst { margin: 0 0 4px; font-size: 11px; }
-  .write-prompt { margin-top: 4px; font-size: 10.5px; }
-  .write-line { height: 16px; border-bottom: 1px dashed #94A3B8; }
+  .examples-panel { background: #FAFBFD; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 4px 8px; margin-top: 6px; }
+  .ex-row { display: grid; grid-template-columns: 58px 1fr; gap: 8px; padding: 4px 0; border-bottom: 1px dashed var(--line); }
+  .ex-row:last-child { border-bottom: 0; padding-bottom: 0; }
+  .ex-label { font-size: 10.5px; font-weight: 800; color: var(--blue); }
+  .ex-tag { display: block; color: var(--teacher); font-size: 8px; }
+  .ex-en { font-weight: 700; font-size: 11.4px; }
+  .ex-ko { color: var(--muted); font-size: 10.2px; }
+  .dictation { border-bottom: 1px solid #94A3B8; min-height: 16px; }
+  .self-box { border: 1px solid var(--blue-line); border-top: 3px solid var(--blue); background: #fff; padding: 10px 12px; }
+  .self-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .self-title-group { display: flex; align-items: center; gap: 8px; }
+  .self-title-group h2 { margin: 0; font-size: 13px; }
+  .self-pill { background: var(--gold); color: var(--blue-deep); font-size: 8.5px; font-weight: 800; letter-spacing: 0.06em; padding: 2px 7px; }
+  .teacher-stamp-slot { font-size: 10.5px; font-weight: 700; color: var(--blue); display: flex; align-items: center; gap: 5px; }
+  .stamp-circle { width: 20px; height: 20px; border: 1px dashed var(--blue); border-radius: 50%; display: inline-block; }
+  .self-inst { margin: 0 0 4px; font-size: 10.8px; color: #3D4856; }
+  .write-prompt { margin-top: 4px; font-size: 10.5px; font-weight: 700; }
+  .write-line { height: 18px; border-bottom: 1px dashed #94A3B8; background: #FAFBFD; }
   .criteria { margin: 6px 0 0; font-size: 10px; }
-  .stamp { margin-top: 6px; text-align: right; font-size: 10px; font-weight: 800; color: var(--blue); }
-  .q-item { break-inside: avoid; }
+  .q-item { break-inside: avoid; border-bottom: 1px solid var(--line); padding: 6px 2px 7px; min-width: 0; }
+  .q-item.q-wide { background: #FAFBFD; border: 1px solid var(--rule); border-left: 3px solid var(--gold-deep); padding: 7px 10px; margin-top: 6px; }
   .q-meta { display: flex; gap: 6px; align-items: baseline; margin-bottom: 2px; }
-  .q-num { font-weight: 800; color: var(--blue); }
-  .q-type { color: var(--muted); font-size: 9px; font-weight: 700; }
-  .q-inst { font-weight: 700; font-size: 10.5px; }
-  .q-prompt, .q-raw { white-space: pre-wrap; font-size: 10.6px; margin-top: 2px; }
+  .q-num { font-weight: 800; color: var(--blue); font-size: 11px; }
+  .q-type { color: var(--muted); font-size: 9.5px; font-weight: 700; }
+  .q-inst { display: block; font-weight: 700; font-size: 10.5px; color: #3D4856; }
+  .q-prompt, .q-raw { white-space: pre-wrap; font-size: 10.6px; margin-top: 2px; font-weight: 700; }
+  .q-raw { font-weight: 600; }
   .mc-inline, .mc-stack { margin-top: 3px; }
-  .mc-inline { display: flex; flex-wrap: wrap; gap: 2px 10px; }
-  .mc-stack { display: flex; flex-direction: column; gap: 1px; }
-  .mc-opt { font-size: 10.4px; }
+  .mc-inline { display: flex; flex-wrap: wrap; gap: 3px 14px; }
+  .mc-stack { display: flex; flex-direction: column; gap: 2px; padding-left: 2px; }
+  .mc-opt { font-size: 10.5px; }
   .mc-key { color: var(--teacher); font-weight: 800; }
   .q-key { margin-top: 3px; font-size: 10px; line-height: 1.4; color: var(--teacher); font-weight: 700; white-space: pre-wrap; }
-  .q-key-blank { border-bottom: 1px dashed #94A3B8; color: transparent; }
-  .csat-card { border: 1.5px solid var(--blue); }
+  .q-key-blank { border-bottom: 1px dashed #94A3B8; color: transparent; min-height: 16px; }
+  .csat-card { border: 1.5px solid var(--blue); padding: 8px 10px; background: #fff; }
   .csat-top { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
   .csat-pill { background: var(--blue); color: var(--gold); font-size: 9px; font-weight: 800; padding: 2px 6px; }
   .csat-source { font-size: 9px; color: #3D4856; font-weight: 700; }
@@ -592,11 +639,12 @@ function styles() {
 
 function chromeHeader(unit, edition) {
   const badge = edition === 'teacher'
-    ? 'TEACHER'
-    : (edition === 'answer' ? 'ANSWER KEY' : 'STUDENT');
+    ? 'TEACHER EDITION'
+    : (edition === 'answer' ? 'ANSWER KEY' : 'STUDENT WORKBOOK');
   const cls = edition === 'teacher' ? 'teacher' : (edition === 'answer' ? 'answer' : '');
-  return '<div class="running-header"><div>SALT ACADEMY · 중등 영문법 마스터 · ' + escapeHtml(unit.part_title)
-    + '</div><span class="badge ' + cls + '">' + badge + '</span></div>';
+  return '<div class="running-header"><div class="run-left"><img class="run-emblem" alt="" src="' + SALT_EMBLEM
+    + '"><span class="run-brand">SALT ACADEMY</span><span class="run-sep">|</span><span class="run-series">중등 영문법 마스터 · '
+    + escapeHtml(unit.part_title) + '</span></div><span class="run-badge ' + cls + '">' + badge + '</span></div>';
 }
 
 function chromeFooter(unit, page, total) {
@@ -643,7 +691,7 @@ function renumberSheet(sheet, page, total) {
 }
 
 function coverSheet(volume, edition, toc, missing, total) {
-  const badge = edition === 'teacher' ? 'TEACHER' : (edition === 'answer' ? 'ANSWER KEY' : 'STUDENT');
+  const badge = edition === 'teacher' ? 'TEACHER EDITION' : (edition === 'answer' ? 'ANSWER KEY' : 'STUDENT WORKBOOK');
   const cls = edition === 'teacher' ? 'teacher' : (edition === 'answer' ? 'answer' : '');
   const label = edition === 'answer' ? '정답 및 해설' : (edition === 'teacher' ? '교사용' : '학생용');
   const rows = toc.map((item) => (
@@ -654,11 +702,10 @@ function coverSheet(volume, edition, toc, missing, total) {
     ? '<p class="toc-missing">아직 없는 단원 ' + missing.map((u) => escapeHtml(u.code)).join(', ') + '</p>'
     : '';
   return '<section class="a4-sheet">'
-    + '<div class="running-header"><div>SALT ACADEMY · 중등 영문법 마스터</div><span class="badge ' + cls + '">'
-    + badge + '</span></div>'
-    + '<div class="sheet-body"><header class="unit-hero"><div class="hero-num">' + String(volume.volume).padStart(2, '0')
-    + '</div><div><div class="hero-kicker">' + escapeHtml(label) + '</div><h1>' + escapeHtml(volume.title)
-    + '</h1></div></header>'
+    + '<div class="running-header"><div class="run-left"><img class="run-emblem" alt="" src="' + SALT_EMBLEM
+    + '"><span class="run-brand">SALT ACADEMY</span><span class="run-sep">|</span><span class="run-series">중등 영문법 마스터</span></div><span class="run-badge '
+    + cls + '">' + badge + '</span></div>'
+    + '<div class="sheet-body">' + heroHtml('VOL', String(volume.volume).padStart(2, '0'), label, volume.title)
     + '<p class="self-inst">' + escapeHtml(volume.goal || '') + '</p>'
     + '<div class="sec-head"><span class="step-tag">TOC</span><h2>목차</h2></div>'
     + rows + missingLine + '</div>'
