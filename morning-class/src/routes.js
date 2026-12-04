@@ -4319,6 +4319,15 @@ router.get('/grammar-clinic/textbook/jobs/:id', requireRole('teacher', 'admin'),
   res.json(job);
 });
 
+router.get('/grammar-clinic/textbook/volumes/:n/book', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    const book = await grammarTextbook.renderVolume(req.params.n, req.query.edition);
+    res.json(book);
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not build the monthly book.' });
+  }
+});
+
 router.get('/grammar-clinic/textbook/units/:n/preview', requireRole('teacher', 'admin'), async (req, res) => {
   try {
     const out = await grammarTextbook.renderUnit(req.params.n, req.query.edition, req.query.source);

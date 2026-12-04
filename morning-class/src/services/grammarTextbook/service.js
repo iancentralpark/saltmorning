@@ -568,6 +568,8 @@ function styles() {
   .ans-key { font-weight: 800; font-size: 11px; white-space: pre-wrap; }
   .ans-exp, .wrong-note { font-size: 10px; color: #3D4856; white-space: pre-wrap; }
   .wrong-note { color: var(--teacher); }
+  .toc-row { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 11px; }
+  .toc-missing { margin-top: 8px; color: var(--teacher); font-size: 10.5px; font-weight: 700; }
   .clinic-lead { margin: 0 0 8px; font-size: 11px; }
   .clinic-table { width: 100%; border-collapse: collapse; font-size: 10px; }
   .clinic-table th { text-align: left; color: var(--blue); font-size: 9px; padding: 3px 4px; border-bottom: 1.5px solid var(--blue); }
@@ -629,6 +631,65 @@ function sheetHtml(unit, edition, rows, page, total) {
   return '<section class="a4-sheet">' + chromeHeader(unit, edition)
     + '<div class="sheet-body' + (anchor ? ' has-anchor' : '') + '">' + inner + '</div>'
     + chromeFooter(unit, page, total) + '</section>';
+}
+
+function extractSheets(html) {
+  const found = String(html || '').match(/<section class="a4-sheet">[\s\S]*?<\/section>/g);
+  return found || [];
+}
+
+function renumberSheet(sheet, page, total) {
+  return String(sheet).replace(/PAGE\s+\d+\s*\/\s*\d+/, 'PAGE ' + page + ' / ' + total);
+}
+
+function coverSheet(volume, edition, toc, missing, total) {
+  const badge = edition === 'teacher' ? 'TEACHER' : (edition === 'answer' ? 'ANSWER KEY' : 'STUDENT');
+  const cls = edition === 'teacher' ? 'teacher' : (edition === 'answer' ? 'answer' : '');
+  const label = edition === 'answer' ? '정답 및 해설' : (edition === 'teacher' ? '교사용' : '학생용');
+  const rows = toc.map((item) => (
+    '<div class="toc-row"><span>' + escapeHtml(item.code) + ' ' + escapeHtml(item.title) + '</span><span>'
+      + item.page + '</span></div>'
+  )).join('');
+  const missingLine = missing.length
+    ? '<p class="toc-missing">아직 없는 단원 ' + missing.map((u) => escapeHtml(u.code)).join(', ') + '</p>'
+    : '';
+  return '<section class="a4-sheet">'
+    + '<div class="running-header"><div>SALT ACADEMY · 중등 영문법 마스터</div><span class="badge ' + cls + '">'
+    + badge + '</span></div>'
+    + '<div class="sheet-body"><header class="unit-hero"><div class="hero-num">' + String(volume.volume).padStart(2, '0')
+    + '</div><div><div class="hero-kicker">' + escapeHtml(label) + '</div><h1>' + escapeHtml(volume.title)
+    + '</h1></div></header>'
+    + '<p class="self-inst">' + escapeHtml(volume.goal || '') + '</p>'
+    + '<div class="sec-head"><span class="step-tag">TOC</span><h2>목차</h2></div>'
+    + rows + missingLine + '</div>'
+    + '<div class="sheet-foot"><div>' + volume.volume + '권</div><span class="page-pill">PAGE 1 / ' + total
+    + '</span></div></section>';
+}
+
+function stitchBook(volume, edition, parts, missing) {
+  let next = 2;
+  const placed = parts.map((part) => {
+    const start = next;
+    next += part.sheets.length;
+    return { code: part.code, title: part.title, start, sheets: part.sheets };
+  });
+  const total = next - 1;
+  const sheets = [coverSheet(volume, edition, placed.map((p) => ({
+    code: p.code,
+    title: p.title,
+    page: p.start
+  })), missing, total)];
+  placed.forEach((part) => {
+    part.sheets.forEach((sheet, index) => {
+      sheets.push(renumberSheet(sheet, part.start + index, total));
+    });
+  });
+  const label = edition === 'teacher' ? '교사용' : (edition === 'answer' ? '정답' : '학생용');
+  const html = '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>'
+    + escapeHtml(volume.volume + '권 ' + volume.title + ' ' + label)
+    + '</title><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">'
+    + '<style>' + styles() + '</style></head><body>' + sheets.join('') + '</body></html>';
+  return { html, pageCount: total, toc: placed.map((p) => ({ code: p.code, title: p.title, page: p.start })) };
 }
 
 function wrapHtml(unit, edition, sheets) {
@@ -952,6 +1013,51 @@ async function renderUnit(unitNumber, edition, source) {
   };
 }
 
+async function renderVolume(volumeNumber, edition) {
+  const volume = curriculum.volumes.find((item) => item.volume === Number(volumeNumber));
+  if (!volume) {
+    const err = new Error('권을 찾을 수 없습니다.');
+    err.statusCode = 404;
+    throw err;
+  }
+  const editionName = edition === 'teacher' || edition === 'answer' ? edition : 'student';
+  const units = curriculum.units
+    .filter((unit) => unit.volume === volume.volume)
+    .slice()
+    .sort((a, b) => a.number - b.number);
+  const parts = [];
+  const missing = [];
+  for (const unit of units) {
+    const stored = generatedUnits.get(unit.number) || await store.getDocument(unit.number);
+    if (!stored) {
+      missing.push({ code: unit.code, title: unit.title });
+      continue;
+    }
+    generatedUnits.set(unit.number, stored);
+    const built = await buildUnit(stored);
+    parts.push({
+      code: unit.code,
+      title: (stored && stored.title) || unit.title,
+      sheets: extractSheets(built.editions[editionName].html)
+    });
+  }
+  if (!parts.length) {
+    const err = new Error(volume.volume + '권에 저장된 단원이 없습니다. 단원을 먼저 만드세요.');
+    err.statusCode = 409;
+    throw err;
+  }
+  const book = stitchBook(volume, editionName, parts, missing);
+  return {
+    volume: volume.volume,
+    title: volume.title,
+    edition: editionName,
+    html: book.html,
+    pageCount: book.pageCount,
+    toc: book.toc,
+    missing: missing.map((unit) => unit.code)
+  };
+}
+
 async function renderUnitPdf(unitNumber, edition, source) {
   const rendered = await renderUnit(unitNumber, edition, source);
   const browser = await launchBrowser();
@@ -1191,7 +1297,10 @@ module.exports = {
   listTextbook,
   curriculumUnit,
   renderUnit,
+  renderVolume,
   renderUnitPdf,
+  stitchBook,
+  extractSheets,
   buildUnit,
   normalizeUnit,
   startGenerateJob,

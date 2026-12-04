@@ -219,6 +219,7 @@
               <button type="button" class="tab" data-edition="answer">정답</button>
             </div>
             <button type="button" class="btn btn-primary" id="btnTbGenerate">이 단원 생성</button>
+            <button type="button" class="btn btn-ok" id="btnTbBook">이 달 책 만들기</button>
           </div>
           <div class="form-grid catalog-block">
             <label id="titleLabel">시험지 제목
@@ -359,6 +360,7 @@
   }
 
   var tbEdition = 'student';
+  var tbView = 'unit';
   var tbCatalog = null;
 
   function syncModeUi() {
@@ -406,7 +408,7 @@
     $('sideTitle').textContent = textbook ? '문법 교재'
       : (lecture ? '인강 슬라이드 설정' : (worksheet ? '학습지 설정' : '출제 설정'));
     $('modeHint').innerHTML = textbook
-      ? '단원명과 학습 포인트를 고친 뒤 <strong>이 내용 저장</strong> 또는 <strong>다시 만들기</strong>를 누르면 그 단원만 다시 씁니다. 만든 단원은 서버에 남습니다. 021강은 생성 전에도 예시 조판을 볼 수 있습니다.'
+      ? '단원을 고친 뒤 그 단원만 다시 만들 수 있습니다. <strong>이 달 책 만들기</strong>는 저장된 단원을 표지와 목차 뒤에 이어서 한 권으로 묶습니다. 아직 없는 단원은 표지에 적힙니다.'
       : (lecture
       ? '카탈로그 <strong>최대 2개</strong> 또는 <strong>직접 주제</strong>. 교육과정·참고서 <strong>기준표</strong>를 먼저 만들고, 그 표로 슬라이드를 쓴 뒤 <strong>내용·빠짐·구성(중복 예문)</strong>을 검수합니다. 탈락하면 고치고 다시 검수합니다.'
       : (worksheet
@@ -1311,7 +1313,32 @@
     });
   }
 
+  function renderBook() {
+    var vol = Number($('tbVolume').value);
+    if (!vol) return;
+    tbView = 'book';
+    setStatus(vol + '권을 책으로 묶는 중…');
+    if ($('btnTbBook')) $('btnTbBook').disabled = true;
+    toolFetch('/api/grammar-clinic/textbook/volumes/' + vol + '/book?edition=' + encodeURIComponent(tbEdition))
+      .then(function (data) {
+        last = { htmlPreview: data.html };
+        showPreview();
+        var kind = tbEdition === 'teacher' ? '교사용' : (tbEdition === 'answer' ? '정답' : '학생용');
+        var miss = (data.missing || []).length ? (' · 없는 단원 ' + data.missing.join(', ')) : '';
+        setStatus(data.volume + '권 ' + kind + ' ' + data.pageCount + '쪽' + miss, 'ok');
+      })
+      .catch(function (err) {
+        last = null;
+        showPreview();
+        setStatus(err.message || '책을 묶지 못했습니다.', 'error');
+      })
+      .then(function () {
+        if ($('btnTbBook')) $('btnTbBook').disabled = false;
+      });
+  }
+
   function renderTextbook() {
+    tbView = 'unit';
     var n = Number($('tbUnit').value);
     if (!n) return;
     setStatus(n + '강 조판 중… 쪽 높이를 재고 있습니다.');
@@ -1462,11 +1489,13 @@
       document.querySelectorAll('#tbEdition .tab').forEach(function (el) {
         el.classList.toggle('active', el === btn);
       });
-      if (last && last.htmlPreview) renderTextbook();
+      if (tbView === 'book') renderBook();
+      else if (last && last.htmlPreview) renderTextbook();
     });
   });
   $('btnTbPrint').addEventListener('click', printCurrent);
   $('btnTbGenerate').addEventListener('click', startTbGenerate);
+  $('btnTbBook').addEventListener('click', renderBook);
   $('btnTbSave').addEventListener('click', function () {
     saveTbCurriculum().catch(function (err) {
       setStatus(err.message || '저장하지 못했습니다.', 'error');
