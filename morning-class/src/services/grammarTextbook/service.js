@@ -1,0 +1,927 @@
+'use strict';
+
+/**
+ * Grammar textbook pipeline — Phase 1: measured A4 pagination.
+ *
+ * Later phases (not in this file yet):
+ *   2 Claude drafts a concept unit, then repairs only flagged items
+ *   3 light / heavy / cumulative-review pilots
+ *   4 one monthly volume (student, teacher, answer booklet)
+ *   5 the other 11 volumes
+ *
+ * Phase 1 takes a unit JSON document and packs it onto A4 sheets.
+ * Student and teacher editions share page breaks. Block height is the
+ * taller of the two editions. Chapter length is kept even so the next
+ * chapter can open on the left page.
+ */
+
+const fs = require('fs');
+
+const curriculum = require('./curriculum.json');
+const sampleUnit021 = require('./sample-unit-021.json');
+
+const PHASES = [
+  {
+    id: 1,
+    key: 'paginate',
+    title: '조판',
+    state: 'active',
+    summary: '단원 JSON을 A4 높이에 맞춰 짝수 쪽으로 나눈다. 021강 예시로 동작한다.'
+  },
+  {
+    id: 2,
+    key: 'draft',
+    title: '개념 단원 생성',
+    state: 'planned',
+    summary: '빠진 요소를 개요에서 채운 뒤 Claude가 본문과 문제를 쓰고, 틀린 문항만 고친다. Gemini는 정답 없이 다시 푼다.'
+  },
+  {
+    id: 3,
+    key: 'pilot',
+    title: '시범 네 종류',
+    state: 'planned',
+    summary: '가벼운 개념 단원, 무거운 개념 단원, 누적복습 008강, 021강으로 쪽수 기준을 고정한다.'
+  },
+  {
+    id: 4,
+    key: 'volume',
+    title: '월간 한 권',
+    state: 'planned',
+    summary: '1권(001–008강)을 학생용·교사용·정답 별책으로 묶는다. 표지는 오른쪽, 첫 단원은 왼쪽에서 시작한다.'
+  },
+  {
+    id: 5,
+    key: 'batch',
+    title: '나머지 11권',
+    state: 'planned',
+    summary: '2권부터 12권까지 권 단위로 만든다. 050강과 100강은 8쪽 시험 단원이다.'
+  }
+];
+
+const SAMPLE_UNITS = { 21: sampleUnit021 };
+const GAP = 8;
+const buildCache = new Map();
+
+function listTextbook() {
+  return {
+    phase: 1,
+    phases: PHASES,
+    sampleUnits: Object.keys(SAMPLE_UNITS).map(Number),
+    volumes: curriculum.volumes,
+    units: curriculum.units
+  };
+}
+
+function curriculumUnit(n) {
+  return curriculum.units.find((u) => u.number === Number(n)) || null;
+}
+
+function escapeHtml(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function normalizeUnit(doc) {
+  const unit = JSON.parse(JSON.stringify(doc || {}));
+  unit.unit_number = Number(unit.unit_number) || 0;
+  unit.part_title = unit.part_title || '';
+  unit.title = unit.title || '';
+  unit.note_example = unit.note_example || { lines: [] };
+  unit.concepts = Array.isArray(unit.concepts) ? unit.concepts : [];
+  unit.self_sentence_prompt = unit.self_sentence_prompt || { instruction: '', prompts: [] };
+  unit.problems = unit.problems || {};
+  unit.problems.concept_check = unit.problems.concept_check || [];
+  unit.problems.basic = unit.problems.basic || [];
+  unit.problems.advanced = unit.problems.advanced || [];
+  const rawTitle = unit.note_example.title || unit.note_example.summary_title || '';
+  if (!rawTitle || /인강|강의 시청|Ch\.?\s*0|노트필기|뼈대잡기/.test(rawTitle)) {
+    unit.note_example.display_title = String(unit.title).split(/[—–-]/)[0].trim() || '구조화 노트';
+  } else {
+    unit.note_example.display_title = rawTitle;
+  }
+  if (unit.problems.csat_preview && unit.problems.csat_preview.source_note) {
+    unit.problems.csat_preview.source_note = String(unit.problems.csat_preview.source_note)
+      .replace('기출 변형', '유형 연계');
+  }
+  return unit;
+}
+
+function inline(src, edition) {
+  const text = String(src || '');
+  const re = /\{\{(hl|blank|target|symbol):([\s\S]*?)\}\}/g;
+  let out = '';
+  let last = 0;
+  let match;
+  while ((match = re.exec(text))) {
+    out += escapeHtml(text.slice(last, match.index));
+    const kind = match[1];
+    const val = match[2];
+    if (kind === 'hl') {
+      out += edition === 'teacher'
+        ? '<mark class="hl">' + escapeHtml(val) + '</mark>'
+        : '<strong class="key-term">' + escapeHtml(val) + '</strong>';
+    } else if (kind === 'blank') {
+      out += edition === 'teacher'
+        ? '<span class="blank-answer">' + escapeHtml(val) + '</span>'
+        : '<span class="blank-line"><span class="ghost">' + escapeHtml(val) + '</span></span>';
+    } else if (kind === 'target') {
+      out += edition === 'teacher'
+        ? '<span class="target">' + escapeHtml(val) + '</span>'
+        : escapeHtml(val);
+    } else if (kind === 'symbol') {
+      const star = String(val).indexOf('star') !== -1;
+      out += '<span class="sym ' + (star ? 'sym-star' : 'sym-trap')
+        + (edition === 'student' ? ' sym-hold' : '') + '">' + (star ? '★' : '⚡') + '</span>';
+    }
+    last = match.index + match[0].length;
+  }
+  out += escapeHtml(text.slice(last));
+  return out;
+}
+
+function parseQuestion(question) {
+  const raw = String(question || '').replace(/\r\n/g, '\n').trim();
+  if (!/[①②③④⑤]/.test(raw)) return { instruction: '', prompt: raw, options: [] };
+  const parts = raw.split(/(?=[①②③④⑤])/);
+  const head = parts[0].trim();
+  const options = parts.slice(1).map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const inst = [];
+  const prompt = [];
+  head.split('\n').map((s) => s.trim()).filter(Boolean).forEach((line) => {
+    if (/^[A-Z“"‘']/.test(line) || /^["“]/.test(line)) {
+      prompt.push(line.replace(/^["“]|["”]$/g, ''));
+    } else {
+      inst.push(line.replace(/:\s*$/, ''));
+    }
+  });
+  return { instruction: inst.join('\n'), prompt: prompt.join('\n'), options };
+}
+
+function typeLabel(type, edition) {
+  const text = String(type || '');
+  if (edition === 'student') return text.replace(/[★☆⚡]/g, '').replace(/\s+/g, ' ').trim();
+  return text;
+}
+
+function spanFor(q) {
+  const type = String(q.type || '');
+  const raw = String(q.question || '');
+  if (/오류|영작|서술|배열/.test(type)) return 'full';
+  if (/<보기>/.test(raw) || raw.split('\n').length >= 6) return 'full';
+  const parsed = parseQuestion(raw);
+  if (parsed.options.some((o) => o.length > 42)) return 'full';
+  if (!parsed.options.length && raw.length > 160) return 'full';
+  return 'half';
+}
+
+function splitSentences(text) {
+  const src = String(text || '').trim();
+  if (!src) return [];
+  const bits = src.split(/(?<=다\.)\s+/).map((s) => s.trim()).filter(Boolean);
+  return bits.length ? bits : [src];
+}
+
+function cueHtml(cue, edition) {
+  const body = escapeHtml(cue);
+  if (edition === 'teacher') {
+    return '<div class="teacher-cue"><strong>판서·표기 가이드</strong> ' + body + '</div>';
+  }
+  return '<div class="teacher-cue cue-quiet"><strong>판서·표기 가이드</strong> ' + body + '</div>';
+}
+
+function exampleHtml(ex, index, edition) {
+  const ko = '<div class="ex-ko">' + escapeHtml(ex.ko || '') + '</div>';
+  let en;
+  if (ex.type === 'lecture_only' && edition === 'student') {
+    en = '<div class="dictation"><div class="ghost">' + inline(ex.en || '', 'teacher') + '</div></div>';
+  } else {
+    en = '<div class="ex-en">' + inline(ex.en || '', edition) + '</div>';
+  }
+  const tag = edition === 'teacher' && ex.type === 'lecture_only'
+    ? '<span class="ex-tag">교사판서</span>' : '';
+  return '<div class="ex-row"><div class="ex-label">예문 ' + (index + 1) + tag + '</div><div class="ex-content">'
+    + en + ko + '</div></div>';
+}
+
+function keyHtml(answer, edition) {
+  const text = escapeHtml(answer || '');
+  if (edition === 'teacher') return '<div class="q-key">' + text + '</div>';
+  return '<div class="q-key q-key-blank"><span class="ghost">' + text + '</span></div>';
+}
+
+function optionsHtml(options, answer, edition) {
+  const long = options.some((o) => o.replace(/^[①②③④⑤]\s*/, '').length > 22);
+  const cls = long ? 'mc-stack' : 'mc-inline';
+  return '<div class="' + cls + '">' + options.map((o) => {
+    const picked = edition === 'teacher' && answer && o.indexOf(String(answer).trim()) === 0;
+    return '<div class="mc-opt' + (picked ? ' mc-key' : '') + '">' + escapeHtml(o) + '</div>';
+  }).join('') + '</div>';
+}
+
+function questionHtml(q, num, edition) {
+  const parsed = parseQuestion(q.question);
+  let body;
+  if (parsed.options.length) {
+    body = (parsed.instruction ? '<div class="q-inst">' + escapeHtml(parsed.instruction) + '</div>' : '')
+      + (parsed.prompt ? '<div class="q-prompt">' + escapeHtml(parsed.prompt) + '</div>' : '')
+      + optionsHtml(parsed.options, q.answer, edition);
+  } else {
+    body = '<div class="q-raw">' + escapeHtml(q.question || '') + '</div>';
+  }
+  const key = parsed.options.length ? '' : keyHtml(q.answer, edition);
+  return '<article class="q-item"><div class="q-meta"><span class="q-num">' + num
+    + '</span><span class="q-type">' + escapeHtml(typeLabel(q.type, edition)) + '</span></div>'
+    + body + key + '</article>';
+}
+
+function bookSpecs(unit) {
+  const specs = [];
+  specs.push({
+    id: 'hero',
+    span: 'full',
+    role: 'hero',
+    html: function (edition) {
+      const code = String(unit.unit_number).padStart(3, '0');
+      return '<header class="unit-hero"><div class="hero-num">' + code + '</div><div><div class="hero-kicker">'
+        + escapeHtml(unit.part_title) + '</div><h1>' + escapeHtml(unit.title) + '</h1></div></header>';
+    }
+  });
+  specs.push({
+    id: 'note',
+    span: 'full',
+    role: 'body',
+    html: function (edition) {
+      const lines = (unit.note_example.lines || []).map((line) =>
+        '<div class="note-line">' + inline(line, edition) + '</div>'
+      ).join('');
+      return '<section class="sec-block"><div class="sec-head"><span class="step-tag">STEP 1</span><h2>핵심 정리 &amp; 구조화 노트</h2></div>'
+        + '<div class="note-card"><div class="note-card-title">' + escapeHtml(unit.note_example.display_title) + '</div>'
+        + lines + '</div></section>';
+    }
+  });
+  specs.push({
+    id: 'step2',
+    span: 'full',
+    role: 'head',
+    html: function () {
+      return '<div class="sec-head"><span class="step-tag">STEP 2</span><h2>핵심 개념과 대표 예문</h2></div>';
+    }
+  });
+  unit.concepts.forEach((concept, index) => {
+    if (index === 2) {
+      specs.push({
+        id: 'step2b',
+        span: 'full',
+        role: 'head',
+        html: function () {
+          return '<div class="sec-head"><span class="step-tag">STEP 2</span><h2>핵심 개념과 대표 예문 ②</h2></div>';
+        }
+      });
+    }
+    specs.push({
+      id: 'concept-' + index,
+      span: 'full',
+      role: 'body',
+      html: function (edition) {
+        const sentences = splitSentences(concept.explanation).map((s) =>
+          '<p class="concept-sentence">' + inline(s, edition) + '</p>'
+        ).join('');
+        const examples = (concept.examples || []).map((ex, i) => exampleHtml(ex, i, edition)).join('');
+        return '<article class="concept-card"><h3>' + escapeHtml(concept.subtitle || '') + '</h3>'
+          + sentences
+          + (concept.teacher_cue ? cueHtml(concept.teacher_cue, edition) : '')
+          + '<div class="examples">' + examples + '</div></article>';
+      }
+    });
+  });
+  specs.push({
+    id: 'writing',
+    span: 'full',
+    role: 'anchor',
+    html: function (edition) {
+      const box = unit.self_sentence_prompt || {};
+      const prompts = (box.prompts || []).map((p) =>
+        '<div class="write-prompt"><div>' + escapeHtml(p) + '</div><div class="write-line"></div></div>'
+      ).join('');
+      const criteria = box.grading_criteria
+        ? '<p class="criteria' + (edition === 'student' ? ' cue-quiet' : '') + '"><strong>채점</strong> '
+          + escapeHtml(box.grading_criteria) + '</p>'
+        : '';
+      return '<section class="self-box"><div class="sec-head"><span class="step-tag">WRITE</span><h2>나만의 예문 만들기</h2></div>'
+        + '<p class="self-inst">' + escapeHtml(box.instruction || '') + '</p>'
+        + prompts + criteria
+        + '<div class="stamp">선생님 확인 ________</div></section>';
+    }
+  });
+
+  const cc = unit.problems.concept_check;
+  const basic = unit.problems.basic;
+  const adv = unit.problems.advanced;
+  const csat = unit.problems.csat_preview;
+  const groups = [
+    {
+      key: 'concept_check',
+      step: 'STEP 3',
+      title: '1차 관문: 개념확인문제',
+      items: cc,
+      gate: '통과 기준 ' + Math.ceil(cc.length * 0.8) + '/' + cc.length
+        + ' · 내 점수 ___ / ' + cc.length + ' · ☐ 통과 ☐ 재학습'
+    },
+    {
+      key: 'basic',
+      step: 'STEP 4',
+      title: '2차 관문: 기초문제',
+      items: basic,
+      gate: '내 점수 ___ / ' + basic.length + ' · 오답노트 완료 ☐'
+    },
+    {
+      key: 'advanced',
+      step: 'STEP 5',
+      title: '3차 관문: 실전 & 수능 맛보기',
+      items: adv,
+      gate: '실전 ___ / ' + adv.length + (csat ? ' · 수능 맛보기 ☐' : '')
+    }
+  ];
+  let num = 0;
+  groups.forEach((group) => {
+    specs.push({
+      id: 'head-' + group.key,
+      span: 'full',
+      role: group.key === 'concept_check' ? 'break' : 'head',
+      html: function () {
+        const count = group.items.length + (group.key === 'advanced' && csat ? 1 : 0);
+        return '<div class="sec-head"><span class="step-tag">' + group.step + '</span><h2>'
+          + escapeHtml(group.title) + ' (' + count + '문항)</h2><span class="gate">'
+          + escapeHtml(group.gate) + '</span></div>';
+      }
+    });
+    group.items.forEach((q) => {
+      num += 1;
+      const label = String(num).padStart(2, '0');
+      const span = spanFor(q);
+      specs.push({
+        id: q.id || ('q-' + label),
+        span,
+        role: 'q',
+        html: function (edition) { return questionHtml(q, label, edition); }
+      });
+    });
+  });
+  if (csat) {
+    num += 1;
+    const label = String(num).padStart(2, '0');
+    specs.push({
+      id: 'csat',
+      span: 'full',
+      role: 'body',
+      html: function (edition) {
+        const key = edition === 'teacher'
+          ? '<div class="q-key">' + escapeHtml(csat.answer || '') + '</div>'
+          : '<div class="q-key q-key-blank"><span class="ghost">' + escapeHtml(csat.answer || '') + '</span></div>';
+        return '<article class="csat-card"><div class="csat-top"><span class="csat-pill">CSAT PREVIEW · ' + label
+          + '</span><span class="csat-source">' + escapeHtml(csat.source_note || '') + '</span></div>'
+          + '<div class="csat-passage">' + escapeHtml(csat.passage || '') + '</div>'
+          + '<div class="q-raw">' + escapeHtml(csat.question || '') + '</div>'
+          + key + '</article>';
+      }
+    });
+  }
+  return specs;
+}
+
+function answerSpecs(unit) {
+  const specs = [];
+  const code = String(unit.unit_number).padStart(3, '0');
+  specs.push({
+    id: 'ans-hero',
+    span: 'full',
+    role: 'hero',
+    html: function () {
+      return '<header class="unit-hero"><div class="hero-num">' + code + '</div><div><div class="hero-kicker">정답 및 해설</div><h1>'
+        + escapeHtml(unit.title) + '</h1></div></header>';
+    }
+  });
+  const sections = [
+    ['개념확인', unit.problems.concept_check],
+    ['기초', unit.problems.basic],
+    ['실전', unit.problems.advanced]
+  ];
+  let num = 0;
+  sections.forEach(([title, items]) => {
+    specs.push({
+      id: 'ans-head-' + title,
+      span: 'full',
+      role: 'head',
+      html: function () {
+        return '<div class="sec-head"><span class="step-tag">KEY</span><h2>' + title + '</h2></div>';
+      }
+    });
+    items.forEach((q) => {
+      num += 1;
+      const label = String(num).padStart(2, '0');
+      specs.push({
+        id: 'ans-' + (q.id || label),
+        span: 'full',
+        role: 'q',
+        html: function () {
+          return '<article class="ans-row"><div class="ans-badge">' + label + '</div><div><div class="ans-type">'
+            + escapeHtml(q.type || '') + '</div><div class="ans-key">정답 ' + escapeHtml(q.answer || '')
+            + '</div><div class="ans-exp">' + escapeHtml(q.explanation || '') + '</div>'
+            + (q.wrong_note_guide ? '<div class="wrong-note">오답노트 · ' + escapeHtml(q.wrong_note_guide) + '</div>' : '')
+            + '</div></article>';
+        }
+      });
+    });
+  });
+  if (unit.problems.csat_preview) {
+    num += 1;
+    const csat = unit.problems.csat_preview;
+    const label = String(num).padStart(2, '0');
+    specs.push({
+      id: 'ans-csat',
+      span: 'full',
+      role: 'body',
+      html: function () {
+        return '<article class="ans-row"><div class="ans-badge">' + label + '</div><div><div class="ans-type">수능 맛보기</div><div class="ans-key">정답 '
+          + escapeHtml(csat.answer || '') + '</div><div class="ans-exp">' + escapeHtml(csat.explanation || '')
+          + '</div></div></article>';
+      }
+    });
+  }
+  return specs;
+}
+
+function styles() {
+  return `
+  :root { --blue:#1B3B7B; --gold:#F2C94C; --ink:#1A202C; --muted:#68768A; --line:#E2E8F0; --teacher:#A63A3A; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: Pretendard, "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; color: var(--ink); font-size: 12px; line-height: 1.55; background: #e7edf5; }
+  .a4-sheet { width: 210mm; height: 297mm; padding: 11mm 15mm 11mm 15mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
+  .running-header, .sheet-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-size: 9px; flex: 0 0 auto; }
+  .running-header { border-bottom: 1px solid #CBD5E1; padding-bottom: 4px; margin-bottom: 8px; }
+  .sheet-foot { border-top: 1px solid #CBD5E1; padding-top: 4px; margin-top: 8px; }
+  .badge { border: 1px solid var(--blue); color: var(--blue); font-weight: 800; font-size: 8px; letter-spacing: .04em; padding: 2px 6px; }
+  .badge.teacher { border-color: var(--teacher); color: var(--teacher); }
+  .badge.answer { border-color: #2C6E5F; color: #2C6E5F; }
+  .page-pill { background: var(--blue); color: #fff; font-weight: 800; font-size: 8px; padding: 2px 6px; }
+  .sheet-body { flex: 1 1 auto; min-height: 0; }
+  .sheet-body.has-anchor { display: flex; flex-direction: column; }
+  .flow-row.anchor { margin-top: auto; }
+  .flow-row + .flow-row, .flow-row + .q-row, .q-row + .flow-row, .q-row + .q-row { margin-top: 8px; }
+  .q-row { display: grid; grid-template-columns: 1fr 1fr; column-gap: 5mm; align-items: start; }
+  .unit-hero { display: flex; gap: 10px; align-items: stretch; margin-bottom: 8px; }
+  .hero-num { background: var(--blue); color: var(--gold); font-weight: 800; font-size: 18px; letter-spacing: .04em; display: flex; align-items: center; padding: 6px 8px; }
+  .hero-kicker { color: var(--blue); font-size: 10px; font-weight: 800; }
+  h1 { font-size: 15px; line-height: 1.35; margin: 2px 0 0; }
+  .sec-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; margin: 2px 0 6px; }
+  .step-tag { background: var(--gold); color: #1B3B7B; font-size: 9px; font-weight: 800; padding: 2px 5px; }
+  .sec-head h2 { font-size: 12.5px; margin: 0; color: var(--blue); }
+  .gate { margin-left: auto; color: var(--muted); font-size: 9px; font-weight: 700; }
+  .note-card, .concept-card, .self-box, .csat-card { border: 1px solid #C7D7EE; background: #F7FAFE; padding: 8px 10px; }
+  .concept-card, .self-box { margin-top: 0; }
+  .note-card-title, .concept-card h3 { margin: 0 0 4px; font-size: 12px; color: var(--blue); }
+  .note-line { font-size: 11px; line-height: 1.5; }
+  .key-term { color: var(--blue); }
+  mark.hl { background: #FFF099; color: inherit; }
+  .blank-line { display: inline-block; border-bottom: 1px solid #64748B; line-height: 1; vertical-align: baseline; }
+  .blank-answer { border-bottom: 1.5px solid var(--teacher); color: var(--teacher); font-weight: 800; }
+  .target { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 2px; }
+  .sym { font-size: 11px; }
+  .sym-star { color: #D97706; }
+  .sym-trap { color: #B45309; }
+  .sym-hold, .ghost, .cue-quiet { visibility: hidden; }
+  .concept-sentence { margin: 0 0 3px; font-size: 11.2px; }
+  .teacher-cue { margin: 4px 0; padding: 3px 6px; background: #FDF5F5; border-left: 2.5px solid var(--teacher); color: var(--teacher); font-size: 10px; line-height: 1.4; }
+  .cue-quiet { background: transparent; border-left-color: transparent; }
+  .ex-row { display: grid; grid-template-columns: 52px 1fr; gap: 6px; padding: 3px 0; border-top: 1px solid #E2E8F0; }
+  .ex-label { font-size: 9px; font-weight: 800; color: var(--muted); }
+  .ex-tag { display: block; color: var(--teacher); }
+  .ex-en { font-weight: 700; font-size: 11px; }
+  .ex-ko { color: #3D4856; font-size: 10px; }
+  .dictation { border-bottom: 1px dashed #94A3B8; }
+  .self-inst { margin: 0 0 4px; font-size: 11px; }
+  .write-prompt { margin-top: 4px; font-size: 10.5px; }
+  .write-line { height: 16px; border-bottom: 1px dashed #94A3B8; }
+  .criteria { margin: 6px 0 0; font-size: 10px; }
+  .stamp { margin-top: 6px; text-align: right; font-size: 10px; font-weight: 800; color: var(--blue); }
+  .q-item { break-inside: avoid; }
+  .q-meta { display: flex; gap: 6px; align-items: baseline; margin-bottom: 2px; }
+  .q-num { font-weight: 800; color: var(--blue); }
+  .q-type { color: var(--muted); font-size: 9px; font-weight: 700; }
+  .q-inst { font-weight: 700; font-size: 10.5px; }
+  .q-prompt, .q-raw { white-space: pre-wrap; font-size: 10.6px; margin-top: 2px; }
+  .mc-inline, .mc-stack { margin-top: 3px; }
+  .mc-inline { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+  .mc-stack { display: flex; flex-direction: column; gap: 1px; }
+  .mc-opt { font-size: 10.4px; }
+  .mc-key { color: var(--teacher); font-weight: 800; }
+  .q-key { margin-top: 3px; font-size: 10px; line-height: 1.4; color: var(--teacher); font-weight: 700; white-space: pre-wrap; }
+  .q-key-blank { border-bottom: 1px dashed #94A3B8; color: transparent; }
+  .csat-card { border: 1.5px solid var(--blue); }
+  .csat-top { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+  .csat-pill { background: var(--blue); color: var(--gold); font-size: 9px; font-weight: 800; padding: 2px 6px; }
+  .csat-source { font-size: 9px; color: #3D4856; font-weight: 700; }
+  .csat-passage { background: #fff; border: 1px solid #C7D7EE; padding: 6px 8px; font-size: 10.5px; margin-bottom: 4px; }
+  .ans-row { display: grid; grid-template-columns: 28px 1fr; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+  .ans-badge { font-weight: 800; color: var(--blue); }
+  .ans-type { font-size: 9px; color: var(--muted); font-weight: 800; }
+  .ans-key { font-weight: 800; font-size: 11px; white-space: pre-wrap; }
+  .ans-exp, .wrong-note { font-size: 10px; color: #3D4856; white-space: pre-wrap; }
+  .wrong-note { color: var(--teacher); }
+  .clinic-lead { margin: 0 0 8px; font-size: 11px; }
+  .clinic-table { width: 100%; border-collapse: collapse; font-size: 10px; }
+  .clinic-table th { text-align: left; color: var(--blue); font-size: 9px; padding: 3px 4px; border-bottom: 1.5px solid var(--blue); }
+  .clinic-table td { height: 28px; border-bottom: 1px dashed #CBD5E1; vertical-align: bottom; }
+  .probe-full { width: 180mm; }
+  .probe-half { width: calc((180mm - 5mm) / 2); }
+  .probe-full [data-bid], .probe-half [data-bid] { margin: 0; }
+  @media screen {
+    body { padding: 16px 0 32px; }
+    .a4-sheet { margin: 0 auto 16px; box-shadow: 0 8px 24px rgba(15,23,42,.16); }
+  }
+  @media print {
+    body { background: #fff; padding: 0; }
+    .a4-sheet { margin: 0; box-shadow: none; break-after: page; page-break-after: always; }
+    .a4-sheet:last-child { break-after: auto; page-break-after: auto; }
+  }
+  @page { size: A4 portrait; margin: 0; }
+  `;
+}
+
+function chromeHeader(unit, edition) {
+  const badge = edition === 'teacher'
+    ? 'TEACHER'
+    : (edition === 'answer' ? 'ANSWER KEY' : 'STUDENT');
+  const cls = edition === 'teacher' ? 'teacher' : (edition === 'answer' ? 'answer' : '');
+  return '<div class="running-header"><div>SALT ACADEMY · 중등 영문법 마스터 · ' + escapeHtml(unit.part_title)
+    + '</div><span class="badge ' + cls + '">' + badge + '</span></div>';
+}
+
+function chromeFooter(unit, page, total) {
+  const code = String(unit.unit_number).padStart(3, '0');
+  return '<div class="sheet-foot"><div>UNIT ' + code + ' · ' + escapeHtml(unit.title) + '</div><span class="page-pill">PAGE '
+    + page + ' / ' + total + '</span></div>';
+}
+
+function clinicSheet(unit, edition, page, total) {
+  const rows = [];
+  for (let i = 1; i <= 28; i++) {
+    rows.push('<tr><td>' + i + '</td><td></td><td></td></tr>');
+  }
+  const body = '<div class="sec-head"><span class="step-tag">NOTE</span><h2>오답노트</h2></div>'
+    + '<p class="clinic-lead">틀린 문항 번호를 적고, 바른 문장과 그 이유를 한 줄로 정리하세요.</p>'
+    + '<table class="clinic-table"><thead><tr><th style="width:42px">번호</th><th>바른 문장</th><th style="width:34%">규칙</th></tr></thead><tbody>'
+    + rows.join('') + '</tbody></table>';
+  return '<section class="a4-sheet">' + chromeHeader(unit, edition)
+    + '<div class="sheet-body">' + body + '</div>'
+    + chromeFooter(unit, page, total) + '</section>';
+}
+
+function sheetHtml(unit, edition, rows, page, total) {
+  if (rows.length === 1 && rows[0].role === 'clinic') return clinicSheet(unit, edition, page, total);
+  const anchor = rows.some((row) => row.role === 'anchor');
+  const inner = rows.map((row) => {
+    const html = row.blocks.map((b) => b.html).join('');
+    if (row.blocks.length === 2) return '<div class="q-row">' + html + '</div>';
+    const cls = row.role === 'anchor' ? 'flow-row anchor' : 'flow-row';
+    return '<div class="' + cls + '">' + html + '</div>';
+  }).join('');
+  return '<section class="a4-sheet">' + chromeHeader(unit, edition)
+    + '<div class="sheet-body' + (anchor ? ' has-anchor' : '') + '">' + inner + '</div>'
+    + chromeFooter(unit, page, total) + '</section>';
+}
+
+function wrapHtml(unit, edition, sheets) {
+  const code = String(unit.unit_number).padStart(3, '0');
+  const label = edition === 'teacher' ? '교사용' : (edition === 'answer' ? '정답' : '학생용');
+  return '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>UNIT ' + code + ' ' + label
+    + '</title><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">'
+    + '<style>' + styles() + '</style></head><body>' + sheets + '</body></html>';
+}
+
+function usedOf(rows) {
+  return rows.reduce((sum, row, idx) => sum + row.h + (idx ? GAP : 0), 0);
+}
+
+function rowsFrom(blocks) {
+  const rows = [];
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i];
+    const next = blocks[i + 1];
+    if (block.span === 'half' && next && next.span === 'half') {
+      rows.push({ blocks: [block, next], h: Math.max(block.h, next.h), role: 'q' });
+      i += 1;
+    } else {
+      rows.push({ blocks: [block], h: block.h, role: block.role });
+    }
+  }
+  return rows;
+}
+
+function packRows(rows, budget) {
+  const pages = [];
+  let cur = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const next = rows[i + 1];
+    if (row.role === 'break' && cur.length) {
+      pages.push(cur);
+      cur = [];
+    }
+    if (cur.length) {
+      const withRow = usedOf(cur.concat([row]));
+      const headNeedsNext = (row.role === 'head' || row.role === 'break') && next;
+      const withNext = headNeedsNext ? usedOf(cur.concat([row, next])) : withRow;
+      if ((headNeedsNext ? withNext : withRow) > budget) {
+        pages.push(cur);
+        cur = [];
+      }
+    }
+    cur.push(row);
+  }
+  if (cur.length) pages.push(cur);
+  return pages;
+}
+
+function stickHeads(pages, budget) {
+  const out = pages.map((p) => p.slice());
+  for (let i = 0; i < out.length - 1; i++) {
+    const page = out[i];
+    if (!page.length || (page[page.length - 1].role !== 'head' && page[page.length - 1].role !== 'break')) continue;
+    const head = page[page.length - 1];
+    const next = out[i + 1];
+    if (usedOf([head].concat(next)) > budget) continue;
+    next.unshift(page.pop());
+    if (!page.length) {
+      out.splice(i, 1);
+      i -= 1;
+    }
+  }
+  return out.filter((p) => p.length);
+}
+
+function finalizeBook(blocks, budget) {
+  let pages = stickHeads(packRows(rowsFrom(blocks), budget), budget);
+  if (pages.length % 2 === 1) {
+    pages = pages.concat([[{ role: 'clinic', h: 0, blocks: [] }]]);
+  }
+  return pages;
+}
+
+function makeEven(pages, budget) {
+  let out = stickHeads(pages, budget);
+  if (out.length % 2 === 0) return out;
+  const last = out[out.length - 1];
+  if (last && last.length > 1) {
+    const take = Math.max(1, Math.floor(last.length / 3));
+    out.push(last.splice(last.length - take, take));
+  } else if (out.length >= 2 && out[out.length - 2].length > 1) {
+    const prev = out[out.length - 2];
+    out.push([prev.pop()]);
+  }
+  return stickHeads(out, budget);
+}
+
+async function launchBrowser() {
+  const puppeteer = require('puppeteer-core');
+  const local = [
+    process.env.PUPPETEER_EXECUTABLE_PATH,
+    process.env.CHROME_PATH,
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/chromium'
+  ].filter(Boolean).find((p) => {
+    try { return fs.existsSync(p); } catch (e) { return false; }
+  });
+  if (local) {
+    return puppeteer.launch({
+      executablePath: local,
+      headless: 'new',
+      args: ['--no-sandbox', '--disable-dev-shm-usage', '--font-render-hinting=none']
+    });
+  }
+  const chromium = require('@sparticuz/chromium');
+  return puppeteer.launch({
+    args: chromium.args,
+    executablePath: await chromium.executablePath(),
+    headless: chromium.headless
+  });
+}
+
+async function preparePage(page, html) {
+  await page.setViewport({ width: 1200, height: 1600, deviceScaleFactor: 1 });
+  await page.emulateMediaType('print');
+  await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.evaluate(() => Promise.race([
+    document.fonts.ready,
+    new Promise((resolve) => setTimeout(resolve, 8000))
+  ]));
+}
+
+function measureHtml(blocks, unit) {
+  const full = blocks.filter((b) => b.span !== 'half').map((b) =>
+    '<div data-bid="' + escapeHtml(b.measureId) + '">' + b.html + '</div>'
+  ).join('');
+  const half = blocks.filter((b) => b.span === 'half').map((b) =>
+    '<div data-bid="' + escapeHtml(b.measureId) + '">' + b.html + '</div>'
+  ).join('');
+  const budgetSheet = '<section class="a4-sheet" id="budget-sheet">' + chromeHeader(unit, 'student')
+    + '<div class="sheet-body" id="budget-body"></div>' + chromeFooter(unit, 1, 1) + '</section>';
+  return wrapHtml(unit, 'student', budgetSheet
+    + '<div class="probe-full">' + full + '</div><div class="probe-half">' + half + '</div>');
+}
+
+async function measureBlocks(page, blocks, unit) {
+  await preparePage(page, measureHtml(blocks, unit));
+  return page.evaluate(() => {
+    const heights = {};
+    document.querySelectorAll('[data-bid]').forEach((el) => {
+      heights[el.getAttribute('data-bid')] = el.getBoundingClientRect().height;
+    });
+    const body = document.getElementById('budget-body');
+    return { heights, budget: body ? body.clientHeight : 0 };
+  });
+}
+
+async function readFit(page, html) {
+  await preparePage(page, html);
+  return page.evaluate(() => {
+    const pages = [...document.querySelectorAll('.a4-sheet')].map((sheet, index) => {
+      const body = sheet.querySelector('.sheet-body');
+      const overflow = body ? Math.max(0, body.scrollHeight - body.clientHeight) : 0;
+      return { page: index + 1, overflow: Math.round(overflow * 10) / 10 };
+    });
+    return {
+      pages,
+      max: pages.reduce((m, p) => Math.max(m, p.overflow), 0)
+    };
+  });
+}
+
+function renderPages(unit, edition, pages) {
+  const sheets = pages.map((rows, index) => sheetHtml(unit, edition, rows, index + 1, pages.length)).join('');
+  return wrapHtml(unit, edition, sheets);
+}
+
+function materialize(specs, edition) {
+  return specs.map((spec) => ({
+    id: spec.id,
+    span: spec.span,
+    role: spec.role,
+    html: spec.html(edition)
+  }));
+}
+
+async function buildUnit(doc) {
+  const unit = normalizeUnit(doc);
+  const cacheKey = unit.unit_number;
+  if (buildCache.has(cacheKey)) return buildCache.get(cacheKey);
+
+  const specs = bookSpecs(unit);
+  const answers = answerSpecs(unit);
+  const student = materialize(specs, 'student');
+  const teacher = materialize(specs, 'teacher');
+  const answer = materialize(answers, 'answer');
+  const measureList = []
+    .concat(student.map((b) => Object.assign({ measureId: 's:' + b.id }, b)))
+    .concat(teacher.map((b) => Object.assign({ measureId: 't:' + b.id }, b)))
+    .concat(answer.map((b) => Object.assign({ measureId: 'a:' + b.id }, b)));
+
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage();
+    const measured = await measureBlocks(page, measureList, unit);
+    const budget = Math.max(200, measured.budget - 4);
+    const bookBlocks = student.map((block, index) => ({
+      id: block.id,
+      span: block.span,
+      role: block.role,
+      h: Math.max(measured.heights['s:' + block.id] || 0, measured.heights['t:' + block.id] || 0),
+      studentHtml: block.html,
+      teacherHtml: teacher[index].html
+    }));
+    const answerBlocks = answer.map((block) => Object.assign({}, block, {
+      h: measured.heights['a:' + block.id] || 0
+    }));
+
+    async function fitEdition(blocks, edition, pages) {
+      const shaped = pages.map((rows) => rows.map((row) => ({
+        role: row.role,
+        h: row.h,
+        blocks: row.blocks.map((b) => ({
+          html: edition === 'teacher' ? b.teacherHtml : (edition === 'answer' ? b.html : b.studentHtml)
+        }))
+      })));
+      return readFit(page, renderPages(unit, edition, shaped));
+    }
+
+    let bookPages = finalizeBook(bookBlocks, budget);
+    let studentFit = await fitEdition(bookBlocks, 'student', bookPages);
+    let teacherFit = await fitEdition(bookBlocks, 'teacher', bookPages);
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      const overflow = Math.max(studentFit.max, teacherFit.max);
+      if (overflow <= 1.5 && bookPages.length % 2 === 0) break;
+      const tighter = budget - attempt * (Math.ceil(overflow) + 8);
+      bookPages = finalizeBook(bookBlocks, tighter);
+      studentFit = await fitEdition(bookBlocks, 'student', bookPages);
+      teacherFit = await fitEdition(bookBlocks, 'teacher', bookPages);
+    }
+
+    let answerPages = makeEven(packRows(rowsFrom(answerBlocks), budget), budget);
+    let answerFit = await fitEdition(answerBlocks, 'answer', answerPages);
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      if (answerFit.max <= 1.5 && answerPages.length % 2 === 0) break;
+      const tighter = budget - attempt * (Math.ceil(answerFit.max) + 8);
+      answerPages = makeEven(packRows(rowsFrom(answerBlocks), tighter), tighter);
+      answerFit = await fitEdition(answerBlocks, 'answer', answerPages);
+    }
+
+    function htmlFor(edition, pages) {
+      const shaped = pages.map((rows) => rows.map((row) => ({
+        role: row.role,
+        blocks: row.blocks.map((b) => ({
+          html: edition === 'teacher' ? b.teacherHtml : (edition === 'answer' ? b.html : b.studentHtml)
+        }))
+      })));
+      return renderPages(unit, edition, shaped);
+    }
+
+    const built = {
+      unitNumber: unit.unit_number,
+      title: unit.title,
+      phase: 1,
+      budget,
+      editions: {
+        student: { html: htmlFor('student', bookPages), fit: studentFit },
+        teacher: { html: htmlFor('teacher', bookPages), fit: teacherFit },
+        answer: { html: htmlFor('answer', answerPages), fit: answerFit }
+      }
+    };
+    buildCache.set(cacheKey, built);
+    return built;
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
+async function renderUnit(unitNumber, edition) {
+  const record = curriculumUnit(unitNumber);
+  if (!record) {
+    const err = new Error('단원을 찾을 수 없습니다.');
+    err.statusCode = 404;
+    throw err;
+  }
+  const sample = SAMPLE_UNITS[Number(unitNumber)];
+  if (!sample) {
+    const err = new Error(record.code + '강 본문은 2단계(개념 단원 생성)에서 만듭니다. 지금은 021강 조판만 됩니다.');
+    err.statusCode = 409;
+    err.unit = record;
+    throw err;
+  }
+  const editionName = edition === 'teacher' || edition === 'answer' ? edition : 'student';
+  const built = await buildUnit(sample);
+  const picked = built.editions[editionName];
+  return {
+    ready: true,
+    phase: 1,
+    unit: record,
+    edition: editionName,
+    html: picked.html,
+    pageCount: picked.fit.pages.length,
+    even: picked.fit.pages.length % 2 === 0,
+    overflowPx: picked.fit.max,
+    pages: {
+      student: built.editions.student.fit.pages.length,
+      teacher: built.editions.teacher.fit.pages.length,
+      answer: built.editions.answer.fit.pages.length
+    }
+  };
+}
+
+async function renderUnitPdf(unitNumber, edition) {
+  const rendered = await renderUnit(unitNumber, edition);
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage();
+    await preparePage(page, rendered.html);
+    const pdf = await page.pdf({ printBackground: true, preferCSSPageSize: true });
+    return { pdf: Buffer.from(pdf), rendered };
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
+module.exports = {
+  PHASES,
+  listTextbook,
+  curriculumUnit,
+  renderUnit,
+  renderUnitPdf,
+  buildUnit,
+  normalizeUnit
+};
