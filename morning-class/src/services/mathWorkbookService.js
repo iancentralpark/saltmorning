@@ -1157,22 +1157,9 @@ async function listWorkbooks(ownerKey) {
 }
 
 async function renderPdf(html) {
-  let chromium;
-  let puppeteer;
-  try {
-    chromium = require('@sparticuz/chromium');
-    puppeteer = require('puppeteer-core');
-  } catch (e) {
-    const err = new Error('PDF 엔진이 없습니다. HTML을 저장한 뒤 브라우저에서 인쇄해 주세요.');
-    err.statusCode = 503;
-    throw err;
-  }
-  const executablePath = await chromium.executablePath();
-  const browser = await puppeteer.launch({
-    args: chromium.args,
-    defaultViewport: { width: 794, height: 1123 },
-    executablePath: executablePath,
-    headless: chromium.headless
+  const { launchChromium } = require('./chromiumLaunch');
+  const browser = await launchChromium({
+    defaultViewport: { width: 794, height: 1123 }
   });
   try {
     const page = await browser.newPage();

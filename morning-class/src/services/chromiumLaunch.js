@@ -1,0 +1,111 @@
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const LOCAL_BROWSERS = [
+  process.env.PUPPETEER_EXECUTABLE_PATH,
+  process.env.CHROME_PATH,
+  '/usr/bin/google-chrome-stable',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium-browser',
+  '/usr/bin/chromium'
+];
+
+function localBrowserPath() {
+  return LOCAL_BROWSERS.filter(Boolean).find((candidate) => {
+    try { return fs.existsSync(candidate); } catch (e) { return false; }
+  }) || '';
+}
+
+function libDir() {
+  return path.join(os.tmpdir(), 'al2023', 'lib');
+}
+
+/**
+ * @sparticuz/chromium is built for Amazon Linux 2023. It only unpacks
+ * libnspr4.so and the rest of that lib set on Lambda and Vercel. Railway
+ * is Debian, so the binary at /tmp/chromium exits 127 unless we unpack
+ * those libraries ourselves and put them on LD_LIBRARY_PATH.
+ */
+function markAmazonLinuxCompatible() {
+  if (
+    process.env.AWS_EXECUTION_ENV
+    || process.env.AWS_LAMBDA_JS_RUNTIME
+    || process.env.VERCEL
+  ) return;
+  process.env.AWS_EXECUTION_ENV = 'AWS_Lambda_nodejs20.x';
+}
+
+function preferBundledLibs() {
+  const dir = libDir();
+  const current = process.env.LD_LIBRARY_PATH || '';
+  const parts = current.split(':').filter(Boolean);
+  if (parts[0] === dir) return;
+  process.env.LD_LIBRARY_PATH = [dir].concat(parts.filter((part) => part !== dir)).join(':');
+}
+
+async function ensureServerChromium(chromium) {
+  markAmazonLinuxCompatible();
+  preferBundledLibs();
+  const nspr = path.join(libDir(), 'libnspr4.so');
+  if (!fs.existsSync(nspr)) {
+    const bin = path.join(os.tmpdir(), 'chromium');
+    if (fs.existsSync(bin)) fs.rmSync(bin, { force: true });
+  }
+  const executablePath = await chromium.executablePath();
+  preferBundledLibs();
+  if (!fs.existsSync(nspr)) {
+    const err = new Error('Chromium libraries did not unpack (libnspr4.so missing).');
+    err.statusCode = 503;
+    throw err;
+  }
+  return executablePath;
+}
+
+async function launchChromium(options) {
+  options = options || {};
+  let puppeteer;
+  try {
+    puppeteer = require('puppeteer-core');
+  } catch (e) {
+    const err = new Error('PDF 엔진이 없습니다. HTML을 연 뒤 브라우저 인쇄로 저장하세요.');
+    err.statusCode = 503;
+    throw err;
+  }
+  const local = options.skipLocal ? '' : localBrowserPath();
+  const extraArgs = Array.isArray(options.args) ? options.args : [];
+  if (local) {
+    return puppeteer.launch({
+      executablePath: local,
+      headless: 'new',
+      defaultViewport: options.defaultViewport,
+      args: ['--no-sandbox', '--disable-dev-shm-usage', '--font-render-hinting=none'].concat(extraArgs)
+    });
+  }
+  let chromium;
+  try {
+    chromium = require('@sparticuz/chromium');
+  } catch (e) {
+    const err = new Error('PDF 엔진이 없습니다. HTML을 연 뒤 브라우저 인쇄로 저장하세요.');
+    err.statusCode = 503;
+    throw err;
+  }
+  if (typeof chromium.setGraphicsMode === 'boolean' || 'setGraphicsMode' in chromium) {
+    chromium.setGraphicsMode = false;
+  }
+  const executablePath = await ensureServerChromium(chromium);
+  return puppeteer.launch({
+    args: (chromium.args || []).concat(extraArgs),
+    defaultViewport: options.defaultViewport || chromium.defaultViewport,
+    executablePath,
+    headless: chromium.headless
+  });
+}
+
+module.exports = {
+  launchChromium,
+  ensureServerChromium,
+  libDir
+};

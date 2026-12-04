@@ -784,29 +784,10 @@ function makeEven(pages, budget) {
 }
 
 async function launchBrowser() {
-  const puppeteer = require('puppeteer-core');
-  const local = [
-    process.env.PUPPETEER_EXECUTABLE_PATH,
-    process.env.CHROME_PATH,
-    '/usr/bin/google-chrome-stable',
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium-browser',
-    '/usr/bin/chromium'
-  ].filter(Boolean).find((p) => {
-    try { return fs.existsSync(p); } catch (e) { return false; }
-  });
-  if (local) {
-    return puppeteer.launch({
-      executablePath: local,
-      headless: 'new',
-      args: ['--no-sandbox', '--disable-dev-shm-usage', '--font-render-hinting=none']
-    });
-  }
-  const chromium = require('@sparticuz/chromium');
-  return puppeteer.launch({
-    args: chromium.args,
-    executablePath: await chromium.executablePath(),
-    headless: chromium.headless
+  const { launchChromium } = require('./chromiumLaunch');
+  return launchChromium({
+    defaultViewport: { width: 1200, height: 1600 },
+    args: ['--font-render-hinting=none']
   });
 }
 
