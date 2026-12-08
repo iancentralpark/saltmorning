@@ -68,8 +68,6 @@ const cases = [
   ['percent', { kind: 'pie', percent: 25, whole: 80, ask: 'part' }, '20'],
   ['percent', { kind: 'pie', part: 20, whole: 80, ask: 'percent' }, '25'],
   ['percent', { kind: 'pie', percent: 25, part: 20, ask: 'whole' }, '80'],
-  ['percent', { kind: 'change', whole: 80, percent: 25, direction: 'up', ask: 'result' }, '100'],
-  ['percent', { kind: 'change', whole: 80, percent: 25, direction: 'down', ask: 'result' }, '60'],
   ['ratios', { kind: 'ratio', left: 2, right: 3, copies: 4, ask: 'right' }, '12'],
   ['fractions', { kind: 'fraction', parts: 8, shaded: 3, ask: 'value' }, '3/8'],
   ['fractions', { kind: 'fraction', parts: 8, shaded: 3, extra: 2, ask: 'sum' }, '5/8'],
@@ -78,8 +76,7 @@ const cases = [
   ['slope', { kind: 'slope', x1: 1, y1: 1, x2: 4, y2: 3, ask: 'slope' }, '2/3'],
   ['slope', { kind: 'slope', x1: 0, y1: 1, x2: 2, rise: 3, run: 1, ask: 'y' }, '7'],
   ['line', { kind: 'line', m: 2, b: -1, ask: 'slope' }, '2'],
-  ['line', { kind: 'line', m: 2, b: -1, ask: 'intercept' }, '-1'],
-  ['line', { kind: 'line', m: 2, b: -1, x: 3, ask: 'value' }, '5']
+  ['line', { kind: 'line', m: 2, b: -1, ask: 'intercept' }, '-1']
 ];
 
 cases.forEach(function (row) {
@@ -103,13 +100,18 @@ assert.ok(!texts(proportionSvg).some(function (label) { return label.indexOf('/'
 assert.strictEqual(visuals.normalize({ kind: 'numberline', min: -5, max: 5, points: [-4], ask: 'absolute' }, chapters.integers, 'concept'), null);
 assert.strictEqual(visuals.normalize({ kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.4], ask: 'read' }, chapters.integers, 'question'), null);
 assert.strictEqual(visuals.normalize({ kind: 'numberline', min: -6, max: 6, points: [-4], ask: 'read' }, chapters.integers, 'question'), null);
-assert.strictEqual(visuals.figureSlot(chapters.integers, 'guided'), 'required');
-assert.strictEqual(visuals.figureSlot(chapters.integers, 'basic'), 'required');
+assert.strictEqual(visuals.figureSlot(chapters.integers, 'guided'), 'teach');
+assert.strictEqual(visuals.figureSlot(chapters.integers, 'basic'), 'teach');
+assert.strictEqual(visuals.figureSlot(chapters.integers, 'example'), 'teach');
 assert.strictEqual(visuals.figureSlot(chapters.integers, 'intermediate'), 'plain');
 assert.strictEqual(visuals.figureSlot(chapters.integers, 'advanced'), 'plain');
 assert.strictEqual(visuals.figureSlot(chapters.integers, 'word'), 'plain');
 assert.strictEqual(visuals.figureSlot(chapters.integers, 'mastery'), 'plain');
-assert.strictEqual(visuals.figureSlot(chapters.review, 'guided'), 'optional');
+assert.strictEqual(visuals.figureSlot(chapters.review, 'guided'), 'off');
+assert.strictEqual(visuals.normalize({ kind: 'change', whole: 80, percent: 25, direction: 'up', ask: 'result' }, chapters.percent, 'question'), null);
+assert.strictEqual(visuals.normalize({ kind: 'line', m: 2, b: -1, x: 3, ask: 'value' }, chapters.line, 'question'), null);
+assert.ok(visuals.guide(chapters.integers).indexOf('multiplication') >= 0);
+assert.ok(visuals.requirement(chapters.percent, 'guided').indexOf('proportion') >= 0);
 assert.ok(visuals.requirement(chapters.integers, 'advanced').indexOf('no figures') >= 0);
 assert.strictEqual(visuals.normalize({ kind: 'plane', x: 1, y: 2, x2: 4, y2: 5, ask: 'distance' }, chapters.plane, 'question'), null);
 assert.ok(normalizeFigure({ kind: 'point', name: 'A', x: 2, y: -3 }, chapters.geometry));
@@ -325,7 +327,7 @@ async function main() {
     { chapter: chapters.integers, figure: { kind: 'numberline', min: -8, max: 8, jump: { from: 0, to: -6, times: 3 }, ask: 'step' }, answer: '-2' },
     { chapter: chapters.percent, figure: { kind: 'pie', percent: 25, whole: 80, ask: 'part' }, answer: '20' },
     { chapter: chapters.slope, figure: { kind: 'slope', x1: 1, y1: 1, x2: 4, y2: 3, ask: 'slope' }, answer: '2/3' },
-    { chapter: chapters.line, figure: { kind: 'line', m: 2, b: -1, x: 3, ask: 'value' }, answer: '5' }
+    { chapter: chapters.line, figure: { kind: 'line', m: 2, b: -1, ask: 'intercept' }, answer: '-1' }
   ];
   const wideAbs = visuals.normalize({ kind: 'numberline', min: -9, max: 9, points: [-7], ask: 'absolute' }, chapters.integers, 'question');
   assert.ok(wideAbs, 'wide absolute window');

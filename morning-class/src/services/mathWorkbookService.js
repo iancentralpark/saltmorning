@@ -34,7 +34,7 @@ const SYSTEM = [
   '- linear equation in x: exactly one "=". Example: "2*x+5=17"',
   'Answers are simplified integers, fractions like 3/4, a simplified expression in x such as 5x+3, or an ordered pair such as 3, -2. A perfect-square root is sqrt(25). No units and no words.',
   'If a question cannot be written that way, omit expression.',
-  'A figure is how the student sees one idea. It appears on concept pages, examples, and early practice only. The answer is the value that figure asks for, and that value is not written inside the figure. Later practice has no figure.',
+  'A figure is included only when seeing it is how the student understands that item. Do not add a figure so that a problem has a picture. Harder practice is written in words.',
   'Do not repeat a question stem.',
   'Steps state why each operation happens.'
 ].join('\n');
@@ -110,7 +110,7 @@ function levelNote(level, chapter) {
   else if (level === 'advanced') note = 'Use multi-step items, integers, and numbers into the hundreds when the chapter allows.';
   else note = 'Use typical grade 6–8 numbers and a steady rise from basic to advanced.';
   if (visuals.need(chapter) === 'none') return note;
-  return note + ' Concept pages, examples, guided practice, and basic practice use a figure only when the picture is how the student sees the idea. Intermediate, advanced, word, and mastery questions have no figure.';
+  return note + ' Where this chapter uses a figure, it appears on the explanation and on a problem only when the picture is how the student sees that idea. Harder problems leave the figure out.';
 }
 
 function languageNote(language) {
@@ -537,7 +537,7 @@ async function fetchBatch(job, section, need, already) {
     levelNote(job.options.level, job.chapter),
     checkModeNote(job.chapter.checkMode),
     isGeometryChapter(job.chapter) ? figureGuide(job.chapter) : '',
-    slot === 'required' || slot === 'optional' ? visuals.guide(job.chapter) : '',
+    slot === 'teach' ? visuals.guide(job.chapter) : '',
     visuals.requirement(job.chapter, section),
     'Chapter: ' + JSON.stringify(chapterBrief(job.chapter)),
     'Rules already taught: ' + JSON.stringify((bucket(job).rules || []).map((r) => r.name)),
@@ -568,7 +568,7 @@ async function stagePractice(job) {
     await persistJob(job);
     let got = [];
     let guard = 0;
-    const tries = (isGeometryChapter(job.chapter) || visuals.figureSlot(job.chapter, section) === 'required' || isChecked(job.chapter)) ? 6 : 4;
+    const tries = (isGeometryChapter(job.chapter) || isChecked(job.chapter)) ? 6 : 4;
     while (got.length < need && guard < tries) {
       guard += 1;
       const batchNeed = Math.min(BATCH, need - got.length);

@@ -4,62 +4,67 @@
  * Teaching figures for chapters where a picture carries the idea.
  * The model returns a small spec. This file checks that the spec
  * is the question the student is answering, then draws the SVG.
- * Pictures stay on the concept pages and the early practice.
- * Later practice is written without a picture.
- * Symbolic chapters are left alone.
+ * A picture is kept only in the chapters where seeing it is how
+ * the idea is learned, and only on the items that need that picture.
+ * Harder practice is written in words. Symbolic chapters are left alone.
  */
 
 const { parseAnswer } = require('./mathVerify');
 
 const POLICY = {
-  'pa-c02': { need: 'mixed', kinds: ['fraction'] },
-  'pa-c03': { need: 'mixed', kinds: ['numberline'] },
-  'pa-c04': { need: 'mixed', kinds: ['ratio', 'proportion'] },
-  'pa-c05': { need: 'required', kinds: ['pie', 'proportion', 'change'] },
-  'pa-c06': { need: 'required', kinds: ['numberline'] },
-  'pa-c11': { need: 'required', kinds: ['plane'] },
-  'pa-c13': { need: 'mixed', kinds: ['numberline', 'fraction', 'pie', 'proportion'] },
-  'a1-c06': { need: 'required', kinds: ['pie', 'proportion', 'change'] },
-  'a1-c08': { need: 'required', kinds: ['slope'] },
-  'a1-c09': { need: 'required', kinds: ['line'] }
+  'pa-c02': { need: 'teach', kinds: ['fraction'] },
+  'pa-c03': { need: 'teach', kinds: ['numberline'] },
+  'pa-c04': { need: 'teach', kinds: ['ratio', 'proportion'] },
+  'pa-c05': { need: 'teach', kinds: ['pie', 'proportion', 'change'] },
+  'pa-c06': { need: 'teach', kinds: ['numberline'] },
+  'pa-c11': { need: 'teach', kinds: ['plane'] },
+  'a1-c06': { need: 'teach', kinds: ['pie', 'proportion', 'change'] },
+  'a1-c08': { need: 'teach', kinds: ['slope'] },
+  'a1-c09': { need: 'teach', kinds: ['line'] }
 };
 
 const ASKS = {
   'pa-c02': { fraction: ['value', 'sum', 'show'] },
   'pa-c03': { numberline: ['read', 'greater', 'distance', 'show'] },
-  'pa-c04': { ratio: ['left', 'right', 'show'], proportion: ['d', 'show'] },
+  'pa-c04': { ratio: ['left', 'right', 'show'], proportion: ['show'] },
   'pa-c05': {
     pie: ['part', 'percent', 'whole', 'show'],
-    proportion: ['d', 'show'],
-    change: ['result', 'show']
+    proportion: ['show'],
+    change: ['show']
   },
   'pa-c06': { numberline: ['absolute', 'distance', 'greater', 'land', 'step', 'show'] },
   'pa-c11': { plane: ['point', 'distance', 'show'] },
-  'pa-c13': {
-    numberline: ['absolute', 'distance', 'greater', 'show'],
-    fraction: ['value', 'show'],
-    pie: ['part', 'percent', 'show'],
-    proportion: ['d', 'show']
-  },
   'a1-c06': {
     pie: ['part', 'percent', 'whole', 'show'],
-    proportion: ['d', 'show'],
-    change: ['result', 'show']
+    proportion: ['show'],
+    change: ['show']
   },
   'a1-c08': { slope: ['slope', 'y', 'show'] },
-  'a1-c09': { line: ['slope', 'intercept', 'value', 'show'] }
+  'a1-c09': { line: ['slope', 'intercept', 'show'] }
 };
 
 const SCHEMA = {
   numberline: 'Number line: {"kind":"numberline","min":-6,"max":6,"points":[-4],"ask":"absolute"} or ask "read" for that point. Two points use ask "distance" or "greater". A jump uses {"kind":"numberline","min":-8,"max":8,"jump":{"from":-2,"by":3,"times":2},"ask":"land"}. Equal jumps of unknown size use {"jump":{"from":0,"to":-6,"times":3},"ask":"step"}. On the decimals chapter only, set "step":0.1 and use tenths.',
   pie: 'Pie chart only for 25%, 50%, or 75%, so the slice is a quarter, a half, or three quarters: {"kind":"pie","percent":25,"whole":80,"ask":"part"}, {"kind":"pie","part":40,"whole":80,"ask":"percent"}, or {"kind":"pie","percent":25,"part":20,"ask":"whole"}. Omit the pie for every other percent.',
-  proportion: 'Do not draw a proportion table on an example or a question. The equation already states the proportion. A lesson figure may show the same whole-number scale on both parts: {"kind":"proportion","a":2,"b":3,"c":4,"ask":"show","caption":"Both parts are doubled."}.',
-  ratio: 'Ratio groups: {"kind":"ratio","left":2,"right":3,"copies":4,"ask":"left"} or ask "right". copies is 2 to 6. The answer is that side times copies.',
-  change: 'Percent change bars: {"kind":"change","whole":80,"percent":25,"direction":"up","ask":"result"} or direction "down". The new amount is a positive whole number.',
+  proportion: 'Lesson picture only, never on a problem: {"kind":"proportion","a":2,"b":3,"c":4,"ask":"show","caption":"Both parts are doubled."}. A proportion problem is the equation, with no table.',
+  ratio: 'Ratio groups, only to show "for every": {"kind":"ratio","left":2,"right":3,"copies":4,"ask":"left"} or ask "right". copies is 2 to 6. Do not use groups for a unit rate.',
+  change: 'Lesson picture only, never on a problem: {"kind":"change","whole":80,"percent":25,"direction":"up","ask":"show","caption":"The bar grows by one quarter."}.',
   fraction: 'Fraction model: {"kind":"fraction","parts":8,"shaded":3,"ask":"value"} or {"kind":"fraction","parts":8,"shaded":3,"extra":2,"ask":"sum"}. parts is 2 to 12. The answer is a simplified fraction such as 3/8 or 5/8.',
   plane: 'Coordinate plane: {"kind":"plane","x":2,"y":-3,"ask":"point"} with answer "2, -3". Distance: {"kind":"plane","x":2,"y":1,"x2":2,"y2":5,"ask":"distance"} and the points share x or y. Coordinates are integers from -8 to 8.',
   slope: 'Slope graph: {"kind":"slope","x1":1,"y1":1,"x2":4,"y2":3,"ask":"slope"}. Missing y: {"kind":"slope","x1":0,"y1":1,"x2":2,"rise":3,"run":1,"ask":"y"}. x1 and x2 differ, and every coordinate stays from -8 to 8.',
-  line: 'Slope-intercept graph: {"kind":"line","m":2,"b":-1,"ask":"slope"} or ask "intercept", or {"kind":"line","m":2,"b":-1,"x":3,"ask":"value"}. m and b are integers, x is not 0, and (x, mx+b) lies on the grid from -8 to 8.'
+  line: 'Line graph for reading the slope or the y-intercept from the drawing: {"kind":"line","m":2,"b":-1,"ask":"slope"} or ask "intercept". Do not draw the line to evaluate y at a given x.'
+};
+
+const BRIEFS = {
+  'pa-c02': 'Fractions. Use the shaded model when the student should see the parts: the shaded fraction, an equivalent fraction, or a few more shaded parts. Do not draw one for multiplying, dividing, or a later arithmetic problem.',
+  'pa-c03': 'Decimals. Use a number line to read or compare tenths, because the line shows order. Do not draw one for adding, subtracting, multiplying, or dividing decimals.',
+  'pa-c04': 'Ratios. Use groups of objects when the student should see "for every". Do not draw a proportion table, and do not draw groups for a unit-rate calculation.',
+  'pa-c05': 'Percent. A pie is allowed only for 25%, 50%, or 75%, so the slice is a quarter, a half, or three quarters. Do not draw a pie for any other percent. Write a proportion as the equation, with no table. Do not put change bars on a problem.',
+  'pa-c06': 'Integers. Use a number line for absolute value as the distance from 0, for which integer is greater, for the distance between two points, or for addition and subtraction shown as jumps. Do not draw a number line for multiplication or division.',
+  'pa-c11': 'Coordinate plane. Use the plane when the student must read a plotted point or a horizontal or vertical distance from the graph. If the coordinates are already written in the prompt, omit the plane.',
+  'a1-c06': 'Percent. A pie is allowed only for 25%, 50%, or 75%. Write a proportion as the equation. Do not put change bars on a problem.',
+  'a1-c08': 'Slope. Use the graph when the student should see rise and run. Omit the graph when the problem is only the formula with both points written out.',
+  'a1-c09': 'Lines. Use the graph when the student reads the slope or the y-intercept from the line. Do not draw the line to evaluate y at a given x.'
 };
 
 function need(chapter) {
@@ -72,21 +77,19 @@ function guide(chapter) {
   if (!row) return '';
   const bits = row.kinds.map((kind) => SCHEMA[kind]).filter(Boolean);
   return [
-    'A figure teaches the idea. It is not decoration on a calculation the picture does not ask.',
-    'Draw figures from these objects only. A figure lists givens. Do not put the answer in the figure.',
-    'expression computes the same answer the figure asks for, using only those givens.',
-    'A concept figure uses ask "show" plus a one-sentence caption. Examples and early practice never use ask "show".',
+    'A figure is allowed only when seeing it is how the student understands the idea.',
+    'If the words already ask for a calculation the picture does not explain, omit the figure. Never add a figure so that a problem has a picture.',
+    'A concept figure uses ask "show" plus a one-sentence caption. Examples and practice never use ask "show".',
+    'The expression computes the value the figure asks for, from the givens on the figure. Do not print that value on the figure.',
+    BRIEFS[chapter.id] || '',
     bits.join(' ')
-  ].join(' ');
+  ].filter(Boolean).join(' ');
 }
 
 function figureSlot(chapter, role) {
-  const mode = need(chapter);
-  if (mode === 'none') return 'off';
+  if (need(chapter) === 'none') return 'off';
   if (role === 'intermediate' || role === 'advanced' || role === 'word' || role === 'mastery') return 'plain';
-  if (role === 'concept' || role === 'example' || role === 'guided' || role === 'basic') {
-    return mode === 'required' ? 'required' : 'optional';
-  }
+  if (role === 'concept' || role === 'example' || role === 'guided' || role === 'basic') return 'teach';
   return 'plain';
 }
 
@@ -94,18 +97,13 @@ function requirement(chapter, role) {
   const slot = figureSlot(chapter, role || 'example');
   if (slot === 'off') return '';
   if (slot === 'plain') {
-    return 'This section has no figures. Omit the figure field entirely. Write a problem the student can solve from the words alone. Use the idea without a picture, and let the problem take more than one step when the section is advanced, word, or mastery.';
+    return 'This section has no figures. Omit the figure field. These problems use the idea in words. A harder problem does not receive a picture that the words already carry.';
   }
-  const teach = [
-    'Use a teaching figure only when the picture shows a relationship the sentence does not already state.',
-    'Number line: absolute value as the distance from 0, which of two integers is greater, the distance between two integers, or addition and subtraction shown as jumps.',
-    'Pie: only 25%, 50%, or 75%, so the student sees a quarter, a half, or three quarters. Omit the pie for every other percent.',
-    'Do not draw a proportion table. Write a proportion as the equation.',
-    'Change bars: the result of one percent increase or decrease.',
-    'Fraction model, ratio groups, coordinate plane, slope graph, or line graph: the one value that picture is built to show.',
-    'When a figure is present, the prompt uses the drawn givens and the expression computes that unknown. A problem the picture does not teach has no figure.'
-  ].join(' ');
-  return teach;
+  return [
+    'On the concept pages, the examples, and the guided and basic practice, include a teaching figure only for the idea named here.',
+    'A problem in this same section has no figure when the picture would not help the student understand it.',
+    BRIEFS[chapter.id] || ''
+  ].filter(Boolean).join(' ');
 }
 
 function lessonFigures(chapter, language) {
@@ -142,10 +140,6 @@ const LESSONS = {
   'pa-c11': [
     { kind: 'plane', x: 2, y: 3, en: 'The point $(2, 3)$ is 2 right and 3 up from the origin.', ko: '점 $(2, 3)$은 원점에서 오른쪽으로 2, 위로 3인 곳이다.' },
     { kind: 'plane', x: 1, y: 2, x2: 1, y2: 5, en: 'The points share an x-coordinate, so the distance is $3$.', ko: '두 점의 x좌표가 같으므로 거리는 $3$이다.' }
-  ],
-  'pa-c13': [
-    { kind: 'numberline', min: -5, max: 5, points: [-3], en: 'The absolute value of $-3$ is its distance from 0, which is $3$.', ko: '$-3$의 절댓값은 0으로부터의 거리인 $3$이다.' },
-    { kind: 'pie', percent: 25, whole: 80, en: '$25\\%$ of $80$ is $20$.', ko: '$80$의 $25\\%$는 $20$이다.' }
   ],
   'a1-c06': [
     { kind: 'pie', percent: 25, whole: 80, en: 'The shaded quarter is $25\\%$ of the whole $80$, which is $20$.', ko: '색칠된 4분의 1은 전체 $80$의 $25\\%$이므로 $20$이다.' },
