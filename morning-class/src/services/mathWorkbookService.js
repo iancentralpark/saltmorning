@@ -34,7 +34,7 @@ const SYSTEM = [
   '- linear equation in x: exactly one "=". Example: "2*x+5=17"',
   'Answers are simplified integers, fractions like 3/4, a simplified expression in x such as 5x+3, or an ordered pair such as 3, -2. A perfect-square root is sqrt(25). No units and no words.',
   'If a question cannot be written that way, omit expression.',
-  'When the prompt includes figure rules, every listed figure is an object of givens. The answer is the value that figure asks for, and that value is not written inside the figure.',
+  'A figure is how the student sees one idea. It appears on concept pages, examples, and early practice only. The answer is the value that figure asks for, and that value is not written inside the figure. Later practice has no figure.',
   'Do not repeat a question stem.',
   'Steps state why each operation happens.'
 ].join('\n');
@@ -105,14 +105,12 @@ function normalizeOptions(body, chapter) {
 }
 
 function levelNote(level, chapter) {
-  if (visuals.need(chapter) === 'required') {
-    if (level === 'beginner') return 'Use small whole numbers, usually 1 through 20. Every item asks only for the value its figure shows.';
-    if (level === 'advanced') return 'Use larger integers when the figure allows. Every item still asks only for the value its figure shows.';
-    return 'Use typical grade 6–8 numbers. Every item asks only for the value its figure shows.';
-  }
-  if (level === 'beginner') return 'Use small whole numbers, usually 1 through 20, and one clear step beyond the definition.';
-  if (level === 'advanced') return 'Use multi-step items, integers, and numbers into the hundreds when the chapter allows.';
-  return 'Use typical grade 6–8 numbers and a steady rise from basic to advanced.';
+  let note;
+  if (level === 'beginner') note = 'Use small whole numbers, usually 1 through 20, and one clear step beyond the definition.';
+  else if (level === 'advanced') note = 'Use multi-step items, integers, and numbers into the hundreds when the chapter allows.';
+  else note = 'Use typical grade 6–8 numbers and a steady rise from basic to advanced.';
+  if (visuals.need(chapter) === 'none') return note;
+  return note + ' Concept pages, examples, guided practice, and basic practice use a figure only when the picture is how the student sees the idea. Intermediate, advanced, word, and mastery questions have no figure.';
 }
 
 function languageNote(language) {
@@ -476,7 +474,7 @@ async function stageTeach(job) {
     'Return JSON with introduction, concepts (3 to 5), definitions (4 to 8), rules (3 to 6), examples (' + job.options.examples + ').',
     figureGuide(job.chapter),
     visuals.guide(job.chapter),
-    visuals.requirement(job.chapter),
+    visuals.requirement(job.chapter, 'example'),
     'Each concept has title, body, and figure when the figure rules ask for one.',
     'Each example has prompt, steps (array of why-this-step strings), answer, expression, and figure when the figure rules ask for one.',
     'Schema: {"introduction":"","concepts":[{"title":"","body":"","figure":{}}],"definitions":[{"term":"","meaning":""}],"rules":[{"name":"","formula":"","note":""}],"examples":[{"prompt":"","steps":[],"answer":"","expression":"","figure":{}}]}'
@@ -510,7 +508,7 @@ async function stageTeach(job) {
         verification: verification
       };
     }
-    const fitted = fitVisual(ex, job.chapter, 'example', job.options.language);
+    const fitted = fitVisual(ex, job.chapter, 'example');
     if (!fitted) return null;
     const verification = fitted.expression ? verifyQuestion(fitted) : { status: 'needs_review', reason: 'example' };
     if (verification.status === 'failed') return null;
@@ -532,14 +530,15 @@ async function stageTeach(job) {
 }
 
 async function fetchBatch(job, section, need, already) {
+  const slot = visuals.figureSlot(job.chapter, section);
   const parsed = await askJson([
     'Write ' + need + ' ' + section + ' practice questions for this chapter.',
     languageNote(job.options.language),
     levelNote(job.options.level, job.chapter),
     checkModeNote(job.chapter.checkMode),
-    figureGuide(job.chapter),
-    visuals.guide(job.chapter),
-    visuals.requirement(job.chapter),
+    isGeometryChapter(job.chapter) ? figureGuide(job.chapter) : '',
+    slot === 'required' || slot === 'optional' ? visuals.guide(job.chapter) : '',
+    visuals.requirement(job.chapter, section),
     'Chapter: ' + JSON.stringify(chapterBrief(job.chapter)),
     'Rules already taught: ' + JSON.stringify((bucket(job).rules || []).map((r) => r.name)),
     already.length ? ('Do not repeat these stems: ' + JSON.stringify(already.slice(-12))) : '',
@@ -569,7 +568,7 @@ async function stagePractice(job) {
     await persistJob(job);
     let got = [];
     let guard = 0;
-    const tries = (isGeometryChapter(job.chapter) || visuals.need(job.chapter) === 'required' || isChecked(job.chapter)) ? 6 : 4;
+    const tries = (isGeometryChapter(job.chapter) || visuals.figureSlot(job.chapter, section) === 'required' || isChecked(job.chapter)) ? 6 : 4;
     while (got.length < need && guard < tries) {
       guard += 1;
       const batchNeed = Math.min(BATCH, need - got.length);
@@ -630,21 +629,34 @@ function keepQuestion(row, chapter, language) {
   return settled.verification.status !== 'failed';
 }
 
-function fitVisual(item, chapter, role, language) {
-  const mode = visuals.need(chapter);
-  if (mode === 'none') {
-    return { prompt: item.prompt, steps: item.steps, answer: item.answer, expression: item.expression, figure: null };
+function fitVisual(item, chapter, role) {
+  const slot = visuals.figureSlot(chapter, role);
+  const plain = {
+    prompt: item.prompt,
+    steps: item.steps,
+    answer: item.answer,
+    expression: item.expression,
+    figure: null
+  };
+  if (slot === 'off') return plain;
+  if (slot === 'plain') {
+    if (item.figure && !visuals.standsAlone(item)) return null;
+    return plain;
   }
-  const figure = visuals.normalize(item.figure, chapter, role);
-  const fig = figure && visuals.check({ answer: item.answer, figure: figure });
-  if (figure && fig && fig.ok) {
-    return { prompt: item.prompt, steps: item.steps, answer: item.answer, expression: item.expression, figure: figure };
+  const figure = visuals.normalize(item.figure, chapter, 'question');
+  const verdict = figure && visuals.audit(Object.assign({}, item, { figure: figure }));
+  if (figure && verdict && verdict.ok) {
+    return {
+      prompt: item.prompt,
+      steps: item.steps,
+      answer: item.answer,
+      expression: item.expression,
+      figure: figure
+    };
   }
-  if (figure) {
-    const spoken = visuals.questionFromFigure(figure, language);
-    if (spoken) return Object.assign({ figure: figure }, spoken);
-  }
-  return { prompt: item.prompt, steps: item.steps, answer: item.answer, expression: item.expression, figure: null };
+  if (slot === 'required') return null;
+  if (!item.figure || visuals.standsAlone(item)) return plain;
+  return null;
 }
 
 function settleQuestion(row, chapter, language) {
@@ -678,7 +690,7 @@ function settleQuestion(row, chapter, language) {
     copy.verification = verification;
     return copy;
   }
-  const fitted = fitVisual(copy, chapter, 'question', language);
+  const fitted = fitVisual(copy, chapter, copy.section || 'basic');
   if (!fitted) {
     copy.figure = null;
     copy.verification = { status: 'failed', reason: 'figure', computed: '' };

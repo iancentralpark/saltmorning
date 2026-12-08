@@ -59,7 +59,6 @@ function hides(svg, answer) {
 
 const cases = [
   ['integers', { kind: 'numberline', min: -6, max: 6, points: [-4], ask: 'absolute' }, '4'],
-  ['integers', { kind: 'numberline', min: -6, max: 6, points: [-4], ask: 'read' }, '-4'],
   ['integers', { kind: 'numberline', min: -6, max: 6, points: [-4, 2], ask: 'distance' }, '6'],
   ['integers', { kind: 'numberline', min: -6, max: 6, points: [-4, 2], ask: 'greater' }, '2'],
   ['integers', { kind: 'numberline', min: -8, max: 8, jump: { from: -2, by: 5, times: 1 }, ask: 'land' }, '3'],
@@ -94,6 +93,15 @@ cases.forEach(function (row) {
 assert.strictEqual(visuals.normalize({ kind: 'pie', percent: 25, whole: 80, ask: 'part' }, chapters.operations, 'question'), null);
 assert.strictEqual(visuals.normalize({ kind: 'numberline', min: -5, max: 5, points: [-4], ask: 'absolute' }, chapters.integers, 'concept'), null);
 assert.strictEqual(visuals.normalize({ kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.4], ask: 'read' }, chapters.integers, 'question'), null);
+assert.strictEqual(visuals.normalize({ kind: 'numberline', min: -6, max: 6, points: [-4], ask: 'read' }, chapters.integers, 'question'), null);
+assert.strictEqual(visuals.figureSlot(chapters.integers, 'guided'), 'required');
+assert.strictEqual(visuals.figureSlot(chapters.integers, 'basic'), 'required');
+assert.strictEqual(visuals.figureSlot(chapters.integers, 'intermediate'), 'plain');
+assert.strictEqual(visuals.figureSlot(chapters.integers, 'advanced'), 'plain');
+assert.strictEqual(visuals.figureSlot(chapters.integers, 'word'), 'plain');
+assert.strictEqual(visuals.figureSlot(chapters.integers, 'mastery'), 'plain');
+assert.strictEqual(visuals.figureSlot(chapters.review, 'guided'), 'optional');
+assert.ok(visuals.requirement(chapters.integers, 'advanced').indexOf('no figures') >= 0);
 assert.strictEqual(visuals.normalize({ kind: 'plane', x: 1, y: 2, x2: 4, y2: 5, ask: 'distance' }, chapters.plane, 'question'), null);
 assert.ok(normalizeFigure({ kind: 'point', name: 'A', x: 2, y: -3 }, chapters.geometry));
 
@@ -310,9 +318,21 @@ async function main() {
     { chapter: chapters.slope, figure: { kind: 'slope', x1: 1, y1: 1, x2: 4, y2: 3, ask: 'slope' }, answer: '2/3' },
     { chapter: chapters.line, figure: { kind: 'line', m: 2, b: -1, x: 3, ask: 'value' }, answer: '5' }
   ];
-  const wideRead = visuals.normalize({ kind: 'numberline', min: -9, max: 9, points: [-7], ask: 'read' }, chapters.integers, 'question');
-  assert.ok(wideRead, 'wide read window');
-  assert.strictEqual(visuals.check({ answer: '-7', figure: wideRead }).ok, true);
+  const wideAbs = visuals.normalize({ kind: 'numberline', min: -9, max: 9, points: [-7], ask: 'absolute' }, chapters.integers, 'question');
+  assert.ok(wideAbs, 'wide absolute window');
+  assert.strictEqual(visuals.check({ answer: '7', figure: wideAbs }).ok, true);
+  assert.strictEqual(visuals.audit({
+    prompt: 'What is the absolute value of the marked point $-7$?',
+    answer: '7',
+    expression: '7',
+    figure: wideAbs
+  }).ok, true);
+  assert.strictEqual(visuals.audit({
+    prompt: 'Find $|-7| + 100 - 12$.',
+    answer: '7',
+    expression: '7',
+    figure: wideAbs
+  }).ok, false);
   const wideDistance = visuals.normalize({ kind: 'numberline', min: -10, max: 10, points: [-5, 8], ask: 'distance' }, chapters.integers, 'question');
   assert.ok(wideDistance, 'wide distance window');
   assert.strictEqual(visuals.check({ answer: '13', figure: wideDistance }).ok, true);
@@ -323,6 +343,8 @@ async function main() {
     assert.strictEqual(spoken.answer, row.answer, row.figure.ask);
     const checked = visuals.check({ answer: spoken.answer, figure: figure });
     assert.strictEqual(checked.ok, true, row.figure.ask);
+    const audited = visuals.audit(Object.assign({ figure: figure }, spoken));
+    assert.strictEqual(audited.ok, true, row.figure.ask + ' ' + (audited.reason || ''));
     const verified = svc.verifyQuestion({ expression: spoken.expression, answer: spoken.answer });
     assert.strictEqual(verified.status, 'verified', row.figure.ask + ' ' + spoken.expression + ' ' + verified.status);
   });
@@ -366,7 +388,9 @@ async function main() {
   assert.ok(geometryQuestions.every(function (q) { return q.figure && q.figure.kind === 'point'; }));
   assert.ok(renderWorkbookHtml(geometry.document).includes('<svg'));
 
+  const prompts = [];
   svc.setAskForTests(async function (prompt) {
+    prompts.push(prompt);
     if (prompt.indexOf('Design the teaching sequence') === 0) {
       return { introduction: 'Signed numbers.', lessons: [{ title: 'Model', objectiveIds: ['pa-c06-o1'], beats: ['Look'] }] };
     }
@@ -434,20 +458,39 @@ async function main() {
   }
   assert.strictEqual(mixed.status, 'done', mixed.error);
   const mixedPart = mixed.document.parts[0];
-  assert.strictEqual(mixedPart.examples.length, 2);
+  assert.strictEqual(mixedPart.examples.length, 1);
   assert.ok(mixedPart.examples[0].figure && mixedPart.examples[0].figure.ask === 'absolute');
-  assert.strictEqual(mixedPart.examples[0].answer, '5');
-  assert.ok(mixedPart.examples[0].prompt.indexOf('-5') >= 0);
+  assert.strictEqual(mixedPart.examples[0].answer, '4');
   assert.ok(mixedPart.examples[0].prompt.indexOf('93') < 0);
-  assert.ok(mixedPart.examples[1].figure && mixedPart.examples[1].answer === '4');
   const mixedQuestions = questionsOf(mixed);
-  assert.strictEqual(mixedQuestions.length, 3);
-  assert.strictEqual(mixedQuestions[2].figure, null);
-  assert.strictEqual(mixedQuestions[2].answer, '-56');
-  assert.ok(mixedQuestions[0].figure && mixedQuestions[0].figure.ask === 'distance');
+  assert.strictEqual(mixedQuestions.length, 1);
+  assert.ok(mixedQuestions[0].figure && mixedQuestions[0].figure.ask === 'absolute');
   assert.strictEqual(mixedQuestions[0].answer, '4');
-  assert.ok(mixedQuestions[0].prompt.indexOf('350') < 0);
-  assert.ok(mixedQuestions[1].figure && mixedQuestions[1].figure.ask === 'absolute');
+
+  const later = svc.startGenerateJob({
+    chapterId: 'pa-c06',
+    title: 'later practice',
+    counts: { guided: 0, basic: 0, intermediate: 0, advanced: 3, word: 0, mastery: 0 },
+    include: { guided: false, basic: false, intermediate: false, advanced: true, word: false, mastery: false }
+  }, 'figure-check');
+  let advanced = null;
+  for (let j = 0; j < 40; j++) {
+    advanced = await svc.getJob(later.jobId, 'figure-check');
+    if (advanced && advanced.status !== 'running') break;
+    await sleep(30);
+  }
+  assert.strictEqual(advanced.status, 'done', advanced.error);
+  const advancedQuestions = questionsOf(advanced);
+  assert.strictEqual(advancedQuestions.length, 2);
+  assert.ok(advancedQuestions.every(function (q) { return q.figure == null; }));
+  assert.strictEqual(advancedQuestions[0].answer, '350');
+  assert.strictEqual(advancedQuestions[1].answer, '-56');
+  const advancedPrompt = prompts.find(function (p) { return p.indexOf('Write ') === 0 && p.indexOf('advanced practice') >= 0; });
+  assert.ok(advancedPrompt && advancedPrompt.indexOf('no figures') >= 0);
+  assert.ok(advancedPrompt.indexOf('numberline') < 0);
+  const guidedPrompt = prompts.find(function (p) { return p.indexOf('Write ') === 0 && p.indexOf('guided practice') >= 0; });
+  assert.ok(guidedPrompt && guidedPrompt.indexOf('teaching figure') >= 0);
+  assert.ok(guidedPrompt.indexOf('no figures') < 0);
 
   const fs = require('fs');
   fs.writeFileSync('/tmp/math-figures-preview.html', html);

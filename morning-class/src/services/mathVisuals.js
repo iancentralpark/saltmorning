@@ -3,7 +3,9 @@
 /**
  * Teaching figures for chapters where a picture carries the idea.
  * The model returns a small spec. This file checks that the spec
- * determines the printed answer, then draws the SVG.
+ * is the question the student is answering, then draws the SVG.
+ * Pictures stay on the concept pages and the early practice.
+ * Later practice is written without a picture.
  * Symbolic chapters are left alone.
  */
 
@@ -31,7 +33,7 @@ const ASKS = {
     proportion: ['d', 'show'],
     change: ['result', 'show']
   },
-  'pa-c06': { numberline: ['absolute', 'read', 'distance', 'greater', 'land', 'step', 'show'] },
+  'pa-c06': { numberline: ['absolute', 'distance', 'greater', 'land', 'step', 'show'] },
   'pa-c11': { plane: ['point', 'distance', 'show'] },
   'pa-c13': {
     numberline: ['absolute', 'distance', 'greater', 'show'],
@@ -70,22 +72,41 @@ function guide(chapter) {
   if (!row) return '';
   const bits = row.kinds.map((kind) => SCHEMA[kind]).filter(Boolean);
   return [
+    'A figure teaches the idea. It is not decoration on a calculation the picture does not ask.',
     'Draw figures from these objects only. A figure lists givens. Do not put the answer in the figure.',
-    'expression computes the same answer the figure asks for.',
-    'A concept figure uses ask "show" plus a one-sentence caption. Examples and questions never use ask "show".',
+    'expression computes the same answer the figure asks for, using only those givens.',
+    'A concept figure uses ask "show" plus a one-sentence caption. Examples and early practice never use ask "show".',
     bits.join(' ')
   ].join(' ');
 }
 
-function requirement(chapter) {
+function figureSlot(chapter, role) {
   const mode = need(chapter);
-  if (mode === 'required') {
-    return 'Every example and every question includes a figure object. The answer is exactly the value that figure asks for. Steps explain that one result. Do not add another calculation after the figure.';
+  if (mode === 'none') return 'off';
+  if (role === 'intermediate' || role === 'advanced' || role === 'word' || role === 'mastery') return 'plain';
+  if (role === 'concept' || role === 'example' || role === 'guided' || role === 'basic') {
+    return mode === 'required' ? 'required' : 'optional';
   }
-  if (mode === 'mixed') {
-    return 'Every concept uses a show figure, and every example includes a figure. A practice question includes a figure when the picture is part of the idea, and omits figure on a bare calculation. When a figure is present, the answer is exactly the value it asks for.';
+  return 'plain';
+}
+
+function requirement(chapter, role) {
+  const slot = figureSlot(chapter, role || 'example');
+  if (slot === 'off') return '';
+  if (slot === 'plain') {
+    return 'This section has no figures. Omit the figure field entirely. Write a problem the student can solve from the words alone. Use the idea without a picture, and let the problem take more than one step when the section is advanced, word, or mastery.';
   }
-  return '';
+  const teach = [
+    'A figure is included only when the picture is how the student sees this idea.',
+    'Number line: absolute value as the distance from 0, which of two integers is greater, the distance between two integers, or addition and subtraction shown as jumps.',
+    'Pie: one percent of a whole, the percent a part is, or the whole given a percent.',
+    'Proportion table: the missing term of one proportion. Change bars: the result of one percent increase or decrease.',
+    'Fraction model, ratio groups, coordinate plane, slope graph, or line graph: the one value that picture is built to show.',
+    'Do not attach a picture that only repeats a separate calculation, and do not add a second calculation after the picture.',
+    'The prompt states the givens that are drawn and does not state the unknown. The expression computes that unknown from those givens. The answer is that unknown.'
+  ].join(' ');
+  if (slot === 'required') return 'Every item in this section includes one teaching figure. ' + teach;
+  return 'Include a teaching figure when the picture is how the student sees this item, and omit the figure on a bare calculation. ' + teach;
 }
 
 function lessonFigures(chapter, language) {
@@ -1428,13 +1449,163 @@ function speakLine(figure, ko) {
   };
 }
 
+function figureGivens(figure, where) {
+  const set = new Set();
+  const scale = figure.scale || 1;
+  const add = (n) => {
+    const v = Number(n);
+    if (!Number.isFinite(v)) return;
+    set.add(String(Math.abs(v)));
+  };
+  const real = (stored) => stored / scale;
+  if (figure.kind === 'numberline') {
+    add(0);
+    (figure.points || []).forEach((p) => add(real(p)));
+    if (figure.jump) {
+      add(real(figure.jump.from));
+      add(figure.jump.times);
+      if (figure.ask === 'step') add(real(figure.jump.from + figure.jump.by * figure.jump.times));
+      else add(real(figure.jump.by));
+    }
+    return set;
+  }
+  if (figure.kind === 'pie') {
+    if (figure.ask !== 'percent') add(figure.percent);
+    if (figure.ask !== 'whole') add(figure.whole);
+    if (figure.ask !== 'part') add(figure.part);
+    if (where === 'expression') add(100);
+    return set;
+  }
+  if (figure.kind === 'proportion') {
+    add(figure.a);
+    add(figure.b);
+    add(figure.c);
+    return set;
+  }
+  if (figure.kind === 'ratio') {
+    add(figure.left);
+    add(figure.right);
+    add(figure.copies);
+    return set;
+  }
+  if (figure.kind === 'change') {
+    add(figure.whole);
+    add(figure.percent);
+    if (where === 'expression') {
+      add(100);
+      add(100 + (figure.direction === 'up' ? figure.percent : -figure.percent));
+    }
+    return set;
+  }
+  if (figure.kind === 'fraction') {
+    add(figure.parts);
+    add(figure.shaded);
+    if (figure.extra) add(figure.extra);
+    return set;
+  }
+  if (figure.kind === 'plane') {
+    if (figure.ask === 'distance') {
+      add(figure.x);
+      add(figure.y);
+      add(figure.x2);
+      add(figure.y2);
+    }
+    return set;
+  }
+  if (figure.kind === 'slope') {
+    add(figure.x1);
+    add(figure.y1);
+    add(figure.x2);
+    if (figure.ask === 'y') {
+      add(figure.rise);
+      add(figure.run);
+    } else add(figure.y2);
+    return set;
+  }
+  if (figure.kind === 'line') {
+    if (figure.ask === 'value') {
+      add(figure.m);
+      add(figure.b);
+      add(figure.x);
+    } else if (figure.ask === 'intercept') add(figure.m);
+    return set;
+  }
+  return set;
+}
+
+function numberKeys(text) {
+  const out = [];
+  const re = /-?\d+(?:\.\d+)?/g;
+  const s = String(text || '');
+  let m;
+  while ((m = re.exec(s))) {
+    const n = Math.abs(Number(m[0]));
+    if (Number.isFinite(n)) out.push(String(n));
+  }
+  return out;
+}
+
+function hasArithmetic(expr) {
+  const stripped = String(expr || '').replace(/\s/g, '').replace(/(^|[(,+\-*/])-/g, '$1');
+  return /[+\-*/^]/.test(stripped);
+}
+
+function sameKeys(a, b) {
+  if (a.length !== b.length) return false;
+  const left = a.slice().sort();
+  const right = b.slice().sort();
+  for (let i = 0; i < left.length; i++) if (left[i] !== right[i]) return false;
+  return true;
+}
+
+function readsPicture(figure) {
+  if (figure.kind === 'numberline') return figure.ask === 'absolute' || figure.ask === 'read' || figure.ask === 'greater';
+  if (figure.kind === 'plane') return figure.ask === 'point';
+  if (figure.kind === 'line') return figure.ask === 'slope' || figure.ask === 'intercept';
+  return false;
+}
+
+function keysAllowed(keys, allowed) {
+  for (let i = 0; i < keys.length; i++) if (!allowed.has(keys[i])) return false;
+  return true;
+}
+
+function audit(question) {
+  const figure = question && question.figure;
+  const base = check(question);
+  if (!base.ok) return base;
+  if (!keysAllowed(numberKeys(question.prompt), figureGivens(figure, 'prompt'))) {
+    return { ok: false, reason: 'figure_unrelated' };
+  }
+  const expr = String(question.expression || '').trim();
+  if (!expr) return { ok: false, reason: 'figure_unrelated' };
+  const exprKeys = numberKeys(expr);
+  if (!hasArithmetic(expr)) {
+    if (!readsPicture(figure) || !sameKeys(exprKeys, numberKeys(question.answer))) {
+      return { ok: false, reason: 'figure_unrelated' };
+    }
+    return { ok: true };
+  }
+  if (!exprKeys.length || !keysAllowed(exprKeys, figureGivens(figure, 'expression'))) {
+    return { ok: false, reason: 'figure_unrelated' };
+  }
+  return { ok: true };
+}
+
+function standsAlone(item) {
+  return numberKeys(item && item.prompt).length > 0;
+}
+
 module.exports = {
   need,
   guide,
+  figureSlot,
   requirement,
   lessonFigures,
   normalize,
   check,
+  audit,
+  standsAlone,
   questionFromFigure,
   renderVisualSvg
 };
