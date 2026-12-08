@@ -310,6 +310,13 @@ async function main() {
     { chapter: chapters.slope, figure: { kind: 'slope', x1: 1, y1: 1, x2: 4, y2: 3, ask: 'slope' }, answer: '2/3' },
     { chapter: chapters.line, figure: { kind: 'line', m: 2, b: -1, x: 3, ask: 'value' }, answer: '5' }
   ];
+  const wideRead = visuals.normalize({ kind: 'numberline', min: -9, max: 9, points: [-7], ask: 'read' }, chapters.integers, 'question');
+  assert.ok(wideRead, 'wide read window');
+  assert.strictEqual(visuals.check({ answer: '-7', figure: wideRead }).ok, true);
+  const wideDistance = visuals.normalize({ kind: 'numberline', min: -10, max: 10, points: [-5, 8], ask: 'distance' }, chapters.integers, 'question');
+  assert.ok(wideDistance, 'wide distance window');
+  assert.strictEqual(visuals.check({ answer: '13', figure: wideDistance }).ok, true);
+  assert.strictEqual(visuals.normalize({ kind: 'numberline', min: -30, max: 10, jump: { from: -8, by: -6, times: 3 }, ask: 'land' }, chapters.integers, 'question'), null);
   spokenCases.forEach(function (row) {
     const figure = visuals.normalize(row.figure, row.chapter, 'question');
     const spoken = visuals.questionFromFigure(figure, 'en');
@@ -402,11 +409,29 @@ async function main() {
           answer: '4', expression: '4',
           steps: ['Count.'], mistakes: ['Keeping the negative sign.'],
           figure: { kind: 'numberline', min: -6, max: 6, points: [-4], ask: 'absolute' }
+        },
+        {
+          objectiveId: 'pa-c06-o2', type: 'computation',
+          prompt: 'Compute $-8 \\times 7$.',
+          answer: '-56', expression: '-8*7',
+          steps: ['Multiply.', 'The product is negative.'], mistakes: ['Dropping the sign.'],
+          figure: { kind: 'numberline', min: -80, max: 10, points: [-56], ask: 'read' }
         }
       ]
     };
   });
-  const mixed = await runJob('pa-c06');
+  const started = svc.startGenerateJob({
+    chapterId: 'pa-c06',
+    title: 'keep arithmetic',
+    counts: { guided: 3, basic: 0, intermediate: 0, advanced: 0, word: 0, mastery: 0 },
+    include: { guided: true, basic: false, intermediate: false, advanced: false, word: false, mastery: false }
+  }, 'figure-check');
+  let mixed = null;
+  for (let i = 0; i < 40; i++) {
+    mixed = await svc.getJob(started.jobId, 'figure-check');
+    if (mixed && mixed.status !== 'running') break;
+    await sleep(30);
+  }
   assert.strictEqual(mixed.status, 'done', mixed.error);
   const mixedPart = mixed.document.parts[0];
   assert.strictEqual(mixedPart.examples.length, 2);
@@ -416,7 +441,9 @@ async function main() {
   assert.ok(mixedPart.examples[0].prompt.indexOf('93') < 0);
   assert.ok(mixedPart.examples[1].figure && mixedPart.examples[1].answer === '4');
   const mixedQuestions = questionsOf(mixed);
-  assert.strictEqual(mixedQuestions.length, 2);
+  assert.strictEqual(mixedQuestions.length, 3);
+  assert.strictEqual(mixedQuestions[2].figure, null);
+  assert.strictEqual(mixedQuestions[2].answer, '-56');
   assert.ok(mixedQuestions[0].figure && mixedQuestions[0].figure.ask === 'distance');
   assert.strictEqual(mixedQuestions[0].answer, '4');
   assert.ok(mixedQuestions[0].prompt.indexOf('350') < 0);

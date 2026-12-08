@@ -274,15 +274,13 @@ function normNumberline(src, chapter) {
   if (tenth && (!chapter || chapter.id !== 'pa-c03')) return null;
   if (!tenth && src.step != null && Number(src.step) !== 1) return null;
   const scale = tenth ? 10 : 1;
-  const min = scaled(src.min, scale);
-  const max = scaled(src.max, scale);
-  if (min == null || max == null || min >= max) return null;
-  const span = max - min;
-  if (scale === 1 && (min < -12 || max > 12 || span < 4 || span > 16)) return null;
-  if (scale === 10 && (span < 10 || span > 20 || min < -30 || max > 30)) return null;
-  const figure = { kind: 'numberline', min: min, max: max, scale: scale, ask: ask, points: [], jump: null, caption: '' };
+  const statedMin = scaled(src.min, scale);
+  const statedMax = scaled(src.max, scale);
+  const figure = { kind: 'numberline', min: 0, max: 0, scale: scale, ask: ask, points: [], jump: null, caption: '' };
   const jumpSrc = src.jump && typeof src.jump === 'object' ? src.jump : null;
   const wantsJump = ask === 'land' || ask === 'step' || (ask === 'show' && jumpSrc);
+  let contentLo = null;
+  let contentHi = null;
   if (wantsJump) {
     if (!jumpSrc) return null;
     const from = scaled(jumpSrc.from, scale);
@@ -296,25 +294,68 @@ function normNumberline(src, chapter) {
     } else {
       by = scaled(jumpSrc.by, scale);
     }
-    if (by == null || !by || !pathInside(from, by, times, min, max)) return null;
+    if (by == null || !by) return null;
     if (ask === 'step' && times < 2) return null;
+    const end = from + by * times;
+    contentLo = Math.min(from, end);
+    contentHi = Math.max(from, end);
     figure.jump = { from: from, by: by, times: times };
   } else {
     const rawPoints = Array.isArray(src.points) ? src.points : (src.at != null ? [src.at] : []);
     const points = [];
     for (let i = 0; i < rawPoints.length && points.length < 2; i++) {
       const n = scaled(rawPoints[i], scale);
-      if (n == null || n < min || n > max || points.indexOf(n) >= 0) return null;
+      if (n == null || points.indexOf(n) >= 0) return null;
+      if (statedMin != null && statedMax != null && (n < statedMin || n > statedMax)) return null;
       points.push(n);
     }
     const need = (ask === 'distance' || ask === 'greater') ? 2 : 1;
     if (ask !== 'show' && points.length !== need) return null;
     if (ask === 'show' && !points.length) return null;
-    if (ask === 'absolute' && (points[0] === 0 || min > 0 || max < 0)) return null;
+    if (ask === 'absolute' && points[0] === 0) return null;
     figure.points = points;
+    contentLo = Math.min.apply(null, points);
+    contentHi = Math.max.apply(null, points);
   }
+  const limits = scale === 1
+    ? { lo: -12, hi: 12, minSpan: 4, maxSpan: 16 }
+    : { lo: -30, hi: 30, minSpan: 10, maxSpan: 20 };
+  const window = fitWindow(contentLo, contentHi, ask === 'absolute', limits);
+  if (!window) return null;
+  if (figure.jump && !pathInside(figure.jump.from, figure.jump.by, figure.jump.times, window.min, window.max)) return null;
+  figure.min = window.min;
+  figure.max = window.max;
   if (ask === 'show') figure.caption = cleanCaption(src.caption);
   return figure.ask ? figure : null;
+}
+
+function fitWindow(lo, hi, needZero, limits) {
+  if (lo == null || hi == null || lo > hi) return null;
+  let a = lo;
+  let b = hi;
+  if (needZero) {
+    a = Math.min(a, 0);
+    b = Math.max(b, 0);
+  }
+  if (a < limits.lo || b > limits.hi || b - a > limits.maxSpan) return null;
+  if (b - a < limits.minSpan) {
+    const pad = limits.minSpan - (b - a);
+    const left = Math.floor(pad / 2);
+    a -= left;
+    b += pad - left;
+  }
+  if (a < limits.lo) {
+    b += limits.lo - a;
+    a = limits.lo;
+  }
+  if (b > limits.hi) {
+    a -= b - limits.hi;
+    b = limits.hi;
+  }
+  if (a < limits.lo || b > limits.hi || a > lo || b < hi) return null;
+  if (b - a < limits.minSpan || b - a > limits.maxSpan) return null;
+  if (needZero && (a > 0 || b < 0)) return null;
+  return { min: a, max: b };
 }
 
 function normPie(src) {

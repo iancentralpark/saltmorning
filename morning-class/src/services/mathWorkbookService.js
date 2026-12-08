@@ -644,7 +644,6 @@ function fitVisual(item, chapter, role, language) {
     const spoken = visuals.questionFromFigure(figure, language);
     if (spoken) return Object.assign({ figure: figure }, spoken);
   }
-  if (mode === 'required') return null;
   return { prompt: item.prompt, steps: item.steps, answer: item.answer, expression: item.expression, figure: null };
 }
 
