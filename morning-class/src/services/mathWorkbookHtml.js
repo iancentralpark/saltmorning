@@ -163,17 +163,38 @@ const THEMES = {
     band: 'transparent', bandInk: '#6b2d3c', display: 'Georgia, "Liberation Serif", serif',
     body: 'Georgia, "Liberation Serif", serif',
     sans: '"Liberation Sans", Arial, sans-serif'
+  },
+  salt: {
+    id: 'salt',
+    ink: '#10284a', muted: '#5a6d86', paper: '#f4f7fb', desk: '#d5e2f2',
+    accent: '#054b9d', accent2: '#9a7208', mark: '#054b9d', line: '#d5e2f2',
+    wash: '#eef4fb', soft: '#2a4a73', cover: '#054b9d', coverInk: '#ffffff', series: '#efc311',
+    band: '#054b9d', bandInk: '#ffffff', display: '"Liberation Sans", Arial, sans-serif',
+    body: '"Liberation Sans", Arial, sans-serif',
+    sans: '"Liberation Sans", Arial, sans-serif'
   }
 };
+
+let saltLogoData = '';
+function saltLogoSrc() {
+  if (saltLogoData) return saltLogoData;
+  try {
+    const file = path.join(__dirname, '..', 'assets', 'salt-academy-logo.png');
+    saltLogoData = 'data:image/png;base64,' + fs.readFileSync(file).toString('base64');
+  } catch (e) {
+    saltLogoData = '';
+  }
+  return saltLogoData;
+}
 
 function themeOf(id) {
   return THEMES[id] || THEMES.classic;
 }
 
 function pageCss(bookTitle, partName, themeId) {
-  const title = cssQuote(bookTitle);
-  const part = cssQuote(partName);
   const theme = themeOf(themeId);
+  const title = cssQuote(bookTitle);
+  const part = cssQuote(theme.id === 'salt' ? ('Salt Academy · ' + partName) : partName);
   const vars = Object.keys(theme).filter((key) => key !== 'id').map((key) => {
     const cssKey = key.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
     return '--' + cssKey + ':' + theme[key];
@@ -351,6 +372,26 @@ body.theme-editorial .plate h1 { order: 2; color: #f7f1e6; font-weight: 500; fon
 body.theme-editorial .plate .subject { order: 3; margin-top: 7mm; padding-top: 4mm; border-top: 1px solid #e7c7a1; width: 62mm; color: #e7c7a1; letter-spacing: .22em; text-transform: uppercase; font-size: 11pt; }
 body.theme-editorial .plate .sub { order: 4; color: #f7f1e6; font-weight: 500; }
 body.theme-editorial .ribbon { background: #e7c7a1; color: #6b2d3c; }
+body.theme-salt .cover { background: #054b9d; color: #fff; }
+body.theme-salt .cover::after { content: ""; position: absolute; inset: 7mm; border: 1.6px solid #efc311; z-index: 6; pointer-events: none; }
+body.theme-salt .art, body.theme-salt .sun, body.theme-salt .cloud, body.theme-salt .hill, body.theme-salt .hill2, body.theme-salt .blocks, body.theme-salt .sym, body.theme-salt .geo { display: none; }
+body.theme-salt .brand { position: absolute; z-index: 3; left: 50%; top: 14mm; width: 164mm; height: auto; transform: translateX(-50%); }
+body.theme-salt .plate { top: 186mm; background: #054b9d; align-items: center; text-align: center; padding: 2mm 22mm 14mm; }
+body.theme-salt .plate .subject { color: #efc311; letter-spacing: .2em; text-transform: uppercase; font-size: 11pt; }
+body.theme-salt .plate h1 { color: #fff; font-weight: 800; font-size: 34pt; letter-spacing: -.02em; }
+body.theme-salt .plate h1.long { font-size: 24pt; }
+body.theme-salt .plate .sub { color: #fff; font-weight: 700; }
+body.theme-salt .plate .pub { align-self: center; margin-top: 6mm; padding-top: 3mm; border-top: 2px solid #efc311; color: #fff; letter-spacing: .22em; }
+body.theme-salt .badge { left: 18mm; top: 198mm; background: #efc311; color: #054b9d; border-color: #fff; }
+body.theme-salt .badge span { color: #054b9d; }
+body.theme-salt .ribbon { background: #efc311; color: #054b9d; }
+body.theme-salt .band { border-left: 3.5px solid #efc311; letter-spacing: .08em; }
+body.theme-salt .pnum { background: #054b9d; color: #fff; border-color: #054b9d; border-radius: 1.6mm; }
+body.theme-salt .opener { border-bottom: 3px solid #efc311; }
+body.theme-salt .concept { border-left: 3px solid #efc311; background: #f4f8fc; }
+body.theme-salt .example, body.theme-salt .solution { border-color: #d5e2f2; }
+body.theme-salt .rulebox { background: #eef4fb; border-color: #d5e2f2; }
+body.theme-salt .ans .lab, body.theme-salt .exhead, body.theme-salt .def .term { color: #054b9d; }
 @media screen {
   body { background: var(--desk); padding: 18px 0 40px; }
   .cover, .sheet { width: 210mm; min-height: 297mm; margin: 0 auto 16px; background: var(--paper); box-shadow: 0 10px 28px rgba(22, 28, 40, .16); }
@@ -421,16 +462,19 @@ function coverBlock(doc, parts, kind) {
   const mark = levelMark(series);
   const long = String(title).length > 18 ? ' long' : '';
   const ribbon = kind === 'answers' ? L.answerKey : (kind === 'solutions' ? L.solutions : (kind === 'teacher' ? L.teacher : ''));
+  const salt = themeOf(doc.theme).id === 'salt';
   const art = '<div class="art" aria-hidden="true"><i class="sun"></i><i class="cloud a"></i><i class="cloud b"></i><i class="cloud c"></i>' +
     '<b class="sym s1">+</b><b class="sym s2">×</b>' +
     '<div class="blocks"><i>1</i><i>2</i><i>+</i><i>=</i></div><i class="hill2"></i><i class="hill"></i>' +
     '<div class="geo"><i></i><i></i><i></i></div></div>';
+  const logo = salt && saltLogoSrc() ? '<img class="brand" alt="Salt Academy" src="' + saltLogoSrc() + '">' : '';
   const badge = '<div class="badge"><span>' + escapeHtml(band ? (doc.language === 'ko' ? '학년' : 'GRADES') : 'LEVEL') + '</span><strong>' +
     escapeHtml(band || mark) + '</strong></div>';
   const plate = '<div class="plate" data-mark="' + escapeHtml(mark) + '"><div class="subject">' + escapeHtml(subject) + '</div><h1 class="' +
-    long.trim() + '">' + rich(title) + '</h1><p class="sub">' + escapeHtml(L.edition) + '</p><div class="pub">SALT</div></div>';
+    long.trim() + '">' + rich(title) + '</h1><p class="sub">' + escapeHtml(L.edition) + '</p><div class="pub">' +
+    (salt ? 'SALT ACADEMY' : 'SALT') + '</div></div>';
   const flag = ribbon ? '<div class="ribbon">' + escapeHtml(ribbon) + '</div>' : '';
-  return '<section class="cover">' + art + badge + plate + flag + '</section>';
+  return '<section class="cover">' + art + logo + badge + plate + flag + '</section>';
 }
 
 function tocBlock(doc, parts) {
