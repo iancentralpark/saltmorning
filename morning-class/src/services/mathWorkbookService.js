@@ -1303,6 +1303,9 @@ async function renderPdf(html) {
   try {
     const page = await browser.newPage();
     await page.setContent(html, { waitUntil: 'networkidle0', timeout: 90000 });
+    await page.evaluate(function () {
+      if (window.packWorkbookPages) window.packWorkbookPages();
+    });
     const pdf = await page.pdf({
       format: 'A4',
       printBackground: true,
