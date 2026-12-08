@@ -54,9 +54,13 @@ checks: `GET /api/health` (both Node apps) and `GET /health` (solver).
 `.github/workflows/auto-merge-cursor-prs.yml` squash-merges any non-draft PR from a
 `cursor/*` branch of this repo into `main` the moment it is opened (or pushed to,
 reopened, or marked ready). So finish testing **before** opening the PR, and open it
-as a draft when the owner should look first. Merging does not deploy: run the deploy
-below once the PR is merged. PRs that change `.github/workflows/` cannot be merged by
-the workflow and need the owner to merge by hand.
+as a draft when the owner should look first. If that workflow fails to start, merge
+the tested PR into `main` yourself. PRs that change `.github/workflows/` cannot be
+merged by the workflow and need the owner to merge by hand.
+
+**Deploy every Salt Morning code change without asking.** Once the change is tested
+and on `main`, run the production deploy below in the same turn. Do not wait for a
+separate deploy request. Merging alone does not update saltmorning.study.
 
 ### Salt Morning production deploy (saltmorning.study)
 
