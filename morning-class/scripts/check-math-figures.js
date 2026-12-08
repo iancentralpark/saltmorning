@@ -9,6 +9,7 @@ const assert = require('assert');
 const { getChapter } = require('../src/services/mathCurriculum');
 const { normalizeFigure } = require('../src/services/mathFigures');
 const visuals = require('../src/services/mathVisuals');
+const figureReview = require('../src/services/mathFigureReview');
 const { renderWorkbookHtml } = require('../src/services/mathWorkbookHtml');
 const svc = require('../src/services/mathWorkbookService');
 
@@ -328,6 +329,7 @@ function teachPack(item) {
 }
 
 svc.setAskForTests(async function (prompt) {
+  if (prompt.indexOf('You are the figure editor') === 0) return { items: [] };
   const id = (prompt.match(/"id":"([^"]+)"/) || [])[1];
   const item = canned(id);
   if (!item) throw new Error('unexpected chapter ' + id);
@@ -370,6 +372,84 @@ function questionsOf(job) {
 }
 
 async function main() {
+  const ratioChapter = chapters.ratios;
+  const ratioPrompt = figureReview.editorPrompt(ratioChapter, [{
+    id: 'concept-0', place: 'concept', text: 'A proportion keeps the same ratio.',
+    figure: { kind: 'proportion', ask: 'show', a: 2, b: 3, c: 4, d: 6, caption: '2/3 = 4/6' }
+  }], 'en');
+  assert.ok(ratioPrompt.indexOf('Necessary:') >= 0);
+  assert.ok(ratioPrompt.indexOf('double number line') >= 0);
+  assert.ok(ratioPrompt.indexOf('replace') >= 0);
+  assert.ok(ratioPrompt.indexOf('Times-boxes') >= 0);
+
+  const part = {
+    lessonFigures: visuals.lessonFigures(chapters.percent, 'en'),
+    concepts: [
+      { title: 'Percent of a number', body: 'Find 25% of 80.', figure: visuals.lessonFigures(chapters.percent, 'en')[0] },
+      { title: 'Equivalent ratios', body: '2/3 equals 4/6.', figure: null }
+    ],
+    examples: [
+      { prompt: 'Compute 80 + 20.', answer: '100', expression: '80+20', figure: { kind: 'pie', percent: 25, ask: 'show' } }
+    ],
+    questions: [
+      { prompt: 'Compute 8 + 5.', answer: '13', expression: '8+5', figure: { kind: 'pie', percent: 50, ask: 'part' }, section: 'guided' },
+      { prompt: 'What is the shaded part?', answer: '20', expression: '20', figure: { kind: 'pie', percent: 25, ask: 'part' }, section: 'guided' }
+    ]
+  };
+  const dropped = figureReview.applyDecisions(part, chapters.percent, 'en', [
+    { id: 'concept-0', place: 'concept', index: 0, figure: part.concepts[0].figure },
+    { id: 'concept-1', place: 'concept', index: 1, figure: null },
+    { id: 'example-0', place: 'example', index: 0, figure: part.examples[0].figure },
+    { id: 'question-0', place: 'question', index: 0, figure: part.questions[0].figure },
+    { id: 'question-1', place: 'question', index: 1, figure: part.questions[1].figure }
+  ], {
+    'concept-0': { action: 'drop', kind: '', reason: 'The pie restates 25%.' },
+    'concept-1': { action: 'replace', kind: 'proportion', reason: 'Use a double number line.' },
+    'example-0': { action: 'drop', kind: '', reason: 'The sum does not need a pie.' },
+    'question-0': { action: 'drop', kind: '', reason: 'The words already ask for the sum.' },
+    'question-1': { action: 'keep', kind: 'pie', reason: 'The pie is the question.' }
+  });
+  assert.strictEqual(part.concepts[0].figure, null);
+  assert.strictEqual(part.concepts[1].figure.kind, 'proportion');
+  assert.strictEqual(part.examples[0].figure, null);
+  assert.strictEqual(part.questions.length, 2);
+  assert.strictEqual(part.questions[0].figure, null);
+  assert.ok(part.questions[1].figure);
+  assert.ok(dropped.some(function (warning) { return warning.indexOf('바꿨습니다') >= 0; }));
+
+  const pictureOnly = {
+    questions: [{ prompt: 'What is the shaded part?', answer: '20', expression: '20', figure: { kind: 'pie', percent: 25 } }]
+  };
+  figureReview.applyDecisions(pictureOnly, chapters.percent, 'en', [
+    { id: 'question-0', place: 'question', index: 0, figure: pictureOnly.questions[0].figure }
+  ], { 'question-0': { action: 'drop', kind: '', reason: 'Decoration.' } });
+  assert.strictEqual(pictureOnly.questions.length, 0);
+
+  const kept = { concepts: [{ title: 'Quiet', body: 'Leave it.', figure: { kind: 'pie' } }] };
+  const silent = figureReview.applyDecisions(kept, chapters.percent, 'en', [
+    { id: 'concept-0', place: 'concept', index: 0, figure: kept.concepts[0].figure }
+  ], {});
+  assert.strictEqual(silent.length, 0);
+  assert.ok(kept.concepts[0].figure);
+
+  const plainPart = { concepts: [{ title: 'Add', body: '2+2', figure: null }], questions: [] };
+  let asked = false;
+  const plainNotes = await figureReview.reviewPart(plainPart, chapters.operations, 'en', async function () {
+    asked = true;
+    return { items: [] };
+  });
+  assert.strictEqual(asked, false);
+  assert.strictEqual(plainNotes.length, 0);
+
+  const failed = {
+    concepts: [{ title: 'Ratio', body: '2 for every 3.', figure: { kind: 'ratio', left: 2, right: 3 } }]
+  };
+  const failedNotes = await figureReview.reviewPart(failed, chapters.ratios, 'en', async function () {
+    throw new Error('broken');
+  });
+  assert.ok(failed.concepts[0].figure);
+  assert.ok(failedNotes[0].indexOf('산술 검산만') >= 0);
+
   const spokenCases = [
     { chapter: chapters.integers, figure: { kind: 'numberline', min: -6, max: 6, points: [-5], ask: 'absolute' }, answer: '5' },
     { chapter: chapters.integers, figure: { kind: 'numberline', min: -8, max: 8, points: [-2, -6], ask: 'distance' }, answer: '4' },
@@ -452,6 +532,9 @@ async function main() {
   const prompts = [];
   svc.setAskForTests(async function (prompt) {
     prompts.push(prompt);
+    if (prompt.indexOf('You are the figure editor') === 0) {
+      return { items: [{ id: 'concept-0', action: 'drop', reason: 'The line is not the comparison in the paragraph.' }] };
+    }
     if (prompt.indexOf('Design the teaching sequence') === 0) {
       return { introduction: 'Signed numbers.', lessons: [{ title: 'Model', objectiveIds: ['pa-c06-o1'], beats: ['Look'] }] };
     }
@@ -519,6 +602,14 @@ async function main() {
   }
   assert.strictEqual(mixed.status, 'done', mixed.error);
   const mixedPart = mixed.document.parts[0];
+  assert.strictEqual(mixedPart.concepts[0].figure, null);
+  assert.ok((mixedPart.warnings || []).some(function (warning) { return warning.indexOf('그림 검수') === 0; }));
+  assert.ok(prompts.some(function (prompt) {
+    return prompt.indexOf('You are the figure editor') === 0 &&
+      prompt.indexOf('Necessary:') >= 0 &&
+      prompt.indexOf('Textbook method:') >= 0 &&
+      prompt.indexOf('Placement:') >= 0;
+  }));
   assert.strictEqual(mixedPart.examples.length, 2);
   assert.strictEqual(mixedPart.examples[0].figure, null);
   assert.strictEqual(mixedPart.examples[0].answer, '93');

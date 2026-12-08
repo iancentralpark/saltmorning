@@ -8,6 +8,7 @@ const { verifyQuestion } = require('./mathVerify');
 const { renderWorkbookHtml } = require('./mathWorkbookHtml');
 const { isGeometryChapter, normalizeFigure, checkFigure, renderFigureSvg, figureGuide } = require('./mathFigures');
 const visuals = require('./mathVisuals');
+const figureReview = require('./mathFigureReview');
 
 const jobs = new Map();
 const removedJobs = new Set();
@@ -732,6 +733,15 @@ function stageVerify(job) {
   clearRetries(job);
 }
 
+async function stageFigureReview(job) {
+  const doc = bucket(job);
+  const notes = await figureReview.reviewPart(doc, job.chapter, job.options && job.options.language, askJson);
+  if (job.status === 'cancelled') return;
+  if (notes.length) doc.warnings = (doc.warnings || []).concat(notes);
+  const done = doc.stagesDone || [];
+  if (done.indexOf('figures') < 0) doc.stagesDone = done.concat(['figures']);
+}
+
 const AUTO_RETRY_LIMIT = 4;
 
 function clearRetries(job) {
@@ -802,6 +812,13 @@ async function processJob(job) {
       if (!(job.part.stagesDone || []).includes('verify')) {
         touch(job, { progress: { message: label + ' 검산 중…', pct: job._pctBase + 20 } });
         stageVerify(job);
+        await persistJob(job);
+      }
+      if (job.status === 'cancelled') return;
+      if (!(job.part.stagesDone || []).includes('figures')) {
+        touch(job, { progress: { message: label + ' 그림이 설명에 맞는지 검수 중…', pct: job._pctBase + 24 } });
+        await stageFigureReview(job);
+        if (job.status === 'cancelled') return;
         await persistJob(job);
       }
     }
