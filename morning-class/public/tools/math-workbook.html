@@ -41,7 +41,9 @@
     .q header { position: static; border: 0; padding: 0; background: transparent; }
     .hidden { display: none !important; }
     .stats { display: flex; gap: .6rem; flex-wrap: wrap; margin: .4rem 0 .8rem; }
-    .history button { display: block; width: 100%; text-align: left; margin-top: .35rem; }
+    .history-row { display: flex; gap: .35rem; align-items: center; margin-top: .35rem; }
+    .history-row button.open { flex: 1; text-align: left; }
+    .history-row button.danger { width: auto; color: var(--bad); }
     .chapters { max-height: 280px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: .35rem .6rem .6rem; }
     .chapters .unit { display: block; width: 100%; text-align: left; margin: .7rem 0 .2rem; padding: 0; border: 0; background: transparent; font-size: .75rem; color: var(--muted); font-weight: 700; cursor: pointer; }
     .chapters label { display: flex; gap: .45rem; align-items: flex-start; font-weight: 600; margin: .28rem 0; }
@@ -345,8 +347,10 @@
     api('/api/math-workbook/workbooks').then(function (data) {
       var rows = data.workbooks || [];
       $('history').innerHTML = rows.map(function (row) {
-        return '<button type="button" data-open="' + esc(row.id) + '">' + esc(row.title || row.id) +
-          ' · ' + esc(row.status) + '</button>';
+        return '<div class="history-row"><button type="button" class="open" data-open="' + esc(row.id) + '">' +
+          esc(row.title || row.id) + ' · ' + esc(row.status) + '</button>' +
+          '<button type="button" class="danger" data-delete="' + esc(row.id) + '" data-title="' +
+          esc(row.title || '이 워크북') + '">삭제</button></div>';
       }).join('') || '<p class="muted">아직 없습니다.</p>';
     }).catch(function () {});
   }
@@ -478,7 +482,33 @@
     api('/api/math-workbook/jobs/' + encodeURIComponent(job.id), { method: 'PATCH', body: body })
       .then(showJob).catch(function (e) { $('error').textContent = e.message; });
   });
+  function clearOpen() {
+    job = null;
+    stopPoll();
+    setBusy(false);
+    $('progressBox').classList.add('hidden');
+    $('layoutBox').classList.add('hidden');
+    $('stats').innerHTML = '';
+    $('warnings').textContent = '';
+    $('error').textContent = '';
+    ['dlStudent', 'dlAnswers', 'dlSolutions', 'dlHtml'].forEach(function (id) { $(id).disabled = true; });
+    $('preview').innerHTML = '<p class="muted">생성이 끝나면 설명과 문항이 여기 표시됩니다. 문항 문장은 고칠 수 있고, 빼 두면 세 파일 모두에서 빠집니다.</p>';
+    $('generate').textContent = '워크북 만들기';
+    $('generate').disabled = false;
+  }
+
   $('history').addEventListener('click', function (ev) {
+    var del = ev.target.getAttribute && ev.target.getAttribute('data-delete');
+    if (del) {
+      var title = ev.target.getAttribute('data-title') || '이 워크북';
+      if (!window.confirm('“' + title + '”을 삭제할까요? 만든 내용이 사라집니다.')) return;
+      api('/api/math-workbook/jobs/' + encodeURIComponent(del), { method: 'DELETE' })
+        .then(function () {
+          if (job && job.id === del) clearOpen();
+          loadHistory();
+        }).catch(function (e) { $('error').textContent = e.message; });
+      return;
+    }
     var id = ev.target.getAttribute && ev.target.getAttribute('data-open');
     if (id) refreshJob(id);
   });

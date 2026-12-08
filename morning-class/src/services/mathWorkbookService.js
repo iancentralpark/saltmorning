@@ -10,6 +10,7 @@ const { isGeometryChapter, normalizeFigure, checkFigure, renderFigureSvg, figure
 const visuals = require('./mathVisuals');
 
 const jobs = new Map();
+const removedJobs = new Set();
 const MAX_JOBS = 40;
 const BATCH = 8;
 const SECTION_ORDER = ['guided', 'basic', 'intermediate', 'advanced', 'word', 'mastery'];
@@ -209,9 +210,10 @@ async function ensureSchema() {
 }
 
 async function persistJob(job) {
-  if (!job || !isOpsDbEnabled()) return;
+  if (!job || removedJobs.has(job.id) || !isOpsDbEnabled()) return;
   try {
     await ensureSchema();
+    if (removedJobs.has(job.id)) return;
     await query(
       'INSERT INTO ' + table('math_workbooks') +
       ' (id, teacher_id, chapter_id, title, status, progress, options, document, error, created_at, updated_at) ' +
@@ -233,6 +235,9 @@ async function persistJob(job) {
         job.updatedAt
       ]
     );
+    if (removedJobs.has(job.id)) {
+      await query('DELETE FROM ' + table('math_workbooks') + ' WHERE id = $1', [job.id]);
+    }
   } catch (e) {
     console.warn('math workbook persist', job.id, e.message);
   }
@@ -1228,6 +1233,26 @@ async function updateJob(id, ownerKey, body) {
   return publicJob(job);
 }
 
+async function deleteWorkbook(id, ownerKey) {
+  const job = await getJob(id, ownerKey);
+  if (!job) {
+    const err = new Error('워크북을 찾을 수 없습니다.');
+    err.statusCode = 404;
+    throw err;
+  }
+  job.status = 'cancelled';
+  removedJobs.add(job.id);
+  jobs.delete(job.id);
+  if (isOpsDbEnabled()) {
+    await ensureSchema();
+    await query(
+      'DELETE FROM ' + table('math_workbooks') + ' WHERE id = $1 AND teacher_id = $2',
+      [job.id, job.ownerKey || '']
+    );
+  }
+  return { ok: true, id: job.id };
+}
+
 async function listWorkbooks(ownerKey) {
   const mine = [];
   jobs.forEach((job) => {
@@ -1285,6 +1310,7 @@ module.exports = {
   interpretLayoutNote,
   resolveLayout,
   listWorkbooks,
+  deleteWorkbook,
   renderWorkbookHtml,
   renderPdf,
   processJob,

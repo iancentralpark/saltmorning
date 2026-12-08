@@ -4448,6 +4448,14 @@ router.post('/math-workbook/jobs/:id/cancel', requireRole('teacher', 'admin'), a
   }
 });
 
+router.delete('/math-workbook/jobs/:id', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    res.json(await mathWorkbook.deleteWorkbook(req.params.id, mathOwnerKey(req)));
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not delete workbook.' });
+  }
+});
+
 router.patch('/math-workbook/jobs/:id', requireRole('teacher', 'admin'), async (req, res) => {
   try {
     const job = await mathWorkbook.getJob(req.params.id, mathOwnerKey(req));
