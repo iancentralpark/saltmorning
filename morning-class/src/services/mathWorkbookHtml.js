@@ -269,9 +269,12 @@ a.toc-row::after { content: target-counter(attr(href), page); font-family: var(-
 .fig { margin: 1.5mm 0 2mm; break-inside: avoid; }
 .fig svg { width: 78mm; max-width: 100%; height: auto; display: block; }
 .fig.wide svg { width: 118mm; }
+.fig.natural { flex: 0 1 auto; }
+.fig.natural svg { width: auto; max-width: 100%; height: auto; }
 .figcap { font-family: var(--sans); font-size: 9.5pt; color: var(--soft); margin-top: 1mm; }
-.figrow { display: flex; flex-wrap: wrap; gap: 4mm; }
+.figrow { display: flex; flex-wrap: wrap; gap: 4mm; align-items: flex-start; }
 .figrow .fig { flex: 1 1 70mm; margin: 0; }
+.figrow .fig.natural { flex: 0 1 auto; }
 .hint { color: var(--soft); font-size: 10.5pt; }
 .work { min-height: 18mm; }
 .ans { display: flex; justify-content: flex-end; align-items: flex-end; gap: 1.8mm; font-size: 11pt; margin-top: 1mm; }
@@ -290,6 +293,7 @@ a.toc-row::after { content: target-counter(attr(href), page); font-family: var(-
 .draw .work { flex: 1; }
 .draw .fig { flex: 0 0 auto; margin: 0; }
 .draw .fig svg, .draw .fig.wide svg { width: 70mm; }
+.draw .fig.natural svg { width: auto; max-width: 70mm; }
 .grid { flex: 0 0 52mm; }
 .grid svg { width: 52mm; height: 52mm; display: block; }
 .nline { margin: 2.5mm 0 0; }
@@ -364,9 +368,10 @@ body.theme-editorial .ribbon { background: #e7c7a1; color: #6b2d3c; }
 function figureHtml(figure) {
   const svg = renderFigureSvg(figure) || renderVisualSvg(figure);
   if (!svg) return '';
-  const wide = figure && (figure.kind === 'numberline' || figure.kind === 'plane' || figure.kind === 'slope' || figure.kind === 'line');
+  const natural = figure && figure.kind === 'numberline';
+  const wide = figure && !natural && (figure.kind === 'plane' || figure.kind === 'slope' || figure.kind === 'line');
   const cap = figure && figure.caption ? '<div class="figcap">' + rich(figure.caption) + '</div>' : '';
-  return '<div class="fig' + (wide ? ' wide' : '') + '">' + svg + cap + '</div>';
+  return '<div class="fig' + (natural ? ' natural' : '') + (wide ? ' wide' : '') + '">' + svg + cap + '</div>';
 }
 
 function publishable(question) {

@@ -459,6 +459,21 @@ async function main() {
     { chapter: chapters.slope, figure: { kind: 'slope', x1: 1, y1: 1, x2: 4, y2: 3, ask: 'slope' }, answer: '2/3' },
     { chapter: chapters.line, figure: { kind: 'line', m: 2, b: -1, ask: 'intercept' }, answer: '-1' }
   ];
+  function viewWidth(svg) {
+    return Number((/viewBox="0 0 ([0-9.]+)/.exec(svg) || [])[1]);
+  }
+  const shortLine = visuals.renderVisualSvg(visuals.normalize(
+    { kind: 'numberline', min: -6, max: -2, points: [-4], ask: 'show', caption: 'Four units left of zero.' },
+    chapters.integers,
+    'concept'
+  ));
+  const longLine = visuals.renderVisualSvg(visuals.normalize(
+    { kind: 'numberline', min: -4, max: 4, points: [-4, 4], ask: 'show', caption: 'Both are four units from zero.' },
+    chapters.integers,
+    'concept'
+  ));
+  assert.ok(shortLine.includes('width="136"'), shortLine.slice(0, 120));
+  assert.strictEqual(viewWidth(longLine) - viewWidth(shortLine), 88);
   const wideAbs = visuals.normalize({ kind: 'numberline', min: -9, max: 9, points: [-7], ask: 'absolute' }, chapters.integers, 'question');
   assert.ok(wideAbs, 'wide absolute window');
   assert.strictEqual(visuals.check({ answer: '7', figure: wideAbs }).ok, true);
@@ -499,6 +514,8 @@ async function main() {
   assert.strictEqual(integerQuestions.length, 2);
   assert.ok(integerQuestions.every(function (q) { return q.figure && q.figure.kind === 'numberline'; }));
   const integerHtml = renderWorkbookHtml(integers.document);
+  assert.ok(integerHtml.includes('class="fig natural"'));
+  assert.ok(integerHtml.indexOf('class="fig wide"') < 0);
   assert.ok(integerHtml.includes('See it'));
   assert.ok(integerHtml.includes('<svg'));
   assert.ok(integerHtml.includes('distance from 0'));

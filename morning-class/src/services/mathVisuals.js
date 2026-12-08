@@ -734,7 +734,7 @@ function draw(figure) {
 function drawNumberline(figure) {
   const scale = figure.scale;
   const span = figure.max - figure.min;
-  const stepPx = span > 14 ? 16 : 22;
+  const stepPx = 22;
   const left = 24;
   const width = left * 2 + span * stepPx;
   const y = 48;
@@ -1164,7 +1164,7 @@ function slopeText(rise, run) {
 }
 
 function wrap(w, h, body) {
-  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + ' ' + h + '" role="img">' +
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '" role="img">' +
     '<rect x="0.5" y="0.5" width="' + (w - 1) + '" height="' + (h - 1) + '" rx="6" fill="#f7f3ea" stroke="#e4dccb"/>' +
     body + '</svg>';
 }
