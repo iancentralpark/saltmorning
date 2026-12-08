@@ -46,7 +46,7 @@ const ASKS = {
 const SCHEMA = {
   numberline: 'Number line: {"kind":"numberline","min":-6,"max":6,"points":[-4],"ask":"absolute"} or ask "read" for that point. Two points use ask "distance" or "greater". A jump uses {"kind":"numberline","min":-8,"max":8,"jump":{"from":-2,"by":3,"times":2},"ask":"land"}. Equal jumps of unknown size use {"jump":{"from":0,"to":-6,"times":3},"ask":"step"}. On the decimals chapter only, set "step":0.1 and use tenths.',
   pie: 'Pie chart only for 25%, 50%, or 75%, so the slice is a quarter, a half, or three quarters: {"kind":"pie","percent":25,"whole":80,"ask":"part"}, {"kind":"pie","part":40,"whole":80,"ask":"percent"}, or {"kind":"pie","percent":25,"part":20,"ask":"whole"}. Omit the pie for every other percent.',
-  proportion: 'Lesson picture only, never on a problem: {"kind":"proportion","a":2,"b":3,"c":4,"ask":"show","caption":"Both parts are doubled."}. A proportion problem is the equation, with no table.',
+  proportion: 'Lesson picture only, never on a problem. Draw a double number line, not boxes: {"kind":"proportion","a":2,"b":3,"c":4,"ask":"show","caption":"2 lines up with 3, and 4 lines up with 6."}. A proportion problem is the equation, with no figure.',
   ratio: 'Ratio groups, only to show "for every": {"kind":"ratio","left":2,"right":3,"copies":4,"ask":"left"} or ask "right". copies is 2 to 6. Do not use groups for a unit rate.',
   change: 'Lesson picture only, never on a problem: {"kind":"change","whole":80,"percent":25,"direction":"up","ask":"show","caption":"The bar grows by one quarter."}.',
   fraction: 'Fraction model: {"kind":"fraction","parts":8,"shaded":3,"ask":"value"} or {"kind":"fraction","parts":8,"shaded":3,"extra":2,"ask":"sum"}. parts is 2 to 12. The answer is a simplified fraction such as 3/8 or 5/8.',
@@ -126,11 +126,11 @@ const LESSONS = {
   ],
   'pa-c04': [
     { kind: 'ratio', left: 2, right: 3, copies: 1, en: 'A ratio of $2:3$ means 2 for every 3.', ko: '비 $2:3$은 2마다 3이 있다는 뜻이다.' },
-    { kind: 'proportion', a: 2, b: 5, c: 4, en: 'The pairs stay in the same ratio: $2/5 = 4/10$.', ko: '같은 비로 이어진다. $2/5 = 4/10$.' }
+    { kind: 'proportion', a: 2, b: 5, c: 4, en: 'On the double number line, 2 lines up with 5 and 4 lines up with 10.', ko: '이중 수직선에서 2는 5와, 4는 10과 같은 위치에 있다.' }
   ],
   'pa-c05': [
     { kind: 'pie', percent: 25, whole: 100, en: '$25\\%$ is one quarter of the circle.', ko: '$25\\%$는 원 전체의 4분의 1이다.' },
-    { kind: 'proportion', a: 2, b: 3, c: 4, en: 'A proportion keeps the same ratio: $2/3 = 4/6$.', ko: '비례식은 같은 비를 유지한다. $2/3 = 4/6$.' },
+    { kind: 'proportion', a: 2, b: 3, c: 4, en: 'On the double number line, 2 lines up with 3 and 4 lines up with 6.', ko: '이중 수직선에서 2는 3과, 4는 6과 같은 위치에 있다.' },
     { kind: 'change', whole: 80, percent: 25, direction: 'up', en: 'Increasing $80$ by $25\\%$ lands on $100$.', ko: '$80$을 $25\\%$ 늘리면 $100$이 된다.' }
   ],
   'pa-c06': [
@@ -815,39 +815,85 @@ function drawPie(figure) {
 
 function drawProportion(figure) {
   const scale = figure.c / figure.a;
-  const rows = [[figure.a, figure.c], [figure.b, figure.d]];
-  let body = '';
-  for (let i = 0; i < rows.length; i++) {
-    const y = 24 + i * 72;
-    body += '<rect x="24" y="' + y + '" width="64" height="48" rx="6" fill="#fff" stroke="#16324f" stroke-width="2"/>';
-    body += text(56, y + 24, String(rows[i][0]), 18);
-    body += text(140, y + 24, '×' + scale, 16, '#0f5f5a');
-    body += '<rect x="188" y="' + y + '" width="64" height="48" rx="6" fill="#e7f4f1" stroke="#16324f" stroke-width="2"/>';
-    body += text(220, y + 24, String(rows[i][1]), 18, '#0f5f5a');
+  const gap = scale > 4 ? 52 : 68;
+  const padL = 36;
+  const padR = 28;
+  const width = padL + scale * gap + padR;
+  const y1 = 54;
+  const y2 = 118;
+  const xAt = (k) => padL + k * gap;
+  const end = xAt(scale) + 14;
+  let body = line(padL - 8, y1, end, y1, '#16324f', 2);
+  body += line(padL - 8, y2, end, y2, '#16324f', 2);
+  body += '<path d="M ' + (end + 8) + ' ' + y1 + ' l -8 -4 v 8 z M ' + (end + 8) + ' ' + y2 + ' l -8 -4 v 8 z" fill="#16324f"/>';
+  for (let k = 0; k <= scale; k++) {
+    const x = xAt(k);
+    body += line(x, y1 - 8, x, y1 + 8, '#16324f', 1.5);
+    body += line(x, y2 - 8, x, y2 + 8, '#16324f', 1.5);
+    if (k > 0) body += line(x, y1 + 12, x, y2 - 12, '#c4b49a', 1.2, true);
+    body += text(x, y1 - 20, String(figure.a * k), 15, '#16324f');
+    body += text(x, y2 + 22, String(figure.b * k), 15, '#0f5f5a');
   }
-  return wrap(280, 180, body);
+  return wrap(Math.round(width), 164, body);
 }
 
 function drawRatio(figure) {
-  let body = groupRow(36, 36, figure.left, '#b7ddd4');
-  body += text(156, 46, ':', 22);
-  body += groupRow(176, 36, figure.right, '#f3d7b0');
-  body += text(36, 84, figure.left + ' : ' + figure.right, 16, '#16324f', 'start');
-  if (figure.copies > 1) {
-    const side = figure.ask === 'right' ? figure.right : figure.left;
-    const product = figure.ask === 'show'
-      ? figure.left + '×' + figure.copies + ' = ' + (figure.left * figure.copies) + '   ' + figure.right + '×' + figure.copies + ' = ' + (figure.right * figure.copies)
-      : side + '×' + figure.copies + ' = ?';
-    body += text(36, 122, product, 16, '#0f5f5a', 'start');
+  const nL = Math.min(figure.left, 8);
+  const nR = Math.min(figure.right, 8);
+  const bw = 32;
+  const bh = 44;
+  const gap = 10;
+  const leftW = nL * bw + (nL - 1) * gap;
+  const rightW = nR * bw + (nR - 1) * gap;
+  const eqSize = 16;
+  const leftEq = figure.copies > 1 && figure.ask === 'show'
+    ? figure.left + ' × ' + figure.copies + ' = ' + (figure.left * figure.copies) : '';
+  const rightEq = figure.copies > 1 && figure.ask === 'show'
+    ? figure.right + ' × ' + figure.copies + ' = ' + (figure.right * figure.copies) : '';
+  const asked = figure.ask === 'right' ? figure.right : figure.left;
+  const singleEq = figure.copies > 1 && figure.ask !== 'show'
+    ? asked + ' × ' + figure.copies + ' = ?' : '';
+  const leftExtra = leftEq ? Math.max(0, (textWidth(leftEq, eqSize) - leftW) / 2) : 0;
+  const rightExtra = rightEq ? Math.max(0, (textWidth(rightEq, eqSize) - rightW) / 2) : 0;
+  const mid = Math.max(72, (leftExtra + 28) * 2, (rightExtra + 28) * 2);
+  const padX = 24;
+  const contentW = leftW + mid + rightW;
+  const label = figure.left + ' : ' + figure.right;
+  const singleW = singleEq ? textWidth(singleEq, eqSize) : 0;
+  const inner = Math.max(contentW, singleW, textWidth(label, 18));
+  const width = padX * 2 + inner;
+  const origin = padX + (inner - contentW) / 2;
+  const leftX = origin;
+  const colonX = origin + leftW + mid / 2;
+  const rightX = origin + leftW + mid;
+  const y = 20;
+  let body = groupRow(leftX, y, nL, bw, bh, gap, '#b7ddd4');
+  body += text(colonX, y + bh / 2, ':', 32);
+  body += groupRow(rightX, y, nR, bw, bh, gap, '#f3d7b0');
+  const labelY = y + bh + 28;
+  body += text(colonX, labelY, label, 18);
+  let height = labelY + 20;
+  if (leftEq) {
+    const eqY = labelY + 28;
+    body += text(leftX + leftW / 2, eqY, leftEq, eqSize, '#0f5f5a');
+    body += text(rightX + rightW / 2, eqY, rightEq, eqSize, '#0f5f5a');
+    height = eqY + 20;
+  } else if (singleEq) {
+    const eqY = labelY + 28;
+    body += text(width / 2, eqY, singleEq, eqSize, '#0f5f5a');
+    height = eqY + 20;
   }
-  return wrap(300, 160, body);
+  return wrap(Math.round(width), Math.round(height), body);
 }
 
-function groupRow(x, y, count, fill) {
-  const n = Math.min(count, 8);
+function textWidth(value, size) {
+  return String(value).length * size * 0.56;
+}
+
+function groupRow(x, y, count, bw, bh, gap, fill) {
   let body = '';
-  for (let i = 0; i < n; i++) {
-    body += '<rect x="' + (x + i * 14) + '" y="' + y + '" width="11" height="18" rx="2" fill="' + fill + '" stroke="#16324f" stroke-width="1.4"/>';
+  for (let i = 0; i < count; i++) {
+    body += '<rect x="' + round(x + i * (bw + gap)) + '" y="' + y + '" width="' + bw + '" height="' + bh + '" rx="4" fill="' + fill + '" stroke="#16324f" stroke-width="1.6"/>';
   }
   return body;
 }

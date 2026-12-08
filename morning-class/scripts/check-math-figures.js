@@ -35,6 +35,35 @@ function texts(svg) {
   return out;
 }
 
+function textNodes(svg) {
+  const out = [];
+  const re = /<text\b([^>]*)>([^<]*)<\/text>/g;
+  let m;
+  while ((m = re.exec(svg))) {
+    out.push({
+      x: Number((/x="([0-9.]+)"/.exec(m[1]) || [])[1]),
+      anchor: ((/text-anchor="([^"]+)"/.exec(m[1]) || [])[1]) || 'middle',
+      text: m[2]
+    });
+  }
+  return out;
+}
+
+function svgRects(svg) {
+  const out = [];
+  const re = /<rect\b([^>]*)\/?>/g;
+  let m;
+  while ((m = re.exec(svg))) {
+    const attr = function (name) {
+      const found = new RegExp(name + '="([0-9.]+)"').exec(m[1]);
+      return found ? Number(found[1]) : 0;
+    };
+    const fill = (/fill="([^"]+)"/.exec(m[1]) || [])[1] || '';
+    out.push({ x: attr('x'), y: attr('y'), w: attr('width'), h: attr('height'), fill: fill });
+  }
+  return out;
+}
+
 function accept(chapter, raw, role, answer) {
   const figure = visuals.normalize(raw, chapter, role || 'question');
   assert.ok(figure, 'normalize failed for ' + chapter.id + ' ' + JSON.stringify(raw));
@@ -95,8 +124,29 @@ assert.ok(!texts(visuals.renderVisualSvg(quarter)).includes('?'));
 assert.ok(!visuals.renderVisualSvg(quarter).includes('20 / 80'));
 const proportionLesson = visuals.lessonFigures(chapters.percent, 'en').find(function (figure) { return figure.kind === 'proportion'; });
 const proportionSvg = visuals.renderVisualSvg(proportionLesson);
-assert.ok(proportionSvg.includes('×2'));
+assert.deepStrictEqual(texts(proportionSvg).slice().sort(), ['0', '0', '2', '3', '4', '6']);
+assert.ok(!proportionSvg.includes('×'));
 assert.ok(!texts(proportionSvg).some(function (label) { return label.indexOf('/') >= 0; }));
+const ratioShown = visuals.normalize(
+  { kind: 'ratio', left: 2, right: 3, copies: 3, ask: 'show', caption: 'Three copies of 2 for every 3.' },
+  chapters.ratios,
+  'concept'
+);
+const ratioSvg = visuals.renderVisualSvg(ratioShown);
+const ratioNodes = textNodes(ratioSvg);
+const colon = ratioNodes.find(function (node) { return node.text === ':'; });
+const ratioLabel = ratioNodes.find(function (node) { return node.text === '2 : 3'; });
+const leftEq = ratioNodes.find(function (node) { return node.text === '2 × 3 = 6'; });
+const rightEq = ratioNodes.find(function (node) { return node.text === '3 × 3 = 9'; });
+const bars = svgRects(ratioSvg).filter(function (rect) { return rect.w < 80; });
+const leftBars = bars.filter(function (rect) { return rect.fill === '#b7ddd4'; });
+const rightBars = bars.filter(function (rect) { return rect.fill === '#f3d7b0'; });
+const gapMid = (leftBars[leftBars.length - 1].x + leftBars[leftBars.length - 1].w + rightBars[0].x) / 2;
+assert.ok(Math.abs(colon.x - gapMid) < 1, 'colon ' + colon.x + ' gap ' + gapMid);
+assert.strictEqual(colon.anchor, 'middle');
+assert.ok(Math.abs(ratioLabel.x - colon.x) < 1);
+assert.ok(Math.abs(leftEq.x - (leftBars[0].x + leftBars[leftBars.length - 1].x + leftBars[0].w) / 2) < 1);
+assert.ok(Math.abs(rightEq.x - (rightBars[0].x + rightBars[rightBars.length - 1].x + rightBars[0].w) / 2) < 1);
 assert.strictEqual(visuals.normalize({ kind: 'numberline', min: -5, max: 5, points: [-4], ask: 'absolute' }, chapters.integers, 'concept'), null);
 assert.strictEqual(visuals.normalize({ kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.4], ask: 'read' }, chapters.integers, 'question'), null);
 assert.strictEqual(visuals.normalize({ kind: 'numberline', min: -6, max: 6, points: [-4], ask: 'read' }, chapters.integers, 'question'), null);
