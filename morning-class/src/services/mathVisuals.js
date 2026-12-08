@@ -80,10 +80,10 @@ function guide(chapter) {
 function requirement(chapter) {
   const mode = need(chapter);
   if (mode === 'required') {
-    return 'Every example and every question includes a figure object. The answer is exactly the value that figure asks for. Steps may explain that one result, but do not add a second calculation after it. A figure that disagrees with the answer is omitted. The item stays when its expression checks out.';
+    return 'Every example and every question includes a figure object. The answer is exactly the value that figure asks for. Steps explain that one result. Do not add another calculation after the figure.';
   }
   if (mode === 'mixed') {
-    return 'Every concept uses a show figure, and every example includes a figure. A practice question includes a figure when the picture is part of the idea, and omits figure on a bare calculation. A figure that disagrees with the answer is omitted.';
+    return 'Every concept uses a show figure, and every example includes a figure. A practice question includes a figure when the picture is part of the idea, and omits figure on a bare calculation. When a figure is present, the answer is exactly the value it asks for.';
   }
   return '';
 }
@@ -1099,6 +1099,294 @@ function escapeXml(s) {
     .replace(/"/g, '&quot;');
 }
 
+function shown(stored, scale) {
+  const s = scale || 1;
+  if (s === 10) {
+    const sign = stored < 0 ? '-' : '';
+    const v = Math.abs(stored);
+    return sign + Math.floor(v / 10) + '.' + String(v % 10);
+  }
+  return String(stored);
+}
+
+function numExpr(text) {
+  const n = Number(text);
+  if (!Number.isFinite(n)) return '(' + text + ')';
+  return n < 0 ? '(' + String(n) + ')' : String(n);
+}
+
+function questionFromFigure(figure, language) {
+  if (!figure || figure.ask === 'show') return null;
+  const ko = language === 'ko';
+  const built = spokenQuestion(figure, ko);
+  if (!built || !built.prompt || !built.answer || !built.expression) return null;
+  return {
+    prompt: built.prompt,
+    steps: built.steps,
+    answer: built.answer,
+    expression: built.expression
+  };
+}
+
+function spokenQuestion(figure, ko) {
+  if (figure.kind === 'numberline') return speakNumberline(figure, ko);
+  if (figure.kind === 'pie') return speakPie(figure, ko);
+  if (figure.kind === 'proportion') return speakProportion(figure, ko);
+  if (figure.kind === 'ratio') return speakRatio(figure, ko);
+  if (figure.kind === 'change') return speakChange(figure, ko);
+  if (figure.kind === 'fraction') return speakFraction(figure, ko);
+  if (figure.kind === 'plane') return speakPlane(figure, ko);
+  if (figure.kind === 'slope') return speakSlope(figure, ko);
+  if (figure.kind === 'line') return speakLine(figure, ko);
+  return null;
+}
+
+function speakNumberline(figure, ko) {
+  const scale = figure.scale;
+  if (figure.ask === 'land' || figure.ask === 'step') {
+    const from = shown(figure.jump.from, scale);
+    const by = shown(figure.jump.by, scale);
+    const times = figure.jump.times;
+    const end = shown(figure.jump.from + figure.jump.by * times, scale);
+    if (figure.ask === 'land') {
+      return {
+        prompt: ko
+          ? '$' + from + '$에서 $' + by + '$씩 $' + times + '$번 이동하면 어디에 도착하는가?'
+          : 'Start at $' + from + '$ and make $' + times + '$ jumps of $' + by + '$. Where do you land?',
+        steps: ko
+          ? ['시작점은 $' + from + '$이다.', '한 번에 $' + by + '$씩 $' + times + '$번 이동한다.']
+          : ['The start is $' + from + '$.', 'Each jump is $' + by + '$, and there are $' + times + '$ jumps.'],
+        answer: end,
+        expression: numExpr(from) + '+' + numExpr(by) + '*' + times
+      };
+    }
+    return {
+      prompt: ko
+        ? '$' + from + '$에서 $' + end + '$까지 같은 간격으로 $' + times + '$번 이동한다. 한 번의 길이는 얼마인가?'
+        : 'Equal jumps go from $' + from + '$ to $' + end + '$ in $' + times + '$ jumps. How long is each jump?',
+      steps: ko
+        ? ['전체 이동은 $' + end + ' - ' + from + '$이다.', '같은 간격 $' + times + '$번으로 나눈다.']
+        : ['The total change is $' + end + ' - ' + from + '$.', 'Divide that change into $' + times + '$ equal jumps.'],
+      answer: by,
+      expression: '(' + numExpr(end) + '-' + numExpr(from) + ')/' + times
+    };
+  }
+  const a = shown(figure.points[0], scale);
+  const b = figure.points[1] == null ? '' : shown(figure.points[1], scale);
+  if (figure.ask === 'absolute') {
+    return {
+      prompt: ko ? '표시된 점 $' + a + '$의 절댓값은 얼마인가?' : 'What is the absolute value of the marked point $' + a + '$?',
+      steps: ko
+        ? ['점은 $' + a + '$에 있다.', '절댓값은 $0$부터의 거리이다.']
+        : ['The point is at $' + a + '$.', 'Absolute value is the distance from $0$.'],
+      answer: shown(Math.abs(figure.points[0]), scale),
+      expression: shown(Math.abs(figure.points[0]), scale)
+    };
+  }
+  if (figure.ask === 'read') {
+    return {
+      prompt: ko ? '수직선에 표시된 수는 얼마인가?' : 'What number is marked on the number line?',
+      steps: ko ? ['눈금에서 점의 위치를 읽는다.'] : ['Read the mark on the number line.'],
+      answer: a,
+      expression: a
+    };
+  }
+  if (figure.ask === 'distance') {
+    return {
+      prompt: ko ? '$' + a + '$와 $' + b + '$ 사이의 거리는 얼마인가?' : 'What is the distance between $' + a + '$ and $' + b + '$?',
+      steps: ko
+        ? ['두 점의 차를 구한다.', '거리는 그 차의 절댓값이다.']
+        : ['Subtract the two positions.', 'The distance is the absolute value of that difference.'],
+      answer: shown(Math.abs(figure.points[0] - figure.points[1]), scale),
+      expression: numExpr(shown(Math.max(figure.points[0], figure.points[1]), scale)) + '-' + numExpr(shown(Math.min(figure.points[0], figure.points[1]), scale))
+    };
+  }
+  if (figure.ask === 'greater') {
+    return {
+      prompt: ko ? '$' + a + '$와 $' + b + '$ 중 어느 수가 더 큰가?' : 'Which is greater, $' + a + '$ or $' + b + '$?',
+      steps: ko ? ['수직선에서 더 오른쪽에 있는 수가 더 크다.'] : ['On a number line, the number farther to the right is greater.'],
+      answer: shown(Math.max(figure.points[0], figure.points[1]), scale),
+      expression: shown(Math.max(figure.points[0], figure.points[1]), scale)
+    };
+  }
+  return null;
+}
+
+function speakPie(figure, ko) {
+  if (figure.ask === 'part') {
+    return {
+      prompt: ko ? '$' + figure.whole + '$의 $' + figure.percent + '\\%$는 얼마인가?' : 'What is $' + figure.percent + '\\%$ of $' + figure.whole + '$?',
+      steps: ko ? ['백분율을 분수로 바꾼다.', '전체에 그 분수를 곱한다.'] : ['Write the percent as a fraction of $100$.', 'Multiply the whole by that fraction.'],
+      answer: String(figure.part),
+      expression: figure.whole + '*' + figure.percent + '/100'
+    };
+  }
+  if (figure.ask === 'percent') {
+    return {
+      prompt: ko ? '$' + figure.part + '$는 $' + figure.whole + '$의 몇 퍼센트인가?' : 'What percent of $' + figure.whole + '$ is $' + figure.part + '$?',
+      steps: ko ? ['부분을 전체로 나눈다.', '그 값에 $100$을 곱한다.'] : ['Divide the part by the whole.', 'Multiply that quotient by $100$.'],
+      answer: String(figure.percent),
+      expression: figure.part + '*100/' + figure.whole
+    };
+  }
+  if (figure.ask === 'whole') {
+    return {
+      prompt: ko ? '$' + figure.part + '$가 $' + figure.percent + '\\%$라면 전체는 얼마인가?' : '$' + figure.part + '$ is $' + figure.percent + '\\%$ of what number?',
+      steps: ko ? ['부분을 백분율로 나눈다.', '그 값에 $100$을 곱한다.'] : ['Divide the part by the percent.', 'Multiply that quotient by $100$.'],
+      answer: String(figure.whole),
+      expression: figure.part + '*100/' + figure.percent
+    };
+  }
+  return null;
+}
+
+function speakProportion(figure, ko) {
+  return {
+    prompt: ko
+      ? '$' + figure.a + '/' + figure.b + ' = ' + figure.c + '/?$에서 빈칸은 얼마인가?'
+      : 'What is the missing number in $' + figure.a + '/' + figure.b + ' = ' + figure.c + '/?$?',
+    steps: ko
+      ? ['같은 비를 유지한다.', '첫 번째 비를 두 번째 비에 맞춘다.']
+      : ['The two ratios are equal.', 'Scale the first ratio to the second.'],
+    answer: String(figure.d),
+    expression: figure.c + '*' + figure.b + '/' + figure.a
+  };
+}
+
+function speakRatio(figure, ko) {
+  const side = figure.ask === 'left' ? figure.left : figure.right;
+  const name = figure.ask === 'left' ? (ko ? '왼쪽' : 'left') : (ko ? '오른쪽' : 'right');
+  return {
+    prompt: ko
+      ? '$' + figure.left + ':' + figure.right + '$를 $' + figure.copies + '$묶음 만들면 ' + name + '은 몇 개인가?'
+      : 'A $' + figure.left + ':' + figure.right + '$ ratio is copied $' + figure.copies + '$ times. How many are on the ' + name + '?',
+    steps: ko
+      ? ['한 묶음의 ' + name + '은 $' + side + '$개이다.', '묶음 수만큼 곱한다.']
+      : ['One copy has $' + side + '$ on that side.', 'Multiply by the number of copies.'],
+    answer: String(side * figure.copies),
+    expression: side + '*' + figure.copies
+  };
+}
+
+function speakChange(figure, ko) {
+  const up = figure.direction === 'up';
+  return {
+    prompt: ko
+      ? '$' + figure.whole + '$을 $' + figure.percent + '\\%$ ' + (up ? '늘리면' : '줄이면') + ' 얼마가 되는가?'
+      : 'What is $' + figure.whole + '$ after a $' + figure.percent + '\\%$ ' + (up ? 'increase' : 'decrease') + '?',
+    steps: ko
+      ? ['변화율을 전체에 적용한다.', '새 양을 구한다.']
+      : ['Apply the percent to the starting amount.', 'That gives the new amount.'],
+    answer: String(figure.result),
+    expression: figure.whole + '*' + (100 + (up ? figure.percent : -figure.percent)) + '/100'
+  };
+}
+
+function speakFraction(figure, ko) {
+  if (figure.ask === 'sum') {
+    const answer = rat(figure.shaded + figure.extra, figure.parts);
+    return {
+      prompt: ko
+        ? '$' + figure.parts + '$칸 중 $' + figure.shaded + '$칸에 $' + figure.extra + '$칸을 더 칠하면 분수는 얼마인가?'
+        : 'A bar has $' + figure.parts + '$ equal parts, with $' + figure.shaded + '$ shaded. After shading $' + figure.extra + '$ more, what fraction is shaded?',
+      steps: ko
+        ? ['칠한 칸을 더한다.', '전체 칸 수로 나눈다.']
+        : ['Add the shaded parts.', 'Write that sum over the number of parts.'],
+      answer: answer.d === 1 ? String(answer.n) : answer.n + '/' + answer.d,
+      expression: '(' + figure.shaded + '+' + figure.extra + ')/' + figure.parts
+    };
+  }
+  const answer = rat(figure.shaded, figure.parts);
+  return {
+    prompt: ko
+      ? '$' + figure.parts + '$칸 중 $' + figure.shaded + '$칸이 칠해졌다. 분수는 얼마인가?'
+      : 'What fraction of the $' + figure.parts + '$ equal parts is shaded if $' + figure.shaded + '$ are shaded?',
+    steps: ko
+      ? ['칠한 칸이 분자이다.', '전체 칸이 분모이다.']
+      : ['The shaded parts are the numerator.', 'The equal parts are the denominator.'],
+    answer: answer.d === 1 ? String(answer.n) : answer.n + '/' + answer.d,
+    expression: figure.shaded + '/' + figure.parts
+  };
+}
+
+function speakPlane(figure, ko) {
+  if (figure.ask === 'point') {
+    const answer = figure.x + ', ' + figure.y;
+    return {
+      prompt: ko ? '표시된 점의 좌표를 쓰시오.' : 'Write the coordinates of the marked point.',
+      steps: ko ? ['오른쪽으로 $x$, 위쪽으로 $y$를 읽는다.'] : ['Read across for $x$, then up or down for $y$.'],
+      answer: answer,
+      expression: answer
+    };
+  }
+  const horizontal = figure.y2 === figure.y;
+  const first = horizontal ? figure.x : figure.y;
+  const second = horizontal ? figure.x2 : figure.y2;
+  const answer = String(Math.abs(second - first));
+  return {
+    prompt: ko
+      ? '$(' + figure.x + ', ' + figure.y + ')$과 $(' + figure.x2 + ', ' + figure.y2 + ')$ 사이의 거리는 얼마인가?'
+      : 'What is the distance between $(' + figure.x + ', ' + figure.y + ')$ and $(' + figure.x2 + ', ' + figure.y2 + ')$?',
+    steps: ko ? ['두 점은 같은 가로줄 또는 세로줄에 있다.', '그 차의 절댓값이 거리이다.'] : ['The points share a horizontal or vertical line.', 'The distance is the absolute difference of the other coordinate.'],
+    answer: answer,
+    expression: numExpr(Math.max(first, second)) + '-' + numExpr(Math.min(first, second))
+  };
+}
+
+function speakSlope(figure, ko) {
+  const slope = rat(figure.rise, figure.run);
+  const slopeText = slope.d === 1 ? String(slope.n) : slope.n + '/' + slope.d;
+  if (figure.ask === 'y') {
+    return {
+      prompt: ko
+        ? '기울기가 $' + slopeText + '$이고 한 점이 $(' + figure.x1 + ', ' + figure.y1 + ')$일 때, $x = ' + figure.x2 + '$에서 $y$는 얼마인가?'
+        : 'The slope is $' + slopeText + '$ and one point is $(' + figure.x1 + ', ' + figure.y1 + ')$. What is $y$ when $x = ' + figure.x2 + '$?',
+      steps: ko
+        ? ['$x$의 변화는 $' + (figure.x2 - figure.x1) + '$이다.', '기울기만큼 $y$가 변한다.']
+        : ['The change in $x$ is $' + (figure.x2 - figure.x1) + '$.', 'The slope gives the change in $y$.'],
+      answer: String(figure.y2),
+      expression: numExpr(figure.y1) + '+(' + figure.x2 + '-' + numExpr(figure.x1) + ')*' + numExpr(figure.rise) + '/' + numExpr(figure.run)
+    };
+  }
+  return {
+    prompt: ko
+      ? '$(' + figure.x1 + ', ' + figure.y1 + ')$과 $(' + figure.x2 + ', ' + figure.y2 + ')$을 지나는 직선의 기울기는 얼마인가?'
+      : 'What is the slope of the line through $(' + figure.x1 + ', ' + figure.y1 + ')$ and $(' + figure.x2 + ', ' + figure.y2 + ')$?',
+    steps: ko
+      ? ['$y$의 변화를 $x$의 변화로 나눈다.']
+      : ['Divide the change in $y$ by the change in $x$.'],
+    answer: slopeText,
+    expression: '(' + numExpr(figure.y2) + '-' + numExpr(figure.y1) + ')/(' + numExpr(figure.x2) + '-' + numExpr(figure.x1) + ')'
+  };
+}
+
+function speakLine(figure, ko) {
+  if (figure.ask === 'slope') {
+    return {
+      prompt: ko ? '그려진 직선의 기울기는 얼마인가?' : 'What is the slope of the line?',
+      steps: ko ? ['오른쪽으로 $1$칸 갈 때 올라가는 칸 수가 기울기이다.'] : ['The slope is the rise for a run of $1$.'],
+      answer: String(figure.m),
+      expression: String(figure.m)
+    };
+  }
+  if (figure.ask === 'intercept') {
+    return {
+      prompt: ko ? '그려진 직선의 $y$절편은 얼마인가?' : 'What is the $y$-intercept of the line?',
+      steps: ko ? ['직선이 $y$축과 만나는 높이를 읽는다.'] : ['Read where the line crosses the $y$-axis.'],
+      answer: String(figure.b),
+      expression: String(figure.b)
+    };
+  }
+  return {
+    prompt: ko ? '직선이 그려져 있다. $x = ' + figure.x + '$일 때 $y$는 얼마인가?' : 'The line is drawn. What is $y$ when $x = ' + figure.x + '$?',
+    steps: ko
+      ? ['$x$에 기울기를 곱한다.', '$y$절편을 더한다.']
+      : ['Multiply $x$ by the slope.', 'Add the $y$-intercept.'],
+    answer: String(figure.y),
+    expression: numExpr(figure.m) + '*' + numExpr(figure.x) + '+' + numExpr(figure.b)
+  };
+}
+
 module.exports = {
   need,
   guide,
@@ -1106,5 +1394,6 @@ module.exports = {
   lessonFigures,
   normalize,
   check,
+  questionFromFigure,
   renderVisualSvg
 };

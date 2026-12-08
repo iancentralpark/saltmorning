@@ -104,7 +104,12 @@ function normalizeOptions(body, chapter) {
   return { title, level, language, theme, counts, examples, total };
 }
 
-function levelNote(level) {
+function levelNote(level, chapter) {
+  if (visuals.need(chapter) === 'required') {
+    if (level === 'beginner') return 'Use small whole numbers, usually 1 through 20. Every item asks only for the value its figure shows.';
+    if (level === 'advanced') return 'Use larger integers when the figure allows. Every item still asks only for the value its figure shows.';
+    return 'Use typical grade 6–8 numbers. Every item asks only for the value its figure shows.';
+  }
   if (level === 'beginner') return 'Use small whole numbers, usually 1 through 20, and one clear step beyond the definition.';
   if (level === 'advanced') return 'Use multi-step items, integers, and numbers into the hundreds when the chapter allows.';
   return 'Use typical grade 6–8 numbers and a steady rise from basic to advanced.';
@@ -465,7 +470,7 @@ async function stageTeach(job) {
   const parsed = await askJson([
     'Write the instructional pages for this chapter.',
     languageNote(job.options.language),
-    levelNote(job.options.level),
+    levelNote(job.options.level, job.chapter),
     'Chapter: ' + JSON.stringify(chapterBrief(job.chapter)),
     'Sequence: ' + JSON.stringify(doc.lessons || []),
     'Return JSON with introduction, concepts (3 to 5), definitions (4 to 8), rules (3 to 6), examples (' + job.options.examples + ').',
@@ -492,17 +497,28 @@ async function stageTeach(job) {
   doc.definitions = teach.definitions;
   doc.rules = teach.rules;
   doc.examples = teach.examples.map((ex) => {
-    const verification = ex.expression ? verifyQuestion(ex) : { status: 'needs_review', reason: 'example' };
+    if (isGeometryChapter(job.chapter) || isChecked(job.chapter)) {
+      const verification = ex.expression ? verifyQuestion(ex) : { status: 'needs_review', reason: 'example' };
+      if (verification.status !== 'verified') return null;
+      const figure = isGeometryChapter(job.chapter) ? figureForExample(ex, job.chapter) : null;
+      if (figure === false) return null;
+      return {
+        prompt: ex.prompt,
+        steps: ex.steps,
+        answer: ex.answer,
+        figure: figure,
+        verification: verification
+      };
+    }
+    const fitted = fitVisual(ex, job.chapter, 'example', job.options.language);
+    if (!fitted) return null;
+    const verification = fitted.expression ? verifyQuestion(fitted) : { status: 'needs_review', reason: 'example' };
     if (verification.status === 'failed') return null;
-    const figure = figureForExample(ex, job.chapter);
-    if (figure === false) return null;
-    if (isGeometryChapter(job.chapter) && verification.status !== 'verified') return null;
-    if (isChecked(job.chapter) && verification.status !== 'verified') return null;
     return {
-      prompt: ex.prompt,
-      steps: ex.steps,
-      answer: ex.answer,
-      figure: figure,
+      prompt: fitted.prompt,
+      steps: fitted.steps,
+      answer: fitted.answer,
+      figure: fitted.figure,
       verification: verification
     };
   }).filter(Boolean);
@@ -519,7 +535,7 @@ async function fetchBatch(job, section, need, already) {
   const parsed = await askJson([
     'Write ' + need + ' ' + section + ' practice questions for this chapter.',
     languageNote(job.options.language),
-    levelNote(job.options.level),
+    levelNote(job.options.level, job.chapter),
     checkModeNote(job.chapter.checkMode),
     figureGuide(job.chapter),
     visuals.guide(job.chapter),
@@ -562,7 +578,7 @@ async function stagePractice(job) {
       rows.forEach((row) => {
         const key = row.prompt.toLowerCase();
         if (seen.has(key) || got.length >= need) return;
-        if (!keepQuestion(row, job.chapter)) return;
+        if (!keepQuestion(row, job.chapter, job.options.language)) return;
         seen.add(key);
         got.push(row);
       });
@@ -599,17 +615,40 @@ function figureForExample(ex, chapter) {
   return figure && fig && fig.ok ? figure : null;
 }
 
-function keepQuestion(row, chapter) {
+function keepQuestion(row, chapter, language) {
   if (!isGeometryChapter(chapter) && !isChecked(chapter) && visuals.need(chapter) === 'none') {
     row.figure = null;
     return true;
   }
-  const settled = settleQuestion(row, chapter);
+  const settled = settleQuestion(row, chapter, language);
+  row.prompt = settled.prompt;
+  row.steps = settled.steps;
+  row.answer = settled.answer;
+  row.expression = settled.expression;
   row.figure = settled.figure;
+  row.verification = settled.verification;
   return settled.verification.status !== 'failed';
 }
 
-function settleQuestion(row, chapter) {
+function fitVisual(item, chapter, role, language) {
+  const mode = visuals.need(chapter);
+  if (mode === 'none') {
+    return { prompt: item.prompt, steps: item.steps, answer: item.answer, expression: item.expression, figure: null };
+  }
+  const figure = visuals.normalize(item.figure, chapter, role);
+  const fig = figure && visuals.check({ answer: item.answer, figure: figure });
+  if (figure && fig && fig.ok) {
+    return { prompt: item.prompt, steps: item.steps, answer: item.answer, expression: item.expression, figure: figure };
+  }
+  if (figure) {
+    const spoken = visuals.questionFromFigure(figure, language);
+    if (spoken) return Object.assign({ figure: figure }, spoken);
+  }
+  if (mode === 'required') return null;
+  return { prompt: item.prompt, steps: item.steps, answer: item.answer, expression: item.expression, figure: null };
+}
+
+function settleQuestion(row, chapter, language) {
   const copy = Object.assign({}, row);
   let verification = verifyQuestion(copy);
   if (isChecked(chapter)) {
@@ -640,15 +679,21 @@ function settleQuestion(row, chapter) {
     copy.verification = verification;
     return copy;
   }
-  const figure = visuals.normalize(copy.figure, chapter, 'question');
-  const fig = figure && visuals.check(Object.assign({}, copy, { figure: figure }));
-  const good = !!(figure && fig && fig.ok);
-  if (verification.status === 'failed') {
+  const fitted = fitVisual(copy, chapter, 'question', language);
+  if (!fitted) {
     copy.figure = null;
-    copy.verification = verification;
+    copy.verification = { status: 'failed', reason: 'figure', computed: '' };
     return copy;
   }
-  copy.figure = good ? figure : null;
+  copy.prompt = fitted.prompt;
+  copy.steps = fitted.steps;
+  copy.answer = fitted.answer;
+  copy.expression = fitted.expression;
+  copy.figure = fitted.figure;
+  verification = fitted.expression ? verifyQuestion(copy) : { status: 'needs_review', reason: 'example' };
+  if (fitted.figure && verification.status === 'failed') {
+    verification = { status: 'failed', reason: 'figure', computed: verification.computed || '' };
+  }
   copy.verification = verification;
   return copy;
 }
@@ -658,7 +703,7 @@ function stageVerify(job) {
   const objectives = new Set();
   doc.warnings = (doc.warnings || []).filter((w) => !String(w).startsWith('학습목표'));
   doc.questions = (doc.questions || []).map((q) => {
-    const settled = settleQuestion(q, job.chapter);
+    const settled = settleQuestion(q, job.chapter, job.options && job.options.language);
     if (q.objectiveId) objectives.add(q.objectiveId);
     return settled;
   });

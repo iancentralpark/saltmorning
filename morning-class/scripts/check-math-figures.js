@@ -301,6 +301,25 @@ function questionsOf(job) {
 }
 
 async function main() {
+  const spokenCases = [
+    { chapter: chapters.integers, figure: { kind: 'numberline', min: -6, max: 6, points: [-5], ask: 'absolute' }, answer: '5' },
+    { chapter: chapters.integers, figure: { kind: 'numberline', min: -8, max: 8, points: [-2, -6], ask: 'distance' }, answer: '4' },
+    { chapter: chapters.integers, figure: { kind: 'numberline', min: -8, max: 8, jump: { from: -2, by: 3, times: 2 }, ask: 'land' }, answer: '4' },
+    { chapter: chapters.integers, figure: { kind: 'numberline', min: -8, max: 8, jump: { from: 0, to: -6, times: 3 }, ask: 'step' }, answer: '-2' },
+    { chapter: chapters.percent, figure: { kind: 'pie', percent: 25, whole: 80, ask: 'part' }, answer: '20' },
+    { chapter: chapters.slope, figure: { kind: 'slope', x1: 1, y1: 1, x2: 4, y2: 3, ask: 'slope' }, answer: '2/3' },
+    { chapter: chapters.line, figure: { kind: 'line', m: 2, b: -1, x: 3, ask: 'value' }, answer: '5' }
+  ];
+  spokenCases.forEach(function (row) {
+    const figure = visuals.normalize(row.figure, row.chapter, 'question');
+    const spoken = visuals.questionFromFigure(figure, 'en');
+    assert.strictEqual(spoken.answer, row.answer, row.figure.ask);
+    const checked = visuals.check({ answer: spoken.answer, figure: figure });
+    assert.strictEqual(checked.ok, true, row.figure.ask);
+    const verified = svc.verifyQuestion({ expression: spoken.expression, answer: spoken.answer });
+    assert.strictEqual(verified.status, 'verified', row.figure.ask + ' ' + spoken.expression + ' ' + verified.status);
+  });
+
   const integers = await runJob('pa-c06');
   assert.strictEqual(integers.status, 'done', integers.error);
   const integerPart = integers.document.parts[0];
@@ -391,11 +410,16 @@ async function main() {
   assert.strictEqual(mixed.status, 'done', mixed.error);
   const mixedPart = mixed.document.parts[0];
   assert.strictEqual(mixedPart.examples.length, 2);
-  assert.strictEqual(mixedPart.examples[0].figure, null);
-  assert.ok(mixedPart.examples[1].figure && mixedPart.examples[1].figure.kind === 'numberline');
+  assert.ok(mixedPart.examples[0].figure && mixedPart.examples[0].figure.ask === 'absolute');
+  assert.strictEqual(mixedPart.examples[0].answer, '5');
+  assert.ok(mixedPart.examples[0].prompt.indexOf('-5') >= 0);
+  assert.ok(mixedPart.examples[0].prompt.indexOf('93') < 0);
+  assert.ok(mixedPart.examples[1].figure && mixedPart.examples[1].answer === '4');
   const mixedQuestions = questionsOf(mixed);
   assert.strictEqual(mixedQuestions.length, 2);
-  assert.strictEqual(mixedQuestions[0].figure, null);
+  assert.ok(mixedQuestions[0].figure && mixedQuestions[0].figure.ask === 'distance');
+  assert.strictEqual(mixedQuestions[0].answer, '4');
+  assert.ok(mixedQuestions[0].prompt.indexOf('350') < 0);
   assert.ok(mixedQuestions[1].figure && mixedQuestions[1].figure.ask === 'absolute');
 
   const fs = require('fs');
