@@ -1,0 +1,351 @@
+'use strict';
+
+/**
+ * Checks teaching figures: the spec matches the answer, the drawing
+ * does not print that answer, and a generated chapter keeps the picture.
+ */
+
+const assert = require('assert');
+const { getChapter } = require('../src/services/mathCurriculum');
+const { normalizeFigure } = require('../src/services/mathFigures');
+const visuals = require('../src/services/mathVisuals');
+const { renderWorkbookHtml } = require('../src/services/mathWorkbookHtml');
+const svc = require('../src/services/mathWorkbookService');
+
+const chapters = {
+  fractions: getChapter('pa-c02'),
+  decimals: getChapter('pa-c03'),
+  ratios: getChapter('pa-c04'),
+  percent: getChapter('pa-c05'),
+  integers: getChapter('pa-c06'),
+  plane: getChapter('pa-c11'),
+  review: getChapter('pa-c13'),
+  algebraPercent: getChapter('a1-c06'),
+  slope: getChapter('a1-c08'),
+  line: getChapter('a1-c09'),
+  operations: getChapter('pa-c01'),
+  geometry: getChapter('gm-c01')
+};
+
+function texts(svg) {
+  const out = [];
+  const re = /<text\b[^>]*>([^<]*)<\/text>/g;
+  let m;
+  while ((m = re.exec(svg))) out.push(m[1]);
+  return out;
+}
+
+function accept(chapter, raw, role, answer) {
+  const figure = visuals.normalize(raw, chapter, role || 'question');
+  assert.ok(figure, 'normalize failed for ' + chapter.id + ' ' + JSON.stringify(raw));
+  if (role === 'concept') {
+    assert.strictEqual(figure.ask, 'show');
+    assert.ok(visuals.renderVisualSvg(figure).includes('<svg'));
+    return figure;
+  }
+  const checked = visuals.check({ answer: answer, figure: figure });
+  assert.strictEqual(checked.ok, true, chapter.id + ' ' + figure.kind + ' ' + answer + ' ' + checked.reason);
+  const wrong = visuals.check({ answer: answer === '0' ? '1' : '0', figure: figure });
+  assert.strictEqual(wrong.ok, false, 'wrong answer was accepted');
+  const svg = visuals.renderVisualSvg(figure);
+  assert.ok(svg.includes('<svg'));
+  assert.ok(!/<script|foreignObject/i.test(svg));
+  return { figure: figure, svg: svg };
+}
+
+function hides(svg, answer) {
+  assert.ok(!texts(svg).includes(String(answer)), 'answer ' + answer + ' was printed: ' + texts(svg).join(' | '));
+}
+
+const cases = [
+  ['integers', { kind: 'numberline', min: -6, max: 6, points: [-4], ask: 'absolute' }, '4'],
+  ['integers', { kind: 'numberline', min: -6, max: 6, points: [-4], ask: 'read' }, '-4'],
+  ['integers', { kind: 'numberline', min: -6, max: 6, points: [-4, 2], ask: 'distance' }, '6'],
+  ['integers', { kind: 'numberline', min: -6, max: 6, points: [-4, 2], ask: 'greater' }, '2'],
+  ['integers', { kind: 'numberline', min: -8, max: 8, jump: { from: -2, by: 5, times: 1 }, ask: 'land' }, '3'],
+  ['integers', { kind: 'numberline', min: -8, max: 4, jump: { from: 0, to: -6, times: 3 }, ask: 'step' }, '-2'],
+  ['decimals', { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.4], ask: 'read' }, '0.4'],
+  ['decimals', { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.4, 0.7], ask: 'greater' }, '0.7'],
+  ['percent', { kind: 'pie', percent: 25, whole: 80, ask: 'part' }, '20'],
+  ['percent', { kind: 'pie', part: 20, whole: 80, ask: 'percent' }, '25'],
+  ['percent', { kind: 'pie', percent: 25, part: 20, ask: 'whole' }, '80'],
+  ['percent', { kind: 'proportion', a: 2, b: 5, c: 8, ask: 'd' }, '20'],
+  ['percent', { kind: 'change', whole: 80, percent: 25, direction: 'up', ask: 'result' }, '100'],
+  ['percent', { kind: 'change', whole: 80, percent: 25, direction: 'down', ask: 'result' }, '60'],
+  ['ratios', { kind: 'ratio', left: 2, right: 3, copies: 4, ask: 'right' }, '12'],
+  ['fractions', { kind: 'fraction', parts: 8, shaded: 3, ask: 'value' }, '3/8'],
+  ['fractions', { kind: 'fraction', parts: 8, shaded: 3, extra: 2, ask: 'sum' }, '5/8'],
+  ['plane', { kind: 'plane', x: 2, y: -3, ask: 'point' }, '2, -3'],
+  ['plane', { kind: 'plane', x: 2, y: 1, x2: 2, y2: 5, ask: 'distance' }, '4'],
+  ['slope', { kind: 'slope', x1: 1, y1: 1, x2: 4, y2: 3, ask: 'slope' }, '2/3'],
+  ['slope', { kind: 'slope', x1: 0, y1: 1, x2: 2, rise: 3, run: 1, ask: 'y' }, '7'],
+  ['line', { kind: 'line', m: 2, b: -1, ask: 'slope' }, '2'],
+  ['line', { kind: 'line', m: 2, b: -1, ask: 'intercept' }, '-1'],
+  ['line', { kind: 'line', m: 2, b: -1, x: 3, ask: 'value' }, '5']
+];
+
+cases.forEach(function (row) {
+  const got = accept(chapters[row[0]], row[1], 'question', row[2]);
+  if (['20', '25', '100', '60', '12', '3', '-4', '-2', '7', '5', '-1'].includes(row[2]) && row[1].ask !== 'greater' && row[1].ask !== 'slope' && row[1].ask !== 'distance') {
+    hides(got.svg, row[2]);
+  }
+});
+
+assert.strictEqual(visuals.normalize({ kind: 'pie', percent: 25, whole: 80, ask: 'part' }, chapters.operations, 'question'), null);
+assert.strictEqual(visuals.normalize({ kind: 'numberline', min: -5, max: 5, points: [-4], ask: 'absolute' }, chapters.integers, 'concept'), null);
+assert.strictEqual(visuals.normalize({ kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.4], ask: 'read' }, chapters.integers, 'question'), null);
+assert.strictEqual(visuals.normalize({ kind: 'plane', x: 1, y: 2, x2: 4, y2: 5, ask: 'distance' }, chapters.plane, 'question'), null);
+assert.ok(normalizeFigure({ kind: 'point', name: 'A', x: 2, y: -3 }, chapters.geometry));
+
+Object.keys(chapters).forEach(function (name) {
+  const chapter = chapters[name];
+  const mode = visuals.need(chapter);
+  const lessons = visuals.lessonFigures(chapter, 'en');
+  const lessonsKo = visuals.lessonFigures(chapter, 'ko');
+  if (mode === 'none') {
+    assert.strictEqual(lessons.length, 0, name);
+    assert.strictEqual(visuals.guide(chapter), '');
+    return;
+  }
+  assert.ok(lessons.length >= 1, name + ' lesson');
+  assert.strictEqual(lessonsKo.length, lessons.length);
+  lessons.forEach(function (figure) {
+    const svg = visuals.renderVisualSvg(figure);
+    assert.ok(svg.includes('<svg'), name);
+    assert.ok(figure.caption && figure.caption.length >= 8);
+  });
+  assert.ok(visuals.guide(chapter).includes('ask'));
+  assert.ok(visuals.requirement(chapter));
+});
+
+const gallery = {
+  title: 'Figure preview',
+  language: 'en',
+  theme: 'classic',
+  chapter: chapters.integers,
+  parts: ['integers', 'percent', 'plane', 'fractions', 'slope', 'line'].map(function (name) {
+    const chapter = chapters[name];
+    return {
+      chapter: chapter,
+      introduction: 'A picture shows the idea before the calculation.',
+      lessonFigures: visuals.lessonFigures(chapter, 'en'),
+      concepts: [{
+        title: 'Look at the model',
+        body: 'Use the figure to see the relationship, then compute.',
+        figure: visuals.lessonFigures(chapter, 'en')[0]
+      }],
+      examples: [],
+      questions: []
+    };
+  })
+};
+const html = renderWorkbookHtml(gallery);
+assert.ok(html.includes('See it'));
+assert.ok(html.includes('그림으로 보기') === false);
+assert.ok((html.match(/<svg/g) || []).length >= 8);
+assert.ok(html.includes('Absolute value is the distance from 0') || html.includes('distance from 0'));
+
+function canned(chapterId) {
+  const bank = {
+    'pa-c06': {
+      objectiveId: 'pa-c06-o1',
+      example: {
+        prompt: 'The marked point is four units from zero. What is its absolute value?',
+        steps: ['Count the units from the point to 0.'],
+        answer: '4',
+        expression: '4',
+        figure: { kind: 'numberline', min: -6, max: 6, points: [-4], ask: 'absolute' }
+      },
+      questions: [
+        {
+          prompt: 'What is the absolute value of the marked point?',
+          answer: '4',
+          expression: '4',
+          figure: { kind: 'numberline', min: -6, max: 6, points: [-4], ask: 'absolute' }
+        },
+        {
+          prompt: 'Start at -2 and jump +5. Where do you land?',
+          answer: '3',
+          expression: '-2+5',
+          figure: { kind: 'numberline', min: -8, max: 8, jump: { from: -2, by: 5, times: 1 }, ask: 'land' }
+        }
+      ]
+    },
+    'pa-c05': {
+      objectiveId: 'pa-c05-o2',
+      example: {
+        prompt: 'The circle shows 25% of 80. How many is the shaded part?',
+        steps: ['Find one quarter of 80.'],
+        answer: '20',
+        expression: '80*25/100',
+        figure: { kind: 'pie', percent: 25, whole: 80, ask: 'part' }
+      },
+      questions: [
+        {
+          prompt: 'How many is 25% of 80?',
+          answer: '20',
+          expression: '80*25/100',
+          figure: { kind: 'pie', percent: 25, whole: 80, ask: 'part' }
+        },
+        {
+          prompt: 'The bars show an increase of 25%. What is the new amount?',
+          answer: '100',
+          expression: '80*125/100',
+          figure: { kind: 'change', whole: 80, percent: 25, direction: 'up', ask: 'result' }
+        }
+      ]
+    },
+    'pa-c01': {
+      objectiveId: 'pa-c01-o1',
+      example: {
+        prompt: 'Compute $2+2$.',
+        steps: ['Add the ones.'],
+        answer: '4',
+        expression: '2+2',
+        figure: { kind: 'pie', percent: 25, whole: 80, ask: 'part' }
+      },
+      questions: [
+        {
+          prompt: 'Compute $3+4$.',
+          answer: '7',
+          expression: '3+4',
+          figure: { kind: 'numberline', min: -5, max: 5, points: [-4], ask: 'absolute' }
+        },
+        {
+          prompt: 'Compute $5+1$.',
+          answer: '6',
+          expression: '5+1'
+        }
+      ]
+    },
+    'gm-c01': {
+      objectiveId: 'gm-c01-o1',
+      example: {
+        prompt: 'Read the coordinates of A.',
+        steps: ['Read across, then up or down.'],
+        answer: '2, -3',
+        expression: '2, -3',
+        figure: { kind: 'point', name: 'A', x: 2, y: -3 }
+      },
+      questions: [
+        {
+          prompt: 'What are the coordinates of A?',
+          answer: '2, -3',
+          expression: '2, -3',
+          figure: { kind: 'point', name: 'A', x: 2, y: -3 }
+        },
+        {
+          prompt: 'What are the coordinates of B?',
+          answer: '1, 4',
+          expression: '1, 4',
+          figure: { kind: 'point', name: 'B', x: 1, y: 4 }
+        }
+      ]
+    }
+  };
+  return bank[chapterId];
+}
+
+function teachPack(item) {
+  return {
+    introduction: 'This chapter uses a picture so the relationship is visible before the arithmetic.',
+    concepts: [
+      { title: 'See the relationship', body: 'The figure shows the givens. The unknown is marked.', figure: Object.assign({}, item.example.figure, { ask: 'show', caption: 'The picture shows the givens for this idea.' }) }
+    ],
+    definitions: [{ term: 'Model', meaning: 'A figure that shows the givens.' }],
+    rules: [{ name: 'Use the figure', formula: 'Read the givens, then compute the unknown.', note: 'The answer is not printed on the figure.' }],
+    examples: [item.example, item.example]
+  };
+}
+
+svc.setAskForTests(async function (prompt) {
+  const id = (prompt.match(/"id":"([^"]+)"/) || [])[1];
+  const item = canned(id);
+  if (!item) throw new Error('unexpected chapter ' + id);
+  if (prompt.indexOf('Design the teaching sequence') === 0) {
+    return { introduction: 'Pictures first, then practice.', lessons: [{ title: 'Model', objectiveIds: [item.objectiveId], beats: ['Look', 'Compute'] }] };
+  }
+  if (prompt.indexOf('Write the instructional pages') === 0) return teachPack(item);
+  if (prompt.indexOf('Write ') === 0) {
+    return {
+      questions: item.questions.map(function (q) {
+        return Object.assign({ objectiveId: item.objectiveId, type: 'computation', steps: ['Use the figure.', 'Compute.'], mistakes: ['Reading the given as the answer.'] }, q);
+      })
+    };
+  }
+  throw new Error('unexpected prompt ' + prompt.slice(0, 80));
+});
+
+function sleep(ms) {
+  return new Promise(function (resolve) { setTimeout(resolve, ms); });
+}
+
+async function runJob(chapterId) {
+  const started = svc.startGenerateJob({
+    chapterId: chapterId,
+    title: chapterId + ' figures',
+    counts: { guided: 2, basic: 0, intermediate: 0, advanced: 0, word: 0, mastery: 0 },
+    include: { guided: true, basic: false, intermediate: false, advanced: false, word: false, mastery: false }
+  }, 'figure-check');
+  for (let i = 0; i < 40; i++) {
+    const job = await svc.getJob(started.jobId, 'figure-check');
+    if (job && job.status !== 'running') return job;
+    await sleep(30);
+  }
+  throw new Error('job timed out ' + chapterId);
+}
+
+function questionsOf(job) {
+  const part = job.document.parts[0];
+  return (part.questions || []).filter(function (q) { return q.verification && q.verification.status !== 'failed'; });
+}
+
+async function main() {
+  const integers = await runJob('pa-c06');
+  assert.strictEqual(integers.status, 'done', integers.error);
+  const integerPart = integers.document.parts[0];
+  assert.ok(integerPart.lessonFigures.length >= 2);
+  assert.ok(integerPart.examples.every(function (ex) { return ex.figure && ex.figure.kind === 'numberline'; }));
+  const integerQuestions = questionsOf(integers);
+  assert.strictEqual(integerQuestions.length, 2);
+  assert.ok(integerQuestions.every(function (q) { return q.figure && q.figure.kind === 'numberline'; }));
+  const integerHtml = renderWorkbookHtml(integers.document);
+  assert.ok(integerHtml.includes('See it'));
+  assert.ok(integerHtml.includes('<svg'));
+  assert.ok(integerHtml.includes('distance from 0'));
+  const landing = integerQuestions.find(function (q) { return q.figure.ask === 'land'; });
+  hides(visuals.renderVisualSvg(landing.figure), '3');
+
+  const percent = await runJob('pa-c05');
+  assert.strictEqual(percent.status, 'done', percent.error);
+  const percentQuestions = questionsOf(percent);
+  assert.ok(percentQuestions.some(function (q) { return q.figure && q.figure.kind === 'pie'; }));
+  const pie = percentQuestions.find(function (q) { return q.figure.kind === 'pie'; });
+  hides(visuals.renderVisualSvg(pie.figure), '20');
+  const percentHtml = renderWorkbookHtml(percent.document);
+  assert.ok(percentHtml.includes('one quarter of the circle') || percentHtml.includes('25'));
+
+  const plain = await runJob('pa-c01');
+  assert.strictEqual(plain.status, 'done', plain.error);
+  const plainQuestions = questionsOf(plain);
+  assert.ok(plainQuestions.length >= 1);
+  assert.ok(plainQuestions.every(function (q) { return !q.figure; }));
+  assert.strictEqual((plain.document.parts[0].lessonFigures || []).length, 0);
+  assert.ok(!renderWorkbookHtml(plain.document).includes('See it'));
+
+  const geometry = await runJob('gm-c01');
+  assert.strictEqual(geometry.status, 'done', geometry.error);
+  const geometryQuestions = questionsOf(geometry);
+  assert.strictEqual(geometryQuestions.length, 2);
+  assert.ok(geometryQuestions.every(function (q) { return q.figure && q.figure.kind === 'point'; }));
+  assert.ok(renderWorkbookHtml(geometry.document).includes('<svg'));
+
+  const fs = require('fs');
+  fs.writeFileSync('/tmp/math-figures-preview.html', html);
+  console.log('math figures ok');
+}
+
+main().catch(function (err) {
+  console.error(err);
+  process.exit(1);
+});

@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { PORT } = require('../config');
 const { renderFigureSvg } = require('./mathFigures');
+const { renderVisualSvg } = require('./mathVisuals');
 
 let katex = null;
 try { katex = require('katex'); } catch (e) { katex = null; }
@@ -92,6 +93,7 @@ function labels(lang) {
     intro: ko ? '단원 소개' : 'Introduction',
     objectives: ko ? '학습 목표' : 'Learning Objectives',
     concepts: ko ? '개념 설명' : 'Concepts',
+    see: ko ? '그림으로 보기' : 'See it',
     concept: ko ? '개념' : 'Concept',
     definitions: ko ? '용어' : 'Key Terms',
     rules: ko ? '공식' : 'Rules and Formulas',
@@ -266,6 +268,10 @@ a.toc-row::after { content: target-counter(attr(href), page); font-family: var(-
 .pbody p { margin: 0 0 1.5mm; }
 .fig { margin: 1.5mm 0 2mm; break-inside: avoid; }
 .fig svg { width: 78mm; max-width: 100%; height: auto; display: block; }
+.fig.wide svg { width: 118mm; }
+.figcap { font-family: var(--sans); font-size: 9.5pt; color: var(--soft); margin-top: 1mm; }
+.figrow { display: flex; flex-wrap: wrap; gap: 4mm; }
+.figrow .fig { flex: 1 1 70mm; margin: 0; }
 .hint { color: var(--soft); font-size: 10.5pt; }
 .work { min-height: 18mm; }
 .ans { display: flex; justify-content: flex-end; align-items: flex-end; gap: 1.8mm; font-size: 11pt; margin-top: 1mm; }
@@ -283,7 +289,7 @@ a.toc-row::after { content: target-counter(attr(href), page); font-family: var(-
 .draw { display: flex; gap: 6mm; align-items: stretch; margin-top: 1.5mm; }
 .draw .work { flex: 1; }
 .draw .fig { flex: 0 0 auto; margin: 0; }
-.draw .fig svg { width: 70mm; }
+.draw .fig svg, .draw .fig.wide svg { width: 70mm; }
 .grid { flex: 0 0 52mm; }
 .grid svg { width: 52mm; height: 52mm; display: block; }
 .nline { margin: 2.5mm 0 0; }
@@ -356,8 +362,11 @@ body.theme-editorial .ribbon { background: #e7c7a1; color: #6b2d3c; }
 }
 
 function figureHtml(figure) {
-  const svg = renderFigureSvg(figure);
-  return svg ? '<div class="fig">' + svg + '</div>' : '';
+  const svg = renderFigureSvg(figure) || renderVisualSvg(figure);
+  if (!svg) return '';
+  const wide = figure && (figure.kind === 'numberline' || figure.kind === 'plane' || figure.kind === 'slope' || figure.kind === 'line');
+  const cap = figure && figure.caption ? '<div class="figcap">' + rich(figure.caption) + '</div>' : '';
+  return '<div class="fig' + (wide ? ' wide' : '') + '">' + svg + cap + '</div>';
 }
 
 function publishable(question) {
@@ -450,8 +459,11 @@ function teachBlock(part, index, doc) {
   if (part.objectives && part.objectives.length) {
     bits.push('<div class="block"><div class="kicker">' + escapeHtml(L.objectives) + '</div><ol>' + part.objectives.map((o) => '<li>' + rich(o.text) + '</li>').join('') + '</ol></div>');
   }
+  if (part.lessonFigures && part.lessonFigures.length) {
+    bits.push('<div class="block"><div class="kicker">' + escapeHtml(L.see) + '</div><div class="figrow">' + part.lessonFigures.map((f) => figureHtml(f)).join('') + '</div></div>');
+  }
   if (part.concepts && part.concepts.length) {
-    bits.push('<div class="block"><div class="kicker">' + escapeHtml(L.concepts) + '</div>' + part.concepts.map((c) => '<div class="concept"><h3>' + rich(c.title) + '</h3><p>' + rich(c.body) + '</p></div>').join('') + '</div>');
+    bits.push('<div class="block"><div class="kicker">' + escapeHtml(L.concepts) + '</div>' + part.concepts.map((c) => '<div class="concept"><h3>' + rich(c.title) + '</h3><p>' + rich(c.body) + '</p>' + figureHtml(c.figure) + '</div>').join('') + '</div>');
   }
   if (part.definitions && part.definitions.length) {
     bits.push('<div class="block"><div class="kicker">' + escapeHtml(L.definitions) + '</div>' + part.definitions.map((d) => '<div class="def"><div class="term">' + rich(d.term) + '</div><div>' + rich(d.meaning) + '</div></div>').join('') + '</div>');

@@ -7,6 +7,7 @@ const { listChapters, listCurricula, getChapter } = require('./mathCurriculum');
 const { verifyQuestion } = require('./mathVerify');
 const { renderWorkbookHtml } = require('./mathWorkbookHtml');
 const { isGeometryChapter, normalizeFigure, checkFigure, renderFigureSvg, figureGuide } = require('./mathFigures');
+const visuals = require('./mathVisuals');
 
 const jobs = new Map();
 const MAX_JOBS = 40;
@@ -33,7 +34,7 @@ const SYSTEM = [
   '- linear equation in x: exactly one "=". Example: "2*x+5=17"',
   'Answers are simplified integers, fractions like 3/4, a simplified expression in x such as 5x+3, or an ordered pair such as 3, -2. A perfect-square root is sqrt(25). No units and no words.',
   'If a question cannot be written that way, omit expression.',
-  'On a geometry chapter, every example and question includes a figure object. The figure lists the givens, and the answer is the unknown those givens determine.',
+  'When the prompt includes figure rules, every listed figure is an object of givens. The answer is the value that figure asks for, and that value is not written inside the figure.',
   'Do not repeat a question stem.',
   'Steps state why each operation happens.'
 ].join('\n');
@@ -127,6 +128,7 @@ async function realAsk(userPrompt, maxTokens) {
     temperature: 0.4,
     maxOutputTokens: maxTokens || 8000,
     responseMimeType: 'application/json',
+    jsonThinking: 'off',
     model: claudeModel()
   });
   const text = (result && (result.answer || result.text)) || result;
@@ -266,9 +268,13 @@ function statsOf(doc) {
   return stats;
 }
 
+function renderAnyFigure(figure) {
+  return renderFigureSvg(figure) || visuals.renderVisualSvg(figure);
+}
+
 function withFigureSvg(item) {
   if (!item || !item.figure) return item;
-  const svg = renderFigureSvg(item.figure);
+  const svg = renderAnyFigure(item.figure);
   if (!svg) return item;
   return Object.assign({}, item, { figureSvg: svg });
 }
@@ -335,7 +341,8 @@ function cleanTeach(parsed, chapter) {
     introduction: String(parsed.introduction || '').trim().slice(0, 2000),
     concepts: concepts.slice(0, 6).map((c) => ({
       title: String(c.title || '').trim().slice(0, 160),
-      body: String(c.body || c.explanation || '').trim().slice(0, 1200)
+      body: String(c.body || c.explanation || '').trim().slice(0, 1200),
+      figure: c.figure || null
     })).filter((c) => c.title && c.body),
     definitions: definitions.slice(0, 10).map((d) => ({
       term: String(d.term || '').trim().slice(0, 120),
@@ -463,9 +470,12 @@ async function stageTeach(job) {
     'Sequence: ' + JSON.stringify(doc.lessons || []),
     'Return JSON with introduction, concepts (3 to 5), definitions (4 to 8), rules (3 to 6), examples (' + job.options.examples + ').',
     figureGuide(job.chapter),
-    'Each example has prompt, steps (array of why-this-step strings), answer, expression, and figure when this is a geometry chapter.',
-    'Schema: {"introduction":"","concepts":[{"title":"","body":""}],"definitions":[{"term":"","meaning":""}],"rules":[{"name":"","formula":"","note":""}],"examples":[{"prompt":"","steps":[],"answer":"","expression":"","figure":{}}]}'
-  ].join('\n\n'), 7000);
+    visuals.guide(job.chapter),
+    visuals.requirement(job.chapter),
+    'Each concept has title, body, and figure when the figure rules ask for one.',
+    'Each example has prompt, steps (array of why-this-step strings), answer, expression, and figure when the figure rules ask for one.',
+    'Schema: {"introduction":"","concepts":[{"title":"","body":"","figure":{}}],"definitions":[{"term":"","meaning":""}],"rules":[{"name":"","formula":"","note":""}],"examples":[{"prompt":"","steps":[],"answer":"","expression":"","figure":{}}]}'
+  ].filter(Boolean).join('\n\n'), 9000);
   const teach = cleanTeach(parsed, job.chapter);
   if (!teach.concepts.length || !teach.examples.length) {
     const err = new Error('수업 본문이 비어 있습니다. 다시 생성해 주세요.');
@@ -473,18 +483,20 @@ async function stageTeach(job) {
     throw err;
   }
   doc.introduction = teach.introduction || doc.introduction;
-  doc.concepts = teach.concepts;
+  doc.lessonFigures = visuals.lessonFigures(job.chapter, job.options.language);
+  doc.concepts = teach.concepts.map((c) => ({
+    title: c.title,
+    body: c.body,
+    figure: visuals.normalize(c.figure, job.chapter, 'concept')
+  }));
   doc.definitions = teach.definitions;
   doc.rules = teach.rules;
   doc.examples = teach.examples.map((ex) => {
     const verification = ex.expression ? verifyQuestion(ex) : { status: 'needs_review', reason: 'example' };
     if (verification.status === 'failed') return null;
-    let figure = null;
-    if (isGeometryChapter(job.chapter)) {
-      figure = normalizeFigure(ex.figure, job.chapter);
-      const fig = figure && checkFigure({ answer: ex.answer, figure: figure });
-      if (!fig || !fig.ok || verification.status !== 'verified') return null;
-    }
+    const figure = figureForExample(ex, job.chapter);
+    if (figure === false) return null;
+    if (isGeometryChapter(job.chapter) && verification.status !== 'verified') return null;
     if (isChecked(job.chapter) && verification.status !== 'verified') return null;
     return {
       prompt: ex.prompt,
@@ -510,13 +522,15 @@ async function fetchBatch(job, section, need, already) {
     levelNote(job.options.level),
     checkModeNote(job.chapter.checkMode),
     figureGuide(job.chapter),
+    visuals.guide(job.chapter),
+    visuals.requirement(job.chapter),
     'Chapter: ' + JSON.stringify(chapterBrief(job.chapter)),
     'Rules already taught: ' + JSON.stringify((bucket(job).rules || []).map((r) => r.name)),
     already.length ? ('Do not repeat these stems: ' + JSON.stringify(already.slice(-12))) : '',
     'Each question: section "' + section + '", objectiveId, type, prompt, expression, answer, figure, steps (2 or more), mistakes (1 or 2).',
     section === 'guided' ? 'Include a short hint.' : 'Leave hint empty.',
     'Return {"questions":[...]} with exactly ' + need + ' questions.'
-  ].filter(Boolean).join('\n\n'), 7000);
+  ].filter(Boolean).join('\n\n'), 9000);
   const rows = Array.isArray(parsed.questions) ? parsed.questions : [];
   return rows.map((row) => cleanQuestion(row, section, job.chapter)).filter(Boolean);
 }
@@ -539,7 +553,7 @@ async function stagePractice(job) {
     await persistJob(job);
     let got = [];
     let guard = 0;
-    const tries = (isGeometryChapter(job.chapter) || isChecked(job.chapter)) ? 6 : 4;
+    const tries = (isGeometryChapter(job.chapter) || visuals.need(job.chapter) === 'required' || isChecked(job.chapter)) ? 6 : 4;
     while (got.length < need && guard < tries) {
       guard += 1;
       const batchNeed = Math.min(BATCH, need - got.length);
@@ -571,21 +585,78 @@ function isChecked(chapter) {
   return id === 'algebra-2' || id === 'precalculus' || id === 'calculus';
 }
 
-function keepQuestion(row, chapter) {
-  if (isChecked(chapter)) {
-    row.figure = null;
-    return verifyQuestion(row).status === 'verified';
+function figureForExample(ex, chapter) {
+  if (isGeometryChapter(chapter)) {
+    const figure = normalizeFigure(ex.figure, chapter);
+    const fig = figure && checkFigure({ answer: ex.answer, figure: figure });
+    if (!figure || !fig || !fig.ok) return false;
+    return figure;
   }
-  if (!isGeometryChapter(chapter)) {
+  const mode = visuals.need(chapter);
+  if (mode === 'none') return null;
+  const figure = visuals.normalize(ex.figure, chapter, 'example');
+  const fig = figure && visuals.check({ answer: ex.answer, figure: figure });
+  if (mode === 'required') return figure && fig && fig.ok ? figure : false;
+  return figure && fig && fig.ok ? figure : null;
+}
+
+function keepQuestion(row, chapter) {
+  if (!isGeometryChapter(chapter) && !isChecked(chapter) && visuals.need(chapter) === 'none') {
     row.figure = null;
     return true;
   }
-  const figure = normalizeFigure(row.figure, chapter);
-  if (!figure) return false;
-  row.figure = figure;
-  const fig = checkFigure(row);
-  if (!fig.ok) return false;
-  return verifyQuestion(row).status === 'verified';
+  const settled = settleQuestion(row, chapter);
+  row.figure = settled.figure;
+  return settled.verification.status !== 'failed';
+}
+
+function settleQuestion(row, chapter) {
+  const copy = Object.assign({}, row);
+  let verification = verifyQuestion(copy);
+  if (isChecked(chapter)) {
+    copy.figure = null;
+    if (verification.status !== 'verified') {
+      verification = { status: 'failed', reason: verification.reason || 'unverified', computed: verification.computed || '' };
+    }
+    copy.verification = verification;
+    return copy;
+  }
+  if (isGeometryChapter(chapter)) {
+    const figure = normalizeFigure(copy.figure, chapter);
+    copy.figure = figure;
+    const fig = figure && checkFigure(copy);
+    if (!figure || !fig || !fig.ok || verification.status !== 'verified') {
+      verification = {
+        status: 'failed',
+        reason: (fig && fig.reason) || verification.reason || 'figure',
+        computed: (fig && fig.computed) || verification.computed || ''
+      };
+    }
+    copy.verification = verification;
+    return copy;
+  }
+  const mode = visuals.need(chapter);
+  if (mode === 'none') {
+    copy.figure = null;
+    copy.verification = verification;
+    return copy;
+  }
+  const figure = visuals.normalize(copy.figure, chapter, 'question');
+  const fig = figure && visuals.check(Object.assign({}, copy, { figure: figure }));
+  const good = !!(figure && fig && fig.ok);
+  if (verification.status === 'failed') {
+    copy.figure = null;
+    copy.verification = verification;
+    return copy;
+  }
+  if (mode === 'required' && !good) {
+    copy.figure = figure || null;
+    copy.verification = { status: 'failed', reason: (fig && fig.reason) || 'figure', computed: '' };
+    return copy;
+  }
+  copy.figure = good ? figure : null;
+  copy.verification = verification;
+  return copy;
 }
 
 function stageVerify(job) {
@@ -593,32 +664,9 @@ function stageVerify(job) {
   const objectives = new Set();
   doc.warnings = (doc.warnings || []).filter((w) => !String(w).startsWith('학습목표'));
   doc.questions = (doc.questions || []).map((q) => {
-    let figure = q.figure || null;
-    let verification = verifyQuestion(q);
-    if (isGeometryChapter(job.chapter)) {
-      figure = normalizeFigure(q.figure, job.chapter);
-      const fig = figure && checkFigure(Object.assign({}, q, { figure: figure }));
-      if (!figure || !fig.ok || verification.status !== 'verified') {
-        verification = {
-          status: 'failed',
-          reason: (fig && fig.reason) || verification.reason || 'figure',
-          computed: (fig && fig.computed) || verification.computed || ''
-        };
-      }
-    } else if (isChecked(job.chapter)) {
-      figure = null;
-      if (verification.status !== 'verified') {
-        verification = {
-          status: 'failed',
-          reason: verification.reason || 'unverified',
-          computed: verification.computed || ''
-        };
-      }
-    } else {
-      figure = null;
-    }
+    const settled = settleQuestion(q, job.chapter);
     if (q.objectiveId) objectives.add(q.objectiveId);
-    return Object.assign({}, q, { figure: figure, verification: verification });
+    return settled;
   });
   (job.chapter.objectives || []).forEach((o) => {
     if (!objectives.has(o.id)) {

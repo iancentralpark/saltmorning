@@ -1,0 +1,1110 @@
+'use strict';
+
+/**
+ * Teaching figures for chapters where a picture carries the idea.
+ * The model returns a small spec. This file checks that the spec
+ * determines the printed answer, then draws the SVG.
+ * Symbolic chapters are left alone.
+ */
+
+const { parseAnswer } = require('./mathVerify');
+
+const POLICY = {
+  'pa-c02': { need: 'mixed', kinds: ['fraction'] },
+  'pa-c03': { need: 'mixed', kinds: ['numberline'] },
+  'pa-c04': { need: 'mixed', kinds: ['ratio', 'proportion'] },
+  'pa-c05': { need: 'required', kinds: ['pie', 'proportion', 'change'] },
+  'pa-c06': { need: 'required', kinds: ['numberline'] },
+  'pa-c11': { need: 'required', kinds: ['plane'] },
+  'pa-c13': { need: 'mixed', kinds: ['numberline', 'fraction', 'pie', 'proportion'] },
+  'a1-c06': { need: 'required', kinds: ['pie', 'proportion', 'change'] },
+  'a1-c08': { need: 'required', kinds: ['slope'] },
+  'a1-c09': { need: 'required', kinds: ['line'] }
+};
+
+const ASKS = {
+  'pa-c02': { fraction: ['value', 'sum', 'show'] },
+  'pa-c03': { numberline: ['read', 'greater', 'distance', 'show'] },
+  'pa-c04': { ratio: ['left', 'right', 'show'], proportion: ['d', 'show'] },
+  'pa-c05': {
+    pie: ['part', 'percent', 'whole', 'show'],
+    proportion: ['d', 'show'],
+    change: ['result', 'show']
+  },
+  'pa-c06': { numberline: ['absolute', 'read', 'distance', 'greater', 'land', 'step', 'show'] },
+  'pa-c11': { plane: ['point', 'distance', 'show'] },
+  'pa-c13': {
+    numberline: ['absolute', 'distance', 'greater', 'show'],
+    fraction: ['value', 'show'],
+    pie: ['part', 'percent', 'show'],
+    proportion: ['d', 'show']
+  },
+  'a1-c06': {
+    pie: ['part', 'percent', 'whole', 'show'],
+    proportion: ['d', 'show'],
+    change: ['result', 'show']
+  },
+  'a1-c08': { slope: ['slope', 'y', 'show'] },
+  'a1-c09': { line: ['slope', 'intercept', 'value', 'show'] }
+};
+
+const SCHEMA = {
+  numberline: 'Number line: {"kind":"numberline","min":-6,"max":6,"points":[-4],"ask":"absolute"} or ask "read" for that point. Two points use ask "distance" or "greater". A jump uses {"kind":"numberline","min":-8,"max":8,"jump":{"from":-2,"by":3,"times":2},"ask":"land"}. Equal jumps of unknown size use {"jump":{"from":0,"to":-6,"times":3},"ask":"step"}. On the decimals chapter only, set "step":0.1 and use tenths.',
+  pie: 'Pie chart: {"kind":"pie","percent":25,"whole":80,"ask":"part"}, {"kind":"pie","part":20,"whole":80,"ask":"percent"}, or {"kind":"pie","percent":25,"part":20,"ask":"whole"}. The unknown is a whole number from 1 to 400.',
+  proportion: 'Proportion table: {"kind":"proportion","a":2,"b":5,"c":8,"ask":"d"} means 2/5 = 8/d. a and b differ, and d is a whole number.',
+  ratio: 'Ratio groups: {"kind":"ratio","left":2,"right":3,"copies":4,"ask":"left"} or ask "right". copies is 2 to 6. The answer is that side times copies.',
+  change: 'Percent change bars: {"kind":"change","whole":80,"percent":25,"direction":"up","ask":"result"} or direction "down". The new amount is a positive whole number.',
+  fraction: 'Fraction model: {"kind":"fraction","parts":8,"shaded":3,"ask":"value"} or {"kind":"fraction","parts":8,"shaded":3,"extra":2,"ask":"sum"}. parts is 2 to 12. The answer is a simplified fraction such as 3/8 or 5/8.',
+  plane: 'Coordinate plane: {"kind":"plane","x":2,"y":-3,"ask":"point"} with answer "2, -3". Distance: {"kind":"plane","x":2,"y":1,"x2":2,"y2":5,"ask":"distance"} and the points share x or y. Coordinates are integers from -8 to 8.',
+  slope: 'Slope graph: {"kind":"slope","x1":1,"y1":1,"x2":4,"y2":3,"ask":"slope"}. Missing y: {"kind":"slope","x1":0,"y1":1,"x2":2,"rise":3,"run":1,"ask":"y"}. x1 and x2 differ, and every coordinate stays from -8 to 8.',
+  line: 'Slope-intercept graph: {"kind":"line","m":2,"b":-1,"ask":"slope"} or ask "intercept", or {"kind":"line","m":2,"b":-1,"x":3,"ask":"value"}. m and b are integers, x is not 0, and (x, mx+b) lies on the grid from -8 to 8.'
+};
+
+function need(chapter) {
+  const row = POLICY[chapter && chapter.id];
+  return row ? row.need : 'none';
+}
+
+function guide(chapter) {
+  const row = POLICY[chapter && chapter.id];
+  if (!row) return '';
+  const bits = row.kinds.map((kind) => SCHEMA[kind]).filter(Boolean);
+  return [
+    'Draw figures from these objects only. A figure lists givens. Do not put the answer in the figure.',
+    'expression computes the same answer the figure asks for.',
+    'A concept figure uses ask "show" plus a one-sentence caption. Examples and questions never use ask "show".',
+    bits.join(' ')
+  ].join(' ');
+}
+
+function requirement(chapter) {
+  const mode = need(chapter);
+  if (mode === 'required') {
+    return 'Every example and every question includes a figure object. An item whose figure is missing or disagrees with the answer is dropped.';
+  }
+  if (mode === 'mixed') {
+    return 'Every concept uses a show figure, and every example includes a figure. A practice question includes a figure when the picture is part of the idea, and omits figure on a bare calculation. A figure that disagrees with the answer is omitted.';
+  }
+  return '';
+}
+
+function lessonFigures(chapter, language) {
+  const id = chapter && chapter.id;
+  const ko = language === 'ko';
+  const specs = LESSONS[id] || [];
+  return specs.map((spec) => {
+    const raw = Object.assign({}, spec, { ask: 'show', caption: ko ? spec.ko : spec.en });
+    return normalize(raw, chapter, 'concept');
+  }).filter(Boolean);
+}
+
+const LESSONS = {
+  'pa-c02': [
+    { kind: 'fraction', parts: 4, shaded: 3, en: 'Three of the four equal parts are shaded, so the fraction is $3/4$.', ko: '네 칸 중 세 칸이 칠해졌으므로 분수는 $3/4$이다.' },
+    { kind: 'fraction', parts: 2, shaded: 1, also: 4, en: 'The same amount can be written $1/2$ or $2/4$.', ko: '같은 양을 $1/2$ 또는 $2/4$로 쓸 수 있다.' }
+  ],
+  'pa-c03': [
+    { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.4, 0.7], en: '$0.4$ is to the left of $0.7$, so $0.4 < 0.7$.', ko: '$0.4$는 $0.7$보다 왼쪽이므로 $0.4 < 0.7$이다.' }
+  ],
+  'pa-c04': [
+    { kind: 'ratio', left: 2, right: 3, copies: 1, en: 'A ratio of $2:3$ means 2 for every 3.', ko: '비 $2:3$은 2마다 3이 있다는 뜻이다.' },
+    { kind: 'proportion', a: 2, b: 5, c: 4, en: 'The pairs stay in the same ratio: $2/5 = 4/10$.', ko: '같은 비로 이어진다. $2/5 = 4/10$.' }
+  ],
+  'pa-c05': [
+    { kind: 'pie', percent: 25, whole: 100, en: '$25\\%$ is one quarter of the circle.', ko: '$25\\%$는 원 전체의 4분의 1이다.' },
+    { kind: 'proportion', a: 2, b: 3, c: 4, en: 'A proportion keeps the same ratio: $2/3 = 4/6$.', ko: '비례식은 같은 비를 유지한다. $2/3 = 4/6$.' },
+    { kind: 'change', whole: 80, percent: 25, direction: 'up', en: 'Increasing $80$ by $25\\%$ lands on $100$.', ko: '$80$을 $25\\%$ 늘리면 $100$이 된다.' }
+  ],
+  'pa-c06': [
+    { kind: 'numberline', min: -5, max: 5, points: [-4, 4], en: '$|-4| = |4| = 4$. Absolute value is the distance from 0.', ko: '$|-4| = |4| = 4$. 절댓값은 0으로부터의 거리이다.' },
+    { kind: 'numberline', min: -6, max: 6, jump: { from: -2, by: 5, times: 1 }, en: 'Start at $-2$ and jump $+5$. You land on $3$.', ko: '$-2$에서 $+5$만큼 이동하면 $3$에 도착한다.' }
+  ],
+  'pa-c11': [
+    { kind: 'plane', x: 2, y: 3, en: 'The point $(2, 3)$ is 2 right and 3 up from the origin.', ko: '점 $(2, 3)$은 원점에서 오른쪽으로 2, 위로 3인 곳이다.' },
+    { kind: 'plane', x: 1, y: 2, x2: 1, y2: 5, en: 'The points share an x-coordinate, so the distance is $3$.', ko: '두 점의 x좌표가 같으므로 거리는 $3$이다.' }
+  ],
+  'pa-c13': [
+    { kind: 'numberline', min: -5, max: 5, points: [-3], en: 'The absolute value of $-3$ is its distance from 0, which is $3$.', ko: '$-3$의 절댓값은 0으로부터의 거리인 $3$이다.' },
+    { kind: 'pie', percent: 25, whole: 80, en: '$25\\%$ of $80$ is $20$.', ko: '$80$의 $25\\%$는 $20$이다.' }
+  ],
+  'a1-c06': [
+    { kind: 'pie', percent: 25, whole: 80, en: 'The shaded quarter is $25\\%$ of the whole $80$, which is $20$.', ko: '색칠된 4분의 1은 전체 $80$의 $25\\%$이므로 $20$이다.' },
+    { kind: 'change', whole: 80, percent: 25, direction: 'down', en: 'Decreasing $80$ by $25\\%$ leaves $60$.', ko: '$80$을 $25\\%$ 줄이면 $60$이 남는다.' }
+  ],
+  'a1-c08': [
+    { kind: 'slope', x1: 1, y1: 1, x2: 4, y2: 3, en: 'From $(1, 1)$ to $(4, 3)$, the rise is $2$ and the run is $3$, so the slope is $2/3$.', ko: '$(1, 1)$에서 $(4, 3)$까지 상승은 $2$, 진행은 $3$이므로 기울기는 $2/3$이다.' }
+  ],
+  'a1-c09': [
+    { kind: 'line', m: 2, b: 1, en: 'The graph of $y = 2x + 1$ has slope $2$ and y-intercept $1$.', ko: '$y = 2x + 1$의 그래프는 기울기 $2$, y절편 $1$이다.' }
+  ]
+};
+
+function normalize(raw, chapter, role) {
+  const src = asObject(raw);
+  const row = POLICY[chapter && chapter.id];
+  if (!src || !row) return null;
+  const kind = kindOf(src.kind || src.type);
+  if (!row.kinds.includes(kind)) return null;
+  const figure = kind === 'numberline' ? normNumberline(src, chapter)
+    : kind === 'pie' ? normPie(src)
+    : kind === 'proportion' ? normProportion(src)
+    : kind === 'ratio' ? normRatio(src)
+    : kind === 'change' ? normChange(src)
+    : kind === 'fraction' ? normFraction(src)
+    : kind === 'plane' ? normPlane(src)
+    : kind === 'slope' ? normSlope(src)
+    : kind === 'line' ? normLine(src)
+    : null;
+  if (!figure) return null;
+  if (!askAllowed(chapter, figure.kind, figure.ask)) return null;
+  if (role === 'concept' && figure.ask !== 'show') return null;
+  if (role !== 'concept' && figure.ask === 'show') return null;
+  if (figure.ask === 'show' && !figure.caption) return null;
+  try {
+    expectedOf(figure);
+  } catch (e) {
+    return null;
+  }
+  return figure;
+}
+
+function check(question) {
+  const figure = question && question.figure;
+  if (!figure || figure.ask === 'show') return { ok: false, reason: 'no_figure' };
+  let expected;
+  try {
+    expected = expectedOf(figure);
+  } catch (e) {
+    return { ok: false, reason: 'figure' };
+  }
+  if (expected.pair) {
+    const parts = pairOf(question.answer);
+    if (!parts) return { ok: false, reason: 'figure_mismatch' };
+    try {
+      const x = parseAnswer(parts[0]);
+      const y = parseAnswer(parts[1]);
+      if (!same(x, expected.x) || !same(y, expected.y)) return { ok: false, reason: 'figure_mismatch' };
+      return { ok: true };
+    } catch (e2) {
+      return { ok: false, reason: 'figure_mismatch' };
+    }
+  }
+  try {
+    const ans = parseAnswer(question.answer);
+    if (!same(ans, expected.value)) return { ok: false, reason: 'figure_mismatch' };
+    return { ok: true };
+  } catch (e3) {
+    return { ok: false, reason: 'figure_mismatch' };
+  }
+}
+
+function expectedOf(figure) {
+  if (!figure || figure.ask === 'show') return { show: true };
+  if (figure.kind === 'numberline') return expectNumberline(figure);
+  if (figure.kind === 'pie') return { value: rat(pieTarget(figure), 1) };
+  if (figure.kind === 'proportion') return { value: rat(figure.d, 1) };
+  if (figure.kind === 'ratio') {
+    const side = figure.ask === 'left' ? figure.left : figure.right;
+    return { value: rat(side * figure.copies, 1) };
+  }
+  if (figure.kind === 'change') return { value: rat(figure.result, 1) };
+  if (figure.kind === 'fraction') {
+    const num = figure.ask === 'sum' ? figure.shaded + figure.extra : figure.shaded;
+    return { value: rat(num, figure.parts) };
+  }
+  if (figure.kind === 'plane' && figure.ask === 'point') return { pair: true, x: rat(figure.x, 1), y: rat(figure.y, 1) };
+  if (figure.kind === 'plane') return { value: rat(Math.abs(figure.x2 - figure.x) + Math.abs(figure.y2 - figure.y), 1) };
+  if (figure.kind === 'slope' && figure.ask === 'y') return { value: rat(figure.y2, 1) };
+  if (figure.kind === 'slope') return { value: rat(figure.y2 - figure.y1, figure.x2 - figure.x1) };
+  if (figure.kind === 'line' && figure.ask === 'slope') return { value: rat(figure.m, 1) };
+  if (figure.kind === 'line' && figure.ask === 'intercept') return { value: rat(figure.b, 1) };
+  if (figure.kind === 'line') return { value: rat(figure.y, 1) };
+  throw new Error('figure');
+}
+
+function expectNumberline(figure) {
+  const scale = figure.scale;
+  if (figure.ask === 'absolute') return { value: rat(Math.abs(figure.points[0]), scale) };
+  if (figure.ask === 'read') return { value: rat(figure.points[0], scale) };
+  if (figure.ask === 'distance') return { value: rat(Math.abs(figure.points[0] - figure.points[1]), scale) };
+  if (figure.ask === 'greater') return { value: rat(Math.max(figure.points[0], figure.points[1]), scale) };
+  if (figure.ask === 'land') return { value: rat(figure.jump.from + figure.jump.by * figure.jump.times, scale) };
+  if (figure.ask === 'step') return { value: rat(figure.jump.by, scale) };
+  throw new Error('figure');
+}
+
+function pieTarget(figure) {
+  if (figure.ask === 'part') return figure.part;
+  if (figure.ask === 'percent') return figure.percent;
+  if (figure.ask === 'whole') return figure.whole;
+  throw new Error('figure');
+}
+
+function kindOf(raw) {
+  const k = String(raw || '').trim().toLowerCase().replace(/[\s_-]/g, '');
+  if (k === 'numberline' || k === 'absoluteline') return 'numberline';
+  if (k === 'pie' || k === 'piechart' || k === 'circlegraph') return 'pie';
+  if (k === 'proportion' || k === 'proportiontable') return 'proportion';
+  if (k === 'ratio' || k === 'ratiogroups') return 'ratio';
+  if (k === 'change' || k === 'percentchange') return 'change';
+  if (k === 'fraction' || k === 'fractionbar' || k === 'fractioncircle') return 'fraction';
+  if (k === 'plane' || k === 'coordinate' || k === 'coordinateplane') return 'plane';
+  if (k === 'slope' || k === 'riserun') return 'slope';
+  if (k === 'line' || k === 'slopeintercept') return 'line';
+  return '';
+}
+
+function askAllowed(chapter, kind, ask) {
+  const row = ASKS[chapter && chapter.id];
+  const list = row && row[kind];
+  return !!(list && list.includes(ask));
+}
+
+function normNumberline(src, chapter) {
+  const ask = pickAsk(src.ask, {
+    absolute: 'absolute', abs: 'absolute', absolutevalue: 'absolute',
+    read: 'read', value: 'read',
+    distance: 'distance', apart: 'distance',
+    greater: 'greater', compare: 'greater', larger: 'greater',
+    land: 'land', jump: 'land', end: 'land',
+    step: 'step',
+    show: 'show', illustrate: 'show'
+  });
+  const tenth = src.step === 0.1 || String(src.step) === '0.1';
+  if (tenth && (!chapter || chapter.id !== 'pa-c03')) return null;
+  if (!tenth && src.step != null && Number(src.step) !== 1) return null;
+  const scale = tenth ? 10 : 1;
+  const min = scaled(src.min, scale);
+  const max = scaled(src.max, scale);
+  if (min == null || max == null || min >= max) return null;
+  const span = max - min;
+  if (scale === 1 && (min < -12 || max > 12 || span < 4 || span > 16)) return null;
+  if (scale === 10 && (span < 10 || span > 20 || min < -30 || max > 30)) return null;
+  const figure = { kind: 'numberline', min: min, max: max, scale: scale, ask: ask, points: [], jump: null, caption: '' };
+  const jumpSrc = src.jump && typeof src.jump === 'object' ? src.jump : null;
+  const wantsJump = ask === 'land' || ask === 'step' || (ask === 'show' && jumpSrc);
+  if (wantsJump) {
+    if (!jumpSrc) return null;
+    const from = scaled(jumpSrc.from, scale);
+    const times = jumpSrc.times == null ? 1 : takeInt(jumpSrc.times, 1, 6);
+    if (from == null || times == null) return null;
+    let by = null;
+    if (ask === 'step' || (jumpSrc.to != null && jumpSrc.by == null)) {
+      const to = scaled(jumpSrc.to, scale);
+      if (to == null || times < 2 || (to - from) % times !== 0) return null;
+      by = (to - from) / times;
+    } else {
+      by = scaled(jumpSrc.by, scale);
+    }
+    if (by == null || !by || !pathInside(from, by, times, min, max)) return null;
+    if (ask === 'step' && times < 2) return null;
+    figure.jump = { from: from, by: by, times: times };
+  } else {
+    const rawPoints = Array.isArray(src.points) ? src.points : (src.at != null ? [src.at] : []);
+    const points = [];
+    for (let i = 0; i < rawPoints.length && points.length < 2; i++) {
+      const n = scaled(rawPoints[i], scale);
+      if (n == null || n < min || n > max || points.indexOf(n) >= 0) return null;
+      points.push(n);
+    }
+    const need = (ask === 'distance' || ask === 'greater') ? 2 : 1;
+    if (ask !== 'show' && points.length !== need) return null;
+    if (ask === 'show' && !points.length) return null;
+    if (ask === 'absolute' && (points[0] === 0 || min > 0 || max < 0)) return null;
+    figure.points = points;
+  }
+  if (ask === 'show') figure.caption = cleanCaption(src.caption);
+  return figure.ask ? figure : null;
+}
+
+function normPie(src) {
+  const ask = pickAsk(src.ask, {
+    part: 'part', of: 'part', amount: 'part',
+    percent: 'percent', percentage: 'percent',
+    whole: 'whole', total: 'whole',
+    show: 'show', illustrate: 'show'
+  });
+  let percent = takeInt(src.percent, 1, 99);
+  let whole = takeInt(src.whole, 1, 400);
+  let part = takeInt(src.part != null ? src.part : src.shaded, 1, 400);
+  if (ask === 'part' || ask === 'show') {
+    if (percent == null) return null;
+    if (whole == null) whole = 100;
+    if ((whole * percent) % 100 !== 0) return null;
+    part = whole * percent / 100;
+  } else if (ask === 'percent') {
+    if (part == null || whole == null || part >= whole) return null;
+    if ((100 * part) % whole !== 0) return null;
+    percent = 100 * part / whole;
+    if (percent < 1 || percent > 99) return null;
+  } else if (ask === 'whole') {
+    if (percent == null || part == null || (part * 100) % percent !== 0) return null;
+    whole = part * 100 / percent;
+    if (whole <= part || whole > 400) return null;
+  } else return null;
+  if (part < 1 || part >= whole) return null;
+  return {
+    kind: 'pie',
+    ask: ask,
+    percent: percent,
+    whole: whole,
+    part: part,
+    caption: ask === 'show' ? cleanCaption(src.caption) : ''
+  };
+}
+
+function normProportion(src) {
+  const ask = pickAsk(src.ask, { d: 'd', missing: 'd', show: 'show', illustrate: 'show' });
+  if (ask !== 'd' && ask !== 'show') return null;
+  const a = takeInt(src.a, 1, 40);
+  const b = takeInt(src.b, 1, 60);
+  const c = takeInt(src.c, 1, 80);
+  if (a == null || b == null || c == null || a === b) return null;
+  if ((b * c) % a !== 0) return null;
+  const d = b * c / a;
+  if (d < 1 || d > 200) return null;
+  return {
+    kind: 'proportion',
+    ask: ask,
+    a: a,
+    b: b,
+    c: c,
+    d: d,
+    caption: ask === 'show' ? cleanCaption(src.caption) : ''
+  };
+}
+
+function normRatio(src) {
+  const ask = pickAsk(src.ask, { left: 'left', right: 'right', show: 'show', illustrate: 'show' });
+  if (!ask) return null;
+  const left = takeInt(src.left != null ? src.left : src.a, 1, 12);
+  const right = takeInt(src.right != null ? src.right : src.b, 1, 12);
+  const copies = takeInt(src.copies == null ? 1 : src.copies, 1, 6);
+  if (left == null || right == null || copies == null) return null;
+  if (ask !== 'show' && copies < 2) return null;
+  return {
+    kind: 'ratio',
+    ask: ask,
+    left: left,
+    right: right,
+    copies: copies,
+    caption: ask === 'show' ? cleanCaption(src.caption) : ''
+  };
+}
+
+function normChange(src) {
+  const ask = pickAsk(src.ask, { result: 'result', new: 'result', show: 'show', illustrate: 'show' });
+  if (ask !== 'result' && ask !== 'show') return null;
+  const whole = takeInt(src.whole != null ? src.whole : src.start, 1, 400);
+  const percent = takeInt(src.percent, 1, 200);
+  const direction = directionOf(src.direction || src.dir);
+  if (whole == null || percent == null || !direction) return null;
+  if (direction === 'down' && percent >= 100) return null;
+  const signed = direction === 'up' ? percent : -percent;
+  if ((whole * (100 + signed)) % 100 !== 0) return null;
+  const result = whole * (100 + signed) / 100;
+  if (result < 1 || result > 800 || result === whole) return null;
+  return {
+    kind: 'change',
+    ask: ask,
+    whole: whole,
+    percent: percent,
+    direction: direction,
+    result: result,
+    caption: ask === 'show' ? cleanCaption(src.caption) : ''
+  };
+}
+
+function normFraction(src) {
+  const ask = pickAsk(src.ask, { value: 'value', simplify: 'value', sum: 'sum', add: 'sum', show: 'show', illustrate: 'show' });
+  if (!ask) return null;
+  const parts = takeInt(src.parts != null ? src.parts : src.denominator, 2, 12);
+  const shaded = takeInt(src.shaded != null ? src.shaded : src.numerator, 1, 11);
+  const extra = src.extra == null || src.extra === '' || Number(src.extra) === 0 ? 0 : takeInt(src.extra, 1, 11);
+  const also = src.also == null || src.also === '' ? 0 : takeInt(src.also, 2, 12);
+  if (parts == null || shaded == null || shaded >= parts || extra == null) return null;
+  if (ask === 'sum' && (!extra || shaded + extra > parts)) return null;
+  if (ask !== 'sum' && extra) return null;
+  if (also && (ask !== 'show' || (shaded * also) % parts !== 0 || also === parts)) return null;
+  return {
+    kind: 'fraction',
+    ask: ask,
+    parts: parts,
+    shaded: shaded,
+    extra: extra || 0,
+    also: also || 0,
+    caption: ask === 'show' ? cleanCaption(src.caption) : ''
+  };
+}
+
+function normPlane(src) {
+  const ask = pickAsk(src.ask, { point: 'point', read: 'point', pair: 'point', distance: 'distance', show: 'show', illustrate: 'show' });
+  if (ask !== 'point' && ask !== 'distance' && ask !== 'show') return null;
+  const x = takeInt(src.x != null ? src.x : src.x1, -8, 8);
+  const y = takeInt(src.y != null ? src.y : src.y1, -8, 8);
+  if (x == null || y == null) return null;
+  let x2 = null;
+  let y2 = null;
+  const second = ask === 'distance' || src.x2 != null || src.y2 != null;
+  if (second) {
+    x2 = takeInt(src.x2, -8, 8);
+    y2 = takeInt(src.y2, -8, 8);
+    if (x2 == null || y2 == null || (x2 !== x && y2 !== y) || (x2 === x && y2 === y)) return null;
+  }
+  if (ask === 'distance' && (x2 == null || y2 == null)) return null;
+  if (ask === 'point' && second) return null;
+  return {
+    kind: 'plane',
+    ask: ask,
+    x: x,
+    y: y,
+    x2: x2,
+    y2: y2,
+    caption: ask === 'show' ? cleanCaption(src.caption) : ''
+  };
+}
+
+function normSlope(src) {
+  const ask = pickAsk(src.ask, { slope: 'slope', m: 'slope', y: 'y', missing: 'y', show: 'show', illustrate: 'show' });
+  if (ask !== 'slope' && ask !== 'y' && ask !== 'show') return null;
+  const x1 = takeInt(src.x1, -8, 8);
+  const y1 = takeInt(src.y1, -8, 8);
+  const x2 = takeInt(src.x2, -8, 8);
+  if (x1 == null || y1 == null || x2 == null || x1 === x2) return null;
+  let y2 = null;
+  let rise = null;
+  let run = null;
+  if (ask === 'y') {
+    const parsed = src.rise != null || src.run != null
+      ? reduceInt(takeInt(src.rise, -20, 20), takeInt(src.run, -20, 20))
+      : parseSlope(src.slope != null ? src.slope : src.m);
+    if (!parsed) return null;
+    rise = parsed.n;
+    run = parsed.d;
+    if (((x2 - x1) * rise) % run !== 0) return null;
+    y2 = y1 + (x2 - x1) * rise / run;
+  } else {
+    y2 = takeInt(src.y2, -8, 8);
+    if (y2 == null) return null;
+    const parsed = reduceInt(y2 - y1, x2 - x1);
+    rise = parsed.n;
+    run = parsed.d;
+  }
+  if (y2 < -8 || y2 > 8 || (y2 === y1 && x2 === x1)) return null;
+  if (ask === 'y' && y2 === y1) return null;
+  return {
+    kind: 'slope',
+    ask: ask,
+    x1: x1,
+    y1: y1,
+    x2: x2,
+    y2: y2,
+    rise: rise,
+    run: run,
+    caption: ask === 'show' ? cleanCaption(src.caption) : ''
+  };
+}
+
+function normLine(src) {
+  const ask = pickAsk(src.ask, {
+    slope: 'slope', m: 'slope',
+    intercept: 'intercept', b: 'intercept',
+    value: 'value', y: 'value',
+    show: 'show', illustrate: 'show'
+  });
+  if (!ask) return null;
+  const m = takeInt(src.m != null ? src.m : src.slope, -5, 5);
+  const b = takeInt(src.b != null ? src.b : src.intercept, -6, 6);
+  if (m == null || b == null || Math.abs(b) > 6) return null;
+  let visible = false;
+  for (let gx = -8; gx <= 8; gx++) {
+    const gy = m * gx + b;
+    if (gy >= -8 && gy <= 8) { visible = true; break; }
+  }
+  if (!visible) return null;
+  let x = null;
+  let y = null;
+  if (ask === 'value' || (ask === 'show' && src.x != null)) {
+    x = takeInt(src.x, -8, 8);
+    if (x == null || x === 0) return null;
+    y = m * x + b;
+    if (y < -8 || y > 8) return null;
+  }
+  if (ask === 'value' && x == null) return null;
+  return {
+    kind: 'line',
+    ask: ask,
+    m: m,
+    b: b,
+    x: x,
+    y: y,
+    caption: ask === 'show' ? cleanCaption(src.caption) : ''
+  };
+}
+
+function pathInside(from, by, times, min, max) {
+  for (let i = 0; i <= times; i++) {
+    const at = from + by * i;
+    if (at < min || at > max) return false;
+  }
+  return true;
+}
+
+function directionOf(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'up' || s === 'increase' || s === 'more') return 'up';
+  if (s === 'down' || s === 'decrease' || s === 'less') return 'down';
+  return '';
+}
+
+function pickAsk(raw, aliases) {
+  const s = String(raw || '').trim().toLowerCase().replace(/[\s_-]/g, '');
+  return aliases[s] || '';
+}
+
+function asObject(raw) {
+  let value = raw;
+  if (typeof value === 'string') {
+    const text = value.trim();
+    if (!text) return null;
+    try { value = JSON.parse(text); } catch (e) { return null; }
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  return value;
+}
+
+function scaled(v, scale) {
+  if (v == null || v === '') return null;
+  let src = v;
+  if (typeof src === 'string') src = src.trim().replace(/%$/, '');
+  const num = Number(src);
+  if (!Number.isFinite(num)) return null;
+  const s = Math.round(num * scale);
+  if (Math.abs(num * scale - s) > 1e-6) return null;
+  if (Math.abs(s) > 5000) return null;
+  return s;
+}
+
+function takeInt(v, min, max) {
+  const n = scaled(v, 1);
+  if (n == null || n < min || n > max) return null;
+  return n;
+}
+
+function cleanCaption(raw) {
+  const text = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (text.length < 8 || text.length > 180) return '';
+  return text;
+}
+
+function gcd(a, b) {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x || 1;
+}
+
+function rat(n, d) {
+  if (!d) throw new Error('div0');
+  if (d < 0) { n = -n; d = -d; }
+  const g = gcd(n, d);
+  return { n: n / g, d: d / g };
+}
+
+function same(a, b) {
+  return !!a && !!b && a.n === b.n && a.d === b.d;
+}
+
+function reduceInt(n, d) {
+  if (n == null || d == null || !d) return null;
+  if (d < 0) { n = -n; d = -d; }
+  const g = gcd(n, d);
+  return { n: n / g, d: d / g };
+}
+
+function parseSlope(v) {
+  const s = String(v == null ? '' : v).trim();
+  const frac = s.match(/^(-?\d+)\s*\/\s*(-?\d+)$/);
+  if (frac) return reduceInt(Number(frac[1]), Number(frac[2]));
+  const n = takeInt(s, -12, 12);
+  if (n == null) return null;
+  return { n: n, d: 1 };
+}
+
+function pairOf(raw) {
+  let s = String(raw || '').replace(/\$/g, '').trim();
+  if (s.charAt(0) === '(' && s.charAt(s.length - 1) === ')') s = s.slice(1, -1).trim();
+  const bits = s.split(',');
+  if (bits.length !== 2) return null;
+  return [bits[0].trim(), bits[1].trim()];
+}
+
+function renderVisualSvg(figure) {
+  if (!figure || !figure.kind || !POLICY_KIND[figure.kind]) return '';
+  try {
+    expectedOf(figure);
+    const svg = draw(figure);
+    if (!svg || /<script|foreignObject|on[a-z]+=/i.test(svg)) return '';
+    return svg;
+  } catch (e) {
+    return '';
+  }
+}
+
+const POLICY_KIND = {
+  numberline: 1, pie: 1, proportion: 1, ratio: 1, change: 1,
+  fraction: 1, plane: 1, slope: 1, line: 1
+};
+
+function draw(figure) {
+  if (figure.kind === 'numberline') return drawNumberline(figure);
+  if (figure.kind === 'pie') return drawPie(figure);
+  if (figure.kind === 'proportion') return drawProportion(figure);
+  if (figure.kind === 'ratio') return drawRatio(figure);
+  if (figure.kind === 'change') return drawChange(figure);
+  if (figure.kind === 'fraction') return drawFraction(figure);
+  if (figure.kind === 'plane') return drawPlane(figure);
+  if (figure.kind === 'slope') return drawSlope(figure);
+  if (figure.kind === 'line') return drawLine(figure);
+  return '';
+}
+
+function drawNumberline(figure) {
+  const scale = figure.scale;
+  const span = figure.max - figure.min;
+  const stepPx = span > 14 ? 16 : 22;
+  const left = 24;
+  const width = left * 2 + span * stepPx;
+  const y = 48;
+  const xOf = (t) => left + (t - figure.min) * stepPx;
+  const hidden = hiddenTicks(figure);
+  let body = line(xOf(figure.min) - 12, y, xOf(figure.max) + 12, y, '#16324f', 2);
+  body += '<path d="M ' + (xOf(figure.min) - 16) + ' ' + y + ' l 8 -4 v 8 z M ' + (xOf(figure.max) + 16) + ' ' + y + ' l -8 -4 v 8 z" fill="#16324f"/>';
+  for (let t = figure.min; t <= figure.max; t++) {
+    const x = xOf(t);
+    const major = scale === 1 || t % 5 === 0 || t === figure.min || t === figure.max;
+    body += line(x, y - (major ? 8 : 4), x, y + (major ? 8 : 4), '#16324f', 1.4);
+    if (major && !hidden[t]) body += text(x, y + 22, labelNum(t, scale), 12);
+  }
+  if (figure.jump) body += drawJump(figure, xOf, y);
+  else body += drawPoints(figure, xOf, y);
+  return wrap(Math.round(width), 100, body);
+}
+
+function hiddenTicks(figure) {
+  const hidden = {};
+  if (figure.ask === 'read' && figure.points.length) hidden[figure.points[0]] = true;
+  if (figure.ask === 'land' && figure.jump) {
+    hidden[figure.jump.from + figure.jump.by * figure.jump.times] = true;
+  }
+  if (figure.ask === 'step' && figure.jump) {
+    for (let i = 1; i < figure.jump.times; i++) hidden[figure.jump.from + figure.jump.by * i] = true;
+  }
+  return hidden;
+}
+
+function drawPoints(figure, xOf, y) {
+  let body = '';
+  if (figure.ask === 'absolute' || (figure.ask === 'show' && figure.points.length === 1 && figure.scale === 1)) {
+    const at = figure.points[0];
+    if (figure.min <= 0 && figure.max >= 0) body += bracket(xOf(0), xOf(at), y - 16, figure.ask === 'show' ? labelNum(Math.abs(at), figure.scale) : '?');
+  }
+  if (figure.ask === 'distance') body += bracket(xOf(figure.points[0]), xOf(figure.points[1]), y - 16, '?');
+  figure.points.forEach((at, i) => {
+    body += dot(xOf(at), y, '#0f5f5a');
+    const name = figure.ask === 'greater' ? (i === 0 ? 'A' : 'B') : '';
+    const revealed = figure.ask === 'show' ? labelNum(at, figure.scale) : name;
+    if (revealed) body += text(xOf(at), y - 16, revealed, 12, '#0f5f5a');
+    if (figure.ask === 'read') body += text(xOf(at), y - 16, '?', 14, '#0f5f5a');
+  });
+  return body;
+}
+
+function drawJump(figure, xOf, y) {
+  const jump = figure.jump;
+  const end = jump.from + jump.by * jump.times;
+  let body = dot(xOf(jump.from), y, '#16324f');
+  for (let i = 0; i < jump.times; i++) {
+    const a = jump.from + jump.by * i;
+    const b = a + jump.by;
+    body += hop(xOf(a), xOf(b), y);
+    if (i === 0) {
+      const hopLabel = figure.ask === 'step' ? '?' : (figure.ask === 'show' || figure.ask === 'land' ? signed(jump.by, figure.scale) : '');
+      if (hopLabel) body += text((xOf(a) + xOf(b)) / 2, y - 28, hopLabel, 12, '#0f5f5a');
+    }
+  }
+  body += dot(xOf(end), y, '#0f5f5a');
+  if (figure.ask === 'show') body += text(xOf(end), y - 16, labelNum(end, figure.scale), 12, '#0f5f5a');
+  if (figure.ask === 'land') body += text(xOf(end), y - 16, '?', 14, '#0f5f5a');
+  if (jump.times > 1) body += text(xOf(figure.min) + 8, 18, '× ' + jump.times, 13, '#0f5f5a', 'start');
+  return body;
+}
+
+function drawPie(figure) {
+  const cx = 92;
+  const cy = 100;
+  const r = 68;
+  let body = '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="#f4f0e6" stroke="#16324f" stroke-width="2"/>';
+  body += wedge(cx, cy, r, 0, figure.percent / 100 * 360, '#b7ddd4');
+  body += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#16324f" stroke-width="2"/>';
+  if (figure.ask === 'percent') {
+    body += text(210, 96, figure.part + ' / ' + figure.whole, 16);
+    body += text(210, 126, '?', 22, '#0f5f5a');
+  } else if (figure.ask === 'whole') {
+    body += text(210, 90, figure.percent + '%', 18, '#0f5f5a');
+    body += text(210, 118, String(figure.part), 16);
+    body += text(210, 148, '?', 22, '#0f5f5a');
+  } else {
+    body += text(210, 90, figure.percent + '%', 18, '#0f5f5a');
+    body += text(210, 118, String(figure.whole), 16);
+    body += text(210, 148, figure.ask === 'show' ? String(figure.part) : '?', 22, '#0f5f5a');
+  }
+  return wrap(300, 200, body);
+}
+
+function drawProportion(figure) {
+  const rows = [
+    [String(figure.a), String(figure.b)],
+    [String(figure.c), figure.ask === 'show' ? String(figure.d) : '?']
+  ];
+  let body = '';
+  for (let r = 0; r < 2; r++) {
+    for (let c = 0; c < 2; c++) {
+      const x = 36 + c * 96;
+      const y = 36 + r * 58;
+      body += '<rect x="' + x + '" y="' + y + '" width="88" height="50" rx="6" fill="' + (r === 1 && c === 1 && figure.ask !== 'show' ? '#e7f4f1' : '#fff') + '" stroke="#16324f" stroke-width="2"/>';
+      body += text(x + 44, y + 26, rows[r][c], rows[r][c] === '?' ? 22 : 18, rows[r][c] === '?' ? '#0f5f5a' : '#16324f');
+    }
+  }
+  body += text(128, 168, figure.a + ' / ' + figure.b + '  =  ' + figure.c + ' / ' + (figure.ask === 'show' ? figure.d : '?'), 14);
+  return wrap(260, 190, body);
+}
+
+function drawRatio(figure) {
+  let body = groupRow(36, 36, figure.left, '#b7ddd4');
+  body += text(156, 46, ':', 22);
+  body += groupRow(176, 36, figure.right, '#f3d7b0');
+  body += text(36, 84, figure.left + ' : ' + figure.right, 16, '#16324f', 'start');
+  if (figure.copies > 1) {
+    const side = figure.ask === 'right' ? figure.right : figure.left;
+    const product = figure.ask === 'show'
+      ? figure.left + '×' + figure.copies + ' = ' + (figure.left * figure.copies) + '   ' + figure.right + '×' + figure.copies + ' = ' + (figure.right * figure.copies)
+      : side + '×' + figure.copies + ' = ?';
+    body += text(36, 122, product, 16, '#0f5f5a', 'start');
+  }
+  return wrap(300, 160, body);
+}
+
+function groupRow(x, y, count, fill) {
+  const n = Math.min(count, 8);
+  let body = '';
+  for (let i = 0; i < n; i++) {
+    body += '<rect x="' + (x + i * 14) + '" y="' + y + '" width="11" height="18" rx="2" fill="' + fill + '" stroke="#16324f" stroke-width="1.4"/>';
+  }
+  return body;
+}
+
+function drawChange(figure) {
+  const max = Math.max(figure.whole, figure.result);
+  const h1 = 24 + figure.whole / max * 96;
+  const h2 = 24 + figure.result / max * 96;
+  const base = 150;
+  const sign = figure.direction === 'up' ? '+' : '−';
+  let body = '<rect x="48" y="' + round(base - h1) + '" width="64" height="' + round(h1) + '" fill="#d7efe9" stroke="#16324f" stroke-width="2"/>';
+  body += '<rect x="168" y="' + round(base - h2) + '" width="64" height="' + round(h2) + '" fill="#f7f1e4" stroke="#16324f" stroke-width="2"/>';
+  body += text(80, base + 22, String(figure.whole), 14);
+  body += text(200, base + 22, figure.ask === 'show' ? String(figure.result) : '?', 18, '#0f5f5a');
+  body += text(140, 28, sign + figure.percent + '%', 16, '#0f5f5a');
+  return wrap(280, 190, body);
+}
+
+function drawFraction(figure) {
+  if (figure.also) return drawEquivalent(figure);
+  if (figure.ask === 'sum') return drawFractionBar(figure);
+  return drawFractionCircle(figure, figure.parts, figure.shaded, 150, 108);
+}
+
+function drawEquivalent(figure) {
+  const second = figure.shaded * figure.also / figure.parts;
+  let body = drawFractionCircle(figure, figure.parts, figure.shaded, 78, 96, true);
+  body += drawFractionCircle(figure, figure.also, second, 230, 96, true);
+  body += text(78, 176, figure.shaded + '/' + figure.parts, 14);
+  body += text(230, 176, second + '/' + figure.also, 14);
+  return wrap(310, 196, body);
+}
+
+function drawFractionCircle(figure, parts, shaded, cx, cy, bare) {
+  const r = 62;
+  let body = '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="#f4f0e6" stroke="#16324f" stroke-width="2"/>';
+  const sweep = 360 / parts;
+  for (let i = 0; i < parts; i++) {
+    if (i < shaded) body += wedge(cx, cy, r, i * sweep, (i + 1) * sweep, '#b7ddd4');
+    const a0 = polar(cx, cy, r, i * sweep);
+    body += line(cx, cy, a0.x, a0.y, '#16324f', 1.2);
+  }
+  body += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#16324f" stroke-width="2"/>';
+  if (!bare && figure.ask === 'show') body += text(cx, cy + r + 22, fractionText(shaded, parts), 14);
+  return bare ? body : wrap(220, 196, body);
+}
+
+function drawFractionBar(figure) {
+  const parts = figure.parts;
+  const cell = Math.min(36, Math.floor(240 / parts));
+  const width = parts * cell;
+  const x0 = 20;
+  const y = 70;
+  let body = '';
+  for (let i = 0; i < parts; i++) {
+    const fill = i < figure.shaded ? '#b7ddd4' : (i < figure.shaded + figure.extra ? '#f3d7b0' : '#fff');
+    body += '<rect x="' + (x0 + i * cell) + '" y="' + y + '" width="' + cell + '" height="42" fill="' + fill + '" stroke="#16324f" stroke-width="1.6"/>';
+  }
+  return wrap(width + 40, 150, body);
+}
+
+function drawPlane(figure) {
+  const pts = [{ x: figure.x, y: figure.y }];
+  if (figure.x2 != null) pts.push({ x: figure.x2, y: figure.y2 });
+  const hide = figure.ask === 'point' ? { x: flag(figure.x), y: flag(figure.y) } : null;
+  return drawGrid(pts, function (g) {
+    let body = '';
+    if (figure.x2 != null) body += g.line(figure.x, figure.y, figure.x2, figure.y2, '#b08948', 2.4);
+    pts.forEach(function (p) {
+      body += dot(g.X(p.x), g.Y(p.y), '#0f5f5a');
+      if (figure.ask === 'show') body += text(g.X(p.x) + 8, g.Y(p.y) - 10, '(' + p.x + ', ' + p.y + ')', 12, '#0f5f5a', 'start');
+    });
+    if (figure.ask === 'point') body += text(g.X(figure.x), g.Y(figure.y) - 12, '?', 14, '#0f5f5a');
+    if (figure.ask === 'distance') {
+      const mx = (g.X(figure.x) + g.X(figure.x2)) / 2;
+      const my = (g.Y(figure.y) + g.Y(figure.y2)) / 2;
+      body += text(mx, my - 10, '?', 14, '#0f5f5a');
+    }
+    return body;
+  }, hide);
+}
+
+function drawSlope(figure) {
+  const hide = figure.ask === 'y' ? hideNumber(figure.y2) : null;
+  return drawGrid([{ x: figure.x1, y: figure.y1 }, { x: figure.x2, y: figure.y2 }], function (g) {
+    let body = g.line(figure.x1, figure.y1, figure.x2, figure.y1, '#b08948', 1.6, true);
+    body += g.line(figure.x2, figure.y1, figure.x2, figure.y2, '#b08948', 1.6, true);
+    body += dot(g.X(figure.x1), g.Y(figure.y1), '#0f5f5a');
+    body += text(g.X(figure.x1) + 8, g.Y(figure.y1) - 10, '(' + figure.x1 + ', ' + figure.y1 + ')', 12, '#16324f', 'start');
+    if (figure.ask === 'y') {
+      body += '<circle cx="' + g.X(figure.x2) + '" cy="' + g.Y(figure.y2) + '" r="5" fill="#fff" stroke="#0f5f5a" stroke-width="2"/>';
+      body += text(g.X(figure.x2) + 8, g.Y(figure.y2) - 10, '?', 16, '#0f5f5a', 'start');
+      body += text(g.X(g.maxX) - 2, 14, 'm = ' + slopeText(figure.rise, figure.run), 13, '#0f5f5a', 'end');
+    } else {
+      body += dot(g.X(figure.x2), g.Y(figure.y2), '#0f5f5a');
+      if (figure.ask === 'show') body += text(g.X(figure.x2) + 8, g.Y(figure.y2) - 10, '(' + figure.x2 + ', ' + figure.y2 + ')', 12, '#16324f', 'start');
+    }
+    return body;
+  }, hide);
+}
+
+function drawLine(figure) {
+  const marks = [{ x: 0, y: figure.b }];
+  if (figure.x != null) marks.push({ x: figure.x, y: figure.y });
+  else {
+    for (let gx = -8; gx <= 8; gx++) {
+      const gy = figure.m * gx + figure.b;
+      if (gx !== 0 && gy >= -8 && gy <= 8) { marks.push({ x: gx, y: gy }); break; }
+    }
+  }
+  const hide = figure.ask === 'intercept' ? hideNumber(figure.b) : (figure.ask === 'value' ? hideNumber(figure.y) : {});
+  return drawGrid(marks, function (g) {
+    const ends = clipLine(figure.m, figure.b, g.minX, g.maxX, g.minY, g.maxY);
+    let body = '';
+    if (ends) body += g.line(ends[0].x, ends[0].y, ends[1].x, ends[1].y, '#0f5f5a', 2.4);
+    if (figure.ask === 'intercept') body += text(g.X(0) - 12, g.Y(figure.b), '?', 16, '#0f5f5a', 'end');
+    if (figure.ask === 'value' && figure.x != null) {
+      body += g.line(figure.x, g.minY, figure.x, figure.y, '#b08948', 1.4, true);
+      body += dot(g.X(figure.x), g.Y(figure.y), '#0f5f5a');
+      body += text(g.X(figure.x) + 8, g.Y(figure.y) - 10, '?', 16, '#0f5f5a', 'start');
+    }
+    if (figure.ask === 'show') body += text(g.X(0) + 10, g.Y(figure.b) - 8, '(0, ' + figure.b + ')', 12, '#16324f', 'start');
+    return body;
+  }, hide);
+}
+
+function flag(n) {
+  const out = {};
+  out[n] = true;
+  return out;
+}
+
+function hideNumber(n) {
+  return { x: flag(n), y: flag(n) };
+}
+
+function drawGrid(points, painter, hide) {
+  let minX = 0;
+  let maxX = 0;
+  let minY = 0;
+  let maxY = 0;
+  points.forEach(function (p) {
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x);
+    minY = Math.min(minY, p.y);
+    maxY = Math.max(maxY, p.y);
+  });
+  minX -= 2; maxX += 2; minY -= 2; maxY += 2;
+  while (maxX - minX < 6 && minX > -8) minX -= 1;
+  while (maxX - minX < 6 && maxX < 8) maxX += 1;
+  while (maxY - minY < 6 && minY > -8) minY -= 1;
+  while (maxY - minY < 6 && maxY < 8) maxY += 1;
+  minX = Math.max(-8, minX);
+  maxX = Math.min(8, maxX);
+  minY = Math.max(-8, minY);
+  maxY = Math.min(8, maxY);
+  const cell = 22;
+  const padL = 28;
+  const padT = 18;
+  const padR = 16;
+  const padB = 24;
+  const width = padL + (maxX - minX) * cell + padR;
+  const height = padT + (maxY - minY) * cell + padB;
+  const X = (x) => padL + (x - minX) * cell;
+  const Y = (y) => padT + (maxY - y) * cell;
+  let body = '';
+  for (let gx = minX; gx <= maxX; gx++) body += line(X(gx), Y(minY), X(gx), Y(maxY), '#e4dccb', 1);
+  for (let gy = minY; gy <= maxY; gy++) body += line(X(minX), Y(gy), X(maxX), Y(gy), '#e4dccb', 1);
+  if (minX <= 0 && maxX >= 0) body += line(X(0), Y(minY), X(0), Y(maxY), '#16324f', 1.6);
+  if (minY <= 0 && maxY >= 0) body += line(X(minX), Y(0), X(maxX), Y(0), '#16324f', 1.6);
+  const hideX = (hide && hide.x) || {};
+  const hideY = (hide && hide.y) || {};
+  for (let gx = minX; gx <= maxX; gx++) {
+    if (gx === 0 || hideX[gx]) continue;
+    body += text(X(gx), (minY <= 0 && maxY >= 0 ? Y(0) : Y(minY)) + 12, String(gx), 10, '#6d6457');
+  }
+  for (let gy = minY; gy <= maxY; gy++) {
+    if (gy === 0 || hideY[gy]) continue;
+    body += text((minX <= 0 && maxX >= 0 ? X(0) : X(minX)) - 10, Y(gy), String(gy), 10, '#6d6457');
+  }
+  body += text(X(maxX) + 2, (minY <= 0 && maxY >= 0 ? Y(0) : Y(minY)) + 4, 'x', 12, '#16324f', 'start');
+  body += text((minX <= 0 && maxX >= 0 ? X(0) : X(minX)) + 4, Y(maxY) - 8, 'y', 12, '#16324f', 'start');
+  const api = {
+    minX: minX, maxX: maxX, minY: minY, maxY: maxY, X: X, Y: Y,
+    line: function (x1, y1, x2, y2, stroke, width, dash) {
+      return line(X(x1), Y(y1), X(x2), Y(y2), stroke, width, dash);
+    }
+  };
+  body += painter(api);
+  return wrap(Math.round(width), Math.round(height), body);
+}
+
+function clipLine(m, b, minX, maxX, minY, maxY) {
+  const pts = [];
+  function add(x, y) {
+    if (x < minX - 1e-6 || x > maxX + 1e-6 || y < minY - 1e-6 || y > maxY + 1e-6) return;
+    if (pts.some((p) => Math.abs(p.x - x) < 1e-6 && Math.abs(p.y - y) < 1e-6)) return;
+    pts.push({ x: x, y: y });
+  }
+  add(minX, m * minX + b);
+  add(maxX, m * maxX + b);
+  if (m !== 0) {
+    add((minY - b) / m, minY);
+    add((maxY - b) / m, maxY);
+  }
+  if (pts.length < 2) return null;
+  return [pts[0], pts[1]];
+}
+
+function wedge(cx, cy, r, a0, a1, fill) {
+  const sweep = ((a1 - a0) % 360 + 360) % 360;
+  if (sweep <= 0.01) return '';
+  if (sweep > 359.9) return '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' + fill + '"/>';
+  const p0 = polar(cx, cy, r, a0);
+  const p1 = polar(cx, cy, r, a1);
+  const large = sweep > 180 ? 1 : 0;
+  return '<path d="M ' + cx + ' ' + cy + ' L ' + round(p0.x) + ' ' + round(p0.y) + ' A ' + r + ' ' + r + ' 0 ' + large + ' 1 ' + round(p1.x) + ' ' + round(p1.y) + ' Z" fill="' + fill + '" stroke="#16324f" stroke-width="1"/>';
+}
+
+function polar(cx, cy, r, deg) {
+  const rad = (deg - 90) * Math.PI / 180;
+  return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+}
+
+function bracket(x1, x2, y, label) {
+  const left = Math.min(x1, x2);
+  const right = Math.max(x1, x2);
+  if (right - left < 8) return text((left + right) / 2, y, label, 13, '#0f5f5a');
+  return '<path d="M ' + round(left) + ' ' + (y + 6) + ' v -6 h ' + round(right - left) + ' v 6" fill="none" stroke="#0f5f5a" stroke-width="1.6"/>' +
+    text((left + right) / 2, y - 8, label, 13, '#0f5f5a');
+}
+
+function hop(x1, x2, y) {
+  const mid = (x1 + x2) / 2;
+  const lift = Math.max(16, Math.min(34, Math.abs(x2 - x1) * 0.45));
+  const tip = x2 > x1 ? -6 : 6;
+  return '<path d="M ' + round(x1) + ' ' + y + ' Q ' + round(mid) + ' ' + round(y - lift) + ' ' + round(x2) + ' ' + y + '" fill="none" stroke="#0f5f5a" stroke-width="2"/>' +
+    '<path d="M ' + round(x2) + ' ' + y + ' l ' + tip + ' -5 l 1 6 z" fill="#0f5f5a"/>';
+}
+
+function dot(x, y, fill) {
+  return '<circle cx="' + round(x) + '" cy="' + round(y) + '" r="4.5" fill="' + fill + '"/>';
+}
+
+function labelNum(n, scale) {
+  if (scale === 1) return String(n);
+  const sign = n < 0 ? '-' : '';
+  const v = Math.abs(n);
+  const whole = Math.floor(v / scale);
+  const frac = v % scale;
+  if (!frac) return sign + String(whole);
+  return sign + whole + '.' + String(frac);
+}
+
+function signed(n, scale) {
+  const text = labelNum(n, scale);
+  return text.charAt(0) === '-' ? text : '+' + text;
+}
+
+function fractionText(num, den) {
+  const g = gcd(num, den);
+  return (num / g) + '/' + (den / g);
+}
+
+function slopeText(rise, run) {
+  if (run === 1) return String(rise);
+  return rise + '/' + run;
+}
+
+function wrap(w, h, body) {
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + ' ' + h + '" role="img">' +
+    '<rect x="0.5" y="0.5" width="' + (w - 1) + '" height="' + (h - 1) + '" rx="6" fill="#f7f3ea" stroke="#e4dccb"/>' +
+    body + '</svg>';
+}
+
+function text(x, y, value, size, fill, anchor) {
+  return '<text x="' + round(x) + '" y="' + round(y) + '" text-anchor="' + (anchor || 'middle') + '" dominant-baseline="middle" font-family="Liberation Sans, Arial, sans-serif" font-size="' + (size || 14) + '" font-weight="700" fill="' + (fill || '#16324f') + '">' + escapeXml(value) + '</text>';
+}
+
+function line(x1, y1, x2, y2, stroke, width, dash) {
+  return '<line x1="' + round(x1) + '" y1="' + round(y1) + '" x2="' + round(x2) + '" y2="' + round(y2) + '" stroke="' + (stroke || '#16324f') + '" stroke-width="' + (width || 2) + '" stroke-linecap="round"' + (dash ? ' stroke-dasharray="4 3"' : '') + '/>';
+}
+
+function round(n) {
+  return Math.round(n * 10) / 10;
+}
+
+function escapeXml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+module.exports = {
+  need,
+  guide,
+  requirement,
+  lessonFigures,
+  normalize,
+  check,
+  renderVisualSvg
+};
