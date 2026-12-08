@@ -340,6 +340,64 @@ async function main() {
   assert.ok(geometryQuestions.every(function (q) { return q.figure && q.figure.kind === 'point'; }));
   assert.ok(renderWorkbookHtml(geometry.document).includes('<svg'));
 
+  svc.setAskForTests(async function (prompt) {
+    if (prompt.indexOf('Design the teaching sequence') === 0) {
+      return { introduction: 'Signed numbers.', lessons: [{ title: 'Model', objectiveIds: ['pa-c06-o1'], beats: ['Look'] }] };
+    }
+    if (prompt.indexOf('Write the instructional pages') === 0) {
+      return {
+        introduction: 'Integers.',
+        concepts: [{ title: 'Absolute value', body: 'Distance from zero.', figure: { kind: 'numberline', min: -6, max: 6, points: [-4], ask: 'show', caption: 'The point is four units from zero.' } }],
+        definitions: [{ term: 'Absolute value', meaning: 'Distance from zero.' }],
+        rules: [{ name: 'Distance', formula: '|-4| = 4', note: 'Count to zero.' }],
+        examples: [
+          {
+            prompt: 'Find $|-5| + 100 - 12$.',
+            steps: ['The absolute value is 5.', 'Then add 100 and subtract 12.'],
+            answer: '93',
+            expression: '5+100-12',
+            figure: { kind: 'numberline', min: -6, max: 6, points: [-5], ask: 'absolute' }
+          },
+          {
+            prompt: 'What is the absolute value of the marked point?',
+            steps: ['Count the units to zero.'],
+            answer: '4',
+            expression: '4',
+            figure: { kind: 'numberline', min: -6, max: 6, points: [-4], ask: 'absolute' }
+          }
+        ]
+      };
+    }
+    return {
+      questions: [
+        {
+          objectiveId: 'pa-c06-o1', type: 'computation',
+          prompt: 'Compute $500 - 150$.',
+          answer: '350', expression: '500-150',
+          steps: ['Subtract.'], mistakes: ['Adding instead of subtracting.'],
+          figure: { kind: 'numberline', min: -8, max: 8, points: [-2, -6], ask: 'distance' }
+        },
+        {
+          objectiveId: 'pa-c06-o1', type: 'computation',
+          prompt: 'What is the absolute value of the marked point?',
+          answer: '4', expression: '4',
+          steps: ['Count.'], mistakes: ['Keeping the negative sign.'],
+          figure: { kind: 'numberline', min: -6, max: 6, points: [-4], ask: 'absolute' }
+        }
+      ]
+    };
+  });
+  const mixed = await runJob('pa-c06');
+  assert.strictEqual(mixed.status, 'done', mixed.error);
+  const mixedPart = mixed.document.parts[0];
+  assert.strictEqual(mixedPart.examples.length, 2);
+  assert.strictEqual(mixedPart.examples[0].figure, null);
+  assert.ok(mixedPart.examples[1].figure && mixedPart.examples[1].figure.kind === 'numberline');
+  const mixedQuestions = questionsOf(mixed);
+  assert.strictEqual(mixedQuestions.length, 2);
+  assert.strictEqual(mixedQuestions[0].figure, null);
+  assert.ok(mixedQuestions[1].figure && mixedQuestions[1].figure.ask === 'absolute');
+
   const fs = require('fs');
   fs.writeFileSync('/tmp/math-figures-preview.html', html);
   console.log('math figures ok');

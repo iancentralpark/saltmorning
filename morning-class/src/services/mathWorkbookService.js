@@ -596,7 +596,6 @@ function figureForExample(ex, chapter) {
   if (mode === 'none') return null;
   const figure = visuals.normalize(ex.figure, chapter, 'example');
   const fig = figure && visuals.check({ answer: ex.answer, figure: figure });
-  if (mode === 'required') return figure && fig && fig.ok ? figure : false;
   return figure && fig && fig.ok ? figure : null;
 }
 
@@ -647,11 +646,6 @@ function settleQuestion(row, chapter) {
   if (verification.status === 'failed') {
     copy.figure = null;
     copy.verification = verification;
-    return copy;
-  }
-  if (mode === 'required' && !good) {
-    copy.figure = figure || null;
-    copy.verification = { status: 'failed', reason: (fig && fig.reason) || 'figure', computed: '' };
     return copy;
   }
   copy.figure = good ? figure : null;

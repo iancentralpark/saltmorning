@@ -80,7 +80,7 @@ function guide(chapter) {
 function requirement(chapter) {
   const mode = need(chapter);
   if (mode === 'required') {
-    return 'Every example and every question includes a figure object. An item whose figure is missing or disagrees with the answer is dropped.';
+    return 'Every example and every question includes a figure object. The answer is exactly the value that figure asks for. Steps may explain that one result, but do not add a second calculation after it. A figure that disagrees with the answer is omitted. The item stays when its expression checks out.';
   }
   if (mode === 'mixed') {
     return 'Every concept uses a show figure, and every example includes a figure. A practice question includes a figure when the picture is part of the idea, and omits figure on a bare calculation. A figure that disagrees with the answer is omitted.';
