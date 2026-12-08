@@ -68,7 +68,6 @@ const cases = [
   ['percent', { kind: 'pie', percent: 25, whole: 80, ask: 'part' }, '20'],
   ['percent', { kind: 'pie', part: 20, whole: 80, ask: 'percent' }, '25'],
   ['percent', { kind: 'pie', percent: 25, part: 20, ask: 'whole' }, '80'],
-  ['percent', { kind: 'proportion', a: 2, b: 5, c: 8, ask: 'd' }, '20'],
   ['percent', { kind: 'change', whole: 80, percent: 25, direction: 'up', ask: 'result' }, '100'],
   ['percent', { kind: 'change', whole: 80, percent: 25, direction: 'down', ask: 'result' }, '60'],
   ['ratios', { kind: 'ratio', left: 2, right: 3, copies: 4, ask: 'right' }, '12'],
@@ -91,6 +90,16 @@ cases.forEach(function (row) {
 });
 
 assert.strictEqual(visuals.normalize({ kind: 'pie', percent: 25, whole: 80, ask: 'part' }, chapters.operations, 'question'), null);
+assert.strictEqual(visuals.normalize({ kind: 'proportion', a: 3, b: 8, c: 9, ask: 'd' }, chapters.percent, 'question'), null);
+assert.strictEqual(visuals.normalize({ kind: 'pie', part: 90, whole: 250, ask: 'percent' }, chapters.percent, 'question'), null);
+const quarter = visuals.normalize({ kind: 'pie', part: 20, whole: 80, ask: 'percent' }, chapters.percent, 'question');
+assert.ok(quarter && quarter.percent === 25);
+assert.ok(!texts(visuals.renderVisualSvg(quarter)).includes('?'));
+assert.ok(!visuals.renderVisualSvg(quarter).includes('20 / 80'));
+const proportionLesson = visuals.lessonFigures(chapters.percent, 'en').find(function (figure) { return figure.kind === 'proportion'; });
+const proportionSvg = visuals.renderVisualSvg(proportionLesson);
+assert.ok(proportionSvg.includes('×2'));
+assert.ok(!texts(proportionSvg).some(function (label) { return label.indexOf('/') >= 0; }));
 assert.strictEqual(visuals.normalize({ kind: 'numberline', min: -5, max: 5, points: [-4], ask: 'absolute' }, chapters.integers, 'concept'), null);
 assert.strictEqual(visuals.normalize({ kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.4], ask: 'read' }, chapters.integers, 'question'), null);
 assert.strictEqual(visuals.normalize({ kind: 'numberline', min: -6, max: 6, points: [-4], ask: 'read' }, chapters.integers, 'question'), null);
@@ -458,14 +467,18 @@ async function main() {
   }
   assert.strictEqual(mixed.status, 'done', mixed.error);
   const mixedPart = mixed.document.parts[0];
-  assert.strictEqual(mixedPart.examples.length, 1);
-  assert.ok(mixedPart.examples[0].figure && mixedPart.examples[0].figure.ask === 'absolute');
-  assert.strictEqual(mixedPart.examples[0].answer, '4');
-  assert.ok(mixedPart.examples[0].prompt.indexOf('93') < 0);
+  assert.strictEqual(mixedPart.examples.length, 2);
+  assert.strictEqual(mixedPart.examples[0].figure, null);
+  assert.strictEqual(mixedPart.examples[0].answer, '93');
+  assert.ok(mixedPart.examples[1].figure && mixedPart.examples[1].figure.ask === 'absolute');
+  assert.strictEqual(mixedPart.examples[1].answer, '4');
   const mixedQuestions = questionsOf(mixed);
-  assert.strictEqual(mixedQuestions.length, 1);
-  assert.ok(mixedQuestions[0].figure && mixedQuestions[0].figure.ask === 'absolute');
-  assert.strictEqual(mixedQuestions[0].answer, '4');
+  assert.strictEqual(mixedQuestions.length, 3);
+  assert.strictEqual(mixedQuestions[0].figure, null);
+  assert.strictEqual(mixedQuestions[0].answer, '350');
+  assert.ok(mixedQuestions[1].figure && mixedQuestions[1].figure.ask === 'absolute');
+  assert.strictEqual(mixedQuestions[2].figure, null);
+  assert.strictEqual(mixedQuestions[2].answer, '-56');
 
   const later = svc.startGenerateJob({
     chapterId: 'pa-c06',

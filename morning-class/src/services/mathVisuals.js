@@ -52,8 +52,8 @@ const ASKS = {
 
 const SCHEMA = {
   numberline: 'Number line: {"kind":"numberline","min":-6,"max":6,"points":[-4],"ask":"absolute"} or ask "read" for that point. Two points use ask "distance" or "greater". A jump uses {"kind":"numberline","min":-8,"max":8,"jump":{"from":-2,"by":3,"times":2},"ask":"land"}. Equal jumps of unknown size use {"jump":{"from":0,"to":-6,"times":3},"ask":"step"}. On the decimals chapter only, set "step":0.1 and use tenths.',
-  pie: 'Pie chart: {"kind":"pie","percent":25,"whole":80,"ask":"part"}, {"kind":"pie","part":20,"whole":80,"ask":"percent"}, or {"kind":"pie","percent":25,"part":20,"ask":"whole"}. The unknown is a whole number from 1 to 400.',
-  proportion: 'Proportion table: {"kind":"proportion","a":2,"b":5,"c":8,"ask":"d"} means 2/5 = 8/d. a and b differ, and d is a whole number.',
+  pie: 'Pie chart only for 25%, 50%, or 75%, so the slice is a quarter, a half, or three quarters: {"kind":"pie","percent":25,"whole":80,"ask":"part"}, {"kind":"pie","part":40,"whole":80,"ask":"percent"}, or {"kind":"pie","percent":25,"part":20,"ask":"whole"}. Omit the pie for every other percent.',
+  proportion: 'Do not draw a proportion table on an example or a question. The equation already states the proportion. A lesson figure may show the same whole-number scale on both parts: {"kind":"proportion","a":2,"b":3,"c":4,"ask":"show","caption":"Both parts are doubled."}.',
   ratio: 'Ratio groups: {"kind":"ratio","left":2,"right":3,"copies":4,"ask":"left"} or ask "right". copies is 2 to 6. The answer is that side times copies.',
   change: 'Percent change bars: {"kind":"change","whole":80,"percent":25,"direction":"up","ask":"result"} or direction "down". The new amount is a positive whole number.',
   fraction: 'Fraction model: {"kind":"fraction","parts":8,"shaded":3,"ask":"value"} or {"kind":"fraction","parts":8,"shaded":3,"extra":2,"ask":"sum"}. parts is 2 to 12. The answer is a simplified fraction such as 3/8 or 5/8.',
@@ -97,16 +97,15 @@ function requirement(chapter, role) {
     return 'This section has no figures. Omit the figure field entirely. Write a problem the student can solve from the words alone. Use the idea without a picture, and let the problem take more than one step when the section is advanced, word, or mastery.';
   }
   const teach = [
-    'A figure is included only when the picture is how the student sees this idea.',
+    'Use a teaching figure only when the picture shows a relationship the sentence does not already state.',
     'Number line: absolute value as the distance from 0, which of two integers is greater, the distance between two integers, or addition and subtraction shown as jumps.',
-    'Pie: one percent of a whole, the percent a part is, or the whole given a percent.',
-    'Proportion table: the missing term of one proportion. Change bars: the result of one percent increase or decrease.',
+    'Pie: only 25%, 50%, or 75%, so the student sees a quarter, a half, or three quarters. Omit the pie for every other percent.',
+    'Do not draw a proportion table. Write a proportion as the equation.',
+    'Change bars: the result of one percent increase or decrease.',
     'Fraction model, ratio groups, coordinate plane, slope graph, or line graph: the one value that picture is built to show.',
-    'Do not attach a picture that only repeats a separate calculation, and do not add a second calculation after the picture.',
-    'The prompt states the givens that are drawn and does not state the unknown. The expression computes that unknown from those givens. The answer is that unknown.'
+    'When a figure is present, the prompt uses the drawn givens and the expression computes that unknown. A problem the picture does not teach has no figure.'
   ].join(' ');
-  if (slot === 'required') return 'Every item in this section includes one teaching figure. ' + teach;
-  return 'Include a teaching figure when the picture is how the student sees this item, and omit the figure on a bare calculation. ' + teach;
+  return teach;
 }
 
 function lessonFigures(chapter, language) {
@@ -405,6 +404,7 @@ function normPie(src) {
     if (whole <= part || whole > 400) return null;
   } else return null;
   if (part < 1 || part >= whole) return null;
+  if (percent !== 25 && percent !== 50 && percent !== 75) return null;
   return {
     kind: 'pie',
     ask: ask,
@@ -417,13 +417,15 @@ function normPie(src) {
 
 function normProportion(src) {
   const ask = pickAsk(src.ask, { d: 'd', missing: 'd', show: 'show', illustrate: 'show' });
-  if (ask !== 'd' && ask !== 'show') return null;
+  if (ask !== 'show') return null;
   const a = takeInt(src.a, 1, 40);
   const b = takeInt(src.b, 1, 60);
   const c = takeInt(src.c, 1, 80);
   if (a == null || b == null || c == null || a === b) return null;
-  if ((b * c) % a !== 0) return null;
-  const d = b * c / a;
+  if (c % a !== 0) return null;
+  const scale = c / a;
+  if (scale < 2 || scale > 6) return null;
+  const d = b * scale;
   if (d < 1 || d > 200) return null;
   return {
     kind: 'proportion',
@@ -807,43 +809,29 @@ function drawJump(figure, xOf, y) {
 }
 
 function drawPie(figure) {
-  const cx = 92;
+  const cx = 100;
   const cy = 100;
-  const r = 68;
+  const r = 72;
   let body = '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="#f4f0e6" stroke="#16324f" stroke-width="2"/>';
   body += wedge(cx, cy, r, 0, figure.percent / 100 * 360, '#b7ddd4');
   body += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#16324f" stroke-width="2"/>';
-  if (figure.ask === 'percent') {
-    body += text(210, 96, figure.part + ' / ' + figure.whole, 16);
-    body += text(210, 126, '?', 22, '#0f5f5a');
-  } else if (figure.ask === 'whole') {
-    body += text(210, 90, figure.percent + '%', 18, '#0f5f5a');
-    body += text(210, 118, String(figure.part), 16);
-    body += text(210, 148, '?', 22, '#0f5f5a');
-  } else {
-    body += text(210, 90, figure.percent + '%', 18, '#0f5f5a');
-    body += text(210, 118, String(figure.whole), 16);
-    body += text(210, 148, figure.ask === 'show' ? String(figure.part) : '?', 22, '#0f5f5a');
-  }
-  return wrap(300, 200, body);
+  if (figure.ask === 'show') body += text(cx, cy + 6, figure.percent + '%', 18, '#0f5f5a');
+  return wrap(200, 200, body);
 }
 
 function drawProportion(figure) {
-  const rows = [
-    [String(figure.a), String(figure.b)],
-    [String(figure.c), figure.ask === 'show' ? String(figure.d) : '?']
-  ];
+  const scale = figure.c / figure.a;
+  const rows = [[figure.a, figure.c], [figure.b, figure.d]];
   let body = '';
-  for (let r = 0; r < 2; r++) {
-    for (let c = 0; c < 2; c++) {
-      const x = 36 + c * 96;
-      const y = 36 + r * 58;
-      body += '<rect x="' + x + '" y="' + y + '" width="88" height="50" rx="6" fill="' + (r === 1 && c === 1 && figure.ask !== 'show' ? '#e7f4f1' : '#fff') + '" stroke="#16324f" stroke-width="2"/>';
-      body += text(x + 44, y + 26, rows[r][c], rows[r][c] === '?' ? 22 : 18, rows[r][c] === '?' ? '#0f5f5a' : '#16324f');
-    }
+  for (let i = 0; i < rows.length; i++) {
+    const y = 24 + i * 72;
+    body += '<rect x="24" y="' + y + '" width="64" height="48" rx="6" fill="#fff" stroke="#16324f" stroke-width="2"/>';
+    body += text(56, y + 24, String(rows[i][0]), 18);
+    body += text(140, y + 24, '×' + scale, 16, '#0f5f5a');
+    body += '<rect x="188" y="' + y + '" width="64" height="48" rx="6" fill="#e7f4f1" stroke="#16324f" stroke-width="2"/>';
+    body += text(220, y + 24, String(rows[i][1]), 18, '#0f5f5a');
   }
-  body += text(128, 168, figure.a + ' / ' + figure.b + '  =  ' + figure.c + ' / ' + (figure.ask === 'show' ? figure.d : '?'), 14);
-  return wrap(260, 190, body);
+  return wrap(280, 180, body);
 }
 
 function drawRatio(figure) {

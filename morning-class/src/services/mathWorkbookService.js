@@ -654,7 +654,6 @@ function fitVisual(item, chapter, role) {
       figure: figure
     };
   }
-  if (slot === 'required') return null;
   if (!item.figure || visuals.standsAlone(item)) return plain;
   return null;
 }
