@@ -278,13 +278,13 @@ function statsOf(doc) {
   return stats;
 }
 
-function renderAnyFigure(figure) {
-  return renderFigureSvg(figure) || visuals.renderVisualSvg(figure);
+function renderAnyFigure(figure, contextText) {
+  return renderFigureSvg(figure) || visuals.renderVisualSvg(figure, contextText);
 }
 
 function withFigureSvg(item) {
   if (!item || !item.figure) return item;
-  const svg = renderAnyFigure(item.figure);
+  const svg = renderAnyFigure(item.figure, item.prompt);
   if (!svg) return item;
   return Object.assign({}, item, { figureSvg: svg });
 }
@@ -545,7 +545,7 @@ async function stageTeach(job) {
   doc.concepts = teach.concepts.map((c) => ({
     title: c.title,
     body: c.body,
-    figure: visuals.normalize(c.figure, job.chapter, 'concept')
+    figure: visuals.conceptFigure(c.figure, job.chapter, c.body, job.options.language)
   }));
   doc.definitions = teach.definitions;
   doc.rules = teach.rules;
@@ -660,7 +660,23 @@ async function fetchBatch(job, section, need, already) {
     'Return {"questions":[...]} with exactly ' + need + ' questions.'
   ].filter(Boolean).join('\n\n'), 9000);
   const rows = Array.isArray(parsed.questions) ? parsed.questions : [];
-  return rows.map((row) => cleanQuestion(row, section, job.chapter)).filter(Boolean);
+  return rows.map((row) => {
+    // Optional ratio pictures in basic practice use the same authoring path as
+    // examples and guided items. Do this at generation, never on a saved edit.
+    if (slot === 'teach' && job.chapter.id === 'pa-c04' && row.figure) {
+      const figure = visuals.normalize(row.figure, job.chapter, section, row.prompt);
+      if (figure && figure.kind === 'ratio') {
+        const check = visuals.audit({ ...row, figure });
+        // Use the nouns and artwork of one renderable spec, even if the draft
+        // used unsupported objects. Never substitute shapes in saved prose.
+        if (check.ok || check.reason === 'ratio_nouns') {
+          const item = itemFromFigure(figure, job, section);
+          if (item) return cleanQuestion({ ...item, objectiveId: row.objectiveId }, section, job.chapter);
+        }
+      }
+    }
+    return cleanQuestion(row, section, job.chapter);
+  }).filter(Boolean);
 }
 
 async function stagePractice(job) {
@@ -855,7 +871,7 @@ function fitVisual(item, chapter, role) {
     if (item.figure && !visuals.standsAlone(item)) return null;
     return plain;
   }
-  const figure = visuals.normalize(item.figure, chapter, 'question');
+  const figure = visuals.normalize(item.figure, chapter, 'question', item.prompt);
   const verdict = figure && visuals.audit(Object.assign({}, item, { figure: figure }));
   if (figure && verdict && verdict.ok) {
     return {

@@ -11,6 +11,7 @@
  */
 
 const { parseAnswer } = require('./mathVerify');
+const ratio = require('./mathRatio');
 
 const POLICY = {
   'pa-c01': { need: 'teach', kinds: ['array', 'numberline'] },
@@ -51,7 +52,7 @@ const SCHEMA = {
   numberline: 'Number line: {"kind":"numberline","min":-6,"max":6,"points":[-4],"ask":"absolute"} or ask "read" for that point. Two points use ask "distance" or "greater". A jump uses {"kind":"numberline","min":-8,"max":8,"jump":{"from":-2,"by":3,"times":2},"ask":"land"}. Equal jumps of unknown size use {"jump":{"from":0,"to":-6,"times":3},"ask":"step"}. On the decimals chapter only, set "step":0.1 and use tenths.',
   pie: 'Pie chart only for 25%, 50%, or 75%, so the slice is a quarter, a half, or three quarters: {"kind":"pie","percent":25,"whole":80,"ask":"part"}, {"kind":"pie","part":40,"whole":80,"ask":"percent"}, or {"kind":"pie","percent":25,"part":20,"ask":"whole"}. Omit the pie for every other percent.',
   proportion: 'Lesson picture only, never on a problem. Draw a double number line, not boxes: {"kind":"proportion","a":2,"b":3,"c":4,"ask":"show","caption":"2 lines up with 3, and 4 lines up with 6."}. A proportion problem is the equation, with no figure.',
-  ratio: 'Ratio groups, only to show "for every": {"kind":"ratio","left":2,"right":3,"copies":4,"ask":"left"} or ask "right". copies is 2 to 6. Do not use groups for a unit rate.',
+  ratio: 'Ratio groups, only to show "for every": {"kind":"ratio","leftShape":"star","rightShape":"moon","left":2,"right":3,"copies":4,"ask":"left"} or ask "right". Choose two different shapes from ' + ratio.keys.join(', ') + '. Counts are 1 to 12 per side; copies is 2 to 6 for problems. Keep this order for every equivalent ratio. Do not use groups for a unit rate.',
   change: 'Lesson picture only, never on a problem: {"kind":"change","whole":80,"percent":25,"direction":"up","ask":"show","caption":"The bar grows by one quarter."}.',
   fraction: 'Fraction model: {"kind":"fraction","parts":8,"shaded":3,"ask":"value"} or {"kind":"fraction","parts":8,"shaded":3,"extra":2,"ask":"sum"}. parts is 2 to 12. The answer is a simplified fraction such as 3/8 or 5/8.',
   plane: 'Coordinate plane: {"kind":"plane","x":2,"y":-3,"ask":"point"} with answer "2, -3". Distance: {"kind":"plane","x":2,"y":1,"x2":2,"y2":5,"ask":"distance"} and the points share x or y. Coordinates are integers from -8 to 8.',
@@ -128,7 +129,7 @@ function lessonFigures(chapter, language) {
   const ko = language === 'ko';
   const specs = LESSONS[id] || [];
   return specs.map((spec) => {
-    const raw = Object.assign({}, spec, { ask: 'show', caption: ko ? spec.ko : spec.en });
+    const raw = Object.assign({}, spec, { ask: 'show', caption: spec.kind === 'ratio' ? ratio.caption(spec, ko) : ko ? spec.ko : spec.en });
     return normalize(raw, chapter, 'concept');
   }).filter(Boolean);
 }
@@ -146,7 +147,7 @@ const LESSONS = {
     { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.4, 0.7], en: '$0.4$ is to the left of $0.7$, so $0.4 < 0.7$.', ko: '$0.4$는 $0.7$보다 왼쪽이므로 $0.4 < 0.7$이다.' }
   ],
   'pa-c04': [
-    { kind: 'ratio', left: 2, right: 3, copies: 1, en: 'A ratio of $2:3$ means 2 for every 3.', ko: '비 $2:3$은 2마다 3이 있다는 뜻이다.' },
+    { kind: 'ratio', leftShape: 'square', rightShape: 'circle', left: 2, right: 3, copies: 1 },
     { kind: 'proportion', a: 2, b: 5, c: 4, en: 'On the double number line, 2 lines up with 5 and 4 lines up with 10.', ko: '이중 수직선에서 2는 5와, 4는 10과 같은 위치에 있다.' }
   ],
   'pa-c05': [
@@ -174,7 +175,7 @@ const LESSONS = {
   ]
 };
 
-function normalize(raw, chapter, role) {
+function normalize(raw, chapter, role, context) {
   const src = asObject(raw);
   const row = POLICY[chapter && chapter.id];
   if (!src || !row) return null;
@@ -184,7 +185,7 @@ function normalize(raw, chapter, role) {
     : kind === 'numberline' ? normNumberline(src, chapter)
     : kind === 'pie' ? normPie(src)
     : kind === 'proportion' ? normProportion(src)
-    : kind === 'ratio' ? normRatio(src)
+    : kind === 'ratio' ? normRatio(src, context)
     : kind === 'change' ? normChange(src)
     : kind === 'fraction' ? normFraction(src)
     : kind === 'plane' ? normPlane(src)
@@ -232,6 +233,14 @@ function check(question) {
   } catch (e3) {
     return { ok: false, reason: 'figure_mismatch' };
   }
+}
+
+function conceptFigure(raw, chapter, body, language) {
+  const f = normalize(raw, chapter, 'concept', body);
+  if (!f || f.kind !== 'ratio' || !f.leftShape) return f;
+  const described = ratio.inferred(f, body);
+  if (described && (described.leftShape !== f.leftShape || described.rightShape !== f.rightShape)) return null;
+  return { ...f, caption: ratio.caption(f, language === 'ko') };
 }
 
 function expectedOf(figure) {
@@ -456,17 +465,29 @@ function normProportion(src) {
   };
 }
 
-function normRatio(src) {
+function ratioCount(value, max) {
+  const n = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value;
+  return Number.isInteger(n) && n >= 1 && n <= max ? n : null;
+}
+
+function normRatio(src, context, authoring = true) {
   const ask = pickAsk(src.ask, { left: 'left', right: 'right', show: 'show', illustrate: 'show' });
   if (!ask) return null;
-  const left = takeInt(src.left != null ? src.left : src.a, 1, 12);
-  const right = takeInt(src.right != null ? src.right : src.b, 1, 12);
-  const copies = takeInt(src.copies == null ? 1 : src.copies, 1, 6);
+  const left = ratioCount(src.left != null ? src.left : src.a, 12);
+  const right = ratioCount(src.right != null ? src.right : src.b, 12);
+  const copies = ratioCount(src.copies == null ? 1 : src.copies, 6);
   if (left == null || right == null || copies == null) return null;
   if (ask !== 'show' && copies < 2) return null;
+  const explicit = src.leftShape != null || src.rightShape != null;
+  const prose = [context, (!authoring || ask === 'show') && src.caption].filter(Boolean).join('. ');
+  const pair = explicit ? ratio.specified(src) : ratio.inferred({ left, right, ask }, prose);
+  if (explicit && !pair) return null;
+  // Default shapes belong only to newly authored specs. Never invent them for stored prose.
+  const names = pair || (authoring && !prose ? { leftShape: 'square', rightShape: 'circle' } : {});
   return {
     kind: 'ratio',
     ask: ask,
+    ...names,
     left: left,
     right: right,
     copies: copies,
@@ -725,11 +746,11 @@ function pairOf(raw) {
   return [bits[0].trim(), bits[1].trim()];
 }
 
-function renderVisualSvg(figure) {
+function renderVisualSvg(figure, contextText) {
   if (!figure || !figure.kind || !POLICY_KIND[figure.kind]) return '';
   try {
     expectedOf(figure);
-    const svg = draw(figure);
+    const svg = figure.kind === 'ratio' ? drawRatio(figure, contextText) : draw(figure);
     if (!svg || /<script|foreignObject|on[a-z]+=/i.test(svg)) return '';
     return svg;
   } catch (e) {
@@ -747,7 +768,6 @@ function draw(figure) {
   if (figure.kind === 'numberline') return drawNumberline(figure);
   if (figure.kind === 'pie') return drawPie(figure);
   if (figure.kind === 'proportion') return drawProportion(figure);
-  if (figure.kind === 'ratio') return drawRatio(figure);
   if (figure.kind === 'change') return drawChange(figure);
   if (figure.kind === 'fraction') return drawFraction(figure);
   if (figure.kind === 'plane') return drawPlane(figure);
@@ -793,7 +813,7 @@ function drawNumberline(figure) {
   const stepPx = 22;
   const left = 24;
   const width = left * 2 + span * stepPx;
-  const y = 48;
+  const y = figure.jump ? 42 : ['absolute', 'distance', 'show'].includes(figure.ask) ? 36 : 28;
   const xOf = (t) => left + (t - figure.min) * stepPx;
   const hidden = hiddenTicks(figure);
   let body = line(xOf(figure.min) - 12, y, xOf(figure.max) + 12, y, '#16324f', 2);
@@ -806,7 +826,7 @@ function drawNumberline(figure) {
   }
   if (figure.jump) body += drawJump(figure, xOf, y);
   else body += drawPoints(figure, xOf, y);
-  return wrap(Math.round(width), 100, body);
+  return wrap(Math.round(width), y + 31, body);
 }
 
 function hiddenTicks(figure) {
@@ -848,13 +868,12 @@ function drawJump(figure, xOf, y) {
     body += hop(xOf(a), xOf(b), y);
     if (i === 0) {
       const hopLabel = figure.ask === 'step' ? '?' : (figure.ask === 'show' || figure.ask === 'land' ? signed(jump.by, figure.scale) : '');
-      if (hopLabel) body += text((xOf(a) + xOf(b)) / 2, y - 28, hopLabel, 12, '#0f5f5a');
+      if (hopLabel) body += text((xOf(jump.from) + xOf(end)) / 2, y - 30, hopLabel + (jump.times > 1 ? ' × ' + jump.times : ''), 12, '#0f5f5a');
     }
   }
   body += dot(xOf(end), y, '#0f5f5a');
   if (figure.ask === 'show') body += text(xOf(end), y - 16, labelNum(end, figure.scale), 12, '#0f5f5a');
   if (figure.ask === 'land') body += text(xOf(end), y - 16, '?', 14, '#0f5f5a');
-  if (jump.times > 1) body += text(xOf(figure.min) + 8, 18, '× ' + jump.times, 13, '#0f5f5a', 'start');
   return body;
 }
 
@@ -871,87 +890,71 @@ function drawPie(figure) {
 
 function drawProportion(figure) {
   const scale = figure.c / figure.a;
-  const gap = scale > 4 ? 52 : 68;
-  const padL = 36;
-  const padR = 28;
+  if (!Number.isInteger(scale) || scale < 2 || scale > 6) return '';
+  const gap = Math.max(38, 156 / scale);
+  const padL = 14;
+  const padR = 24;
   const width = padL + scale * gap + padR;
-  const y1 = 54;
-  const y2 = 118;
+  const y1 = 23;
+  const y2 = 43;
   const xAt = (k) => padL + k * gap;
   const end = xAt(scale) + 14;
-  let body = line(padL - 8, y1, end, y1, '#16324f', 2);
-  body += line(padL - 8, y2, end, y2, '#16324f', 2);
-  body += '<path d="M ' + (end + 8) + ' ' + y1 + ' l -8 -4 v 8 z M ' + (end + 8) + ' ' + y2 + ' l -8 -4 v 8 z" fill="#16324f"/>';
+  let body = line(padL - 6, y1, end, y1, '#16324f', 1.3);
+  body += line(padL - 6, y2, end, y2, '#16324f', 1.3);
+  body += '<path d="M ' + (end + 4) + ' ' + y1 + ' l -6 -3 v 6 z M ' + (end + 4) + ' ' + y2 + ' l -6 -3 v 6 z" fill="#16324f"/>';
   for (let k = 0; k <= scale; k++) {
     const x = xAt(k);
-    body += line(x, y1 - 8, x, y1 + 8, '#16324f', 1.5);
-    body += line(x, y2 - 8, x, y2 + 8, '#16324f', 1.5);
-    if (k > 0) body += line(x, y1 + 12, x, y2 - 12, '#c4b49a', 1.2, true);
-    body += text(x, y1 - 20, String(figure.a * k), 15, '#16324f');
-    body += text(x, y2 + 22, String(figure.b * k), 15, '#0f5f5a');
+    body += line(x, y1 - 4, x, y1 + 4, '#16324f', 1.2);
+    body += line(x, y2 - 4, x, y2 + 4, '#16324f', 1.2);
+    if (k > 0) body += line(x, y1 + 5, x, y2 - 5, '#a49a87', 1, true);
+    body += text(x, y1 - 13, String(figure.a * k), 12, '#16324f');
+    body += text(x, y2 + 13, String(figure.b * k), 12, '#0f5f5a');
   }
-  return wrap(Math.round(width), 164, body);
+  return wrap(Math.round(width), 66, body);
 }
 
-function drawRatio(figure) {
-  const nL = Math.min(figure.left, 8);
-  const nR = Math.min(figure.right, 8);
-  const bw = 32;
-  const bh = 44;
-  const gap = 10;
-  const leftW = nL * bw + (nL - 1) * gap;
-  const rightW = nR * bw + (nR - 1) * gap;
-  const eqSize = 16;
-  const leftEq = figure.copies > 1 && figure.ask === 'show'
-    ? figure.left + ' × ' + figure.copies + ' = ' + (figure.left * figure.copies) : '';
-  const rightEq = figure.copies > 1 && figure.ask === 'show'
-    ? figure.right + ' × ' + figure.copies + ' = ' + (figure.right * figure.copies) : '';
-  const asked = figure.ask === 'right' ? figure.right : figure.left;
-  const singleEq = figure.copies > 1 && figure.ask !== 'show'
-    ? asked + ' × ' + figure.copies + ' = ?' : '';
-  const leftExtra = leftEq ? Math.max(0, (textWidth(leftEq, eqSize) - leftW) / 2) : 0;
-  const rightExtra = rightEq ? Math.max(0, (textWidth(rightEq, eqSize) - rightW) / 2) : 0;
-  const mid = Math.max(72, (leftExtra + 28) * 2, (rightExtra + 28) * 2);
-  const padX = 24;
-  const contentW = leftW + mid + rightW;
-  const label = figure.left + ' : ' + figure.right;
-  const singleW = singleEq ? textWidth(singleEq, eqSize) : 0;
-  const inner = Math.max(contentW, singleW, textWidth(label, 18));
-  const width = padX * 2 + inner;
-  const origin = padX + (inner - contentW) / 2;
-  const leftX = origin;
-  const colonX = origin + leftW + mid / 2;
-  const rightX = origin + leftW + mid;
-  const y = 20;
-  let body = groupRow(leftX, y, nL, bw, bh, gap, '#b7ddd4');
-  body += text(colonX, y + bh / 2, ':', 32);
-  body += groupRow(rightX, y, nR, bw, bh, gap, '#f3d7b0');
-  const labelY = y + bh + 28;
-  body += text(colonX, labelY, label, 18);
-  let height = labelY + 20;
-  if (leftEq) {
-    const eqY = labelY + 28;
-    body += text(leftX + leftW / 2, eqY, leftEq, eqSize, '#0f5f5a');
-    body += text(rightX + rightW / 2, eqY, rightEq, eqSize, '#0f5f5a');
-    height = eqY + 20;
-  } else if (singleEq) {
-    const eqY = labelY + 28;
-    body += text(width / 2, eqY, singleEq, eqSize, '#0f5f5a');
-    height = eqY + 20;
+function drawRatio(figure, context) {
+  const spec = normRatio(figure, context, false);
+  if (!spec) return '';
+  const { left, right, copies, ask } = spec;
+  const pitch = 21, cols = 5, pad = 7, gap = 19;
+  const ko = /[가-힣]/.test(context || figure.caption || '');
+  const lLabel = ratio.tileLabel(spec.leftShape, ko), rLabel = ratio.tileLabel(spec.rightShape, ko);
+  const sideWidth = (count, label) => Math.max(Math.min(count, cols) * pitch, copies > 1 ? 76 : 0, label ? 44 : 0);
+  const wL = sideWidth(left, lLabel), wR = sideWidth(right, rLabel);
+  const width = 2 * pad + wL + gap + wR;
+  const rows = Math.ceil(Math.max(left, right) / cols);
+  function group(side, key, count, start, w) {
+    let symbols = '';
+    const nRows = Math.ceil(count / cols);
+    for (let i = 0; i < count; i++) {
+      const row = Math.floor(i / cols), inRow = Math.min(cols, count - row * cols);
+      const x = start + w / 2 + (i % cols - (inRow - 1) / 2) * pitch;
+      const y = pad + (rows - nRows + 1) * pitch / 2 + row * pitch;
+      symbols += `<g transform="translate(${x} ${y})">${ratio.icon(key)}</g>`;
+    }
+    return `<g data-ratio-side="${side}" data-shape="${key || 'tally'}" fill="${side === 'left' ? '#b7ddd4' : '#f3d7b0'}" stroke="#16324f" stroke-width="1.3" stroke-linejoin="round">${symbols}</g>`;
   }
-  return wrap(Math.round(width), Math.round(height), body);
-}
-
-function textWidth(value, size) {
-  return String(value).length * size * 0.56;
-}
-
-function groupRow(x, y, count, bw, bh, gap, fill) {
-  let body = '';
-  for (let i = 0; i < count; i++) {
-    body += '<rect x="' + round(x + i * (bw + gap)) + '" y="' + y + '" width="' + bw + '" height="' + bh + '" rx="4" fill="' + fill + '" stroke="#16324f" stroke-width="1.6"/>';
+  const rightX = pad + wL + gap;
+  const innerLeft = pad + wL / 2 + (Math.min(left, cols) - 1) * pitch / 2;
+  const innerRight = rightX + wR / 2 - (Math.min(right, cols) - 1) * pitch / 2;
+  const colonX = (innerLeft + innerRight) / 2;
+  let body = group('left', spec.leftShape, left, pad, wL) + group('right', spec.rightShape, right, rightX, wR);
+  body += text(colonX, pad + rows * pitch / 2, ':', 18);
+  const namesY = pad + rows * pitch + 8;
+  if (lLabel) body += text(pad + wL / 2, namesY, lLabel, 11);
+  if (rLabel) body += text(rightX + wR / 2, namesY, rLabel, 11);
+  const labelY = pad + rows * pitch + 10 + (lLabel || rLabel ? 14 : 0);
+  if (copies > 1 && ask !== 'show') {
+    body += text(width / 2, labelY, `${left} : ${right}   × ${copies}   →   ${ask === 'left' ? '?' : left * copies} : ${ask === 'right' ? '?' : right * copies}`, 13);
+    return wrap(width, labelY + 11, body);
   }
-  return body;
+  body += text(colonX, labelY, `${left} : ${right}`, 13);
+  if (copies === 1) return wrap(width, labelY + 11, body);
+  // The expressions stay under their own groups even when the side counts differ.
+  body += text(pad + wL / 2, labelY + 18, `${left} × ${copies} = ${left * copies}`, 12, '#0f5f5a');
+  body += text(rightX + wR / 2, labelY + 18, `${right} × ${copies} = ${right * copies}`, 12, '#0f5f5a');
+  return wrap(width, labelY + 29, body);
 }
 
 function drawChange(figure) {
@@ -971,7 +974,7 @@ function drawChange(figure) {
 function drawFraction(figure) {
   if (figure.also) return drawEquivalent(figure);
   if (figure.ask === 'sum') return drawFractionBar(figure);
-  return drawFractionCircle(figure, figure.parts, figure.shaded, 150, 108);
+  return drawFractionCircle(figure, figure.parts, figure.shaded, 70, 70);
 }
 
 function drawEquivalent(figure) {
@@ -994,21 +997,21 @@ function drawFractionCircle(figure, parts, shaded, cx, cy, bare) {
   }
   body += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#16324f" stroke-width="2"/>';
   if (!bare && figure.ask === 'show') body += text(cx, cy + r + 22, fractionText(shaded, parts), 14);
-  return bare ? body : wrap(220, 196, body);
+  return bare ? body : wrap(140, figure.ask === 'show' ? 166 : 140, body);
 }
 
 function drawFractionBar(figure) {
   const parts = figure.parts;
   const cell = Math.min(36, Math.floor(240 / parts));
   const width = parts * cell;
-  const x0 = 20;
-  const y = 70;
+  const x0 = 8;
+  const y = 8;
   let body = '';
   for (let i = 0; i < parts; i++) {
     const fill = i < figure.shaded ? '#b7ddd4' : (i < figure.shaded + figure.extra ? '#f3d7b0' : '#fff');
-    body += '<rect x="' + (x0 + i * cell) + '" y="' + y + '" width="' + cell + '" height="42" fill="' + fill + '" stroke="#16324f" stroke-width="1.6"/>';
+    body += '<rect x="' + (x0 + i * cell) + '" y="' + y + '" width="' + cell + '" height="25" fill="' + fill + '" stroke="#16324f" stroke-width="1.6"/>';
   }
-  return wrap(width + 40, 150, body);
+  return wrap(width + x0 * 2, y * 2 + 25, body);
 }
 
 function drawPlane(figure) {
@@ -1292,7 +1295,10 @@ function spokenQuestion(figure, ko) {
   if (figure.kind === 'numberline') return speakNumberline(figure, ko);
   if (figure.kind === 'pie') return speakPie(figure, ko);
   if (figure.kind === 'proportion') return speakProportion(figure, ko);
-  if (figure.kind === 'ratio') return speakRatio(figure, ko);
+  if (figure.kind === 'ratio') {
+    const spec = normRatio(figure, '', false);
+    return spec && ratio.question(spec, ko);
+  }
   if (figure.kind === 'change') return speakChange(figure, ko);
   if (figure.kind === 'fraction') return speakFraction(figure, ko);
   if (figure.kind === 'plane') return speakPlane(figure, ko);
@@ -1410,21 +1416,6 @@ function speakProportion(figure, ko) {
       : ['The two ratios are equal.', 'Scale the first ratio to the second.'],
     answer: String(figure.d),
     expression: figure.c + '*' + figure.b + '/' + figure.a
-  };
-}
-
-function speakRatio(figure, ko) {
-  const side = figure.ask === 'left' ? figure.left : figure.right;
-  const name = figure.ask === 'left' ? (ko ? '왼쪽' : 'left') : (ko ? '오른쪽' : 'right');
-  return {
-    prompt: ko
-      ? '$' + figure.left + ':' + figure.right + '$를 $' + figure.copies + '$묶음 만들면 ' + name + '은 몇 개인가?'
-      : 'A $' + figure.left + ':' + figure.right + '$ ratio is copied $' + figure.copies + '$ times. How many are on the ' + name + '?',
-    steps: ko
-      ? ['한 묶음의 ' + name + '은 $' + side + '$개이다.', '묶음 수만큼 곱한다.']
-      : ['One copy has $' + side + '$ on that side.', 'Multiply by the number of copies.'],
-    answer: String(side * figure.copies),
-    expression: side + '*' + figure.copies
   };
 }
 
@@ -1589,6 +1580,7 @@ function figureGivens(figure, where) {
     add(figure.left);
     add(figure.right);
     add(figure.copies);
+    add((figure.ask === 'left' ? figure.right : figure.left) * figure.copies);
     return set;
   }
   if (figure.kind === 'change') {
@@ -1692,6 +1684,12 @@ function audit(question) {
   if (!exprKeys.length || !keysAllowed(exprKeys, figureGivens(figure, 'expression'))) {
     return { ok: false, reason: 'figure_unrelated' };
   }
+  if (figure.kind === 'ratio' && ratio.specified(figure)) {
+    const named = ratio.inferred(figure, question.prompt);
+    if (named && (named.leftShape !== figure.leftShape || named.rightShape !== figure.rightShape)) {
+      return { ok: false, reason: 'ratio_nouns' };
+    }
+  }
   return { ok: true };
 }
 
@@ -1706,6 +1704,7 @@ module.exports = {
   requiresFigure,
   requirement,
   lessonFigures,
+  conceptFigure,
   normalize,
   check,
   audit,

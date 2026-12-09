@@ -288,15 +288,25 @@ a.toc-row::after { content: target-counter(attr(href), page); font-family: var(-
 .pnum { flex: 0 0 8mm; height: 8mm; border: 1.5px solid var(--accent); color: var(--accent); font-family: var(--sans); font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 10pt; }
 .pbody { flex: 1; min-width: 0; }
 .pbody p { margin: 0 0 1.5mm; }
-.fig { margin: 1.5mm 0 2mm; break-inside: avoid; }
-.fig svg { width: 78mm; max-width: 100%; height: auto; display: block; }
-.fig.wide svg { width: 118mm; }
-.fig.natural { flex: 0 1 auto; }
-.fig.natural svg { width: auto; max-width: 100%; height: auto; }
-.figcap { font-family: var(--sans); font-size: 9.5pt; color: var(--soft); margin-top: 1mm; }
-.figrow { display: flex; flex-wrap: wrap; gap: 4mm; align-items: flex-start; }
-.figrow .fig { flex: 1 1 70mm; margin: 0; }
-.figrow .fig.natural { flex: 0 1 auto; }
+.fig { min-width: 0; max-width: 100%; margin: 1.5mm 0 2mm; break-inside: avoid; }
+.fig svg { display: block; width: auto; max-width: min(100%, 94mm); height: auto; }
+.fig.geometry svg { width: 72mm; }
+.fig.pie svg { width: 32mm; }
+.figcap { font-family: var(--sans); font-size: 9.5pt; color: var(--soft); margin-top: 2mm; }
+.figrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(50mm, 1fr)); gap: 2mm 4mm; }
+.figrow:has(> :only-child) { max-width: 77mm; }
+.figrow:has(> :nth-child(2):last-child) { max-width: 158mm; }
+.figrow .fig { display: grid; grid-template-rows: subgrid; grid-row: span 2; align-items: start; margin: 0; }
+.figrow .fig svg { align-self: center; justify-self: start; }
+.figrow .figcap { margin: 0; }
+.worked-model, .guided-model { display: flex; align-items: flex-start; gap: 5mm; }
+.worked-model > .fig, .guided-model > .fig { flex: 0 1 auto; max-width: 42%; margin-top: 0; }
+.guided-model { display: grid; grid-template-columns: 58mm minmax(0, 1fr); padding-top: .5mm; }
+.guided-model:has(.pie) { grid-template-columns: 32mm minmax(0, 1fr); }
+.guided-model > .fig { max-width: 100%; }
+.worked-model .worked-text, .guided-model .guided-work { flex: 1; min-width: 0; }
+.worked-model .steps { margin-top: 0; }
+.example > .fig + .steps, .solution > .fig + .steps { margin-top: 3mm; }
 .hint { color: var(--soft); font-size: 10.5pt; }
 .work { min-height: 18mm; }
 .ans { display: flex; justify-content: flex-end; align-items: flex-end; gap: 1.8mm; font-size: 11pt; margin-top: 1mm; }
@@ -313,9 +323,7 @@ a.toc-row::after { content: target-counter(attr(href), page); font-family: var(-
 .scaffold .st span { font-family: var(--sans); font-size: 8.5pt; font-weight: 700; color: var(--accent2); }
 .draw { display: flex; gap: 6mm; align-items: stretch; margin-top: 1.5mm; }
 .draw .work { flex: 1; }
-.draw .fig { flex: 0 0 auto; margin: 0; }
-.draw .fig svg, .draw .fig.wide svg { width: 70mm; }
-.draw .fig.natural svg { width: auto; max-width: 70mm; }
+.draw .fig { flex: 0 1 auto; max-width: 75%; margin: 0; }
 .grid { flex: 0 0 52mm; }
 .grid svg { width: 52mm; height: 52mm; display: block; }
 .nline { margin: 2.5mm 0 0; }
@@ -411,13 +419,12 @@ body.theme-salt .salt-cover {
 `;
 }
 
-function figureHtml(figure) {
-  const svg = renderFigureSvg(figure) || renderVisualSvg(figure);
+function figureHtml(figure, contextText) {
+  const geometry = renderFigureSvg(figure);
+  const svg = geometry || renderVisualSvg(figure, contextText);
   if (!svg) return '';
-  const natural = figure && figure.kind === 'numberline';
-  const wide = figure && !natural && (figure.kind === 'plane' || figure.kind === 'slope' || figure.kind === 'line');
-  const cap = figure && figure.caption ? '<div class="figcap">' + rich(figure.caption) + '</div>' : '';
-  return '<div class="fig' + (natural ? ' natural' : '') + (wide ? ' wide' : '') + '">' + svg + cap + '</div>';
+  const cap = figure.caption ? '<div class="figcap">' + rich(figure.caption) + '</div>' : '';
+  return '<div class="fig ' + (geometry ? 'geometry' : escapeHtml(figure.kind)) + '">' + svg + cap + '</div>';
 }
 
 function publishable(question) {
@@ -535,7 +542,7 @@ function teachBlock(part, index, doc) {
     bits.push('<div class="block"><div class="kicker">' + escapeHtml(L.see) + '</div><div class="figrow">' + part.lessonFigures.map((f) => figureHtml(f)).join('') + '</div></div>');
   }
   if (part.concepts && part.concepts.length) {
-    bits.push('<div class="block"><div class="kicker">' + escapeHtml(L.concepts) + '</div>' + part.concepts.map((c) => '<div class="concept"><h3>' + rich(c.title) + '</h3><p>' + rich(c.body) + '</p>' + figureHtml(c.figure) + '</div>').join('') + '</div>');
+    bits.push('<div class="block"><div class="kicker">' + escapeHtml(L.concepts) + '</div>' + part.concepts.map((c) => '<div class="concept"><h3>' + rich(c.title) + '</h3><p>' + rich(c.body) + '</p>' + figureHtml(c.figure, c.body) + '</div>').join('') + '</div>');
   }
   if (part.definitions && part.definitions.length) {
     bits.push('<div class="block"><div class="kicker">' + escapeHtml(L.definitions) + '</div>' + part.definitions.map((d) => '<div class="def"><div class="term">' + rich(d.term) + '</div><div>' + rich(d.meaning) + '</div></div>').join('') + '</div>');
@@ -553,13 +560,23 @@ function examplesBlock(part, index, doc) {
   const L = labels(doc.language);
   const id = chapterId(part, index);
   const items = examples.map((ex, i) => {
-    const steps = (ex.steps || []).map((s) => '<li>' + rich(s) + '</li>').join('');
     return '<div class="example"><div class="exhead">' + escapeHtml(L.example) + ' ' + (i + 1) + '</div><p>' + rich(ex.prompt) + '</p>' +
-      figureHtml(ex.figure) +
-      (steps ? '<ol class="steps">' + steps + '</ol>' : '') +
-      (ex.answer ? '<div class="exanswer">' + escapeHtml(L.answer) + ' · ' + rich(ex.answer) + '</div>' : '') + '</div>';
+      workedSteps(ex, L) + '</div>';
   }).join('');
   return '<div id="ch-' + escapeHtml(id) + '-ex"><h2>' + escapeHtml(L.examples) + '</h2>' + items + '</div>';
+}
+
+function compactModel(figure) {
+  return figure && ['ratio', 'pie', 'array', 'fraction'].includes(figure.kind);
+}
+
+function workedSteps(item, L) {
+  const fig = figureHtml(item.figure, item.prompt);
+  const steps = (item.steps || []).map(s => '<li>' + rich(s) + '</li>').join('');
+  const text = (steps ? '<ol class="steps">' + steps + '</ol>' : '') +
+    (item.answer != null && item.answer !== '' ? '<div class="exanswer">' + escapeHtml(L.answer) + ' · ' + rich(item.answer) + '</div>' : '');
+  return fig && steps && compactModel(item.figure)
+    ? '<div class="worked-model">' + fig + '<div class="worked-text">' + text + '</div></div>' : fig + text;
 }
 
 function promptVariable(prompt) {
@@ -663,14 +680,17 @@ function answerBlank(plan, L) {
 
 function answerSpace(q, mode, L, hint) {
   const plan = answerPlan(q, mode);
-  const fig = figureHtml(q.figure);
+  const fig = figureHtml(q.figure, q.prompt);
   const ans = '<div class="ans">' + answerBlank(plan, L) + '</div>';
   const tip = hint || '';
   if (plan.layout === 'guided') {
     const rows = Math.min(4, plan.depth);
     let steps = '';
     for (let i = 1; i <= rows; i += 1) steps += '<div class="st"><span>' + escapeHtml(L.step) + ' ' + i + '</span></div>';
-    return fig + tip + '<div class="scaffold">' + steps + '</div>' + ans;
+    const work = tip + '<div class="scaffold">' + steps + '</div>' + ans;
+    return fig && compactModel(q.figure)
+      ? '<div class="guided-model">' + fig + '<div class="guided-work">' + work + '</div></div>'
+      : fig + work;
   }
   if (plan.layout === 'word') {
     return fig + tip + '<div class="work" style="min-height:' + (12 + plan.depth * 5) + 'mm"></div>' +
@@ -779,12 +799,9 @@ function solutionsBlock(doc) {
     if (!questions.length) return '';
     const items = questions.map((q) => {
       counter.n += 1;
-      const steps = (q.steps || []).map((s) => '<li>' + rich(s) + '</li>').join('');
       const mistakes = (q.mistakes || []).filter(Boolean).map((s) => '<li>' + rich(s) + '</li>').join('');
       return '<div class="solution"><div class="exhead">' + counter.n + '</div><p>' + rich(q.prompt) + '</p>' +
-        figureHtml(q.figure) +
-        (steps ? '<ol class="steps">' + steps + '</ol>' : '') +
-        '<div class="exanswer">' + escapeHtml(L.answer) + ' · ' + rich(q.answer) + '</div>' +
+        workedSteps(q, L) +
         (mistakes ? '<p class="note">' + escapeHtml(L.mistakes) + '</p><ul>' + mistakes + '</ul>' : '') +
         '</div>';
     }).join('');

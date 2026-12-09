@@ -47,7 +47,7 @@ function describe(figure) {
     return 'number line' + window + ', points ' + (figure.points || []).join(' and ');
   }
   if (figure.kind === 'proportion') return 'double number line, ' + figure.a + ' lines up with ' + figure.b + ', and ' + figure.c + ' lines up with ' + figure.d;
-  if (figure.kind === 'ratio') return 'counted groups, ' + figure.left + ' for every ' + figure.right + (figure.copies > 1 ? ', ' + figure.copies + ' copies' : '');
+  if (figure.kind === 'ratio') return 'counted groups (left to right): ' + figure.left + ' ' + (figure.leftShape || 'marks') + ' for every ' + figure.right + ' ' + (figure.rightShape || 'marks') + (figure.copies > 1 ? ', ' + figure.copies + ' copies' : '');
   if (figure.kind === 'pie') return 'pie of ' + figure.percent + ' percent';
   if (figure.kind === 'change') return 'two bars, ' + figure.whole + ' ' + figure.direction + ' by ' + figure.percent + ' percent';
   if (figure.kind === 'fraction') return 'shaded fraction, ' + figure.shaded + ' of ' + figure.parts + (figure.also ? ', also ' + figure.also : '');

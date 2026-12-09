@@ -50,21 +50,6 @@ function textNodes(svg) {
   return out;
 }
 
-function svgRects(svg) {
-  const out = [];
-  const re = /<rect\b([^>]*)\/?>/g;
-  let m;
-  while ((m = re.exec(svg))) {
-    const attr = function (name) {
-      const found = new RegExp(name + '="([0-9.]+)"').exec(m[1]);
-      return found ? Number(found[1]) : 0;
-    };
-    const fill = (/fill="([^"]+)"/.exec(m[1]) || [])[1] || '';
-    out.push({ x: attr('x'), y: attr('y'), w: attr('width'), h: attr('height'), fill: fill });
-  }
-  return out;
-}
-
 function accept(chapter, raw, role, answer) {
   const figure = visuals.normalize(raw, chapter, role || 'question');
   assert.ok(figure, 'normalize failed for ' + chapter.id + ' ' + JSON.stringify(raw));
@@ -139,15 +124,13 @@ const colon = ratioNodes.find(function (node) { return node.text === ':'; });
 const ratioLabel = ratioNodes.find(function (node) { return node.text === '2 : 3'; });
 const leftEq = ratioNodes.find(function (node) { return node.text === '2 × 3 = 6'; });
 const rightEq = ratioNodes.find(function (node) { return node.text === '3 × 3 = 9'; });
-const bars = svgRects(ratioSvg).filter(function (rect) { return rect.w < 80; });
-const leftBars = bars.filter(function (rect) { return rect.fill === '#b7ddd4'; });
-const rightBars = bars.filter(function (rect) { return rect.fill === '#f3d7b0'; });
-const gapMid = (leftBars[leftBars.length - 1].x + leftBars[leftBars.length - 1].w + rightBars[0].x) / 2;
-assert.ok(Math.abs(colon.x - gapMid) < 1, 'colon ' + colon.x + ' gap ' + gapMid);
+const centers = Array.from(ratioSvg.matchAll(/translate\(([\d.]+) /g), (m) => Number(m[1]));
+assert.strictEqual(centers.length, 5);
+assert.ok(Math.abs((centers[1] + centers[2]) / 2 - colon.x) < 0.1);
 assert.strictEqual(colon.anchor, 'middle');
 assert.ok(Math.abs(ratioLabel.x - colon.x) < 1);
-assert.ok(Math.abs(leftEq.x - (leftBars[0].x + leftBars[leftBars.length - 1].x + leftBars[0].w) / 2) < 1);
-assert.ok(Math.abs(rightEq.x - (rightBars[0].x + rightBars[rightBars.length - 1].x + rightBars[0].w) / 2) < 1);
+assert.strictEqual(leftEq.x, (centers[0] + centers[1]) / 2);
+assert.strictEqual(rightEq.x, (centers[2] + centers[4]) / 2);
 assert.strictEqual(visuals.normalize({ kind: 'numberline', min: -5, max: 5, points: [-4], ask: 'absolute' }, chapters.integers, 'concept'), null);
 assert.strictEqual(visuals.normalize({ kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.4], ask: 'read' }, chapters.integers, 'question'), null);
 assert.strictEqual(visuals.normalize({ kind: 'numberline', min: -6, max: 6, points: [-4], ask: 'read' }, chapters.integers, 'question'), null);
@@ -161,7 +144,7 @@ assert.strictEqual(visuals.figureSlot(chapters.integers, 'mastery'), 'plain');
 assert.strictEqual(visuals.figureSlot(chapters.review, 'guided'), 'off');
 assert.strictEqual(visuals.normalize({ kind: 'change', whole: 80, percent: 25, direction: 'up', ask: 'result' }, chapters.percent, 'question'), null);
 assert.strictEqual(visuals.normalize({ kind: 'line', m: 2, b: -1, x: 3, ask: 'value' }, chapters.line, 'question'), null);
-assert.ok(visuals.guide(chapters.integers).indexOf('multiplication') >= 0);
+assert.match(visuals.guide(chapters.integers), /multiplication/i);
 assert.ok(visuals.requirement(chapters.percent, 'guided').indexOf('proportion') >= 0);
 assert.ok(visuals.requirement(chapters.integers, 'advanced').indexOf('no figures') >= 0);
 assert.strictEqual(visuals.normalize({ kind: 'plane', x: 1, y: 2, x2: 4, y2: 5, ask: 'distance' }, chapters.plane, 'question'), null);
@@ -265,8 +248,8 @@ function canned(chapterId) {
         }
       ]
     },
-    'pa-c01': {
-      objectiveId: 'pa-c01-o1',
+    'pa-c13': {
+      objectiveId: 'pa-c13-o1',
       example: {
         prompt: 'Compute $2+2$.',
         steps: ['Add the ones.'],
@@ -337,6 +320,11 @@ svc.setAskForTests(async function (prompt) {
     return { introduction: 'Pictures first, then practice.', lessons: [{ title: 'Model', objectiveIds: [item.objectiveId], beats: ['Look', 'Compute'] }] };
   }
   if (prompt.indexOf('Write the instructional pages') === 0) return teachPack(item);
+  if (prompt.startsWith('Choose ')) {
+    const figures = item.questions.map((q) => q.figure);
+    if (id === 'pa-c05') figures.push({ kind: 'pie', percent: 50, whole: 60, ask: 'part' });
+    return { figures };
+  }
   if (prompt.indexOf('Write ') === 0) {
     return {
       questions: item.questions.map(function (q) {
@@ -389,29 +377,23 @@ async function main() {
       { title: 'Equivalent ratios', body: '2/3 equals 4/6.', figure: null }
     ],
     examples: [
-      { prompt: 'Compute 80 + 20.', answer: '100', expression: '80+20', figure: { kind: 'pie', percent: 25, ask: 'show' } }
+      { prompt: 'What is 25% of 80?', answer: '20', expression: '80*25/100', figure: { kind: 'pie', percent: 25, whole: 80, ask: 'part' } }
     ],
     questions: [
-      { prompt: 'Compute 8 + 5.', answer: '13', expression: '8+5', figure: { kind: 'pie', percent: 50, ask: 'part' }, section: 'guided' },
+      { prompt: 'Compute 8 + 5.', answer: '13', expression: '8+5', figure: { kind: 'pie', percent: 50, ask: 'part' }, section: 'basic' },
       { prompt: 'What is the shaded part?', answer: '20', expression: '20', figure: { kind: 'pie', percent: 25, ask: 'part' }, section: 'guided' }
     ]
   };
-  const dropped = figureReview.applyDecisions(part, chapters.percent, 'en', [
-    { id: 'concept-0', place: 'concept', index: 0, figure: part.concepts[0].figure },
-    { id: 'concept-1', place: 'concept', index: 1, figure: null },
-    { id: 'example-0', place: 'example', index: 0, figure: part.examples[0].figure },
-    { id: 'question-0', place: 'question', index: 0, figure: part.questions[0].figure },
-    { id: 'question-1', place: 'question', index: 1, figure: part.questions[1].figure }
-  ], {
+  const dropped = figureReview.applyDecisions(part, chapters.percent, 'en', figureReview.collect(part, chapters.percent), {
     'concept-0': { action: 'drop', kind: '', reason: 'The pie restates 25%.' },
     'concept-1': { action: 'replace', kind: 'proportion', reason: 'Use a double number line.' },
     'example-0': { action: 'drop', kind: '', reason: 'The sum does not need a pie.' },
     'question-0': { action: 'drop', kind: '', reason: 'The words already ask for the sum.' },
-    'question-1': { action: 'keep', kind: 'pie', reason: 'The pie is the question.' }
+    'question-1': { action: 'drop', kind: '', reason: 'Attempt to drop a locked guided figure.' }
   });
   assert.strictEqual(part.concepts[0].figure, null);
   assert.strictEqual(part.concepts[1].figure.kind, 'proportion');
-  assert.strictEqual(part.examples[0].figure, null);
+  assert.ok(part.examples[0].figure); // A verified, figure-first example is locked.
   assert.strictEqual(part.questions.length, 2);
   assert.strictEqual(part.questions[0].figure, null);
   assert.ok(part.questions[1].figure);
@@ -434,7 +416,7 @@ async function main() {
 
   const plainPart = { concepts: [{ title: 'Add', body: '2+2', figure: null }], questions: [] };
   let asked = false;
-  const plainNotes = await figureReview.reviewPart(plainPart, chapters.operations, 'en', async function () {
+  const plainNotes = await figureReview.reviewPart(plainPart, chapters.review, 'en', async function () {
     asked = true;
     return { items: [] };
   });
@@ -514,8 +496,8 @@ async function main() {
   assert.strictEqual(integerQuestions.length, 2);
   assert.ok(integerQuestions.every(function (q) { return q.figure && q.figure.kind === 'numberline'; }));
   const integerHtml = renderWorkbookHtml(integers.document);
-  assert.ok(integerHtml.includes('class="fig natural"'));
-  assert.ok(integerHtml.indexOf('class="fig wide"') < 0);
+  assert.ok(integerHtml.includes('class="fig numberline"'));
+  assert.ok(integerHtml.includes('.fig svg { display: block; width: auto;'));
   assert.ok(integerHtml.includes('See it'));
   assert.ok(integerHtml.includes('<svg'));
   assert.ok(integerHtml.includes('distance from 0'));
@@ -531,7 +513,7 @@ async function main() {
   const percentHtml = renderWorkbookHtml(percent.document);
   assert.ok(percentHtml.includes('one quarter of the circle') || percentHtml.includes('25'));
 
-  const plain = await runJob('pa-c01');
+  const plain = await runJob('pa-c13');
   assert.strictEqual(plain.status, 'done', plain.error);
   const plainQuestions = questionsOf(plain);
   assert.ok(plainQuestions.length >= 1);
@@ -547,6 +529,7 @@ async function main() {
   assert.ok(renderWorkbookHtml(geometry.document).includes('<svg'));
 
   const prompts = [];
+  let exampleCalls = 0;
   svc.setAskForTests(async function (prompt) {
     prompts.push(prompt);
     if (prompt.indexOf('You are the figure editor') === 0) {
@@ -554,6 +537,17 @@ async function main() {
     }
     if (prompt.indexOf('Design the teaching sequence') === 0) {
       return { introduction: 'Signed numbers.', lessons: [{ title: 'Model', objectiveIds: ['pa-c06-o1'], beats: ['Look'] }] };
+    }
+    if (prompt.startsWith('Choose ')) {
+      const abs = (n) => ({ kind: 'numberline', points: [n], ask: 'absolute' });
+      if (prompt.includes('for example items')) {
+        exampleCalls++;
+        if (exampleCalls % 2 === 1) return { figures: [abs(-4), abs(-4), abs(-56)] };
+        assert.ok(prompt.includes('Do not repeat these figures:'));
+        return { figures: [abs(-2), abs(-3), abs(-5)] };
+      }
+      assert.match(prompt, /for guided items/);
+      return { figures: [{ kind: 'numberline', jump: { from: -2, by: 3, times: 2 }, ask: 'land' }] };
     }
     if (prompt.indexOf('Write the instructional pages') === 0) {
       return {
@@ -608,8 +602,8 @@ async function main() {
   const started = svc.startGenerateJob({
     chapterId: 'pa-c06',
     title: 'keep arithmetic',
-    counts: { guided: 3, basic: 0, intermediate: 0, advanced: 0, word: 0, mastery: 0 },
-    include: { guided: true, basic: false, intermediate: false, advanced: false, word: false, mastery: false }
+    counts: { guided: 1, basic: 3, intermediate: 0, advanced: 0, word: 0, mastery: 0 },
+    include: { guided: true, basic: true, intermediate: false, advanced: false, word: false, mastery: false }
   }, 'figure-check');
   let mixed = null;
   for (let i = 0; i < 40; i++) {
@@ -627,12 +621,14 @@ async function main() {
       prompt.indexOf('Textbook method:') >= 0 &&
       prompt.indexOf('Placement:') >= 0;
   }));
-  assert.strictEqual(mixedPart.examples.length, 2);
-  assert.strictEqual(mixedPart.examples[0].figure, null);
-  assert.strictEqual(mixedPart.examples[0].answer, '93');
-  assert.ok(mixedPart.examples[1].figure && mixedPart.examples[1].figure.ask === 'absolute');
-  assert.strictEqual(mixedPart.examples[1].answer, '4');
-  const mixedQuestions = questionsOf(mixed);
+  assert.strictEqual(exampleCalls, 2); // First batch yielded only one valid, distinct figure.
+  assert.deepStrictEqual(mixedPart.examples.map((e) => e.answer), ['4', '2', '3', '5']);
+  assert.ok(mixedPart.examples.every((e) => e.figure && e.prompt === visuals.questionFromFigure(e.figure, 'en').prompt));
+  const guided = questionsOf(mixed).filter((q) => q.section === 'guided');
+  assert.strictEqual(guided.length, 1);
+  assert.strictEqual(guided[0].figure.ask, 'land');
+  assert.strictEqual(guided[0].answer, '4');
+  const mixedQuestions = questionsOf(mixed).filter((q) => q.section === 'basic');
   assert.strictEqual(mixedQuestions.length, 3);
   assert.strictEqual(mixedQuestions[0].figure, null);
   assert.strictEqual(mixedQuestions[0].answer, '350');
@@ -661,8 +657,8 @@ async function main() {
   const advancedPrompt = prompts.find(function (p) { return p.indexOf('Write ') === 0 && p.indexOf('advanced practice') >= 0; });
   assert.ok(advancedPrompt && advancedPrompt.indexOf('no figures') >= 0);
   assert.ok(advancedPrompt.indexOf('numberline') < 0);
-  const guidedPrompt = prompts.find(function (p) { return p.indexOf('Write ') === 0 && p.indexOf('guided practice') >= 0; });
-  assert.ok(guidedPrompt && guidedPrompt.indexOf('teaching figure') >= 0);
+  const guidedPrompt = prompts.find(function (p) { return p.startsWith('Choose ') && p.includes('for guided items'); });
+  assert.ok(guidedPrompt && guidedPrompt.includes('Return figure specs only'));
   assert.ok(guidedPrompt.indexOf('no figures') < 0);
 
   const fs = require('fs');
