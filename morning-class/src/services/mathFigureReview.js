@@ -13,7 +13,7 @@ const { isGeometryChapter } = require('./mathFigures');
 
 const STANDARDS = {
   'pa-c02': 'A shaded fraction bar or circle shows the parts of one whole, an equivalent fraction, or a few more shaded parts. Multiplication and division of fractions stay in words.',
-  'pa-c03': 'A number line shows the order of decimals. Adding, subtracting, multiplying, and dividing decimals stay in words.',
+  'pa-c03': 'A tenths number line shows order, a comparison, a distance, or addition and subtraction as a jump of tenths. Multiplying and dividing decimals stay in words.',
   'pa-c04': 'Counted groups show "for every". A double number line shows an equivalent ratio, with paired amounts on the same vertical line. Times-boxes, a table that reprints the equation, and groups used for a unit-rate calculation are not the diagram.',
   'pa-c05': 'A quarter, half, or three-quarter pie is cut into equal parts by radii, and only when the student must count the shaded share. A smooth wedge is not the diagram. A pie beside "what is 75% of 120" restates the percent and is not the diagram. A double number line shows a proportion. Percent change, on the explanation only, is one bar with the change attached. Any other pie, times-boxes, and change bars on a problem are not the diagram.',
   'pa-c06': 'A number line shows absolute value as the distance from 0, which integer is greater, the distance between two points, or addition and subtraction as a jump. The line must be the pair the words discuss, and 0 stays visible for a comparison. Multiplication and division stay in words.',

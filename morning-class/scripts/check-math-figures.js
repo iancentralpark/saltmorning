@@ -79,7 +79,10 @@ const cases = [
   ['integers', { kind: 'numberline', min: -8, max: 8, jump: { from: -2, by: 5, times: 1 }, ask: 'land' }, '3'],
   ['integers', { kind: 'numberline', min: -8, max: 4, jump: { from: 0, to: -6, times: 3 }, ask: 'step' }, '-2'],
   ['decimals', { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.4], ask: 'read' }, '0.4'],
+  ['decimals', { kind: 'numberline', min: 0, max: 1, points: [0.4], ask: 'read' }, '0.4'],
+  ['decimals', { kind: 'numberline', min: 0, max: 1, step: '0.10', points: [0.2, 0.9], ask: 'distance' }, '0.7'],
   ['decimals', { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.4, 0.7], ask: 'greater' }, '0.7'],
+  ['decimals', { kind: 'numberline', min: 0, max: 1, step: 0.1, jump: { from: 0.2, by: 0.3, times: 2 }, ask: 'land' }, '0.8'],
   ['percent', { kind: 'pie', percent: 25, whole: 80, ask: 'part' }, '20'],
   ['percent', { kind: 'pie', part: 20, whole: 80, ask: 'percent' }, '25'],
   ['percent', { kind: 'pie', percent: 25, part: 20, ask: 'whole' }, '80'],
@@ -742,6 +745,51 @@ async function main() {
   const guidedPrompt = prompts.find(function (p) { return p.startsWith('Choose ') && p.includes('for guided items'); });
   assert.ok(guidedPrompt && guidedPrompt.includes('Return figure specs only'));
   assert.ok(guidedPrompt.indexOf('no figures') < 0);
+
+  svc.setAskForTests(async function (prompt) {
+    if (prompt.indexOf('You are the figure editor') === 0) return { items: [] };
+    if (prompt.indexOf('Design the teaching sequence') === 0) {
+      return { introduction: 'Tenths.', lessons: [{ title: 'Order', objectiveIds: ['pa-c03-o1'], beats: ['Look'] }] };
+    }
+    if (prompt.indexOf('Write the instructional pages') === 0) {
+      return {
+        introduction: 'Tenths live between whole numbers.',
+        concepts: [{ title: 'Tenths', body: 'Each mark is one tenth.', figure: { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.4, 0.7], ask: 'show', caption: '0.4 is to the left of 0.7.' } }],
+        definitions: [{ term: 'Tenth', meaning: 'One part out of ten.' }],
+        rules: [{ name: 'Place', formula: '0.4', note: 'The first decimal place is tenths.' }]
+      };
+    }
+    if (prompt.startsWith('Choose ')) {
+      return { figures: [
+        { kind: 'numberline', min: 0, max: 1, points: [0.25], ask: 'read' },
+        { kind: 'numberline', min: 0, max: 10, jump: { from: 2, by: 3, times: 2 }, ask: 'land' },
+        { kind: 'numberline', min: 0, max: 1, step: '0.10', points: [4, 7], ask: 'greater' }
+      ] };
+    }
+    return { questions: [] };
+  });
+  const decimalJob = svc.startGenerateJob({
+    chapterId: 'pa-c03',
+    title: 'decimal examples',
+    counts: { guided: 2, basic: 0, intermediate: 0, advanced: 0, word: 0, mastery: 0 },
+    include: { guided: true, basic: false, intermediate: false, advanced: false, word: false, mastery: false }
+  }, 'decimal-check');
+  let decimals = null;
+  for (let k = 0; k < 40; k++) {
+    decimals = await svc.getJob(decimalJob.jobId, 'decimal-check');
+    if (decimals && decimals.status !== 'running') break;
+    await sleep(30);
+  }
+  assert.strictEqual(decimals.status, 'done', decimals.error);
+  const decimalExamples = decimals.document.parts[0].examples;
+  assert.strictEqual(decimalExamples.length, 4);
+  assert.ok(decimalExamples.every(function (ex) {
+    return ex.figure && ex.figure.kind === 'numberline' && ex.figure.scale === 10 && ex.verification.status === 'verified';
+  }));
+  const decimalGuided = questionsOf(decimals).filter(function (q) { return q.section === 'guided'; });
+  assert.strictEqual(decimalGuided.length, 2);
+  assert.ok(decimalGuided.every(function (q) { return q.figure && q.figure.scale === 10; }));
+  assert.ok(decimalExamples.every(function (ex) { return !decimalGuided.some(function (q) { return q.prompt === ex.prompt; }); }));
 
   const fs = require('fs');
   fs.writeFileSync('/tmp/math-figures-preview.html', html);

@@ -112,6 +112,9 @@ function levelNote(level, chapter) {
   if (level === 'beginner') note = 'Use small whole numbers, usually 1 through 20, and one clear step beyond the definition.';
   else if (level === 'advanced') note = 'Use multi-step items, integers, and numbers into the hundreds when the chapter allows.';
   else note = 'Use typical grade 6–8 numbers and a steady rise from basic to advanced.';
+  if (chapter && chapter.id === 'pa-c03') {
+    note += ' On the decimals chapter, number-line items use tenths such as 0.4 and 0.7, with step 0.1. Do not replace those items with whole-number arithmetic.';
+  }
   if (visuals.need(chapter) === 'none') return note;
   return note + ' Where this chapter uses a figure, it appears on the explanation and on a problem only when the picture is how the student sees that idea. Harder problems leave the figure out.';
 }
@@ -622,7 +625,7 @@ async function stageTeach(job) {
       pool.push(ex);
     });
   }
-  doc.examples = fillPieItems(job, 'example', pool, wanted);
+  doc.examples = fillDecimalItems(job, 'example', fillPieItems(job, 'example', pool, wanted), wanted);
   if (!doc.examples.length && wanted > 0) {
     const err = new Error('예제 검산을 통과한 항목이 없습니다. 다시 생성해 주세요.');
     err.statusCode = 502;
@@ -715,7 +718,7 @@ async function stagePractice(job) {
       });
     }
     if (section === 'guided') {
-      const filled = fillPieItems(job, 'guided', got, need);
+      const filled = fillDecimalItems(job, 'guided', fillPieItems(job, 'guided', got, need), need);
       filled.slice(got.length).forEach((row) => seen.add(String(row.prompt || '').toLowerCase()));
       got = filled;
     }
@@ -1070,6 +1073,47 @@ function percentWord(percent, whole, ko) {
   };
 }
 
+const DECIMAL_LINES = [
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.4], ask: 'read' },
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.3, 0.8], ask: 'greater' },
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.2, 0.9], ask: 'distance' },
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.1, 0.7], ask: 'greater' },
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, jump: { from: 0.2, by: 0.3, times: 2 }, ask: 'land' },
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.4, 1], ask: 'distance' },
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.5, 0.2], ask: 'greater' },
+  { kind: 'numberline', min: -1, max: 1, step: 0.1, points: [-0.4, 0.3], ask: 'greater' },
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.1, 0.6], ask: 'distance' },
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, jump: { from: 0.8, by: -0.3, times: 2 }, ask: 'land' },
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.6, 0.9], ask: 'greater' },
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.2, 0.8], ask: 'distance' }
+];
+
+function fillDecimalItems(job, role, have, wanted) {
+  const items = (have || []).slice();
+  if (!job.chapter || job.chapter.id !== 'pa-c03' || items.length >= wanted) return items;
+  const doc = bucket(job);
+  const seen = new Set(items.map((item) => String(item.prompt || '')));
+  const elsewhere = role === 'guided' ? (doc.examples || []) : ((doc.questions || []).filter((q) => q.section === 'guided'));
+  elsewhere.forEach((item) => seen.add(String(item.prompt || '')));
+  DECIMAL_LINES.forEach((spec) => {
+    if (items.length >= wanted) return;
+    const raw = itemFromFigure(spec, job, role === 'example' ? 'example' : 'guided');
+    if (!raw || seen.has(raw.prompt)) return;
+    let stored = null;
+    if (role === 'example') {
+      if (!raw.verification || raw.verification.status === 'failed') return;
+      stored = storedExample(raw);
+    } else {
+      const row = cleanQuestion(raw, 'guided', job.chapter);
+      if (!row || !keepQuestion(row, job.chapter, job.options && job.options.language)) return;
+      stored = row;
+    }
+    seen.add(stored.prompt);
+    items.push(stored);
+  });
+  return items;
+}
+
 function fillPieItems(job, role, have, wanted) {
   const items = (have || []).slice();
   if (!chapterUsesPie(job.chapter) || items.length >= wanted) return items;
@@ -1167,7 +1211,7 @@ async function refillShort(job, role) {
         pool.push(storedExample(Object.assign({}, ex, { verification: verification, figure: null })));
       });
     }
-    doc.examples = fillPieItems(job, 'example', pool, wanted);
+    doc.examples = fillDecimalItems(job, 'example', fillPieItems(job, 'example', pool, wanted), wanted);
     return;
   }
   const wanted = (job.options.counts && job.options.counts.guided) || 0;
@@ -1183,7 +1227,7 @@ async function refillShort(job, role) {
   });
   doc.questions = (doc.questions || []).concat(accepted);
   const now = (doc.questions || []).filter((q) => q.section === 'guided');
-  const filled = fillPieItems(job, 'guided', now, wanted);
+  const filled = fillDecimalItems(job, 'guided', fillPieItems(job, 'guided', now, wanted), wanted);
   doc.questions = (doc.questions || []).filter((q) => q.section !== 'guided').concat(filled);
 }
 

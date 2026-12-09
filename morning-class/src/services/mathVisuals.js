@@ -29,7 +29,7 @@ const POLICY = {
 const ASKS = {
   'pa-c01': { array: ['product', 'show'], numberline: ['land', 'show'] },
   'pa-c02': { fraction: ['value', 'sum', 'show'] },
-  'pa-c03': { numberline: ['read', 'greater', 'distance', 'show'] },
+  'pa-c03': { numberline: ['read', 'greater', 'distance', 'land', 'step', 'show'] },
   'pa-c04': { ratio: ['left', 'right', 'show'], proportion: ['show'] },
   'pa-c05': {
     pie: ['part', 'percent', 'whole', 'show'],
@@ -63,7 +63,7 @@ const SCHEMA = {
 const BRIEFS = {
   'pa-c01': 'Whole numbers. Use an array when the student should see equal groups or a product. Use a number-line jump for addition or subtraction. Order of operations, exponents, and estimation stay in later practice, without a picture.',
   'pa-c02': 'Fractions. Use the shaded model when the student should see the parts: the shaded fraction, an equivalent fraction, or a few more shaded parts. Multiplying and dividing fractions stay in later practice, without a picture.',
-  'pa-c03': 'Decimals. Use a number line to read or compare tenths, because the line shows order. Adding, subtracting, multiplying, and dividing decimals stay in later practice, without a picture.',
+  'pa-c03': 'Decimals. Every worked example and guided item is a tenths number line with step 0.1. Read one point, compare two points, find the distance between two points, or add and subtract tenths as a jump: {"kind":"numberline","min":0,"max":1,"step":0.1,"points":[0.4,0.7],"ask":"greater"} or {"kind":"numberline","min":0,"max":1,"step":0.1,"jump":{"from":0.2,"by":0.3,"times":2},"ask":"land"}. Use numbers such as 0.4, not whole numbers. Multiplying and dividing decimals stay in later practice, without a picture.',
   'pa-c04': 'Ratios. Use groups of objects when the student should see "for every". A unit-rate calculation stays in later practice, without groups. A proportion stays an equation, with no table.',
   'pa-c05': 'Percent. A problem pie is a quarter, half, or three-quarter circle cut into equal parts by radii, and only when the student must count the shaded share. A smooth wedge is not a figure. A circle that repeats a percent already written in the problem is not a figure. A proportion stays an equation. Change stays in words.',
   'pa-c06': 'Integers. Use a number line for absolute value as the distance from 0, for which integer is greater, for the distance between two points, or for addition and subtraction shown as jumps. Multiplication and division stay in later practice, without a number line.',
@@ -317,12 +317,18 @@ function normNumberline(src, chapter) {
     step: 'step',
     show: 'show', illustrate: 'show'
   });
-  const tenth = src.step === 0.1 || String(src.step) === '0.1';
+  // A figure that was already stored in tenths is normalized again when an
+  // example is fitted. Its points are 4 and 7, not 0.4 and 0.7, so scaling
+  // them a second time made every decimals example fail the answer check.
+  const stored = Number(src.scale) === 10;
+  const tenth = stored || isTenthStep(src.step) || (!src.step && src.step !== 0 && chapter && chapter.id === 'pa-c03' && hasTenthValue(src));
   if (tenth && (!chapter || chapter.id !== 'pa-c03')) return null;
+  if (chapter && chapter.id === 'pa-c03' && (ask === 'land' || ask === 'step') && !tenth) return null;
   if (!tenth && src.step != null && Number(src.step) !== 1) return null;
   const scale = tenth ? 10 : 1;
-  const statedMin = scaled(src.min, scale);
-  const statedMax = scaled(src.max, scale);
+  const valueScale = stored ? 1 : scale;
+  const statedMin = scaled(src.min, valueScale);
+  const statedMax = scaled(src.max, valueScale);
   const figure = { kind: 'numberline', min: 0, max: 0, scale: scale, ask: ask, points: [], jump: null, caption: '' };
   const jumpSrc = src.jump && typeof src.jump === 'object' ? src.jump : null;
   const wantsJump = ask === 'land' || ask === 'step' || (ask === 'show' && jumpSrc);
@@ -330,16 +336,16 @@ function normNumberline(src, chapter) {
   let contentHi = null;
   if (wantsJump) {
     if (!jumpSrc) return null;
-    const from = scaled(jumpSrc.from, scale);
+    const from = scaled(jumpSrc.from, valueScale);
     const times = jumpSrc.times == null ? 1 : takeInt(jumpSrc.times, 1, 6);
     if (from == null || times == null) return null;
     let by = null;
     if (ask === 'step' || (jumpSrc.to != null && jumpSrc.by == null)) {
-      const to = scaled(jumpSrc.to, scale);
+      const to = scaled(jumpSrc.to, valueScale);
       if (to == null || times < 2 || (to - from) % times !== 0) return null;
       by = (to - from) / times;
     } else {
-      by = scaled(jumpSrc.by, scale);
+      by = scaled(jumpSrc.by, valueScale);
     }
     if (by == null || !by) return null;
     if (ask === 'step' && times < 2) return null;
@@ -351,7 +357,7 @@ function normNumberline(src, chapter) {
     const rawPoints = Array.isArray(src.points) ? src.points : (src.at != null ? [src.at] : []);
     const points = [];
     for (let i = 0; i < rawPoints.length && points.length < 2; i++) {
-      const n = scaled(rawPoints[i], scale);
+      const n = scaled(rawPoints[i], valueScale);
       if (n == null || points.indexOf(n) >= 0) return null;
       if (statedMin != null && statedMax != null && (n < statedMin || n > statedMax)) return null;
       points.push(n);
@@ -674,6 +680,24 @@ function asObject(raw) {
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   return value;
+}
+
+function isTenthStep(step) {
+  if (step == null || step === '') return false;
+  const n = Number(typeof step === 'string' ? step.trim() : step);
+  return n === 0.1;
+}
+
+function hasTenthValue(src) {
+  const vals = [src.min, src.max, src.at];
+  if (Array.isArray(src.points)) vals.push.apply(vals, src.points);
+  const jump = src.jump && typeof src.jump === 'object' ? src.jump : null;
+  if (jump) vals.push(jump.from, jump.by, jump.to);
+  return vals.some((v) => {
+    if (v == null || v === '') return false;
+    const n = Number(typeof v === 'string' ? String(v).trim() : v);
+    return Number.isFinite(n) && !Number.isInteger(n) && Math.abs(n * 10 - Math.round(n * 10)) < 1e-6;
+  });
 }
 
 function scaled(v, scale) {
