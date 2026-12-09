@@ -148,6 +148,7 @@ app.get('/debrief/launch', async (req, res) => {
     const result = await debriefLaunch.openLaunch(String(req.query.ticket || ''));
     res.status(result.status).type('html').send(result.html);
   } catch (e) {
+    console.error('GET /debrief/launch', e && e.message ? e.message : e);
     res.status(500).type('html').send(debriefLaunch.messagePage('Could not open Oral Debrief.'));
   }
 });
