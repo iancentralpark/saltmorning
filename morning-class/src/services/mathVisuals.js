@@ -1274,7 +1274,21 @@ function questionFromFigure(figure, language) {
   };
 }
 
+function speakArray(figure, ko) {
+  return {
+    prompt: ko
+      ? '$' + figure.rows + '$줄에 $' + figure.cols + '$개씩 있다. 모두 몇 개인가?'
+      : 'There are $' + figure.rows + '$ rows with $' + figure.cols + '$ in each row. How many are there in all?',
+    steps: ko
+      ? ['한 줄의 개수는 $' + figure.cols + '$이다.', '줄 수 $' + figure.rows + '$만큼 곱한다.']
+      : ['Each row has $' + figure.cols + '$.', 'Multiply by the $' + figure.rows + '$ rows.'],
+    answer: String(figure.rows * figure.cols),
+    expression: figure.rows + '*' + figure.cols
+  };
+}
+
 function spokenQuestion(figure, ko) {
+  if (figure.kind === 'array') return speakArray(figure, ko);
   if (figure.kind === 'numberline') return speakNumberline(figure, ko);
   if (figure.kind === 'pie') return speakPie(figure, ko);
   if (figure.kind === 'proportion') return speakProportion(figure, ko);

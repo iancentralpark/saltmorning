@@ -113,7 +113,7 @@ function editorPrompt(chapter, items, language) {
     'Do not leave a figure beside an explanation that does not teach from that figure. Replace it with an allowed drawing, or drop it.',
     isGeometryChapter(chapter)
       ? 'Geometry: every example and question needs the diagram of the shape in the words. If the diagram is a different shape, action is drop-item.'
-      : 'On a problem, use keep or drop only. Do not replace a problem figure with a different picture.',
+      : 'On a problem, use keep or drop only. Do not replace a problem figure with a different picture. Worked examples and guided practice were written from their figure, so keep those figures.',
     'Return one JSON object and include every id once: {"items":[{"id":"","action":"keep","kind":"","reason":""}]}.',
     'action is keep, drop, replace, or drop-item. kind is required for replace and must be one allowed drawing.',
     'reason is one short sentence in ' + (language === 'ko' ? 'Korean' : 'English') + '.',
@@ -194,6 +194,8 @@ function applyDecisions(part, chapter, language, items, decisions) {
   }
 
   items.forEach((item) => {
+    const locked = !geometry && item.figure && (item.place === 'example' || (item.place === 'question' && item.section === 'guided'));
+    if (locked) return;
     const decision = decisions[item.id];
     if (!decision || decision.action === 'keep') {
       if (decision && decision.action === 'keep' && item.figure && !geometry && !allowed.has(item.figure.kind)) {
