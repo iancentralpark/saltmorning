@@ -660,6 +660,7 @@ function fitVisual(item, chapter, role) {
       figure: figure
     };
   }
+  if (visuals.requiresFigure(chapter, role)) return null;
   if (!item.figure || visuals.standsAlone(item)) return plain;
   return null;
 }

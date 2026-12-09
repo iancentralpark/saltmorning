@@ -372,19 +372,6 @@ body.theme-editorial .plate h1 { order: 2; color: #f7f1e6; font-weight: 500; fon
 body.theme-editorial .plate .subject { order: 3; margin-top: 7mm; padding-top: 4mm; border-top: 1px solid #e7c7a1; width: 62mm; color: #e7c7a1; letter-spacing: .22em; text-transform: uppercase; font-size: 11pt; }
 body.theme-editorial .plate .sub { order: 4; color: #f7f1e6; font-weight: 500; }
 body.theme-editorial .ribbon { background: #e7c7a1; color: #6b2d3c; }
-body.theme-salt .cover { background: #054b9d; color: #fff; }
-body.theme-salt .cover::after { content: ""; position: absolute; inset: 7mm; border: 1.6px solid #efc311; z-index: 6; pointer-events: none; }
-body.theme-salt .art, body.theme-salt .sun, body.theme-salt .cloud, body.theme-salt .hill, body.theme-salt .hill2, body.theme-salt .blocks, body.theme-salt .sym, body.theme-salt .geo { display: none; }
-body.theme-salt .brand { position: absolute; z-index: 3; left: 50%; top: 14mm; width: 164mm; height: auto; transform: translateX(-50%); }
-body.theme-salt .plate { top: 186mm; background: #054b9d; align-items: center; text-align: center; padding: 2mm 22mm 14mm; }
-body.theme-salt .plate .subject { color: #efc311; letter-spacing: .2em; text-transform: uppercase; font-size: 11pt; }
-body.theme-salt .plate h1 { color: #fff; font-weight: 800; font-size: 34pt; letter-spacing: -.02em; }
-body.theme-salt .plate h1.long { font-size: 24pt; }
-body.theme-salt .plate .sub { color: #fff; font-weight: 700; }
-body.theme-salt .plate .pub { align-self: center; margin-top: 6mm; padding-top: 3mm; border-top: 2px solid #efc311; color: #fff; letter-spacing: .22em; }
-body.theme-salt .badge { left: 18mm; top: 198mm; background: #efc311; color: #054b9d; border-color: #fff; }
-body.theme-salt .badge span { color: #054b9d; }
-body.theme-salt .ribbon { background: #efc311; color: #054b9d; }
 body.theme-salt .band { border-left: 3.5px solid #efc311; letter-spacing: .08em; }
 body.theme-salt .pnum { background: #054b9d; color: #fff; border-color: #054b9d; border-radius: 1.6mm; }
 body.theme-salt .opener { border-bottom: 3px solid #efc311; }
@@ -404,6 +391,26 @@ body.theme-salt .ans .lab, body.theme-salt .exhead, body.theme-salt .def .term {
   .chapter, .sheet { width: auto; min-height: 0; margin: 0; box-shadow: none; padding: 0; }
   .sheet { background: transparent; }
 }
+body.theme-salt .salt-cover { background: #f6f3ea; color: #10284a; display: flex; flex-direction: column; }
+body.theme-salt .salt-cover::after { content: ""; position: absolute; inset: 5.5mm; border: 1.15px solid #efc311; z-index: 6; pointer-events: none; }
+body.theme-salt .salt-head { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 8mm; background: #054b9d; padding: 14mm 16mm 7mm; }
+body.theme-salt .salt-mark { width: 36mm; height: auto; display: block; flex: 0 0 auto; }
+body.theme-salt .salt-word { font-family: var(--sans); font-weight: 800; letter-spacing: .18em; color: #fff; font-size: 14pt; }
+body.theme-salt .salt-badge { width: 20mm; height: 20mm; border-radius: 50%; background: #efc311; color: #054b9d; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; flex: 0 0 auto; }
+body.theme-salt .salt-badge span { font-family: var(--sans); font-size: 5.5pt; font-weight: 800; letter-spacing: .08em; line-height: 1; }
+body.theme-salt .salt-badge strong { font-family: var(--sans); font-size: 12pt; font-weight: 800; line-height: 1; margin-top: .4mm; }
+body.theme-salt .salt-main { position: relative; z-index: 2; flex: 1; display: flex; flex-direction: column; justify-content: flex-start; padding: 22mm 16mm 6mm; }
+body.theme-salt .salt-flag { align-self: flex-start; margin: 0 0 5mm; padding: 1.4mm 3.6mm; background: #054b9d; color: #efc311; font-family: var(--sans); font-weight: 800; font-size: 9pt; letter-spacing: .16em; text-transform: uppercase; }
+body.theme-salt .salt-kicker { margin: 0; font-family: var(--sans); font-size: 11pt; font-weight: 800; letter-spacing: .22em; text-transform: uppercase; color: #9a7208; }
+body.theme-salt .salt-title { margin: 2.5mm 0 0; max-width: 160mm; font-family: var(--display); font-weight: 800; font-size: 34pt; line-height: 1.02; letter-spacing: -.03em; color: #10284a; }
+body.theme-salt .salt-title.long { font-size: 28pt; line-height: 1.06; }
+body.theme-salt .salt-rule { width: 26mm; height: 1.3mm; margin: 5mm 0 0; background: #efc311; }
+body.theme-salt .salt-edition { margin: 4mm 0 0; font-family: var(--sans); font-size: 13pt; font-weight: 700; color: #3d5270; }
+body.theme-salt .salt-models { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(4, 1fr); gap: 3.2mm; padding: 0 14mm 6mm; }
+body.theme-salt .salt-card { background: #fff; border: 1px solid #e4d7b0; border-radius: 2.2mm; padding: 2mm 1.4mm 1.6mm; text-align: center; }
+body.theme-salt .salt-card svg { width: 100%; height: 22mm; display: block; }
+body.theme-salt .salt-card span { display: block; margin-top: 1mm; font-family: var(--sans); font-size: 6.5pt; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #9a7208; }
+body.theme-salt .salt-foot { position: relative; z-index: 2; margin: 0; padding: 4.2mm 8mm 8mm; background: #054b9d; color: #efc311; text-align: center; font-family: var(--sans); font-size: 8pt; font-weight: 800; letter-spacing: .34em; }
 `;
 }
 
@@ -452,6 +459,58 @@ function levelMark(series) {
   return 'M';
 }
 
+function saltSvg(body) {
+  return '<svg viewBox="0 0 148 72" xmlns="http://www.w3.org/2000/svg">' + body + '</svg>';
+}
+
+function saltMotifs(language) {
+  const ko = language === 'ko';
+  let ticks = '';
+  for (let i = 0; i < 7; i++) {
+    const x = 22 + i * 18;
+    ticks += '<line x1="' + x + '" y1="34" x2="' + x + '" y2="46" stroke="#054b9d" stroke-width="1.3"/>';
+  }
+  const numberLine = saltSvg(
+    '<line x1="8" y1="40" x2="140" y2="40" stroke="#054b9d" stroke-width="1.6" stroke-linecap="round"/>' +
+    '<path d="M12 40 l7 -3.5 v7 z M136 40 l-7 -3.5 v7 z" fill="#054b9d"/>' + ticks +
+    '<path d="M40 40 C48 18, 76 18, 94 40" fill="none" stroke="#e0b10e" stroke-width="1.8"/>' +
+    '<circle cx="40" cy="40" r="3.2" fill="#054b9d"/><circle cx="94" cy="40" r="3.2" fill="#e0b10e"/>'
+  );
+  let bars = '';
+  for (let i = 0; i < 4; i++) {
+    const x = 16 + i * 30;
+    bars += '<rect x="' + x + '" y="22" width="26" height="28" rx="1.5" fill="' + (i < 3 ? '#e0b10e' : '#fff') + '" stroke="#054b9d" stroke-width="1.4"/>';
+  }
+  let groups = '';
+  for (let i = 0; i < 2; i++) groups += '<circle cx="' + (26 + i * 22) + '" cy="36" r="8" fill="#e0b10e" stroke="#054b9d" stroke-width="1.3"/>';
+  groups += '<text x="74" y="41" text-anchor="middle" font-family="Liberation Sans, Arial, sans-serif" font-size="16" font-weight="700" fill="#054b9d">:</text>';
+  for (let i = 0; i < 3; i++) groups += '<circle cx="' + (92 + i * 18) + '" cy="36" r="7" fill="none" stroke="#054b9d" stroke-width="1.6"/>';
+  const cards = [
+    { label: ko ? '수직선' : 'Number line', svg: numberLine },
+    { label: ko ? '분수' : 'Fractions', svg: saltSvg(bars) },
+    { label: ko ? '비' : 'Ratios', svg: saltSvg(groups) },
+    { label: ko ? '백분율' : 'Percent', svg: saltSvg('<circle cx="74" cy="36" r="22" fill="#fff" stroke="#054b9d" stroke-width="1.5"/><path d="M74 36 L74 14 A22 22 0 0 1 96 36 Z" fill="#e0b10e" stroke="#054b9d" stroke-width="1.2"/>') }
+  ];
+  return '<div class="salt-models" aria-hidden="true">' + cards.map((card) => {
+    return '<div class="salt-card">' + card.svg + '<span>' + escapeHtml(card.label) + '</span></div>';
+  }).join('') + '</div>';
+}
+
+function saltCover(doc, meta) {
+  const logo = saltLogoSrc();
+  const mark = logo
+    ? '<img class="salt-mark" alt="Salt Academy" src="' + logo + '">'
+    : '<div class="salt-word">SALT</div>';
+  const badge = '<div class="salt-badge"><span>' + escapeHtml(meta.band ? (doc.language === 'ko' ? '학년' : 'GRADES') : 'LEVEL') +
+    '</span><strong>' + escapeHtml(meta.band || meta.mark) + '</strong></div>';
+  const flag = meta.ribbon ? '<p class="salt-flag">' + escapeHtml(meta.ribbon) + '</p>' : '';
+  const long = String(meta.title).length > 24 ? ' long' : '';
+  return '<section class="cover salt-cover"><header class="salt-head">' + mark + badge + '</header><div class="salt-main">' +
+    flag + '<p class="salt-kicker">' + escapeHtml(meta.subject) + '</p><h1 class="salt-title' + long + '">' + rich(meta.title) +
+    '</h1><div class="salt-rule"></div>' + (meta.ribbon ? '' : '<p class="salt-edition">' + escapeHtml(meta.edition) + '</p>') + '</div>' +
+    saltMotifs(doc.language) + '<p class="salt-foot">SALT ACADEMY</p></section>';
+}
+
 function coverBlock(doc, parts, kind) {
   const L = labels(doc.language);
   const ch = (parts[0] && parts[0].chapter) || doc.chapter || {};
@@ -463,18 +522,19 @@ function coverBlock(doc, parts, kind) {
   const long = String(title).length > 18 ? ' long' : '';
   const ribbon = kind === 'answers' ? L.answerKey : (kind === 'solutions' ? L.solutions : (kind === 'teacher' ? L.teacher : ''));
   const salt = themeOf(doc.theme).id === 'salt';
+  if (salt) {
+    return saltCover(doc, { subject: subject, title: title, band: band, mark: mark, ribbon: ribbon, edition: L.edition });
+  }
   const art = '<div class="art" aria-hidden="true"><i class="sun"></i><i class="cloud a"></i><i class="cloud b"></i><i class="cloud c"></i>' +
     '<b class="sym s1">+</b><b class="sym s2">×</b>' +
     '<div class="blocks"><i>1</i><i>2</i><i>+</i><i>=</i></div><i class="hill2"></i><i class="hill"></i>' +
     '<div class="geo"><i></i><i></i><i></i></div></div>';
-  const logo = salt && saltLogoSrc() ? '<img class="brand" alt="Salt Academy" src="' + saltLogoSrc() + '">' : '';
   const badge = '<div class="badge"><span>' + escapeHtml(band ? (doc.language === 'ko' ? '학년' : 'GRADES') : 'LEVEL') + '</span><strong>' +
     escapeHtml(band || mark) + '</strong></div>';
   const plate = '<div class="plate" data-mark="' + escapeHtml(mark) + '"><div class="subject">' + escapeHtml(subject) + '</div><h1 class="' +
-    long.trim() + '">' + rich(title) + '</h1><p class="sub">' + escapeHtml(L.edition) + '</p><div class="pub">' +
-    (salt ? 'SALT ACADEMY' : 'SALT') + '</div></div>';
+    long.trim() + '">' + rich(title) + '</h1><p class="sub">' + escapeHtml(L.edition) + '</p><div class="pub">SALT</div></div>';
   const flag = ribbon ? '<div class="ribbon">' + escapeHtml(ribbon) + '</div>' : '';
-  return '<section class="cover">' + art + logo + badge + plate + flag + '</section>';
+  return '<section class="cover">' + art + badge + plate + flag + '</section>';
 }
 
 function tocBlock(doc, parts) {
@@ -720,9 +780,8 @@ function groupSheets(blocks, doc) {
 
 function answersBlock(doc) {
   const parts = partsOf(doc);
-  const L = labels(doc.language);
-  const counter = { n: 0 };
   const body = parts.map((part, i) => {
+    const counter = { n: 0 };
     const questions = (part.questions || []).filter(publishable);
     if (!questions.length) return '';
     const rows = questions.map((q) => {
@@ -737,8 +796,8 @@ function answersBlock(doc) {
 function solutionsBlock(doc) {
   const parts = partsOf(doc);
   const L = labels(doc.language);
-  const counter = { n: 0 };
   const body = parts.map((part, i) => {
+    const counter = { n: 0 };
     const questions = (part.questions || []).filter(publishable);
     if (!questions.length) return '';
     const items = questions.map((q) => {
@@ -772,9 +831,9 @@ function renderWorkbookHtml(doc, options) {
   if (part === 'answers') body += answersBlock(book);
   else if (part === 'solutions') body += solutionsBlock(book);
   else {
-    const counter = { n: 0 };
     const blocks = [{ kind: 'contents', html: tocBlock(book, parts) }];
     parts.forEach((piece, i) => {
+      const counter = { n: 0 };
       blocks.push({ kind: 'teach', html: teachBlock(piece, i, book) });
       const examples = examplesBlock(piece, i, book);
       if (examples) blocks.push({ kind: 'examples', html: examples });
