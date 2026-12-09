@@ -4,14 +4,16 @@
  * Teaching figures for chapters where a picture carries the idea.
  * The model returns a small spec. This file checks that the spec
  * is the question the student is answering, then draws the SVG.
- * A picture is kept only in the chapters where seeing it is how
- * the idea is learned, and only on the items that need that picture.
- * Harder practice is written in words. Symbolic chapters are left alone.
+ * A picture is kept in the chapters where seeing it is how the idea
+ * is learned. Worked examples and guided practice each carry that
+ * picture. Later practice is written in words. Symbolic chapters
+ * are left alone.
  */
 
 const { parseAnswer } = require('./mathVerify');
 
 const POLICY = {
+  'pa-c01': { need: 'teach', kinds: ['array', 'numberline'] },
   'pa-c02': { need: 'teach', kinds: ['fraction'] },
   'pa-c03': { need: 'teach', kinds: ['numberline'] },
   'pa-c04': { need: 'teach', kinds: ['ratio', 'proportion'] },
@@ -24,6 +26,7 @@ const POLICY = {
 };
 
 const ASKS = {
+  'pa-c01': { array: ['product', 'show'], numberline: ['land', 'show'] },
   'pa-c02': { fraction: ['value', 'sum', 'show'] },
   'pa-c03': { numberline: ['read', 'greater', 'distance', 'show'] },
   'pa-c04': { ratio: ['left', 'right', 'show'], proportion: ['show'] },
@@ -44,6 +47,7 @@ const ASKS = {
 };
 
 const SCHEMA = {
+  array: 'Equal groups: {"kind":"array","rows":3,"cols":4,"ask":"product"}. rows is 2 to 5 and cols is 2 to 8. The answer is the product. The prompt may name the rows and the columns, and it must not state the product.',
   numberline: 'Number line: {"kind":"numberline","min":-6,"max":6,"points":[-4],"ask":"absolute"} or ask "read" for that point. Two points use ask "distance" or "greater". A jump uses {"kind":"numberline","min":-8,"max":8,"jump":{"from":-2,"by":3,"times":2},"ask":"land"}. Equal jumps of unknown size use {"jump":{"from":0,"to":-6,"times":3},"ask":"step"}. On the decimals chapter only, set "step":0.1 and use tenths.',
   pie: 'Pie chart only for 25%, 50%, or 75%, so the slice is a quarter, a half, or three quarters: {"kind":"pie","percent":25,"whole":80,"ask":"part"}, {"kind":"pie","part":40,"whole":80,"ask":"percent"}, or {"kind":"pie","percent":25,"part":20,"ask":"whole"}. Omit the pie for every other percent.',
   proportion: 'Lesson picture only, never on a problem. Draw a double number line, not boxes: {"kind":"proportion","a":2,"b":3,"c":4,"ask":"show","caption":"2 lines up with 3, and 4 lines up with 6."}. A proportion problem is the equation, with no figure.',
@@ -56,11 +60,12 @@ const SCHEMA = {
 };
 
 const BRIEFS = {
-  'pa-c02': 'Fractions. Use the shaded model when the student should see the parts: the shaded fraction, an equivalent fraction, or a few more shaded parts. Do not draw one for multiplying, dividing, or a later arithmetic problem.',
-  'pa-c03': 'Decimals. Use a number line to read or compare tenths, because the line shows order. Do not draw one for adding, subtracting, multiplying, or dividing decimals.',
-  'pa-c04': 'Ratios. Use groups of objects when the student should see "for every". Do not draw a proportion table, and do not draw groups for a unit-rate calculation.',
-  'pa-c05': 'Percent. A pie is allowed only for 25%, 50%, or 75%, so the slice is a quarter, a half, or three quarters. Do not draw a pie for any other percent. Write a proportion as the equation, with no table. Do not put change bars on a problem.',
-  'pa-c06': 'Integers. Use a number line for absolute value as the distance from 0, for which integer is greater, for the distance between two points, or for addition and subtraction shown as jumps. Do not draw a number line for multiplication or division.',
+  'pa-c01': 'Whole numbers. Use an array when the student should see equal groups or a product. Use a number-line jump for addition or subtraction. Order of operations, exponents, and estimation stay in later practice, without a picture.',
+  'pa-c02': 'Fractions. Use the shaded model when the student should see the parts: the shaded fraction, an equivalent fraction, or a few more shaded parts. Multiplying and dividing fractions stay in later practice, without a picture.',
+  'pa-c03': 'Decimals. Use a number line to read or compare tenths, because the line shows order. Adding, subtracting, multiplying, and dividing decimals stay in later practice, without a picture.',
+  'pa-c04': 'Ratios. Use groups of objects when the student should see "for every". A unit-rate calculation stays in later practice, without groups. A proportion stays an equation, with no table.',
+  'pa-c05': 'Percent. A pie is allowed only for 25%, 50%, or 75%, so the slice is a quarter, a half, or three quarters. Every other percent stays in later practice, without a pie. A proportion stays an equation. Change stays in words.',
+  'pa-c06': 'Integers. Use a number line for absolute value as the distance from 0, for which integer is greater, for the distance between two points, or for addition and subtraction shown as jumps. Multiplication and division stay in later practice, without a number line.',
   'pa-c11': 'Coordinate plane. Use the plane when the student must read a plotted point or a horizontal or vertical distance from the graph. If the coordinates are already written in the prompt, omit the plane.',
   'a1-c06': 'Percent. A pie is allowed only for 25%, 50%, or 75%. Write a proportion as the equation. Do not put change bars on a problem.',
   'a1-c08': 'Slope. Use the graph when the student should see rise and run. Omit the graph when the problem is only the formula with both points written out.',
@@ -77,10 +82,10 @@ function guide(chapter) {
   if (!row) return '';
   const bits = row.kinds.map((kind) => SCHEMA[kind]).filter(Boolean);
   return [
-    'A figure is allowed only when seeing it is how the student understands the idea.',
-    'If the words already ask for a calculation the picture does not explain, omit the figure. Never add a figure so that a problem has a picture.',
-    'A concept figure uses ask "show" plus a one-sentence caption. Examples and practice never use ask "show".',
-    'The expression computes the value the figure asks for, from the givens on the figure. Do not print that value on the figure.',
+    'Worked examples and guided practice each include a figure. The picture is the question, the way a textbook draws the model beside the example.',
+    'A concept figure uses ask "show" plus a one-sentence caption. Examples and guided practice never use ask "show".',
+    'The expression computes the value the figure asks for, using only numbers that appear on the figure. Do not print the answer on the figure.',
+    'Every number in the prompt appears on the figure. Do not add a number the picture does not show.',
     BRIEFS[chapter.id] || '',
     bits.join(' ')
   ].filter(Boolean).join(' ');
@@ -93,14 +98,26 @@ function figureSlot(chapter, role) {
   return 'plain';
 }
 
+function requiresFigure(chapter, role) {
+  return figureSlot(chapter, role) === 'teach' && (role === 'example' || role === 'guided');
+}
+
 function requirement(chapter, role) {
   const slot = figureSlot(chapter, role || 'example');
   if (slot === 'off') return '';
   if (slot === 'plain') {
     return 'This section has no figures. Omit the figure field. These problems use the idea in words. A harder problem does not receive a picture that the words already carry.';
   }
+  if (role === 'example' || role === 'guided') {
+    return [
+      'Every item in this section includes a figure. There is no worked example and no guided-practice item without one.',
+      'Write the item so the student needs the picture. The answer is exactly the value the figure asks for.',
+      'A skill the brief keeps in words belongs in a later section, not here.',
+      BRIEFS[chapter.id] || ''
+    ].filter(Boolean).join(' ');
+  }
   return [
-    'On the concept pages, the examples, and the guided and basic practice, include a teaching figure only for the idea named here.',
+    'On the concept pages and in basic practice, include a teaching figure when seeing the model is how the student understands the item.',
     'A problem in this same section has no figure when the picture would not help the student understand it.',
     BRIEFS[chapter.id] || ''
   ].filter(Boolean).join(' ');
@@ -117,6 +134,10 @@ function lessonFigures(chapter, language) {
 }
 
 const LESSONS = {
+  'pa-c01': [
+    { kind: 'array', rows: 3, cols: 4, en: '3 rows of 4 make 12.', ko: '4개씩 3줄이면 12개이다.' },
+    { kind: 'numberline', min: 0, max: 10, jump: { from: 2, by: 3, times: 2 }, en: 'Start at 2 and jump +3 twice. You land on 8.', ko: '2에서 +3을 두 번 이동하면 8에 도착한다.' }
+  ],
   'pa-c02': [
     { kind: 'fraction', parts: 4, shaded: 3, en: 'Three of the four equal parts are shaded, so the fraction is $3/4$.', ko: '네 칸 중 세 칸이 칠해졌으므로 분수는 $3/4$이다.' },
     { kind: 'fraction', parts: 2, shaded: 1, also: 4, en: 'The same amount can be written $1/2$ or $2/4$.', ko: '같은 양을 $1/2$ 또는 $2/4$로 쓸 수 있다.' }
@@ -159,7 +180,8 @@ function normalize(raw, chapter, role) {
   if (!src || !row) return null;
   const kind = kindOf(src.kind || src.type);
   if (!row.kinds.includes(kind)) return null;
-  const figure = kind === 'numberline' ? normNumberline(src, chapter)
+  const figure = kind === 'array' ? normArray(src)
+    : kind === 'numberline' ? normNumberline(src, chapter)
     : kind === 'pie' ? normPie(src)
     : kind === 'proportion' ? normProportion(src)
     : kind === 'ratio' ? normRatio(src)
@@ -214,6 +236,7 @@ function check(question) {
 
 function expectedOf(figure) {
   if (!figure || figure.ask === 'show') return { show: true };
+  if (figure.kind === 'array') return { value: rat(figure.rows * figure.cols, 1) };
   if (figure.kind === 'numberline') return expectNumberline(figure);
   if (figure.kind === 'pie') return { value: rat(pieTarget(figure), 1) };
   if (figure.kind === 'proportion') return { value: rat(figure.d, 1) };
@@ -256,6 +279,7 @@ function pieTarget(figure) {
 
 function kindOf(raw) {
   const k = String(raw || '').trim().toLowerCase().replace(/[\s_-]/g, '');
+  if (k === 'array' || k === 'dotarray' || k === 'equalgroups' || k === 'groups') return 'array';
   if (k === 'numberline' || k === 'absoluteline') return 'numberline';
   if (k === 'pie' || k === 'piechart' || k === 'circlegraph') return 'pie';
   if (k === 'proportion' || k === 'proportiontable') return 'proportion';
@@ -714,11 +738,12 @@ function renderVisualSvg(figure) {
 }
 
 const POLICY_KIND = {
-  numberline: 1, pie: 1, proportion: 1, ratio: 1, change: 1,
+  array: 1, numberline: 1, pie: 1, proportion: 1, ratio: 1, change: 1,
   fraction: 1, plane: 1, slope: 1, line: 1
 };
 
 function draw(figure) {
+  if (figure.kind === 'array') return drawArray(figure);
   if (figure.kind === 'numberline') return drawNumberline(figure);
   if (figure.kind === 'pie') return drawPie(figure);
   if (figure.kind === 'proportion') return drawProportion(figure);
@@ -729,6 +754,37 @@ function draw(figure) {
   if (figure.kind === 'slope') return drawSlope(figure);
   if (figure.kind === 'line') return drawLine(figure);
   return '';
+}
+
+function drawArray(figure) {
+  const cell = 18;
+  const padX = 28;
+  const padY = 34;
+  const gridW = figure.cols * cell;
+  const gridH = figure.rows * cell;
+  const width = padX * 2 + gridW;
+  const height = padY + gridH + 28;
+  let body = text(width / 2, 16, figure.rows + ' × ' + figure.cols, 14, '#16324f');
+  for (let r = 0; r < figure.rows; r++) {
+    for (let c = 0; c < figure.cols; c++) {
+      const cx = padX + c * cell + cell / 2;
+      const cy = padY + r * cell + cell / 2;
+      body += '<circle cx="' + cx + '" cy="' + cy + '" r="5.2" fill="#b7ddd4" stroke="#16324f" stroke-width="1.3"/>';
+    }
+  }
+  const total = figure.ask === 'show' ? String(figure.rows * figure.cols) : '?';
+  body += text(width / 2, padY + gridH + 16, total, 16, '#0f5f5a');
+  return wrap(Math.round(width), Math.round(height), body);
+}
+
+function normArray(src) {
+  const ask = pickAsk(src.ask, { product: 'product', total: 'product', howmany: 'product', show: 'show' });
+  const rows = takeInt(src.rows, 2, 5);
+  const cols = takeInt(src.cols, 2, 8);
+  if (!ask || rows == null || cols == null || rows * cols > 40) return null;
+  const figure = { kind: 'array', rows: rows, cols: cols, ask: ask, caption: '' };
+  if (ask === 'show') figure.caption = cleanCaption(src.caption);
+  return figure.ask ? figure : null;
 }
 
 function drawNumberline(figure) {
@@ -1486,6 +1542,11 @@ function figureGivens(figure, where) {
     set.add(String(Math.abs(v)));
   };
   const real = (stored) => stored / scale;
+  if (figure.kind === 'array') {
+    add(figure.rows);
+    add(figure.cols);
+    return set;
+  }
   if (figure.kind === 'numberline') {
     add(0);
     (figure.points || []).forEach((p) => add(real(p)));
@@ -1628,6 +1689,7 @@ module.exports = {
   need,
   guide,
   figureSlot,
+  requiresFigure,
   requirement,
   lessonFigures,
   normalize,
