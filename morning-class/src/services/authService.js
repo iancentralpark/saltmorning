@@ -540,5 +540,6 @@ module.exports = {
   switchParentActiveChild,
   changePassword,
   logoutSession,
-  adminResetPassword
+  adminResetPassword,
+  issueToken
 };
