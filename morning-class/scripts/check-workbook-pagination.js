@@ -212,6 +212,48 @@ async function main() {
     assert.ok(laid.every(page => page.bands.length <= 1));
     assert.ok(laid.some(page => page.bands[0] === 'Advanced Practice'));
     assert.ok(laid.some(page => page.bands[0] === 'Real-World Problems'));
+    const teach = renderWorkbookHtml({
+      title: 'Teach', language: 'en', theme: 'salt',
+      parts: [{
+        chapter: { id: 'pa-c05', number: 5, title: 'Proportions and Percentages', unitTitle: 'Ratios and Proportional Reasoning', curriculumTitle: 'Pre-Algebra', gradeBand: '6-8', checkMode: 'numeric' },
+        introduction: 'Recipes, sale prices, tips, and tax all rely on the same idea: two quantities stay in the same relationship even when the numbers get bigger or smaller. This chapter shows how to find a missing number in a proportion, how to find a percent of a number, and how to raise or lower a number by a percent.',
+        objectives: [{ id: 'o1', text: 'Read a percent from equal parts of a circle.' }, { id: 'o2', text: 'Find a percent of a number.' }, { id: 'o3', text: 'Find the whole from a percent.' }],
+        lessonFigures: [
+          { kind: 'pie', percent: 25, whole: 100, ask: 'show', caption: '25% is one quarter of the circle.' },
+          { kind: 'proportion', a: 2, b: 3, c: 4, ask: 'show', caption: '2 lines up with 3, and 4 lines up with 6.' },
+          { kind: 'change', whole: 80, percent: 25, direction: 'up', ask: 'show', caption: 'Increasing 80 by 25% lands on 100.' }
+        ],
+        concepts: [{ title: 'A percent is a ratio out of 100', body: '25% means 25 for every 100, which is one quarter.' }],
+        rules: [{ name: 'Unit rate', formula: '$\\text{unit rate}=\\dfrac{\\text{first quantity}}{\\text{second quantity}}$', note: 'The quantity after per goes on the bottom.' }],
+        examples: [1, 2, 3, 4].map((n) => ({
+          prompt: 'What is $' + (n * 25) + '\\%$ of $' + (40 + n) + '$?',
+          steps: ['Write the percent as a fraction.', 'Multiply.'],
+          answer: String(n)
+        })),
+        questions: [1, 2, 3, 4].map((n) => ({
+          id: 'g' + n, section: 'guided', verification: { status: 'verified' }, answer: String(n),
+          prompt: 'Guided item ' + n + '. What is $25\\%$ of $' + (20 * n) + '$?',
+          hint: 'Write the percent as a fraction.',
+          steps: ['Divide by 100.', 'Multiply.']
+        }))
+      }]
+    });
+    const teachPage = await browser.newPage();
+    await teachPage.emulateMediaType('print');
+    await teachPage.setContent(teach, { waitUntil: 'load' });
+    const teachSheets = await teachPage.evaluate(async () => {
+      await window.packWorkbookPages();
+      return [...document.querySelectorAll('.sheet')].map(sheet => sheet.innerText.replace(/\s+/g, ' ').trim());
+    });
+    await teachPage.close();
+    const introSheet = teachSheets.find(text => text.includes('Recipes, sale prices'));
+    assert.ok(introSheet.includes('A percent is a ratio') || introSheet.includes('Unit rate') || introSheet.includes('one quarter'), introSheet.slice(0, 400));
+    const exampleSheet = teachSheets.find(text => text.includes('Example 1'));
+    assert.ok(exampleSheet && exampleSheet.includes('Example 2'), (exampleSheet || '').slice(0, 240));
+    const guidedSheet = teachSheets.find(text => text.includes('Guided item 1'));
+    assert.ok(guidedSheet && guidedSheet.includes('Guided item 2'), (guidedSheet || '').slice(0, 240));
+    const formulaSheet = teachSheets.find(text => text.includes('Unit rate'));
+    assert.ok(formulaSheet && !formulaSheet.includes('\\dfrac') && !formulaSheet.includes('\\text'), formulaSheet);
     const book = workbook();
     const answers = await check(browser, 'answers', book, 'answers');
     for (let i = 0; i < book.parts.length; i++) {

@@ -4,8 +4,8 @@ const crypto = require('crypto');
 const { askGemini, isClaudeConfigured } = require('./geminiService');
 const { isOpsDbEnabled, query, table } = require('../db/pool');
 const { listChapters, listCurricula, getChapter } = require('./mathCurriculum');
-const { verifyQuestion } = require('./mathVerify');
-const { renderWorkbookHtml } = require('./mathWorkbookHtml');
+const { verifyQuestion, wordingProblem } = require('./mathVerify');
+const { renderWorkbookHtml, repairStoredMath } = require('./mathWorkbookHtml');
 const { isGeometryChapter, normalizeFigure, checkFigure, renderFigureSvg, figureGuide } = require('./mathFigures');
 const visuals = require('./mathVisuals');
 const figureReview = require('./mathFigureReview');
@@ -560,6 +560,7 @@ async function stageTeach(job) {
           prompt: ex.prompt,
           steps: ex.steps,
           answer: ex.answer,
+          expression: ex.expression || '',
           figure: figure,
           verification: verification
         };
@@ -572,6 +573,7 @@ async function stageTeach(job) {
         prompt: fitted.prompt,
         steps: fitted.steps,
         answer: fitted.answer,
+        expression: fitted.expression || '',
         figure: fitted.figure,
         verification: verification
       };
@@ -594,6 +596,7 @@ async function stageTeach(job) {
           prompt: item.prompt,
           steps: item.steps,
           answer: item.answer,
+          expression: item.expression || '',
           figure: item.figure,
           verification: item.verification
         });
@@ -619,7 +622,7 @@ async function stageTeach(job) {
       pool.push(ex);
     });
   }
-  doc.examples = pool;
+  doc.examples = fillPieItems(job, 'example', pool, wanted);
   if (!doc.examples.length && wanted > 0) {
     const err = new Error('예제 검산을 통과한 항목이 없습니다. 다시 생성해 주세요.');
     err.statusCode = 502;
@@ -710,6 +713,11 @@ async function stagePractice(job) {
         seen.add(key);
         got.push(row);
       });
+    }
+    if (section === 'guided') {
+      const filled = fillPieItems(job, 'guided', got, need);
+      filled.slice(got.length).forEach((row) => seen.add(String(row.prompt || '').toLowerCase()));
+      got = filled;
     }
     if (got.length < need) {
       doc.warnings = doc.warnings || [];
@@ -1027,6 +1035,172 @@ function heldPct(job) {
   return job._pctBase || 8;
 }
 
+const PIE_WHOLES = [80, 64, 120, 200, 90, 40, 48, 36, 160, 72];
+
+function chapterUsesPie(chapter) {
+  return visuals.lessonFigures(chapter, 'en').some((figure) => figure && figure.kind === 'pie');
+}
+
+function storedExample(item) {
+  return {
+    prompt: item.prompt,
+    steps: item.steps,
+    answer: item.answer,
+    expression: item.expression || '',
+    figure: item.figure || null,
+    verification: item.verification
+  };
+}
+
+function percentWord(percent, whole, ko) {
+  const part = whole * percent / 100;
+  if (!Number.isInteger(part)) return null;
+  return {
+    prompt: ko
+      ? '$' + whole + '$의 $' + percent + '\\%$는 얼마인가?'
+      : 'What is $' + percent + '\\%$ of $' + whole + '$?',
+    steps: ko
+      ? ['백분율을 $100$으로 나눈다.', '전체에 그 분수를 곱한다.']
+      : ['Write the percent as a fraction of $100$.', 'Multiply the whole by that fraction.'],
+    answer: String(part),
+    expression: whole + '*' + percent + '/100',
+    figure: null,
+    hint: ko ? '백분율을 분수로 바꾼다.' : 'Write the percent as a fraction of $100$.',
+    type: 'computation'
+  };
+}
+
+function fillPieItems(job, role, have, wanted) {
+  const items = (have || []).slice();
+  if (!chapterUsesPie(job.chapter) || items.length >= wanted) return items;
+  const ko = job.options && job.options.language === 'ko';
+  const seen = new Set(items.map((item) => String(item.prompt || '')));
+  function push(raw) {
+    if (!raw || items.length >= wanted || seen.has(raw.prompt)) return;
+    let stored = null;
+    if (role === 'example') {
+      const verification = raw.verification || (raw.expression ? verifyQuestion(raw) : null);
+      if (!verification || verification.status === 'failed') return;
+      stored = storedExample(Object.assign({}, raw, { verification: verification }));
+    } else {
+      const row = cleanQuestion(raw, 'guided', job.chapter);
+      if (!row || !keepQuestion(row, job.chapter, job.options && job.options.language)) return;
+      stored = row;
+    }
+    seen.add(stored.prompt);
+    items.push(stored);
+  }
+  [25, 50, 75].forEach((percent) => {
+    push(itemFromFigure({ kind: 'pie', percent: percent, whole: 100, part: percent, ask: 'percent' }, job, role === 'example' ? 'example' : 'guided'));
+  });
+  PIE_WHOLES.forEach((whole) => {
+    [25, 50, 75].forEach((percent) => push(percentWord(percent, whole, ko)));
+  });
+  return items;
+}
+
+function repairPartText(part) {
+  if (!part) return;
+  part.introduction = repairStoredMath(part.introduction);
+  (part.concepts || []).forEach((concept) => {
+    concept.title = repairStoredMath(concept.title);
+    concept.body = repairStoredMath(concept.body);
+  });
+  (part.definitions || []).forEach((row) => {
+    row.term = repairStoredMath(row.term);
+    row.meaning = repairStoredMath(row.meaning);
+  });
+  (part.rules || []).forEach((rule) => {
+    rule.name = repairStoredMath(rule.name);
+    rule.formula = repairStoredMath(rule.formula);
+    rule.note = repairStoredMath(rule.note);
+  });
+}
+
+function passesSecondCheck(item) {
+  const word = wordingProblem([item.prompt].concat(item.steps || []).join('\n'));
+  if (word) return false;
+  if (item.expression) {
+    const verification = verifyQuestion(item);
+    if (verification.status === 'failed') return false;
+    item.verification = item.verification || verification;
+  }
+  if (item.figure && item.figure.kind === 'pie' && item.figure.ask === 'percent') {
+    const svg = visuals.renderVisualSvg(item.figure) || '';
+    const lines = (svg.match(/<line /g) || []).length;
+    const slices = visuals.equalParts(item.figure.percent);
+    if (!slices || lines < slices.parts) {
+      if (visuals.standsAlone(item)) item.figure = null;
+      else return false;
+    }
+  }
+  return true;
+}
+
+async function refillShort(job, role) {
+  const doc = bucket(job);
+  if (role === 'example') {
+    const wanted = job.options.examples || 0;
+    let pool = doc.examples || [];
+    if (pool.length >= wanted) return;
+    const need = wanted - pool.length;
+    if (figureFirstExamples(job)) {
+      const specs = await askFigureSpecs(job, 'example', need, pool.map((ex) => ex.figure));
+      specs.forEach((spec) => {
+        if (pool.length >= wanted) return;
+        const item = itemFromFigure(spec, job, 'example');
+        if (!item || pool.some((have) => have.prompt === item.prompt)) return;
+        pool.push(storedExample(item));
+      });
+    } else {
+      const more = await askJson([
+        'Write ' + need + ' more worked examples for this chapter.',
+        languageNote(job.options.language),
+        'Chapter: ' + JSON.stringify(chapterBrief(job.chapter)),
+        pool.length ? ('Do not repeat these prompts: ' + JSON.stringify(pool.map((ex) => ex.prompt).slice(-6))) : '',
+        'Return {"examples":[{"prompt":"","steps":[],"answer":"","expression":"","figure":{}}]} with exactly ' + need + ' examples.'
+      ].filter(Boolean).join('\n\n'), 5000);
+      (Array.isArray(more.examples) ? more.examples : []).forEach((ex) => {
+        if (pool.length >= wanted || pool.some((have) => have.prompt === ex.prompt)) return;
+        const verification = ex.expression ? verifyQuestion(ex) : { status: 'needs_review', reason: 'example' };
+        if (verification.status === 'failed') return;
+        pool.push(storedExample(Object.assign({}, ex, { verification: verification, figure: null })));
+      });
+    }
+    doc.examples = fillPieItems(job, 'example', pool, wanted);
+    return;
+  }
+  const wanted = (job.options.counts && job.options.counts.guided) || 0;
+  const guided = (doc.questions || []).filter((q) => q.section === 'guided');
+  if (guided.length >= wanted) return;
+  const more = await fetchBatch(job, 'guided', wanted - guided.length, guided.map((q) => q.prompt));
+  const accepted = [];
+  more.forEach((row) => {
+    if (accepted.length + guided.length >= wanted) return;
+    if (guided.concat(accepted).some((have) => have.prompt === row.prompt)) return;
+    if (!keepQuestion(row, job.chapter, job.options && job.options.language)) return;
+    accepted.push(row);
+  });
+  doc.questions = (doc.questions || []).concat(accepted);
+  const now = (doc.questions || []).filter((q) => q.section === 'guided');
+  const filled = fillPieItems(job, 'guided', now, wanted);
+  doc.questions = (doc.questions || []).filter((q) => q.section !== 'guided').concat(filled);
+}
+
+async function stageSecondPass(job) {
+  const doc = bucket(job);
+  repairPartText(doc);
+  doc.examples = (doc.examples || []).filter(passesSecondCheck);
+  doc.questions = (doc.questions || []).filter(passesSecondCheck);
+  await refillShort(job, 'example');
+  await refillShort(job, 'guided');
+  doc.examples = (doc.examples || []).filter(passesSecondCheck);
+  doc.questions = (doc.questions || []).filter(passesSecondCheck);
+  const done = doc.stagesDone || [];
+  if (done.indexOf('second') < 0) doc.stagesDone = done.concat(['second']);
+  clearRetries(job);
+}
+
 async function processJob(job) {
   if (job._running) return;
   job._running = true;
@@ -1067,6 +1241,12 @@ async function processJob(job) {
       if (!(job.part.stagesDone || []).includes('figures')) {
         touch(job, { progress: { message: label + ' 그림이 설명에 맞는지 검수 중…', pct: job._pctBase + 24 } });
         await stageFigureReview(job);
+        if (job.status === 'cancelled') return;
+        await persistJob(job);
+      }
+      if (!(job.part.stagesDone || []).includes('second')) {
+        touch(job, { progress: { message: label + ' 검산을 한 번 더…', pct: job._pctBase + 28 } });
+        await stageSecondPass(job);
         if (job.status === 'cancelled') return;
         await persistJob(job);
       }

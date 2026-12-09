@@ -767,13 +767,25 @@ function comparePart(expr, answer) {
   return { ok: req(computed, parseAnswer(ans)), computed: formatRat(computed) };
 }
 
+function proseOf(body) {
+  return String(body || '')
+    .replace(/\\text\{([^}]*)\}/g, ' $1 ')
+    .replace(/\\[a-zA-Z]+/g, ' ')
+    .replace(/[{}^_]/g, ' ');
+}
+
 function spanKind(body) {
   const s = String(body || '').replace(/\\%/g, '%').trim();
   if (!s) return 'broken';
   if (/^\d+\.\d{2}$/.test(s)) return 'money';
-  if (s.length > 180) return 'broken';
-  if (/[.!?]\s/.test(s)) return 'broken';
-  if (/\b[A-Za-z]{3,}\b[\s\S]*\b[A-Za-z]{3,}\b/.test(s)) return 'broken';
+  if (s.length > 500) return 'broken';
+  // \div and \text{new first part} are formulas. Counting those letters as
+  // English made rich() print the TeX source, including the dollar signs.
+  const command = /\\[a-zA-Z]/.test(s);
+  if (!command && s.length > 180) return 'broken';
+  const prose = proseOf(s);
+  if (/[.!?]\s/.test(prose)) return 'broken';
+  if (!command && /\b[A-Za-z]{3,}\b[\s\S]*\b[A-Za-z]{3,}\b/.test(prose)) return 'broken';
   return 'math';
 }
 

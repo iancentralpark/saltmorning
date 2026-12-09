@@ -50,7 +50,7 @@ const ASKS = {
 const SCHEMA = {
   array: 'Equal groups: {"kind":"array","rows":3,"cols":4,"ask":"product"}. rows is 2 to 5 and cols is 2 to 8. The answer is the product. The prompt may name the rows and the columns, and it must not state the product.',
   numberline: 'Number line: {"kind":"numberline","min":-6,"max":6,"points":[-4],"ask":"absolute"} or ask "read" for that point. Two points use ask "distance" or "greater". A jump uses {"kind":"numberline","min":-8,"max":8,"jump":{"from":-2,"by":3,"times":2},"ask":"land"}. Equal jumps of unknown size use {"jump":{"from":0,"to":-6,"times":3},"ask":"step"}. On the decimals chapter only, set "step":0.1 and use tenths.',
-  pie: 'A pie is only 25%, 50%, or 75%. On a problem the only pie is {"kind":"pie","percent":25,"part":20,"whole":80,"ask":"percent"}, and the question is what percent of the circle is shaded. The circle does not show the whole amount, so do not draw one for "what is 75% of 120" or any problem that already states the percent. Omit every other percent.',
+  pie: 'A pie is only 25%, 50%, or 75%. The circle is cut into 4 equal parts for 25% and 75%, and into 2 equal parts for 50%, with a radius at every cut. A smooth wedge is not a pie. On a problem, ask "percent" only when the student must count those equal parts, and use each of 25, 50, and 75 at most once: {"kind":"pie","percent":25,"part":25,"whole":100,"ask":"percent"}. Fill any further items with ask "part" and a different whole, such as {"kind":"pie","percent":50,"whole":64,"ask":"part"}. Do not draw a pie for a problem that already states the percent.',
   proportion: 'Lesson picture only, never on a problem. Draw a double number line, not boxes: {"kind":"proportion","a":2,"b":3,"c":4,"ask":"show","caption":"2 lines up with 3, and 4 lines up with 6."}. A proportion problem is the equation, with no figure.',
   ratio: 'Ratio groups, only to show "for every": {"kind":"ratio","leftShape":"star","rightShape":"moon","left":2,"right":3,"copies":4,"ask":"left"} or ask "right". Choose two different shapes from ' + ratio.keys.join(', ') + '. Counts are 1 to 12 per side; copies is 2 to 6 for problems. Keep this order for every equivalent ratio. Do not use groups for a unit rate.',
   change: 'Lesson picture only, never on a problem: {"kind":"change","whole":80,"percent":25,"direction":"up","ask":"show","caption":"The bar grows by one quarter."}.',
@@ -65,10 +65,10 @@ const BRIEFS = {
   'pa-c02': 'Fractions. Use the shaded model when the student should see the parts: the shaded fraction, an equivalent fraction, or a few more shaded parts. Multiplying and dividing fractions stay in later practice, without a picture.',
   'pa-c03': 'Decimals. Use a number line to read or compare tenths, because the line shows order. Adding, subtracting, multiplying, and dividing decimals stay in later practice, without a picture.',
   'pa-c04': 'Ratios. Use groups of objects when the student should see "for every". A unit-rate calculation stays in later practice, without groups. A proportion stays an equation, with no table.',
-  'pa-c05': 'Percent. A problem pie is only a quarter, half, or three-quarter circle, and only when the student must read the shaded percent. A circle that repeats a percent already written in the problem is not a figure. A proportion stays an equation. Change stays in words.',
+  'pa-c05': 'Percent. A problem pie is a quarter, half, or three-quarter circle cut into equal parts by radii, and only when the student must count the shaded share. A smooth wedge is not a figure. A circle that repeats a percent already written in the problem is not a figure. A proportion stays an equation. Change stays in words.',
   'pa-c06': 'Integers. Use a number line for absolute value as the distance from 0, for which integer is greater, for the distance between two points, or for addition and subtraction shown as jumps. Multiplication and division stay in later practice, without a number line.',
   'pa-c11': 'Coordinate plane. Use the plane when the student must read a plotted point or a horizontal or vertical distance from the graph. If the coordinates are already written in the prompt, omit the plane.',
-  'a1-c06': 'Percent. A problem pie is only the shaded benchmark percent the student must read. Do not draw a pie beside a percent the words already state. Write a proportion as the equation. Do not put change bars on a problem.',
+  'a1-c06': 'Percent. A problem pie is a quarter, half, or three-quarter circle cut into equal parts, and only when the student must count the shaded share. A smooth wedge is not a figure. Do not draw a pie beside a percent the words already state. Write a proportion as the equation. Do not put change bars on a problem.',
   'a1-c08': 'Slope. Use the graph when the student should see rise and run. Omit the graph when the problem is only the formula with both points written out.',
   'a1-c09': 'Lines. Use the graph when the student reads the slope or the y-intercept from the line. Do not draw the line to evaluate y at a given x.'
 };
@@ -877,14 +877,28 @@ function drawJump(figure, xOf, y) {
   return body;
 }
 
+function equalParts(percent) {
+  if (percent === 50) return { parts: 2, shaded: 1 };
+  if (percent === 25) return { parts: 4, shaded: 1 };
+  if (percent === 75) return { parts: 4, shaded: 3 };
+  return null;
+}
+
 function drawPie(figure) {
+  const slices = equalParts(figure.percent);
+  if (!slices) return '';
   const cx = 100;
   const cy = 100;
   const r = 72;
-  let body = '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="#f4f0e6" stroke="#16324f" stroke-width="2"/>';
-  body += wedge(cx, cy, r, 0, figure.percent / 100 * 360, '#b7ddd4');
-  body += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#16324f" stroke-width="2"/>';
-  if (figure.ask === 'show') body += text(cx, cy + 6, figure.percent + '%', 18, '#0f5f5a');
+  const sweep = 360 / slices.parts;
+  let body = '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="#f4f0e6" stroke="none"/>';
+  for (let i = 0; i < slices.parts; i++) {
+    if (i < slices.shaded) body += wedge(cx, cy, r, i * sweep, (i + 1) * sweep, '#b7ddd4');
+    const edge = polar(cx, cy, r, i * sweep);
+    body += line(cx, cy, edge.x, edge.y, '#16324f', 1.8);
+  }
+  body += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#16324f" stroke-width="2.2"/>';
+  if (figure.ask === 'show') body += text(cx, cy + 6, figure.percent + '%', 16, '#0f5f5a');
   return wrap(200, 200, body);
 }
 
@@ -1388,9 +1402,15 @@ function speakPie(figure, ko) {
     };
   }
   if (figure.ask === 'percent') {
+    const slices = equalParts(figure.percent) || { parts: 4, shaded: 1 };
+    const one = slices.shaded === 1;
     return {
-      prompt: ko ? '색칠된 부분은 원의 몇 퍼센트인가?' : 'What percent of the circle is shaded?',
-      steps: ko ? ['색칠된 칸이 몇 등분인지 본다.', '그 몫을 백분율로 쓴다.'] : ['See how many equal parts are shaded.', 'Write that share as a percent.'],
+      prompt: ko
+        ? '원을 $' + slices.parts + '$개의 같은 부분으로 나누었고, 그중 $' + slices.shaded + '$부분이 칠해져 있다. 칠해진 부분은 원의 몇 퍼센트인가?'
+        : 'The circle is divided into $' + slices.parts + '$ equal parts, and $' + slices.shaded + '$ ' + (one ? 'part is' : 'parts are') + ' shaded. What percent of the circle is shaded?',
+      steps: ko
+        ? ['반지름이 원을 같은 부분으로 나눈다.', '칠해진 부분의 수를 전체 부분의 수로 나누고 $100$을 곱한다.']
+        : ['The radii cut the circle into equal parts.', 'Divide the shaded parts by the number of parts, then multiply by $100$.'],
       answer: String(figure.percent),
       expression: String(figure.percent)
     };
@@ -1567,6 +1587,11 @@ function figureGivens(figure, where) {
     if (figure.ask !== 'percent') add(figure.percent);
     if (figure.ask !== 'whole') add(figure.whole);
     if (figure.ask !== 'part') add(figure.part);
+    const slices = equalParts(figure.percent);
+    if (slices) {
+      add(slices.parts);
+      add(slices.shaded);
+    }
     if (where === 'expression') add(100);
     return set;
   }
@@ -1680,6 +1705,7 @@ function audit(question) {
   const figure = question && question.figure;
   const base = check(question);
   if (!base.ok) return base;
+  if (figure.kind === 'pie' && !equalParts(figure.percent)) return { ok: false, reason: 'pie_inexact' };
   if (pieRestates(figure, question.prompt)) return { ok: false, reason: 'figure_restates' };
   if (!keysAllowed(numberKeys(question.prompt), figureGivens(figure, 'prompt'))) {
     return { ok: false, reason: 'figure_unrelated' };
@@ -1721,6 +1747,7 @@ module.exports = {
   check,
   audit,
   pieRestates,
+  equalParts,
   standsAlone,
   questionFromFigure,
   renderVisualSvg

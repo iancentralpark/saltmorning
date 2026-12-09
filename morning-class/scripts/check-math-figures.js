@@ -530,10 +530,44 @@ async function main() {
     expression: '25',
     figure: shaded
   }).ok, true);
+  const quarter = visuals.questionFromFigure(shaded, 'en');
+  const three = visuals.questionFromFigure(visuals.normalize({ kind: 'pie', percent: 75, part: 75, whole: 100, ask: 'percent' }, chapters.percent, 'question'), 'en');
+  assert.notStrictEqual(quarter.prompt, three.prompt);
+  assert.ok(quarter.prompt.indexOf('$4$') >= 0 && quarter.prompt.indexOf('$1$') >= 0);
+  assert.strictEqual(visuals.audit(Object.assign({ figure: shaded }, quarter)).ok, true);
+  const pieSvg = visuals.renderVisualSvg(shaded);
+  assert.ok((pieSvg.match(/<line /g) || []).length >= 4, pieSvg);
+  hides(pieSvg, '25');
+  assert.strictEqual(visuals.audit({
+    prompt: 'What percent of the circle is shaded?',
+    answer: '30',
+    expression: '30',
+    figure: { kind: 'pie', percent: 30, ask: 'percent', part: 30, whole: 100 }
+  }).reason, 'pie_inexact');
   const notebook = 'Notebooks are sold in two packs. A pack of 8 costs $12.00. A pack of $20$ costs $26.00. How many cents less per notebook does the pack of $20$ cost?';
   assert.strictEqual(svc.verifyQuestion({ prompt: notebook, expression: '140', answer: '140' }).reason, 'broken_math');
   assert.strictEqual(svc.verifyQuestion({ prompt: 'Howmanycentslesspernotebook is the difference?', expression: '140', answer: '140' }).reason, 'run_together');
   assert.strictEqual(svc.verifyQuestion({ prompt: 'What is $75\\%$ of $120$?', expression: '120*75/100', answer: '90' }).status, 'verified');
+  const formula = 'Simplify $a:b=(a\\div g):(b\\div g)$, where $g$ is a common factor. The scale is $k=\\dfrac{\\text{new first part}}{\\text{old first part}}$. A unit rate is $\\text{unit rate}=\\dfrac{\\text{first quantity}}{\\text{second quantity}}$.';
+  assert.strictEqual(svc.verifyQuestion({ prompt: formula, expression: '2', answer: '2' }).status, 'verified');
+  const formulaHtml = renderWorkbookHtml({
+    title: 'Formulas', language: 'en', theme: 'salt',
+    parts: [{
+      chapter: chapters.percent,
+      introduction: 'Recipes, sale prices, tips, and tax all rely on the same idea.',
+      rules: [
+        { name: 'Simplifying a ratio', formula: '$a:b=(a\\div g):(b\\div g), whereg$', note: 'Divide both parts by the same number.' },
+        { name: 'Equivalent ratios', formula: '$a:b=(a\\times k):(b\\times k)$', note: 'Multiply both parts by the same number.' },
+        { name: 'Missing value', formula: '$k=\\dfrac{\\text{new first part}}{\\text{old first part}}$, then multiply the other part by $k$', note: 'Use the pair you are given.' },
+        { name: 'Unit rate', formula: '$\\text{unit rate}=\\dfrac{\\text{first quantity}}{\\text{second quantity}}$', note: 'The quantity after per goes on the bottom.' }
+      ]
+    }]
+  });
+  const visible = formulaHtml.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<annotation[\s\S]*?<\/annotation>/g, '').replace(/<[^>]+>/g, ' ').replace(/\u00a0/g, ' ');
+  assert.ok(!/\\(div|times|dfrac|text)\b/.test(visible), visible.slice(visible.indexOf('Simplifying'), visible.indexOf('Simplifying') + 500));
+  assert.ok(/where\s+g/.test(visible), visible.slice(visible.indexOf('Simplifying'), visible.indexOf('Simplifying') + 400));
+  assert.ok(visible.includes('first quantity'));
+  assert.ok(formulaHtml.includes('katex'));
   const printed = renderWorkbookHtml({
     title: 'Check',
     language: 'en',

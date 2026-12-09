@@ -28,7 +28,7 @@ function escapeHtml(s) {
 }
 
 function renderTex(tex, display) {
-  const src = String(tex || '').trim();
+  const src = prepareKatex(tex);
   if (!src) return '';
   if (!katex) return '<code class="tex">' + escapeHtml(src) + '</code>';
   try {
@@ -40,6 +40,33 @@ function renderTex(tex, display) {
   } catch (e) {
     return '<code class="tex">' + escapeHtml(src) + '</code>';
   }
+}
+
+function prepareKatex(tex) {
+  let src = String(tex || '').trim()
+    .replace(/\b(where|when|then|with|from|into|over|each|both|than|that|this|per)([a-z])\b/g, '$1 $2');
+  if (!src) return '';
+  const saved = [];
+  src = src.replace(/\\text\{[^}]*\}/g, (m) => {
+    saved.push(m);
+    return '\u0002' + (saved.length - 1) + '\u0002';
+  });
+  // KaTeX drops spaces around bare words, so "where g" becomes "whereg".
+  // Keep the spaces inside \text. A backslash means the letters are a command.
+  src = src.replace(/(\s*)([A-Za-z]{3,})(\s*)/g, (m, sp1, word, sp2, offset, whole) => {
+    if (offset > 0 && whole[offset - 1] === '\\') return m;
+    return '\\text{' + sp1 + word + sp2 + '}';
+  });
+  return src.replace(/\u0002(\d+)\u0002/g, (_, i) => saved[Number(i)]);
+}
+
+function splitTrailingProse(body) {
+  if (!/\\[a-zA-Z]/.test(body)) return null;
+  const m = /[,:;]\s+[A-Za-z]{3,}|\.\s+[A-Za-z]{3,}/.exec(body);
+  if (!m) return null;
+  const math = body.slice(0, m.index).trim();
+  if (!math || spanKind(math) !== 'math') return null;
+  return { math: math, rest: body.slice(m.index) };
 }
 
 function repairLiteral(s) {
@@ -78,6 +105,12 @@ function rich(text) {
         }
         if (kind === 'money') {
           out += '$' + escapeHtml(body);
+          i = end + 1;
+          continue;
+        }
+        const split = splitTrailingProse(body);
+        if (split) {
+          out += renderTex(split.math, false) + plain(split.rest);
           i = end + 1;
           continue;
         }
@@ -875,10 +908,20 @@ function renderWorkbookHtml(doc, options) {
     body + '<script>(' + installWorkbookPages.toString() + ')();</script></body></html>';
 }
 
+function repairStoredMath(text) {
+  return String(text || '').replace(/\$([^$\n]+)\$/g, (m, body) => {
+    if (spanKind(body) !== 'broken') return m;
+    const split = splitTrailingProse(body);
+    if (!split) return m;
+    return '$' + split.math + '$' + split.rest;
+  });
+}
+
 module.exports = {
   renderWorkbookHtml,
   answerPlan,
   SECTION_LABELS,
   publishable,
-  escapeHtml
+  escapeHtml,
+  repairStoredMath
 };

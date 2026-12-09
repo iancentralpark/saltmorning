@@ -35,6 +35,18 @@ module.exports = function installWorkbookPages() {
       } else if (el.matches('.block') && el.childElementCount > 2) {
         // A whole chapter's definitions/concepts must not become one atom.
         children(el).forEach(walk);
+      } else if (el.matches('.block')) {
+        // A lesson row or an objective list is two children, but each picture
+        // or item can share the chapter introduction. One glued row was a
+        // full page, so the introduction was left alone.
+        const kids = children(el);
+        const inner = kids.length === 2 && kids[1].matches('.figrow, ol, ul') ? children(kids[1]) : null;
+        if (inner && inner.length > 1) {
+          [kids[0]].concat(inner).forEach((node) => {
+            if (node.matches('.kicker')) add(node, true);
+            else walk(node);
+          });
+        } else add(el);
       } else if (el.matches('div[id]') && !el.matches('.block, .opener')) {
         const anchor = document.createElement('span');
         anchor.className = 'page-anchor';
@@ -159,6 +171,25 @@ module.exports = function installWorkbookPages() {
       pages[p] = combined;
       if (!prev.length) pages.splice(p - 1, 1);
       p = Math.max(0, p - 2);
+    }
+    // The introduction stays with the first concept, rule, or figure that
+    // fits. A following section is a different sheet, so it is not pulled.
+    for (let p = 0; p < pages.length - 1; p++) {
+      const page = pages[p];
+      const openerOnly = page.some(item => item.box.querySelector('.opener'))
+        && !page.some(item => item.box.querySelector('.concept, .rulebox, .def, .fig, li, .example'));
+      if (!openerOnly) continue;
+      let used = page.reduce((sum, item) => sum + item.normal, 0);
+      const next = pages[p + 1];
+      while (next.length && !next[0].scale && used + next[0].normal - next[0].tail <= capacity) {
+        const moved = next.shift();
+        page.push(moved);
+        used += moved.normal;
+      }
+      if (!next.length) {
+        pages.splice(p + 1, 1);
+        p -= 1;
+      }
     }
     return pages.filter(page => page.length);
   }
