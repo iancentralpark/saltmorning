@@ -50,7 +50,7 @@ const ASKS = {
 const SCHEMA = {
   array: 'Equal groups: {"kind":"array","rows":3,"cols":4,"ask":"product"}. rows is 2 to 5 and cols is 2 to 8. The answer is the product. The prompt may name the rows and the columns, and it must not state the product.',
   numberline: 'Number line: {"kind":"numberline","min":-6,"max":6,"points":[-4],"ask":"absolute"} or ask "read" for that point. Two points use ask "distance" or "greater". A jump uses {"kind":"numberline","min":-8,"max":8,"jump":{"from":-2,"by":3,"times":2},"ask":"land"}. Equal jumps of unknown size use {"jump":{"from":0,"to":-6,"times":3},"ask":"step"}. On the decimals chapter only, set "step":0.1 and use tenths.',
-  pie: 'Pie chart only for 25%, 50%, or 75%, so the slice is a quarter, a half, or three quarters: {"kind":"pie","percent":25,"whole":80,"ask":"part"}, {"kind":"pie","part":40,"whole":80,"ask":"percent"}, or {"kind":"pie","percent":25,"part":20,"ask":"whole"}. Omit the pie for every other percent.',
+  pie: 'A pie is only 25%, 50%, or 75%. On a problem the only pie is {"kind":"pie","percent":25,"part":20,"whole":80,"ask":"percent"}, and the question is what percent of the circle is shaded. The circle does not show the whole amount, so do not draw one for "what is 75% of 120" or any problem that already states the percent. Omit every other percent.',
   proportion: 'Lesson picture only, never on a problem. Draw a double number line, not boxes: {"kind":"proportion","a":2,"b":3,"c":4,"ask":"show","caption":"2 lines up with 3, and 4 lines up with 6."}. A proportion problem is the equation, with no figure.',
   ratio: 'Ratio groups, only to show "for every": {"kind":"ratio","leftShape":"star","rightShape":"moon","left":2,"right":3,"copies":4,"ask":"left"} or ask "right". Choose two different shapes from ' + ratio.keys.join(', ') + '. Counts are 1 to 12 per side; copies is 2 to 6 for problems. Keep this order for every equivalent ratio. Do not use groups for a unit rate.',
   change: 'Lesson picture only, never on a problem: {"kind":"change","whole":80,"percent":25,"direction":"up","ask":"show","caption":"The bar grows by one quarter."}.',
@@ -65,10 +65,10 @@ const BRIEFS = {
   'pa-c02': 'Fractions. Use the shaded model when the student should see the parts: the shaded fraction, an equivalent fraction, or a few more shaded parts. Multiplying and dividing fractions stay in later practice, without a picture.',
   'pa-c03': 'Decimals. Use a number line to read or compare tenths, because the line shows order. Adding, subtracting, multiplying, and dividing decimals stay in later practice, without a picture.',
   'pa-c04': 'Ratios. Use groups of objects when the student should see "for every". A unit-rate calculation stays in later practice, without groups. A proportion stays an equation, with no table.',
-  'pa-c05': 'Percent. A pie is allowed only for 25%, 50%, or 75%, so the slice is a quarter, a half, or three quarters. Every other percent stays in later practice, without a pie. A proportion stays an equation. Change stays in words.',
+  'pa-c05': 'Percent. A problem pie is only a quarter, half, or three-quarter circle, and only when the student must read the shaded percent. A circle that repeats a percent already written in the problem is not a figure. A proportion stays an equation. Change stays in words.',
   'pa-c06': 'Integers. Use a number line for absolute value as the distance from 0, for which integer is greater, for the distance between two points, or for addition and subtraction shown as jumps. Multiplication and division stay in later practice, without a number line.',
   'pa-c11': 'Coordinate plane. Use the plane when the student must read a plotted point or a horizontal or vertical distance from the graph. If the coordinates are already written in the prompt, omit the plane.',
-  'a1-c06': 'Percent. A pie is allowed only for 25%, 50%, or 75%. Write a proportion as the equation. Do not put change bars on a problem.',
+  'a1-c06': 'Percent. A problem pie is only the shaded benchmark percent the student must read. Do not draw a pie beside a percent the words already state. Write a proportion as the equation. Do not put change bars on a problem.',
   'a1-c08': 'Slope. Use the graph when the student should see rise and run. Omit the graph when the problem is only the formula with both points written out.',
   'a1-c09': 'Lines. Use the graph when the student reads the slope or the y-intercept from the line. Do not draw the line to evaluate y at a given x.'
 };
@@ -1389,10 +1389,10 @@ function speakPie(figure, ko) {
   }
   if (figure.ask === 'percent') {
     return {
-      prompt: ko ? '$' + figure.part + '$는 $' + figure.whole + '$의 몇 퍼센트인가?' : 'What percent of $' + figure.whole + '$ is $' + figure.part + '$?',
-      steps: ko ? ['부분을 전체로 나눈다.', '그 값에 $100$을 곱한다.'] : ['Divide the part by the whole.', 'Multiply that quotient by $100$.'],
+      prompt: ko ? '색칠된 부분은 원의 몇 퍼센트인가?' : 'What percent of the circle is shaded?',
+      steps: ko ? ['색칠된 칸이 몇 등분인지 본다.', '그 몫을 백분율로 쓴다.'] : ['See how many equal parts are shaded.', 'Write that share as a percent.'],
       answer: String(figure.percent),
-      expression: figure.part + '*100/' + figure.whole
+      expression: String(figure.percent)
     };
   }
   if (figure.ask === 'whole') {
@@ -1657,6 +1657,17 @@ function readsPicture(figure) {
   if (figure.kind === 'numberline') return figure.ask === 'absolute' || figure.ask === 'read' || figure.ask === 'greater';
   if (figure.kind === 'plane') return figure.ask === 'point';
   if (figure.kind === 'line') return figure.ask === 'slope' || figure.ask === 'intercept';
+  if (figure.kind === 'pie') return figure.ask === 'percent';
+  return false;
+}
+
+function pieRestates(figure, prompt) {
+  if (!figure || figure.kind !== 'pie' || figure.ask === 'show' || !figure.ask) return false;
+  const keys = numberKeys(prompt);
+  const has = (value) => value != null && keys.includes(String(Math.abs(Number(value))));
+  if (figure.ask !== 'percent') return true;
+  if (has(figure.percent)) return true;
+  if (has(figure.part) && has(figure.whole)) return true;
   return false;
 }
 
@@ -1669,6 +1680,7 @@ function audit(question) {
   const figure = question && question.figure;
   const base = check(question);
   if (!base.ok) return base;
+  if (pieRestates(figure, question.prompt)) return { ok: false, reason: 'figure_restates' };
   if (!keysAllowed(numberKeys(question.prompt), figureGivens(figure, 'prompt'))) {
     return { ok: false, reason: 'figure_unrelated' };
   }
@@ -1708,6 +1720,7 @@ module.exports = {
   normalize,
   check,
   audit,
+  pieRestates,
   standsAlone,
   questionFromFigure,
   renderVisualSvg

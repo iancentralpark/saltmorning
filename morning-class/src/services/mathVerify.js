@@ -767,8 +767,34 @@ function comparePart(expr, answer) {
   return { ok: req(computed, parseAnswer(ans)), computed: formatRat(computed) };
 }
 
+function spanKind(body) {
+  const s = String(body || '').replace(/\\%/g, '%').trim();
+  if (!s) return 'broken';
+  if (/^\d+\.\d{2}$/.test(s)) return 'money';
+  if (s.length > 180) return 'broken';
+  if (/[.!?]\s/.test(s)) return 'broken';
+  if (/\b[A-Za-z]{3,}\b[\s\S]*\b[A-Za-z]{3,}\b/.test(s)) return 'broken';
+  return 'math';
+}
+
+function wordingProblem(text) {
+  const src = String(text || '');
+  const re = /\$\$([\s\S]+?)\$\$|\$([^$\n]*)\$/g;
+  let m;
+  while ((m = re.exec(src))) {
+    if (spanKind(m[1] != null ? m[1] : m[2]) === 'broken') return 'broken_math';
+  }
+  const plain = src.replace(/\$\$[\s\S]+?\$\$|\$[^$\n]*\$/g, ' ');
+  if (/\b[A-Za-z]{18,}\b/.test(plain)) return 'run_together';
+  if (/[a-z]{3,}\d/.test(plain)) return 'run_together';
+  if (/[.!?][A-Z]/.test(plain)) return 'run_together';
+  return '';
+}
+
 function verifyQuestion(question) {
   const q = question || {};
+  const word = wordingProblem([q.prompt].concat(q.steps || []).join('\n'));
+  if (word) return { status: 'failed', reason: word };
   const raw = String(q.expression || q.equation || '').trim();
   if (!raw) return review('no_expression');
   const answerText = stripMath(q.answer);
@@ -844,6 +870,8 @@ function verifyQuestion(question) {
 
 module.exports = {
   verifyQuestion,
+  spanKind,
+  wordingProblem,
   parseAnswer,
   formatRat,
   evalNode,

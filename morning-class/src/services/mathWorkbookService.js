@@ -316,7 +316,7 @@ function publicJob(job) {
       concepts: part.concepts || []
     })),
     stats: statsOf(doc),
-    layout: doc.layout || { note: '', flow: [], summary: '한 단원은 이어서 배치하고, 단원이 바뀔 때 새 페이지로 넘깁니다.' },
+    layout: doc.layout || { note: '', flow: [], summary: '각 섹션이 새 페이지에서 시작합니다.' },
     createdAt: job.createdAt,
     updatedAt: job.updatedAt
   };
@@ -862,6 +862,7 @@ function figureForExample(ex, chapter) {
   const mode = visuals.need(chapter);
   if (mode === 'none') return null;
   const figure = visuals.normalize(ex.figure, chapter, 'example');
+  if (figure && visuals.pieRestates(figure, ex.prompt)) return null;
   const fig = figure && visuals.check({ answer: ex.answer, figure: figure });
   return figure && fig && fig.ok ? figure : null;
 }
@@ -895,7 +896,7 @@ function fitVisual(item, chapter, role) {
     if (item.figure && !visuals.standsAlone(item)) return null;
     return plain;
   }
-  const figure = visuals.normalize(item.figure, chapter, 'question', item.prompt);
+  const figure = visuals.normalize(item.figure, chapter, role === 'example' ? 'example' : 'question', item.prompt);
   const verdict = figure && visuals.audit(Object.assign({}, item, { figure: figure }));
   if (figure && verdict && verdict.ok) {
     return {
@@ -906,7 +907,8 @@ function fitVisual(item, chapter, role) {
       figure: figure
     };
   }
-  if (visuals.requiresFigure(chapter, role)) return null;
+  if (verdict && verdict.reason === 'figure_restates') return plain;
+  if (visuals.requiresFigure(chapter, role) && item.figure) return null;
   if (!item.figure || visuals.standsAlone(item)) return plain;
   return null;
 }
@@ -1353,10 +1355,8 @@ const LAYOUT_ALIASES = [
   ['practice', /연습|practice/]
 ];
 
-function layoutSummary(flow, splitSections) {
-  if (splitSections) return '각 섹션이 새 페이지에서 시작합니다.';
-  if (!flow.length) return '한 단원은 이어서 배치하고, 단원이 바뀔 때 새 페이지로 넘깁니다.';
-  return '앞 섹션에 이어 붙습니다: ' + flow.map((kind) => LAYOUT_LABELS[kind] || kind).join(', ') + '.';
+function layoutSummary() {
+  return '각 섹션이 새 페이지에서 시작합니다.';
 }
 
 function layoutKindsIn(text) {
@@ -1417,8 +1417,7 @@ function interpretLayoutNote(note) {
     }
   });
   if (!matched) return null;
-  const list = LAYOUT_ORDER.filter((kind) => flow.has(kind) && kind !== 'contents');
-  return { note: text, flow: list, summary: layoutSummary(list, splitSections && !list.length) };
+  return { note: text, flow: [], summary: layoutSummary() };
 }
 
 function layoutFromModel(parsed, note) {
@@ -1430,9 +1429,8 @@ function layoutFromModel(parsed, note) {
   });
   if (parsed && parsed.unclear) return null;
   if (!list.length && parsed && parsed.unclear !== false) return null;
-  const ordered = LAYOUT_ORDER.filter((kind) => list.includes(kind));
-  const summary = String(parsed.summary || '').trim().slice(0, 180) || layoutSummary(ordered);
-  return { note: note, flow: ordered, summary: summary };
+  const summary = String(parsed.summary || '').trim().slice(0, 180) || layoutSummary();
+  return { note: note, flow: [], summary: summary };
 }
 
 async function resolveLayout(note) {

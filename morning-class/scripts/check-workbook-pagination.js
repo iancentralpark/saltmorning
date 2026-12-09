@@ -42,6 +42,10 @@ async function preview(browser, html, media) {
           questionIds: [...sheet.querySelectorAll('.problem')].map(e => e.dataset.questionId),
           key: [...sheet.querySelectorAll('.akey > div')].map(row => [...row.children].map(c => c.textContent)),
           titles: [...sheet.querySelectorAll('h2, .exhead, .kicker, .toc-row, .term, .concept h3, .rulebox h3')].map(e => e.innerText.trim()).filter(Boolean),
+          headings: [...sheet.querySelectorAll('h2')].map(h => {
+            const content = sheet.querySelector('.page-content') || sheet;
+            return h.getBoundingClientRect().top - content.getBoundingClientRect().top;
+          }),
           bandAlone: [...sheet.querySelectorAll('.band')].some(h => !h.closest('.page-unit').querySelector('.problem')),
           ids: [...sheet.querySelectorAll('[id]')].map(e => e.id)
         };
@@ -86,6 +90,7 @@ async function preview(browser, html, media) {
       assert.ok(p.excessWidth <= 1, `sheet ${p.page} extends outside paper margins by ${p.excessWidth}px`);
       close(r.room, Math.max(0, r.capacity - p.used));
       assert.equal(p.bandAlone, false);
+      for (const top of p.headings) assert.ok(top < 72, `sheet ${p.page} starts a section ${top}px down`);
       if (media === 'screen') {
         close(p.width, 210 * mm); close(p.height, 297 * mm);
         close(p.padding[0], 15 * mm); close(p.padding[1], 16 * mm);
@@ -140,8 +145,8 @@ async function main() {
   const browser = await launchChromium({ defaultViewport: { width: 794, height: 1123 } });
   try {
     const fixtures = [
-      ['student', {}, 3], ['split', { note: 'every section', flow: [] }, 9],
-      ['flow', { flow: ['guided'] }, 7]
+      ['student', {}, 9], ['split', { note: 'every section', flow: [] }, 9],
+      ['flow', { flow: ['guided'] }, 9]
     ];
     for (const [name, layout, groups] of fixtures) {
       const { screen, pages } = await check(browser, name, workbook(layout));
@@ -150,23 +155,63 @@ async function main() {
       assert.ok(screen.loadedFonts.includes('KaTeX_Main'));
       const group = id => screen.pages.find(p => p.ids.includes(id)).group;
       assert.notEqual(group('ch-pa-c04'), group('ch-pa-c05'));
-      assert.equal(group('ch-pa-c04-ex') === group('ch-pa-c04-guided'), name !== 'split');
-      assert.equal(group('ch-pa-c04-guided') === group('ch-pa-c04-basic'), name === 'student');
+      assert.notEqual(group('ch-pa-c04-ex'), group('ch-pa-c04-guided'));
+      assert.notEqual(group('ch-pa-c04-guided'), group('ch-pa-c04-basic'));
+      const byGroup = new Map();
+      for (const row of screen.pages) {
+        const list = byGroup.get(row.group) || [];
+        list.push(row);
+        byGroup.set(row.group, list);
+      }
+      for (const rows of byGroup.values()) {
+        const counted = rows.filter(row => row.numbers.length);
+        if (counted.length < 2) continue;
+        for (const row of counted) assert.notEqual(row.numbers.length, 1, `lone question on sheet ${row.page}`);
+      }
       const eight = pages.findIndex(p => p.tags.includes('Pennants'));
       const pie = pages.findIndex(p => p.tags.includes('Mosaic'));
+      assert.ok(pages[eight].tags.includes('Banners'), 'avoid terminal orphan #8');
+      assert.ok(!pages[pie].tags.includes('Tickets') && !pages[pie].tags.includes('Stickers'), 'percent section starts on its own page');
       if (name === 'split') {
-        assert.ok(pages[eight].tags.includes('Banners'), 'avoid terminal orphan #8');
         const tail = screen.report.at(-1);
         assert.ok(tail.topUp.room > tail.room, 'extra writing space remains available to generation');
         assert.equal(extraProblemsForPage(tail, { sectionRoom: 1 }), 1);
         assert.equal(extraProblemsForPage(tail, { totalRoom: 0 }), 0);
       }
       if (name === 'student') {
-        assert.ok(screen.report[pie-1].fill >= .8 || pages[pie].tags.includes('Library'), 'no avoidable gap after pie #1');
         assert.deepEqual(await physical(await renderPdf(renderWorkbookHtml(workbook(layout), { forPdf: true }))), pages, 'independent export is repeatable');
       }
       console.log(`  ratio #8 p${eight+1} [${pages[eight].tags.join(', ')}]; pie #1 p${pie+1} [${pages[pie].tags.join(', ')}] ${(100 * screen.report[pie-1].fill).toFixed(1)}% full`);
     }
+    const broken = renderWorkbookHtml({
+      title: 'Wording', language: 'en', theme: 'classic',
+      parts: [{
+        chapter: { id: 'pa-c05', number: 5, title: 'Percent', curriculumTitle: 'Pre-Algebra', gradeBand: '6-8', checkMode: 'numeric' },
+        questions: [
+          { id: 'pack', section: 'advanced', verification: { status: 'verified' }, answer: '140',
+            prompt: 'Notebooks are sold in two packs. A pack of 8 costs $12.00. A pack of $20$ costs $26.00. How many cents less per notebook does the pack of $20$ cost?',
+            figure: { kind: 'pie', percent: 75, whole: 120, ask: 'part' } },
+          { id: 'rate', section: 'word', verification: { status: 'verified' }, answer: '14',
+            prompt: 'A cyclist rides 84 miles in 6 hours. What is the rate?' }
+        ]
+      }]
+    });
+    const wording = await browser.newPage();
+    await wording.setContent(broken, { waitUntil: 'load' });
+    const laid = await wording.evaluate(async () => {
+      await window.packWorkbookPages();
+      return [...document.querySelectorAll('.sheet')].map(sheet => ({
+        text: sheet.innerText,
+        bands: [...sheet.querySelectorAll('h2.band')].map(h => h.textContent.trim())
+      }));
+    });
+    await wording.close();
+    const joined = laid.map(page => page.text).join('\n');
+    assert.ok(joined.includes('How many cents less per notebook'), joined);
+    assert.ok(!joined.includes('Howmany'));
+    assert.ok(laid.every(page => page.bands.length <= 1));
+    assert.ok(laid.some(page => page.bands[0] === 'Advanced Practice'));
+    assert.ok(laid.some(page => page.bands[0] === 'Real-World Problems'));
     const book = workbook();
     const answers = await check(browser, 'answers', book, 'answers');
     for (let i = 0; i < book.parts.length; i++) {

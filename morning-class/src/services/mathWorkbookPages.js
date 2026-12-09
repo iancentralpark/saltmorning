@@ -145,7 +145,22 @@ module.exports = function installWorkbookPages() {
     }
     const pages = [];
     for (let i = 0; i < n; i = best[i].end) pages.push(items.slice(i, best[i].end));
-    return pages;
+    // A page of one question is not a layout, even when its blank-space cost
+    // looked cheaper than sharing the previous page.
+    for (let p = 1; p < pages.length; p++) {
+      const page = pages[p];
+      const count = page.reduce((sum, item) => sum + item.count, 0);
+      const prev = pages[p - 1];
+      if (count !== 1 || prev.length < 2) continue;
+      const combined = [prev[prev.length - 1]].concat(page);
+      const height = combined.reduce((sum, item) => sum + item.min, 0) - combined[combined.length - 1].tightTail;
+      if (height > capacity) continue;
+      prev.pop();
+      pages[p] = combined;
+      if (!prev.length) pages.splice(p - 1, 1);
+      p = Math.max(0, p - 2);
+    }
+    return pages.filter(page => page.length);
   }
 
   // Measure the real final container; paired columns, stacked guidance and

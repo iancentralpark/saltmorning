@@ -4,7 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const installWorkbookPages = require('./mathWorkbookPages');
 const { renderFigureSvg } = require('./mathFigures');
-const { renderVisualSvg } = require('./mathVisuals');
+const { renderVisualSvg, pieRestates } = require('./mathVisuals');
+const { spanKind } = require('./mathVerify');
 
 let katex = null;
 try { katex = require('katex'); } catch (e) { katex = null; }
@@ -41,24 +42,55 @@ function renderTex(tex, display) {
   }
 }
 
+function repairLiteral(s) {
+  return String(s)
+    .replace(/([a-z]{3,})(\d)/g, '$1 $2')
+    .replace(/(\d(?:\.\d+)?)([A-Za-z]{3,})/g, '$1 $2')
+    .replace(/([.!?])([A-Z])/g, '$1 $2');
+}
+
 function rich(text) {
   const src = String(text || '').replace(/\\\$/g, '\u0001');
-  const plain = (s) => escapeHtml(s).replace(/\u0001/g, '$').replace(/\n/g, '<br>');
-  const re = /\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g;
+  const plain = (s) => escapeHtml(repairLiteral(s)).replace(/\u0001/g, '$').replace(/\n/g, '<br>');
   let out = '';
-  let last = 0;
-  let m;
-  while ((m = re.exec(src))) {
-    // "$3 flat fee plus $2" is two prices, not one formula.
-    if (m[1] == null && /^\d/.test(m[2]) && /\s$/.test(m[2])) {
-      re.lastIndex = m.index + 1;
+  let i = 0;
+  while (i < src.length) {
+    if (src.startsWith('$$', i)) {
+      const end = src.indexOf('$$', i + 2);
+      if (end > i + 1) {
+        const body = src.slice(i + 2, end).replace(/\u0001/g, '\\$');
+        if (spanKind(body) === 'math') {
+          out += renderTex(body, true);
+          i = end + 2;
+          continue;
+        }
+      }
+    }
+    if (src[i] === '$') {
+      const end = src.indexOf('$', i + 1);
+      if (end > i && !src.slice(i + 1, end).includes('\n')) {
+        const body = src.slice(i + 1, end).replace(/\u0001/g, '\\$');
+        const kind = spanKind(body);
+        if (kind === 'math') {
+          out += renderTex(body, false);
+          i = end + 1;
+          continue;
+        }
+        if (kind === 'money') {
+          out += '$' + escapeHtml(body);
+          i = end + 1;
+          continue;
+        }
+      }
+      out += '$';
+      i += 1;
       continue;
     }
-    out += plain(src.slice(last, m.index));
-    out += renderTex((m[1] != null ? m[1] : m[2]).replace(/\u0001/g, '\\$'), m[1] != null);
-    last = m.index + m[0].length;
+    let j = i + 1;
+    while (j < src.length && src[j] !== '$') j += 1;
+    out += plain(src.slice(i, j));
+    i = j;
   }
-  out += plain(src.slice(last));
   return out;
 }
 
@@ -434,6 +466,7 @@ body.theme-salt .salt-cover {
 }
 
 function figureHtml(figure, contextText) {
+  if (figure && figure.kind === 'pie' && pieRestates(figure, contextText || '')) return '';
   const geometry = renderFigureSvg(figure);
   const svg = geometry || renderVisualSvg(figure, contextText);
   if (!svg) return '';
@@ -599,8 +632,10 @@ function promptVariable(prompt) {
   const re = /\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g;
   let m;
   while ((m = re.exec(src))) {
-    const seg = (m[1] != null ? m[1] : m[2]).replace(/\\text\{[^}]*\}/g, ' ').replace(/\\[a-zA-Z]+/g, ' ');
-    (seg.match(/[a-zA-Z]/g) || []).forEach((c) => found.add(c));
+    const seg = m[1] != null ? m[1] : m[2];
+    if (spanKind(seg) !== 'math') continue;
+    const math = seg.replace(/\\text\{[^}]*\}/g, ' ').replace(/\\[a-zA-Z]+/g, ' ');
+    (math.match(/[a-zA-Z]/g) || []).forEach((c) => found.add(c));
   }
   if (found.size === 1) return Array.from(found)[0];
   if (!found.size && /(^|[^a-zA-Z])x([^a-zA-Z]|$)/.test(src)) return 'x';
@@ -767,26 +802,13 @@ function practiceBlock(part, index, doc, counter) {
   });
 }
 
-function groupSheets(blocks, doc) {
-  const layout = (doc && doc.layout) || {};
-  const note = String(layout.note || '');
-  const flow = new Set((Array.isArray(layout.flow) ? layout.flow : []).filter((kind) => kind !== 'contents'));
-  const splitSections = flow.size === 0 && /각 섹션|섹션마다|섹션별|원래대로|every section|new page per section|reset/i.test(note);
-  const chapterRun = flow.size === 0 && !splitSections;
-  const groups = [];
-  blocks.forEach((block) => {
-    if (!block || !block.html) return;
-    if (block.kind === 'contents') {
-      groups.push([block]);
-      return;
-    }
-    const previous = groups[groups.length - 1];
-    const continueSheet = previous && previous[0].kind !== 'contents' &&
-      (chapterRun ? block.kind !== 'teach' : flow.has(block.kind));
-    if (continueSheet) groups[groups.length - 1].push(block);
-    else groups.push([block]);
-  });
-  return groups.map((group) => '<section class="sheet">' + group.map((block) => block.html).join('') + '</section>').join('');
+function groupSheets(blocks) {
+  // A new section starts at the top of a page. Blank space at the end of a
+  // short section is the room before that break. The packer still fills the
+  // section and pulls a lone last question back onto the previous page.
+  return blocks.filter((block) => block && block.html)
+    .map((block) => '<section class="sheet">' + block.html + '</section>')
+    .join('');
 }
 
 function answersBlock(doc) {

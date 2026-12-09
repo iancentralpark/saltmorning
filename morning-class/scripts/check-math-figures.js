@@ -322,7 +322,7 @@ svc.setAskForTests(async function (prompt) {
   if (prompt.indexOf('Write the instructional pages') === 0) return teachPack(item);
   if (prompt.startsWith('Choose ')) {
     const figures = item.questions.map((q) => q.figure);
-    if (id === 'pa-c05') figures.push({ kind: 'pie', percent: 50, whole: 60, ask: 'part' });
+    if (id === 'pa-c05') figures.push({ kind: 'pie', percent: 50, part: 30, whole: 60, ask: 'percent' });
     return { figures };
   }
   if (prompt.indexOf('Write ') === 0) {
@@ -381,7 +381,7 @@ async function main() {
     ],
     questions: [
       { prompt: 'Compute 8 + 5.', answer: '13', expression: '8+5', figure: { kind: 'pie', percent: 50, ask: 'part' }, section: 'basic' },
-      { prompt: 'What is the shaded part?', answer: '20', expression: '20', figure: { kind: 'pie', percent: 25, ask: 'part' }, section: 'guided' }
+      { prompt: 'What percent of the circle is shaded?', answer: '25', expression: '25', figure: { kind: 'pie', percent: 25, part: 20, whole: 80, ask: 'percent' }, section: 'guided' }
     ]
   };
   const dropped = figureReview.applyDecisions(part, chapters.percent, 'en', figureReview.collect(part, chapters.percent), {
@@ -393,7 +393,7 @@ async function main() {
   });
   assert.strictEqual(part.concepts[0].figure, null);
   assert.strictEqual(part.concepts[1].figure.kind, 'proportion');
-  assert.ok(part.examples[0].figure); // A verified, figure-first example is locked.
+  assert.strictEqual(part.examples[0].figure, null);
   assert.strictEqual(part.questions.length, 2);
   assert.strictEqual(part.questions[0].figure, null);
   assert.ok(part.questions[1].figure);
@@ -482,7 +482,12 @@ async function main() {
     const checked = visuals.check({ answer: spoken.answer, figure: figure });
     assert.strictEqual(checked.ok, true, row.figure.ask);
     const audited = visuals.audit(Object.assign({ figure: figure }, spoken));
-    assert.strictEqual(audited.ok, true, row.figure.ask + ' ' + (audited.reason || ''));
+    if (figure.kind === 'pie' && visuals.pieRestates(figure, spoken.prompt)) {
+      assert.strictEqual(audited.ok, false, row.figure.ask);
+      assert.strictEqual(audited.reason, 'figure_restates');
+    } else {
+      assert.strictEqual(audited.ok, true, row.figure.ask + ' ' + (audited.reason || ''));
+    }
     const verified = svc.verifyQuestion({ expression: spoken.expression, answer: spoken.answer });
     assert.strictEqual(verified.status, 'verified', row.figure.ask + ' ' + spoken.expression + ' ' + verified.status);
   });
@@ -507,9 +512,52 @@ async function main() {
   const percent = await runJob('pa-c05');
   assert.strictEqual(percent.status, 'done', percent.error);
   const percentQuestions = questionsOf(percent);
-  assert.ok(percentQuestions.some(function (q) { return q.figure && q.figure.kind === 'pie'; }));
-  const pie = percentQuestions.find(function (q) { return q.figure.kind === 'pie'; });
-  hides(visuals.renderVisualSvg(pie.figure), '20');
+  assert.ok(percentQuestions.some(function (q) { return q.figure && q.figure.kind === 'pie' && q.figure.ask === 'percent'; }));
+  assert.ok(percentQuestions.some(function (q) { return !q.figure && q.prompt.indexOf('%') >= 0; }));
+  const pie = percentQuestions.find(function (q) { return q.figure && q.figure.kind === 'pie'; });
+  hides(visuals.renderVisualSvg(pie.figure), pie.answer);
+  const restated = visuals.normalize({ kind: 'pie', percent: 75, whole: 120, ask: 'part' }, chapters.percent, 'question');
+  assert.strictEqual(visuals.audit({
+    prompt: 'What is $75\\%$ of $120$?',
+    answer: '90',
+    expression: '120*75/100',
+    figure: restated
+  }).reason, 'figure_restates');
+  const shaded = visuals.normalize({ kind: 'pie', percent: 25, part: 20, whole: 80, ask: 'percent' }, chapters.percent, 'question');
+  assert.strictEqual(visuals.audit({
+    prompt: 'What percent of the circle is shaded?',
+    answer: '25',
+    expression: '25',
+    figure: shaded
+  }).ok, true);
+  const notebook = 'Notebooks are sold in two packs. A pack of 8 costs $12.00. A pack of $20$ costs $26.00. How many cents less per notebook does the pack of $20$ cost?';
+  assert.strictEqual(svc.verifyQuestion({ prompt: notebook, expression: '140', answer: '140' }).reason, 'broken_math');
+  assert.strictEqual(svc.verifyQuestion({ prompt: 'Howmanycentslesspernotebook is the difference?', expression: '140', answer: '140' }).reason, 'run_together');
+  assert.strictEqual(svc.verifyQuestion({ prompt: 'What is $75\\%$ of $120$?', expression: '120*75/100', answer: '90' }).status, 'verified');
+  const printed = renderWorkbookHtml({
+    title: 'Check',
+    language: 'en',
+    theme: 'classic',
+    layout: { flow: ['word', 'advanced'] },
+    parts: [{
+      chapter: chapters.percent,
+      questions: [
+        { prompt: notebook, answer: '140', section: 'advanced', verification: { status: 'verified' }, figure: restated },
+        { prompt: 'A second pack costs $4$ dollars more.', answer: '4', section: 'advanced', verification: { status: 'verified' } },
+        { prompt: 'A cyclist rides 84 miles in 6 hours.', answer: '14', section: 'word', verification: { status: 'verified' } }
+      ]
+    }]
+  });
+  assert.ok(printed.includes('How many cents less per notebook'));
+  assert.ok(!printed.includes('Howmany'));
+  assert.ok(printed.includes('$12.00'));
+  const sheets = printed.split('<section class="sheet">').slice(1);
+  const advancedSheet = sheets.find(function (sheet) { return sheet.includes('<h2 class="band">Advanced Practice</h2>'); });
+  const wordSheet = sheets.find(function (sheet) { return sheet.includes('<h2 class="band">Real-World Problems</h2>'); });
+  assert.ok(advancedSheet && wordSheet);
+  assert.ok(!advancedSheet.includes('Real-World Problems'));
+  assert.ok(!wordSheet.includes('Advanced Practice'));
+  assert.ok(!advancedSheet.includes('<svg'));
   const percentHtml = renderWorkbookHtml(percent.document);
   assert.ok(percentHtml.includes('one quarter of the circle') || percentHtml.includes('25'));
 

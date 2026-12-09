@@ -15,10 +15,10 @@ const STANDARDS = {
   'pa-c02': 'A shaded fraction bar or circle shows the parts of one whole, an equivalent fraction, or a few more shaded parts. Multiplication and division of fractions stay in words.',
   'pa-c03': 'A number line shows the order of decimals. Adding, subtracting, multiplying, and dividing decimals stay in words.',
   'pa-c04': 'Counted groups show "for every". A double number line shows an equivalent ratio, with paired amounts on the same vertical line. Times-boxes, a table that reprints the equation, and groups used for a unit-rate calculation are not the diagram.',
-  'pa-c05': 'A quarter, half, or three-quarter pie is only the benchmark percent. A double number line shows a proportion. Percent change, on the explanation only, is one bar with the change attached. Any other pie, times-boxes, and change bars on a problem are not the diagram.',
+  'pa-c05': 'A quarter, half, or three-quarter pie is only the benchmark percent, and only when the student must read the shade. A pie beside "what is 75% of 120" restates the percent and is not the diagram. A double number line shows a proportion. Percent change, on the explanation only, is one bar with the change attached. Any other pie, times-boxes, and change bars on a problem are not the diagram.',
   'pa-c06': 'A number line shows absolute value as the distance from 0, which integer is greater, the distance between two points, or addition and subtraction as a jump. The line must be the pair the words discuss, and 0 stays visible for a comparison. Multiplication and division stay in words.',
   'pa-c11': 'The coordinate plane shows a plotted point or a horizontal or vertical distance. A point whose coordinates are already written in the prompt needs no plane.',
-  'a1-c06': 'Same percent and proportion diagrams as pre-algebra: a benchmark pie, a double number line, and a change bar only on the explanation.',
+  'a1-c06': 'Same percent and proportion diagrams as pre-algebra: a benchmark pie only when the shade is the question, a double number line, and a change bar only on the explanation. A pie that repeats a percent already written in the problem is not the diagram.',
   'a1-c08': 'The graph shows rise and run between two points. The slope formula with both points already written needs no graph.',
   'a1-c09': 'The line shows the slope or the y-intercept. Evaluating y at a given x needs no graph.',
   geometry: 'The figure is the diagram of the object in the problem: a point, a translation, a distance, angles, a triangle, a polygon, an area, a circle, a prism, or a scale drawing. The words teach from that diagram.'
@@ -48,7 +48,7 @@ function describe(figure) {
   }
   if (figure.kind === 'proportion') return 'double number line, ' + figure.a + ' lines up with ' + figure.b + ', and ' + figure.c + ' lines up with ' + figure.d;
   if (figure.kind === 'ratio') return 'counted groups (left to right): ' + figure.left + ' ' + (figure.leftShape || 'marks') + ' for every ' + figure.right + ' ' + (figure.rightShape || 'marks') + (figure.copies > 1 ? ', ' + figure.copies + ' copies' : '');
-  if (figure.kind === 'pie') return 'pie of ' + figure.percent + ' percent';
+  if (figure.kind === 'pie') return 'pie of ' + figure.percent + ' percent. The drawing shades the circle only and does not label the whole amount';
   if (figure.kind === 'change') return 'two bars, ' + figure.whole + ' ' + figure.direction + ' by ' + figure.percent + ' percent';
   if (figure.kind === 'fraction') return 'shaded fraction, ' + figure.shaded + ' of ' + figure.parts + (figure.also ? ', also ' + figure.also : '');
   if (figure.kind === 'plane') return 'coordinate plane, (' + figure.x + ', ' + figure.y + ')' + (figure.x2 != null ? ' and (' + figure.x2 + ', ' + figure.y2 + ')' : '');
@@ -106,7 +106,7 @@ function editorPrompt(chapter, items, language) {
   const lines = [
     'You are the figure editor for a secondary math workbook.',
     'Judge every item. A figure stays only when all three are true.',
-    'Necessary: seeing the picture is how the student understands this idea. A picture that restates the sentence is not necessary.',
+    'Necessary: seeing the picture is how the student understands this idea. A picture that restates the sentence is not necessary. A pie that repeats a percent already written in the problem, such as 75% of 120, is not necessary.',
     'Textbook method: the picture is the diagram commercial textbooks use for this idea. ' + standardText(chapter),
     'Allowed drawings in this chapter: ' + (kinds.length ? kinds.join(', ') : 'none') + '. If the right textbook method is not in that list, drop the figure. Do not invent a drawing.',
     'Placement: the explanation and an early problem may carry a figure. A harder problem keeps one only when the picture itself is the question. A calculation the words already carry has no figure.',
@@ -194,6 +194,11 @@ function applyDecisions(part, chapter, language, items, decisions) {
   }
 
   items.forEach((item) => {
+    if (!geometry && item.figure && item.place !== 'lesson' && visuals.pieRestates(item.figure, item.text || '')) {
+      forget(item);
+      warnings.push(warningFor('drop', labelOf(part, item)));
+      return;
+    }
     const locked = !geometry && item.figure && (item.place === 'example' || (item.place === 'question' && item.section === 'guided'));
     if (locked) return;
     const decision = decisions[item.id];
