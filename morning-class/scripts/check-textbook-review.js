@@ -31,6 +31,9 @@ function items(n) {
   const counts = draft.reviewCounts(record);
   if (counts.total !== 36) throw new Error('unit 8 should be a standard review');
   if (draft.reviewCounts({ number: 100 }).total !== 56) throw new Error('unit 100 should be heavier');
+  if (draft.reviewCounts({ number: 32 }).total !== 56) throw new Error('cycle final should be heavier');
+  if (draft.reviewCounts({ number: 50 }).total !== 36) throw new Error('unit 50 is no longer a heavy review');
+  if (curriculum.units.find((u) => u.number === 50).kind !== 'concept') throw new Error('unit 50 should be a concept');
 
   const drafted = await draft.runReviewDraft(ctx, async (stage, payload) => {
     if (stage === 'review-summary') {

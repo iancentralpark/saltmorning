@@ -19,7 +19,7 @@
 const BANNED = /인강|강의\s*시청|인강\s*필기|인강\s*받아쓰기|인강시청|인강\s*집중예문|노트필기표준|뼈대잡기|Ch\.?\s*0/i;
 
 function reviewCounts(unit) {
-  const heavy = Number(unit && unit.number) === 50 || Number(unit && unit.number) === 100;
+  const heavy = [32, 66, 82, 100].indexOf(Number(unit && unit.number)) >= 0;
   const total = heavy ? 56 : 36;
   const conceptCheck = heavy ? 16 : 12;
   const basic = heavy ? 22 : 14;
@@ -35,6 +35,16 @@ function reviewCounts(unit) {
 }
 
 function targetCounts(unit) {
+  if (unit && unit.preview) {
+    return {
+      concept_check: 4,
+      basic: 6,
+      advanced: 4,
+      reserve: 2,
+      total: 14,
+      preview: true
+    };
+  }
   const title = String((unit && unit.title) || '');
   const points = String((unit && unit.points) || '');
   const split = /[①②③④⑤]/.test(title);
@@ -61,7 +71,11 @@ function buildContext(record, volume) {
       title: record.title,
       points: record.points,
       prerequisite: record.prerequisite,
-      kind: record.kind
+      kind: record.kind,
+      preview: !!record.preview,
+      objective: record.objective || '',
+      boundary: record.boundary || '',
+      cycle: record.cycle || ''
     },
     volume: volume ? {
       volume: volume.volume,
@@ -117,11 +131,32 @@ const RULES = [
   '출력은 JSON 한 객체. 마크다운 금지.'
 ].join('\n');
 
+function lessonBrief(ctx) {
+  const unit = ctx.unit || {};
+  const lines = [
+    '교육과정 운영 기준:',
+    '예문은 이미 배운 문장 구조로 쓴다. 아직 정식으로 배우지 않은 개념이 예문에 나오면 정답의 근거로 쓰지 않고, 이번 강의 목표의 필수 조건으로 요구하지 않는다.',
+    '30강 미리보기는 용어와 형태를 보여 주는 노출이며, 이후 강의의 선행 지식으로 쓰지 않는다.',
+    '연습은 기초 회상 20%, 이번 강의 적용 40%, 이전 개념과의 연결 20%, 오류 수정·문장 생성 20%를 기본으로 한다.',
+    '이번 강의 명세:',
+    unit.points || '',
+    '선행 강의: ' + (unit.prerequisite || '')
+  ];
+  if (unit.preview) {
+    lines.push('이 강의는 미리보기다. 정의, 규칙, 풀이 절차를 가르치지 마라. 앞으로 배울 구조가 문장에서 어떻게 보이는지만 보여 주고, 점수를 매기는 평가 문항으로 만들지 마라.');
+  }
+  if (unit.kind === 'review') {
+    lines.push('복습 강의는 이전 강의를 번호 순서대로 다시 가르치지 않는다. 명세의 범위에서 성취 기준을 표본으로 뽑아 기억, 구별, 새 문장으로의 전이를 확인한다.');
+  }
+  return lines.join('\n');
+}
+
 function outlinePrompt(ctx) {
   return [
     '단원 개요만 작성하라. 본문과 문제는 쓰지 마라.',
-    '이 강의의 핵심 학습 포인트는 모두 must 하위 항목으로 나눠라.',
+    '이 강의의 학습 목표만 must 하위 항목으로 나눠라. 이번 강의에서 미루는 내용은 excluded에 넣어라.',
     '같은 Part의 다음 강의가 맡은 내용은 excluded에 넣어라.',
+    lessonBrief(ctx),
     '',
     JSON.stringify(ctx, null, 2),
     '',
@@ -139,6 +174,7 @@ function teachPrompt(ctx, subpoints, counts) {
     'self_sentence_prompt.prompts는 3개. 지시문은 격식체로 써라.',
     '하위 항목을 설명과 예문에 실제로 넣어라: ' + JSON.stringify(subpoints),
     '문항 수 계획은 참고만 하라: ' + JSON.stringify(counts),
+    lessonBrief(ctx),
     '',
     JSON.stringify({ unit: ctx.unit, later: ctx.later, volume: ctx.volume }, null, 2)
   ].join('\n');
@@ -158,8 +194,7 @@ function problemsPrompt(ctx, bucket, count, subpoints, opts) {
     '유형 이름은 학생에게 보여 주지 않는다. type은 내부 분류로만 적어라.',
     '문항 형식을 섞어라. 객관식, 단답, 빈칸, 조건 영작. advanced에는 오류가 있는 문장이나 조건 영작을 포함하라.',
     '하위 항목: ' + JSON.stringify(subpoints.map((s) => s.text || s.keywords)),
-    '범위: ' + ctx.unit.points,
-    '선행: ' + ctx.unit.prerequisite,
+    lessonBrief(ctx),
     '배제: ' + JSON.stringify(ctx.later),
     '',
     '스키마: {"items":[],"reserve":[],"csat_preview":null}',
@@ -208,7 +243,8 @@ function rewritePrompt(items) {
 function reviewSummaryPrompt(ctx) {
   return [
     '누적복습 단원이다. 새 문법을 가르치지 마라.',
-    '이번 달 개념 단원만 모아 복습 정리로 써라.',
+    '이전 강의를 번호 순서대로 다시 설명하지 마라. 명세에 적힌 범위에서 성취 기준을 표본으로 뽑아 정리하라.',
+    '이번 권에서 새로 다룬 개념은 monthUnits다. 명세가 더 앞선 강의를 포함하면 그 범위도 표본으로만 다룬다.',
     'note_example.lines는 8~12줄의 정리표. concepts는 개념 단원 묶음 3개 또는 4개.',
     '각 카드 subtitle은 강 번호와 단원명. explanation은 이미 배운 내용의 짧은 회상. 예문은 복습 문장이다.',
     'self_sentence_prompt는 틀린 문장을 다시 쓰는 지시와 칸 3개다.',
@@ -218,7 +254,8 @@ function reviewSummaryPrompt(ctx) {
       unit: ctx.unit,
       monthUnits: ctx.monthUnits || [],
       scope: ctx.unit.prerequisite
-    }, null, 2)
+    }, null, 2),
+    lessonBrief(ctx)
   ].join('\n');
 }
 
@@ -533,7 +570,7 @@ async function runDraft(ctx, ask, onProgress) {
     const bucket = order[i];
     report({ pct: 42 + i * 8, message: bucket + ' 문항을 씁니다.' });
     const prompt = problemsPrompt(ctx, bucket, counts[bucket], outline.subpoints, {
-      csat: bucket === 'advanced'
+      csat: bucket === 'advanced' && !ctx.unit.preview
     });
     const system = '중등 영문법 교재 문항 작성자.\n' + RULES;
     buckets[bucket] = await ask('problems', {
@@ -542,7 +579,7 @@ async function runDraft(ctx, ask, onProgress) {
       bucket,
       count: counts[bucket]
     });
-    if (bucket === 'advanced' && !csatReady(buckets[bucket])) {
+    if (bucket === 'advanced' && !ctx.unit.preview && !csatReady(buckets[bucket])) {
       report({ pct: 64, message: '수능 맛보기가 빠져 한 번 더 씁니다.' });
       buckets[bucket] = await ensureCsat(ask, system, prompt, buckets[bucket]);
     }
@@ -550,7 +587,7 @@ async function runDraft(ctx, ask, onProgress) {
 
   let doc = assembleDoc(ctx, teach, buckets, counts);
   const warnings = [];
-  if (!(doc.problems.csat_preview && (doc.problems.csat_preview.question || doc.problems.csat_preview.passage))) {
+  if (!ctx.unit.preview && !(doc.problems.csat_preview && (doc.problems.csat_preview.question || doc.problems.csat_preview.passage))) {
     warnings.push('3차 관문에 수능 맛보기가 없습니다.');
   }
   const missing = missingSubpoints(doc, outline.subpoints);
@@ -642,14 +679,14 @@ async function runReviewDraft(ctx, ask, onProgress) {
     });
     if (asArray(teachRoot(again).concepts).length >= 3) summary = again;
   }
-  report({ pct: 36, message: '누적 문제를 씁니다. 출제 범위는 이 달까지입니다.' });
+  report({ pct: 36, message: '누적 문제를 씁니다. 명세에 적힌 범위만 출제합니다.' });
   const buckets = {};
   const order = ['concept_check', 'basic', 'advanced'];
   for (let i = 0; i < order.length; i++) {
     const bucket = order[i];
     const prompt = problemsPrompt(ctx, bucket, counts[bucket], [], {
       csat: bucket === 'advanced'
-    }) + '\n범위: ' + ctx.unit.prerequisite + '\n이번 달 단원: ' + JSON.stringify(ctx.monthUnits || []);
+    }) + '\n이번 권의 개념 단원: ' + JSON.stringify(ctx.monthUnits || []);
     const system = '중등 영문법 누적복습 출제자. 지정된 선행 범위 밖 문법은 넣지 마라.\n' + RULES;
     buckets[bucket] = await ask('problems', {
       system,

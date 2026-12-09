@@ -23,9 +23,12 @@ function blankRow(unitNumber) {
   };
 }
 
+const CURRICULUM_VERSION = 4;
+
 function normalizeCurriculum(input) {
   input = input || {};
   return {
+    version: CURRICULUM_VERSION,
     title: String(input.title == null ? '' : input.title).trim(),
     points: String(input.points == null ? '' : input.points).trim(),
     prerequisite: String(input.prerequisite == null ? '' : input.prerequisite).trim()
@@ -108,7 +111,8 @@ async function loadRows() {
     try {
       await ensureSchema();
       const result = await query(
-        'SELECT unit_number, curriculum, pages, (document IS NOT NULL) AS has_document ' +
+        'SELECT unit_number, curriculum, pages, (document IS NOT NULL) AS has_document, ' +
+          "document->>'curriculum_version' AS doc_version " +
           'FROM ' + table('grammar_textbook_units')
       );
       result.rows.forEach((row) => {
@@ -118,6 +122,7 @@ async function loadRows() {
           document: null,
           documentLoaded: false,
           hasDocument: !!row.has_document,
+          docVersion: row.doc_version || '',
           warnings: [],
           pages: row.pages || null,
           updatedAt: Date.now()
@@ -244,12 +249,22 @@ async function getDocument(unitNumber) {
 async function listSaved() {
   await ensureLoaded();
   const saved = [];
+  const stale = [];
   const overrides = {};
   rows.forEach((row) => {
-    if (row.hasDocument || row.document) saved.push(row.unitNumber);
-    if (row.curriculum) overrides[row.unitNumber] = row.curriculum;
+    const hasDocument = !!(row.hasDocument || row.document);
+    if (hasDocument) saved.push(row.unitNumber);
+    if (row.curriculum && Number(row.curriculum.version) === CURRICULUM_VERSION) {
+      overrides[row.unitNumber] = row.curriculum;
+    }
+    const docVersion = (row.document && row.document.curriculum_version) || row.docVersion || '';
+    if (hasDocument && String(docVersion) !== String(CURRICULUM_VERSION)) stale.push(row.unitNumber);
   });
-  return { savedUnits: saved.sort((a, b) => a - b), overrides };
+  return {
+    savedUnits: saved.sort((a, b) => a - b),
+    staleUnits: stale.sort((a, b) => a - b),
+    overrides
+  };
 }
 
 module.exports = {

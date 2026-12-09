@@ -56,7 +56,16 @@ function teach() {
 }
 
 async function main() {
+  if (!curriculum.meta || curriculum.meta.version !== 4) throw new Error('curriculum version');
+  if (curriculum.units.length !== 100) throw new Error('expected 100 units');
+  if (curriculum.volumes.length !== 12) throw new Error('expected 12 volumes');
+  const reviews = curriculum.units.filter((u) => u.kind === 'review').map((u) => u.number);
+  if (reviews.join(',') !== '8,16,24,32,40,48,57,66,74,82,91,100') throw new Error('review units ' + reviews);
+  if (curriculum.units.filter((u) => u.kind === 'concept').length !== 88) throw new Error('concept count');
+  if (curriculum.units[0].title.indexOf('be동사') !== 0) throw new Error('unit 1 title');
+  if (!curriculum.units[29].preview) throw new Error('unit 30 should be a preview');
   const record = curriculum.units.find((u) => u.number === 21);
+  if (record.title.indexOf('빈도부사') < 0) throw new Error('unit 21 title ' + record.title);
   const volume = curriculum.volumes.find((v) => v.volume === record.volume);
   const ctx = draft.attachNeighbors(draft.buildContext(record, volume), curriculum.units);
   if (!ctx.later.some((u) => u.code === '022')) throw new Error('later units missing 022');

@@ -24,7 +24,6 @@ const SALT_EMBLEM = 'data:image/png;base64,' + fs.readFileSync(
 ).toString('base64');
 
 const curriculum = require('./curriculum.json');
-const sampleUnit021 = require('./sample-unit-021.json');
 const draft = require('./draft');
 const store = require('./store');
 const {
@@ -41,7 +40,7 @@ const PHASES = [
     key: 'paginate',
     title: '조판',
     state: 'done',
-    summary: '단원 JSON을 A4 높이에 맞춰 짝수 쪽으로 나눈다. 021강 예시로 동작한다.'
+    summary: '단원 JSON을 A4 높이에 맞춰 짝수 쪽으로 나눈다.'
   },
   {
     id: 2,
@@ -69,11 +68,12 @@ const PHASES = [
     key: 'batch',
     title: '나머지 11권',
     state: 'planned',
-    summary: '2권부터 12권까지 권 단위로 만든다. 050강과 100강은 8쪽 시험 단원이다.'
+    summary: '2권부터 12권까지 권 단위로 만든다. 032·066·082·100강은 범위가 넓은 진단 단원이다.'
   }
 ];
 
-const SAMPLE_UNITS = { 21: sampleUnit021 };
+const CURRICULUM_VERSION = 4;
+const SAMPLE_UNITS = {};
 const generatedUnits = new Map();
 const jobs = new Map();
 const GAP = 6;
@@ -82,7 +82,7 @@ const JOB_TTL_MS = 24 * 60 * 60 * 1000;
 
 async function applyStoredCurriculum(record) {
   const saved = await store.getCurriculum(record.number);
-  if (!saved) return record;
+  if (!saved || Number(saved.version) !== CURRICULUM_VERSION) return record;
   return Object.assign({}, record, {
     title: saved.title || record.title,
     points: saved.points || record.points,
@@ -101,6 +101,7 @@ async function listTextbook() {
     generatedUnits: Array.from(generatedUnits.keys()),
     savedUnits: saved.savedUnits,
     overrides: saved.overrides,
+    staleUnits: saved.staleUnits || [],
     volumes: curriculum.volumes,
     units: curriculum.units
   };
@@ -1345,7 +1346,7 @@ function contextFor(record) {
   draft.attachNeighbors(ctx, curriculum.units);
   ctx.monthUnits = curriculum.units
     .filter((u) => u.part === record.part && u.kind === 'concept' && u.number < record.number)
-    .map((u) => ({ code: u.code, title: u.title, points: u.points }));
+    .map((u) => ({ code: u.code, title: u.title, objective: u.objective || '' }));
   return ctx;
 }
 
@@ -1520,6 +1521,7 @@ async function runGenerateJob(job, record) {
     teacher: editions.teacher.pageCount,
     answer: editions.answer.pageCount
   };
+  drafted.doc.curriculum_version = CURRICULUM_VERSION;
   await store.saveDocument(record.number, drafted.doc, {
     warnings: drafted.warnings,
     pages
