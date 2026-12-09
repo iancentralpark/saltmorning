@@ -191,6 +191,94 @@ module.exports = function installWorkbookPages() {
         p -= 1;
       }
     }
+    return holdTogether(pages);
+  }
+
+  // A list of terms, or a short run of worked examples, should not start a
+  // nearly blank next page. Shrink the whole group slightly — type and figures
+  // together — when that is enough to keep it on one page. A long set that
+  // would need more than a slight shrink stays split.
+  const MIN_FIT = 0.8;
+  function isDef(item) {
+    const box = item.box;
+    return !!box.querySelector('.def') && !box.querySelector('.rulebox, .concept, .example, .solution, .problem');
+  }
+  function applyFit(items, scale) {
+    for (const item of items) {
+      item.box.classList.remove('tight');
+      item.box.style.zoom = String(scale);
+      // Zoom both axes, then give the column back its full measure so the
+      // text still runs the width of the page.
+      item.box.style.width = (180 / scale) + 'mm';
+    }
+  }
+  function stackedHeight(items) {
+    return items.reduce((sum, item) => sum + item.box.getBoundingClientRect().height, 0);
+  }
+  function fitScale(items) {
+    const prior = items.map(item => ({
+      zoom: item.box.style.zoom,
+      width: item.box.style.width,
+      tight: item.box.classList.contains('tight')
+    }));
+    const restore = () => {
+      items.forEach((item, i) => {
+        item.box.style.zoom = prior[i].zoom;
+        item.box.style.width = prior[i].width;
+        item.box.classList.toggle('tight', prior[i].tight);
+      });
+    };
+    if (stackedHeight(items) <= capacity && items.every(item => !item.box.style.zoom)) return 1;
+    applyFit(items, 1);
+    if (stackedHeight(items) <= capacity) {
+      items.forEach(item => { item.box.style.zoom = ''; item.box.style.width = ''; });
+      return 1;
+    }
+    applyFit(items, MIN_FIT);
+    if (stackedHeight(items) > capacity) {
+      restore();
+      return 0;
+    }
+    let lo = MIN_FIT, hi = 1;
+    for (let i = 0; i < 8; i++) {
+      const mid = (lo + hi) / 2;
+      applyFit(items, mid);
+      if (stackedHeight(items) <= capacity - 1) lo = mid;
+      else hi = mid;
+    }
+    applyFit(items, lo);
+    if (stackedHeight(items) > capacity) {
+      restore();
+      return 0;
+    }
+    for (const item of items) {
+      const h = item.box.getBoundingClientRect().height;
+      item.scale = lo;
+      item.normal = item.min = item.max = item.relaxedMin = h;
+      item.tail = item.tightTail = 0;
+    }
+    return lo;
+  }
+  function holdTogether(pages) {
+    const exampleRun = pages.length > 1 && pages.every(page =>
+      page.length && page.every(item => item.box.querySelector('.example') && !item.scale));
+    if (exampleRun && fitScale(pages.flat())) return [pages.flat()];
+    for (let p = 0; p < pages.length - 1; p++) {
+      const prev = pages[p];
+      const next = pages[p + 1];
+      if (!prev.some(isDef) || prev.some(item => item.scale) || next.some(item => item.scale)) continue;
+      let take = 0;
+      while (take < next.length && isDef(next[take])) take++;
+      if (!take) continue;
+      const combined = prev.concat(next.slice(0, take));
+      if (!fitScale(combined)) continue;
+      pages[p] = combined;
+      pages[p + 1] = next.slice(take);
+      if (!pages[p + 1].length) {
+        pages.splice(p + 1, 1);
+        p -= 1;
+      }
+    }
     return pages.filter(page => page.length);
   }
 

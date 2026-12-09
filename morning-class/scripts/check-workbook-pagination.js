@@ -254,6 +254,92 @@ async function main() {
     assert.ok(guidedSheet && guidedSheet.includes('Guided item 2'), (guidedSheet || '').slice(0, 240));
     const formulaSheet = teachSheets.find(text => text.includes('Unit rate'));
     assert.ok(formulaSheet && !formulaSheet.includes('\\dfrac') && !formulaSheet.includes('\\text'), formulaSheet);
+    // A term list that would otherwise spill two rows, and four number-line
+    // examples that would otherwise fill two sparse pages, stay together by a
+    // slight shrink. A long glossary still paginates at full size.
+    const sentence = 'A 20% increase gives 100% + 20% = 120%, so multiply by $1.20$. Both methods always agree. When several changes happen in a row, such as a 20% discount on a $60$ item followed by 5% tax, the second percent applies to the new amount, not the original: $60 \\times 0.80 = 48$, then $48 \\times 1.05 = 50.40$. Finally, check direction: after a decrease the answer should be less than the start, and after an increase it should be more. ';
+    const fitDoc = {
+      title: 'Fit', language: 'en', theme: 'salt',
+      parts: [{
+        chapter: { id: 'pa-c05', number: 5, title: 'Proportions and Percentages', unitTitle: 'Ratios and Proportional Reasoning', curriculumTitle: 'Pre-Algebra', gradeBand: '6-8', checkMode: 'numeric' },
+        concepts: [{ title: 'Percent change', body: sentence.repeat(4) }],
+        definitions: [
+          ['Ratio', 'A comparison of two quantities by division, written $a:b$ or $\\dfrac{a}{b}$.'],
+          ['Proportion', 'An equation stating that two ratios are equal, such as $\\dfrac{3}{5}=\\dfrac{12}{20}$.'],
+          ['Scale factor', 'The number you multiply both parts of a ratio by to get an equal ratio.'],
+          ['Cross-multiplication', 'Turning $\\dfrac{a}{b}=\\dfrac{c}{d}$ into $ad=bc$ by multiplying across the equals sign.'],
+          ['Unit rate', 'A ratio compared to $1$ of something, such as $60$ miles per $1$ hour.'],
+          ['Percent', 'A ratio that compares a number to $100$; $p\\%$ means $\\dfrac{p}{100}$.'],
+          ['Part, whole, and percent', 'The whole is the full amount, the part is the portion being compared, and the percent links them.'],
+          ['Percent change', 'The amount a quantity increases or decreases, written as a percent of the original amount.'],
+          ['Multiplier', 'The decimal you multiply by for a percent change, such as $0.75$ or $1.20$.']
+        ].map(([term, meaning]) => ({ term, meaning })),
+        rules: [
+          { name: 'Equal ratios by scaling', formula: '$\\dfrac{a}{b}=\\dfrac{a\\cdot k}{b\\cdot k}$', note: 'Multiply the top and bottom by the same nonzero number.' },
+          { name: 'Cross-multiplication', formula: '$\\dfrac{a}{b}=\\dfrac{c}{d}\\Rightarrow ad=bc$', note: 'Then divide to isolate the unknown.' }
+        ],
+        examples: [
+          { prompt: 'What is the absolute value of the marked point $-4$?', figure: { kind: 'numberline', scale: 1, min: -4, max: 0, points: [-4], ask: 'absolute' }, steps: ['The point is at $-4$.', 'Absolute value is the distance from $0$.'], answer: '4' },
+          { prompt: 'Which is greater, $-5$ or $2$?', figure: { kind: 'numberline', scale: 1, min: -5, max: 2, points: [-5, 2], ask: 'greater' }, steps: ['On a number line, the number farther to the right is greater.'], answer: '2' },
+          { prompt: 'What is the distance between $-3$ and $5$?', figure: { kind: 'numberline', scale: 1, min: -3, max: 5, points: [-3, 5], ask: 'distance' }, steps: ['Subtract the two positions.', 'The distance is the absolute value of that difference.'], answer: '8' },
+          { prompt: 'Start at $-2$ and make $2$ jumps of $3$. Where do you land?', figure: { kind: 'numberline', scale: 1, min: -2, max: 4, jump: { from: -2, by: 3, times: 2 }, ask: 'land' }, steps: ['The start is $-2$.', 'Each jump is $3$, and there are $2$ jumps.'], answer: '4' }
+        ]
+      }, {
+        chapter: { id: 'pa-c99', number: 99, title: 'Glossary', curriculumTitle: 'Pre-Algebra', gradeBand: '6-8', checkMode: 'numeric' },
+        definitions: Array.from({ length: 40 }, (_, i) => ({ term: 'Term ' + (i + 1), meaning: 'A glossary entry that stays at full size across pages.' }))
+      }]
+    };
+    const fitPage = await browser.newPage();
+    await fitPage.setViewport({ width: 794, height: 1123 });
+    const fitHtml = renderWorkbookHtml(fitDoc);
+    const readFit = async (media) => {
+      await fitPage.emulateMediaType(media);
+      await fitPage.setContent(fitHtml, { waitUntil: 'load' });
+      return fitPage.evaluate(async () => {
+        const report = await window.packWorkbookPages();
+        return [...document.querySelectorAll('.sheet')].map((sheet, i) => {
+          const content = sheet.querySelector('.page-content');
+          const zoom = [...sheet.querySelectorAll('.page-unit')].map(el => Number(el.style.zoom || 1));
+          return {
+            text: sheet.innerText,
+            terms: [...sheet.querySelectorAll('.term')].map(el => el.innerText.trim()),
+            examples: [...sheet.querySelectorAll('.exhead')].map(el => el.innerText.trim()),
+            rules: [...sheet.querySelectorAll('.rulebox h3')].map(el => el.innerText.trim()),
+            used: content.getBoundingClientRect().height,
+            excess: content.scrollWidth - content.clientWidth,
+            zoom: Math.min(...zoom),
+            headings: [...sheet.querySelectorAll('h2')].map(h => h.getBoundingClientRect().top - content.getBoundingClientRect().top),
+            capacity: report[i].capacity
+          };
+        });
+      });
+    };
+    for (const media of ['screen', 'print']) {
+      const fitSheets = await readFit(media);
+      for (const sheet of fitSheets) {
+        assert.ok(sheet.used <= sheet.capacity + 0.1, `${media} sheet overflows`);
+        assert.ok(sheet.excess <= 1, `${media} sheet is wider than the page`);
+        assert.ok(sheet.zoom >= 0.8, `${media} sheet shrunk past a slight fit`);
+        for (const top of sheet.headings) assert.ok(top < 72, `${media} heading is ${top}px down`);
+      }
+      const terms = fitSheets.find(sheet => sheet.terms.includes('Ratio'));
+      assert.ok(terms.terms.includes('Multiplier'), 'key terms split across pages');
+      assert.deepEqual(terms.rules, [], 'rules were pulled into the term list');
+      assert.ok(terms.zoom < 1, 'term list fit without the slight shrink the case needs');
+      const rules = fitSheets.find(sheet => sheet.rules.includes('Equal ratios by scaling'));
+      assert.ok(rules && rules !== terms);
+      const examples = fitSheets.filter(sheet => sheet.examples.includes('Example 1'));
+      assert.equal(examples.length, 1);
+      assert.deepEqual(examples[0].examples, ['Example 1', 'Example 2', 'Example 3', 'Example 4']);
+      assert.ok(examples[0].zoom < 1 && examples[0].zoom >= 0.8, `examples zoom ${examples[0].zoom}`);
+      const glossary = fitSheets.filter(sheet => sheet.terms.some(term => term.startsWith('Term ')));
+      assert.ok(glossary.length > 1, 'a long glossary was crushed onto one page');
+      assert.ok(glossary.every(sheet => sheet.zoom === 1), 'a long glossary was scaled');
+      const seen = glossary.flatMap(sheet => sheet.terms);
+      assert.equal(seen[0], 'Term 1');
+      assert.equal(seen[seen.length - 1], 'Term 40');
+    }
+    await fitPage.close();
     const book = workbook();
     const answers = await check(browser, 'answers', book, 'answers');
     for (let i = 0; i < book.parts.length; i++) {
