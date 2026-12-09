@@ -93,7 +93,7 @@
       </select>
       <label>문항 수</label>
       <div class="grid" id="counts"></div>
-      <p class="muted" id="countNote">기본 46문항이 챕터마다 들어갑니다. 검산에 실패한 문항은 파일에서 빠집니다.</p>
+      <p class="muted" id="countNote">기본 76문항이 챕터마다 들어갑니다. 검산에 실패한 문항은 파일에서 빠집니다.</p>
       <div class="row" style="margin-top:.8rem">
         <button class="primary" id="generate" type="button">워크북 만들기</button>
         <button id="cancel" type="button" class="hidden">취소</button>
@@ -118,7 +118,7 @@
       <div id="layoutBox" class="hidden">
         <label for="layoutNote">페이지 배치</label>
         <p class="muted">문항 문장은 아래에서 고칩니다. 페이지가 어색하면 한 줄만 적습니다. 예: 기본 연습을 예제 뒤에 붙여 줘</p>
-        <textarea id="layoutNote" rows="2" maxlength="400" placeholder="기본 연습을 예제 뒤에 붙여 줘"></textarea>
+        <textarea id="layoutNote" rows="2" maxlength="400" placeholder="비워 두면 한 단원이 이어집니다. 각 섹션을 새 페이지로 하려면 그렇게 적어 주세요."></textarea>
         <p class="muted" id="layoutSummary"></p>
         <button type="button" id="applyLayout">배치 적용</button>
       </div>
@@ -132,12 +132,12 @@
   var job = null;
   var poll = null;
   var COUNTS = [
-    ['guided', '안내', 6],
-    ['basic', '기본', 10],
-    ['intermediate', '중간', 10],
-    ['advanced', '심화', 6],
-    ['word', '문장제', 6],
-    ['mastery', '단원평가', 8]
+    ['guided', '안내', 8],
+    ['basic', '기본', 16],
+    ['intermediate', '중간', 16],
+    ['advanced', '심화', 10],
+    ['word', '문장제', 8],
+    ['mastery', '단원평가', 18]
   ];
   var $ = function (id) { return document.getElementById(id); };
 
@@ -242,7 +242,7 @@
     else $('chapterBlurb').textContent = picked.length + '개 챕터를 순서대로 나눠 만듭니다. ' + picked.map(function (c) { return c.number; }).join(', ');
     var per = 0;
     document.querySelectorAll('[data-count]').forEach(function (input) { per += Number(input.value || 0); });
-    $('countNote').textContent = '챕터마다 약 ' + per + '문항, 이번 선택 ' + picked.length + '개라 약 ' + (per * picked.length) + '문항입니다. 챕터당 60문항까지이고, 요청은 챕터와 문항 묶음으로 나뉩니다.';
+    $('countNote').textContent = '챕터마다 약 ' + per + '문항, 이번 선택 ' + picked.length + '개라 약 ' + (per * picked.length) + '문항입니다. 챕터당 80문항까지이고, 요청은 챕터와 문항 묶음으로 나뉩니다.';
     if ($('title').dataset.edited) return;
     if (picked.length === 1) $('title').value = picked[0].title + ' Workbook';
     else if (picked.length === all.length) $('title').value = level.title + ' Workbook';
