@@ -16,15 +16,16 @@ const MAX_JOBS = 40;
 const BATCH = 8;
 const SECTION_ORDER = ['guided', 'basic', 'intermediate', 'advanced', 'word', 'mastery'];
 const DEFAULT_COUNTS = {
-  guided: 6,
-  basic: 10,
-  intermediate: 10,
-  advanced: 6,
-  word: 6,
-  mastery: 8
+  guided: 8,
+  basic: 16,
+  intermediate: 16,
+  advanced: 10,
+  word: 8,
+  mastery: 18
 };
 const MAX_SECTION = 20;
-const MAX_TOTAL = 60;
+const MAX_TOTAL = 80;
+const PAGE_TOP_UP = 6;
 
 const SYSTEM = [
   'You write Salt Academy Pre-Algebra workbook content.',
@@ -630,7 +631,106 @@ async function stagePractice(job) {
     clearRetries(job);
     await persistJob(job);
   }
+  await topUpShortPage(job);
   doc.stagesDone = ['outline', 'teach', 'practice'];
+}
+
+function extraProblemsForPage(page, limits) {
+  const lim = limits || {};
+  const cap = Math.max(0, Math.min(
+    lim.maxAdd == null ? PAGE_TOP_UP : lim.maxAdd,
+    lim.sectionRoom == null ? PAGE_TOP_UP : lim.sectionRoom,
+    lim.totalRoom == null ? PAGE_TOP_UP : lim.totalRoom
+  ));
+  if (!page || cap < 1) return 0;
+  const fill = Number(page.fill) || 0;
+  const problems = Number(page.problems) || 0;
+  const room = Number(page.room) || 0;
+  const avg = Number(page.avg) || 0;
+  const perRow = page.perRow === 2 ? 2 : 1;
+  if (fill >= 0.78 || problems >= 6) return 0;
+  if (!(avg >= 40) || room < avg * 1.15) return 0;
+  return Math.min(cap, Math.floor(room / (avg * 1.15)) * perRow);
+}
+
+function lastPracticeSection(part) {
+  const have = new Set((part.questions || []).map((q) => q.section));
+  for (let i = SECTION_ORDER.length - 1; i >= 0; i -= 1) {
+    if (have.has(SECTION_ORDER[i])) return SECTION_ORDER[i];
+  }
+  return '';
+}
+
+async function measurePracticePages(html) {
+  const { launchChromium } = require('./chromiumLaunch');
+  const browser = await launchChromium({
+    defaultViewport: { width: 794, height: 1123 }
+  });
+  try {
+    const page = await browser.newPage();
+    await page.emulateMediaType('print');
+    await page.setContent(html, { waitUntil: 'load', timeout: 60000 });
+    const report = await page.evaluate(function () {
+      return window.workbookPageReport ? window.workbookPageReport() : [];
+    });
+    return Array.isArray(report) ? report : [];
+  } finally {
+    await browser.close().catch(function () {});
+  }
+}
+
+async function topUpShortPage(job) {
+  const part = bucket(job);
+  const questions = part.questions || [];
+  if (questions.length < 12) return;
+  const section = lastPracticeSection(part);
+  if (!section) return;
+  const sectionHave = questions.filter((q) => q.section === section).length;
+  const totalHave = (job.document.parts || []).reduce(function (n, p) {
+    return n + ((p.questions || []).length);
+  }, 0);
+  const limits = {
+    maxAdd: PAGE_TOP_UP,
+    sectionRoom: Math.max(0, MAX_SECTION - sectionHave),
+    totalRoom: Math.max(0, MAX_TOTAL - totalHave)
+  };
+  if (limits.sectionRoom < 1 || limits.totalRoom < 1) return;
+  let pages = [];
+  try {
+    pages = await measurePracticePages(renderWorkbookHtml({
+      title: job.title,
+      language: job.options.language,
+      theme: job.options.theme,
+      layout: (job.document && job.document.layout) || {},
+      parts: [part]
+    }));
+  } catch (e) {
+    return;
+  }
+  const need = extraProblemsForPage(pages[pages.length - 1], limits);
+  if (!need) return;
+  const seen = new Set(questions.map((q) => String(q.prompt || '').toLowerCase()));
+  let rows = [];
+  try {
+    rows = await fetchBatch(job, section, need, Array.from(seen));
+  } catch (e) {
+    part.warnings = part.warnings || [];
+    part.warnings.push('마지막 페이지를 채울 문항을 더 만들지 못했습니다.');
+    return;
+  }
+  let added = 0;
+  rows.forEach((row) => {
+    const key = String(row.prompt || '').toLowerCase();
+    if (!key || seen.has(key) || added >= need) return;
+    if (!keepQuestion(row, job.chapter, job.options.language)) return;
+    seen.add(key);
+    questions.push(row);
+    added += 1;
+  });
+  if (!added) {
+    part.warnings = part.warnings || [];
+    part.warnings.push('마지막 페이지가 짧아서 ' + section + ' 문항을 더 요청했지만 통과한 문항이 없습니다.');
+  }
 }
 
 function isChecked(chapter) {
@@ -1338,6 +1438,7 @@ async function renderPdf(html) {
   });
   try {
     const page = await browser.newPage();
+    await page.emulateMediaType('print');
     await page.setContent(html, { waitUntil: 'networkidle0', timeout: 90000 });
     await page.evaluate(function () {
       if (window.packWorkbookPages) window.packWorkbookPages();
@@ -1372,5 +1473,6 @@ module.exports = {
   processJob,
   setAskForTests,
   verifyQuestion,
+  extraProblemsForPage,
   DEFAULT_COUNTS
 };

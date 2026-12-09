@@ -864,16 +864,49 @@ function renderWorkbookHtml(doc, options) {
 function packScript() {
   return `
 function packWorkbookPages() {
+  document.querySelectorAll('.sheet').forEach(function (sheet) {
+    sheet.style.boxSizing = 'content-box';
+    sheet.style.width = '180mm';
+    sheet.style.padding = '0';
+    sheet.style.minHeight = '0';
+  });
+  var metrics = pageMetrics();
+  document.querySelectorAll('.sheet').forEach(function (sheet) {
+    if (sheet.querySelector('.practice, .example')) packSheet(sheet, metrics.pageH, metrics.slack);
+  });
+}
+function pageMetrics() {
   var probe = document.createElement('div');
   probe.style.cssText = 'position:absolute;left:-999px;top:0;width:1px;height:265mm;';
   document.body.appendChild(probe);
   var pageH = probe.getBoundingClientRect().height;
   probe.remove();
-  var slack = pageH * (3 / 265);
-  document.querySelectorAll('.sheet').forEach(function (sheet) {
-    if (sheet.querySelector('.practice, .example')) packSheet(sheet, pageH, slack);
-  });
+  return { pageH: pageH, slack: pageH * (3 / 265) };
 }
+function workbookPageReport() {
+  packWorkbookPages();
+  var metrics = pageMetrics();
+  var out = [];
+  Array.prototype.forEach.call(document.querySelectorAll('.sheet'), function (sheet) {
+    if (!sheet.querySelector('.practice, .example')) return;
+    paginate(flowNodes(sheet), metrics.pageH, metrics.slack).forEach(function (page) {
+      var problems = page.filter(function (item) { return isProblem(item.el); });
+      var used = sumH(page);
+      var room = Math.max(0, metrics.pageH - metrics.slack - used);
+      var avg = problems.length ? problems.reduce(function (n, item) { return n + item.h; }, 0) / problems.length : 0;
+      var perRow = problems.some(function (item) { return item.el.classList.contains('pair'); }) ? 2 : 1;
+      out.push({
+        problems: problems.length,
+        fill: used / (metrics.pageH - metrics.slack),
+        room: room,
+        avg: avg,
+        perRow: perRow
+      });
+    });
+  });
+  return out;
+}
+window.workbookPageReport = workbookPageReport;
 function flowNodes(sheet) {
   var out = [];
   function walk(el) {
@@ -1010,6 +1043,7 @@ function keepCompany(sheet, pageH, slack) {
       });
     }
     tail.el.style.breakBefore = 'page';
+    tail.el.style.pageBreakBefore = 'always';
   });
 }
 function keepHeadings(sheet, pageH, slack) {
@@ -1020,30 +1054,35 @@ function keepHeadings(sheet, pageH, slack) {
   });
 }
 function fillPages(sheet, pageH, slack) {
-  for (var n = 0; n < 5; n++) {
-    var grew = false;
-    paginate(flowNodes(sheet), pageH, slack).forEach(function (page) {
-      var room = pageH - slack - sumH(page);
-      if (room < pageH * 0.06) return;
-      var rows = page.filter(function (item) { return workBoxes(item.el).length; });
-      if (!rows.length) return;
-      var each = Math.min(room * 0.72 / rows.length, pageH * 0.2);
-      rows.forEach(function (item) {
-        Array.prototype.forEach.call(workBoxes(item.el), function (el) {
-          el.style.minHeight = (boxMin(el) + each) + 'px';
-        });
+  var cap = pageH * (8 / 265);
+  paginate(flowNodes(sheet), pageH, slack).forEach(function (page) {
+    var room = pageH - slack - sumH(page);
+    var used = sumH(page);
+    if (used < (pageH - slack) * 0.78) return;
+    if (room < pageH * 0.04) return;
+    var rows = page.filter(function (item) { return workBoxes(item.el).length; });
+    if (!rows.length) return;
+    var each = Math.min(cap, room / rows.length);
+    rows.forEach(function (item) {
+      var boxes = Array.prototype.slice.call(workBoxes(item.el));
+      var stacked = boxes.length > 1 && boxes[0].classList.contains('st');
+      boxes.forEach(function (el) {
+        var share = stacked ? each / boxes.length : each;
+        var limit = el.classList.contains('st') ? pageH * (14 / 265) : pageH * (46 / 265);
+        el.style.minHeight = Math.min(boxMin(el) + share, limit) + 'px';
       });
-      grew = true;
     });
-    if (!grew) break;
-  }
+  });
 }
 function packSheet(sheet, pageH, slack) {
+  if (sheet.dataset.packed === '1') return;
   pullForward(sheet, pageH, slack);
   keepCompany(sheet, pageH, slack);
   pullForward(sheet, pageH, slack);
   keepHeadings(sheet, pageH, slack);
   fillPages(sheet, pageH, slack);
+  keepCompany(sheet, pageH, slack);
+  sheet.dataset.packed = '1';
 }
 if (document.readyState === 'complete') packWorkbookPages();
 else window.addEventListener('load', packWorkbookPages);
