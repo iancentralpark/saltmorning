@@ -315,7 +315,7 @@ function publicJob(job) {
       concepts: part.concepts || []
     })),
     stats: statsOf(doc),
-    layout: doc.layout || { note: '', flow: [], summary: '각 섹션이 새 페이지에서 시작합니다.' },
+    layout: doc.layout || { note: '', flow: [], summary: '한 단원은 이어서 배치하고, 단원이 바뀔 때 새 페이지로 넘깁니다.' },
     createdAt: job.createdAt,
     updatedAt: job.updatedAt
   };
@@ -500,36 +500,68 @@ async function stageTeach(job) {
   }));
   doc.definitions = teach.definitions;
   doc.rules = teach.rules;
-  doc.examples = teach.examples.map((ex) => {
-    if (isGeometryChapter(job.chapter) || isChecked(job.chapter)) {
-      const verification = ex.expression ? verifyQuestion(ex) : { status: 'needs_review', reason: 'example' };
-      if (verification.status !== 'verified') return null;
-      const figure = isGeometryChapter(job.chapter) ? figureForExample(ex, job.chapter) : null;
-      if (figure === false) return null;
+  function takeExamples(rawList) {
+    return rawList.map((ex) => {
+      if (isGeometryChapter(job.chapter) || isChecked(job.chapter)) {
+        const verification = ex.expression ? verifyQuestion(ex) : { status: 'needs_review', reason: 'example' };
+        if (verification.status !== 'verified') return null;
+        const figure = isGeometryChapter(job.chapter) ? figureForExample(ex, job.chapter) : null;
+        if (figure === false) return null;
+        return {
+          prompt: ex.prompt,
+          steps: ex.steps,
+          answer: ex.answer,
+          figure: figure,
+          verification: verification
+        };
+      }
+      const fitted = fitVisual(ex, job.chapter, 'example');
+      if (!fitted) return null;
+      const verification = fitted.expression ? verifyQuestion(fitted) : { status: 'needs_review', reason: 'example' };
+      if (verification.status === 'failed') return null;
       return {
-        prompt: ex.prompt,
-        steps: ex.steps,
-        answer: ex.answer,
-        figure: figure,
+        prompt: fitted.prompt,
+        steps: fitted.steps,
+        answer: fitted.answer,
+        figure: fitted.figure,
         verification: verification
       };
-    }
-    const fitted = fitVisual(ex, job.chapter, 'example');
-    if (!fitted) return null;
-    const verification = fitted.expression ? verifyQuestion(fitted) : { status: 'needs_review', reason: 'example' };
-    if (verification.status === 'failed') return null;
-    return {
-      prompt: fitted.prompt,
-      steps: fitted.steps,
-      answer: fitted.answer,
-      figure: fitted.figure,
-      verification: verification
-    };
-  }).filter(Boolean);
-  if (!doc.examples.length) {
+    }).filter(Boolean);
+  }
+  const wanted = job.options.examples || 0;
+  let pool = takeExamples(teach.examples);
+  let exampleTries = 0;
+  while (pool.length < wanted && exampleTries < 3) {
+    exampleTries += 1;
+    const need = wanted - pool.length;
+    const more = await askJson([
+      'Write ' + need + ' more worked examples for this chapter.',
+      languageNote(job.options.language),
+      levelNote(job.options.level, job.chapter),
+      'Chapter: ' + JSON.stringify(chapterBrief(job.chapter)),
+      figureGuide(job.chapter),
+      visuals.guide(job.chapter),
+      visuals.requirement(job.chapter, 'example'),
+      pool.length ? ('Do not repeat these prompts: ' + JSON.stringify(pool.map((ex) => ex.prompt).slice(-6))) : '',
+      'Each example has prompt, steps (array), answer, expression, and figure.',
+      'Return {"examples":[{"prompt":"","steps":[],"answer":"","expression":"","figure":{}}]} with exactly ' + need + ' examples.'
+    ].filter(Boolean).join('\n\n'), 5000);
+    const extra = takeExamples(Array.isArray(more.examples) ? more.examples : []);
+    extra.forEach((ex) => {
+      if (pool.length >= wanted) return;
+      if (pool.some((have) => have.prompt === ex.prompt)) return;
+      pool.push(ex);
+    });
+  }
+  doc.examples = pool;
+  if (!doc.examples.length && wanted > 0) {
     const err = new Error('예제 검산을 통과한 항목이 없습니다. 다시 생성해 주세요.');
     err.statusCode = 502;
     throw err;
+  }
+  if (wanted >= 3 && doc.examples.length < 3) {
+    doc.warnings = doc.warnings || [];
+    doc.warnings.push('예제가 ' + doc.examples.length + '/' + wanted + '개입니다. 그림이 문제와 맞는 예제를 더 만들지 못했습니다.');
   }
   doc.stagesDone = ['outline', 'teach'];
   clearRetries(job);
@@ -1107,8 +1139,9 @@ const LAYOUT_ALIASES = [
   ['practice', /연습|practice/]
 ];
 
-function layoutSummary(flow) {
-  if (!flow.length) return '각 섹션이 새 페이지에서 시작합니다.';
+function layoutSummary(flow, splitSections) {
+  if (splitSections) return '각 섹션이 새 페이지에서 시작합니다.';
+  if (!flow.length) return '한 단원은 이어서 배치하고, 단원이 바뀔 때 새 페이지로 넘깁니다.';
   return '앞 섹션에 이어 붙습니다: ' + flow.map((kind) => LAYOUT_LABELS[kind] || kind).join(', ') + '.';
 }
 
@@ -1132,10 +1165,12 @@ function interpretLayoutNote(note) {
   const clauses = text.split(/\s*(?:그리고|그리고요|\.|\;|\n)\s*/).filter(Boolean);
   const flow = new Set();
   let matched = false;
+  let splitSections = false;
   clauses.forEach((clause) => {
     const low = clause.toLowerCase();
     if (/각 섹션|섹션마다|섹션별|원래대로|every section|reset/.test(low)) {
       flow.clear();
+      splitSections = true;
       matched = true;
       return;
     }
@@ -1169,7 +1204,7 @@ function interpretLayoutNote(note) {
   });
   if (!matched) return null;
   const list = LAYOUT_ORDER.filter((kind) => flow.has(kind) && kind !== 'contents');
-  return { note: text, flow: list, summary: layoutSummary(list) };
+  return { note: text, flow: list, summary: layoutSummary(list, splitSections && !list.length) };
 }
 
 function layoutFromModel(parsed, note) {

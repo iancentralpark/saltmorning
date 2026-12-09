@@ -752,9 +752,13 @@ function practiceBlock(part, index, doc, counter) {
     else {
       for (let i = 0; i < rendered.length; i += 2) {
         const right = rendered[i + 1];
+        if (!right) {
+          units.push(rendered[i]);
+          break;
+        }
         units.push({
           bulky: false,
-          html: '<div class="pair' + (right ? '' : ' single') + '">' + rendered[i].html + (right ? right.html : '') + '</div>'
+          html: '<div class="pair">' + rendered[i].html + right.html + '</div>'
         });
       }
     }
@@ -768,11 +772,22 @@ function practiceBlock(part, index, doc, counter) {
 }
 
 function groupSheets(blocks, doc) {
-  const flow = new Set(((doc && doc.layout && doc.layout.flow) || []).filter((kind) => kind !== 'contents'));
+  const layout = (doc && doc.layout) || {};
+  const note = String(layout.note || '');
+  const flow = new Set((layout.flow || []).filter((kind) => kind !== 'contents'));
+  const splitSections = flow.size === 0 && /각 섹션|섹션마다|섹션별|every section|new page per section/i.test(note);
+  const chapterRun = flow.size === 0 && !splitSections;
   const groups = [];
   blocks.forEach((block) => {
     if (!block || !block.html) return;
-    if (block.kind !== 'contents' && flow.has(block.kind) && groups.length) groups[groups.length - 1].push(block);
+    if (block.kind === 'contents') {
+      groups.push([block]);
+      return;
+    }
+    const continueSheet = chapterRun
+      ? block.kind !== 'teach' && groups.length > 0
+      : flow.has(block.kind) && groups.length > 0;
+    if (continueSheet) groups[groups.length - 1].push(block);
     else groups.push([block]);
   });
   return groups.map((group) => '<section class="sheet">' + group.map((block) => block.html).join('') + '</section>').join('');
@@ -856,7 +871,7 @@ function packWorkbookPages() {
   probe.remove();
   var slack = pageH * (3 / 265);
   document.querySelectorAll('.sheet').forEach(function (sheet) {
-    if (sheet.querySelector('.practice, .solution')) packSheet(sheet, pageH, slack, 0);
+    if (sheet.querySelector('.practice, .example')) packSheet(sheet, pageH, slack);
   });
 }
 function flowNodes(sheet) {
@@ -894,7 +909,8 @@ function paginate(nodes, pageH, slack) {
   var y = 0;
   nodes.forEach(function (el, i) {
     var h = heights[i];
-    if (cur.length && y + h > pageH - slack) {
+    var forced = el.style.breakBefore === 'page';
+    if (cur.length && (forced || y + h > pageH - slack)) {
       pages.push(cur);
       cur = [];
       y = 0;
@@ -908,55 +924,126 @@ function paginate(nodes, pageH, slack) {
 function sumH(items) {
   return items.reduce(function (n, item) { return n + item.h; }, 0);
 }
-function packSheet(sheet, pageH, slack, depth) {
-  if (depth > 4) return;
-  var nodes = flowNodes(sheet);
-  if (nodes.length < 2) return;
-  var pages = paginate(nodes, pageH, slack);
-  if (pages.length < 2) return;
-  var last = pages[pages.length - 1];
-  var prev = pages[pages.length - 2];
-  if (last.length !== 1 || sumH(last) > pageH * 0.72) return;
-  var overflow = sumH(prev) + sumH(last) - (pageH - slack);
-  if (overflow <= 1) return;
-  var cap = pageH * (8 / 265);
-  var floorWork = pageH * (14 / 265);
-  var floorStep = pageH * (8 / 265);
-  var rows = [];
-  prev.concat(last).forEach(function (item) {
-    var works = item.el.querySelectorAll('.work');
-    var targets = works.length ? works : item.el.querySelectorAll('.scaffold .st');
-    if (!targets.length) return;
-    var share = works.length ? cap : cap / targets.length;
-    var fits = true;
-    Array.prototype.forEach.call(targets, function (el) {
-      var min = parseFloat(getComputedStyle(el).minHeight) || 0;
-      var floor = el.classList.contains('st') ? floorStep : floorWork;
-      if (min - floor < share - 0.5) fits = false;
-    });
-    if (fits) rows.push(targets);
+function isProblem(el) {
+  return el.matches('.problem, .pair, .example, .solution');
+}
+function workBoxes(el) {
+  var works = el.querySelectorAll('.work');
+  if (works.length) return works;
+  return el.querySelectorAll('.scaffold .st');
+}
+function floorOf(el, pageH) {
+  return el.classList.contains('st') ? pageH * (8 / 265) : pageH * (14 / 265);
+}
+function boxMin(el) {
+  return parseFloat(getComputedStyle(el).minHeight) || 0;
+}
+function shrinkable(el, pageH) {
+  var total = 0;
+  Array.prototype.forEach.call(workBoxes(el), function (box) {
+    total += Math.max(0, boxMin(box) - floorOf(box, pageH));
   });
-  if (rows.length && rows.length * cap >= overflow) {
-    var cut = (overflow + 2) / rows.length;
-    var saved = [];
-    rows.forEach(function (targets) {
-      var each = targets[0].classList.contains('st') ? cut / targets.length : cut;
-      Array.prototype.forEach.call(targets, function (el) {
-        var min = parseFloat(getComputedStyle(el).minHeight) || 0;
-        var floor = el.classList.contains('st') ? floorStep : floorWork;
-        saved.push({ el: el, min: min });
-        el.style.minHeight = Math.max(floor, min - each) + 'px';
+  return total;
+}
+function shrink(el, px, pageH) {
+  var boxes = Array.prototype.slice.call(workBoxes(el));
+  if (!boxes.length || px <= 1) return false;
+  var room = shrinkable(el, pageH);
+  if (room + 0.5 < px) return false;
+  var left = px;
+  boxes.forEach(function (box, i) {
+    var min = boxMin(box);
+    var share = i === boxes.length - 1 ? left : left / (boxes.length - i);
+    var cut = Math.min(Math.max(0, min - floorOf(box, pageH)), share);
+    box.style.minHeight = (min - cut) + 'px';
+    left -= cut;
+  });
+  return true;
+}
+function pullForward(sheet, pageH, slack) {
+  var changed = false;
+  for (var pass = 0; pass < 4; pass++) {
+    var pages = paginate(flowNodes(sheet), pageH, slack);
+    var moved = false;
+    for (var p = 0; p < pages.length - 1; p++) {
+      var page = pages[p];
+      var room = pageH - slack - sumH(page);
+      if (room < pageH * 0.12) continue;
+      var nxt = pages[p + 1][0];
+      if (!nxt || nxt.el.style.breakBefore === 'page') continue;
+      var overflow = nxt.h - room;
+      if (overflow <= 1) continue;
+      if (shrink(nxt.el, overflow + 2, pageH)) moved = true;
+    }
+    if (!moved) break;
+    changed = true;
+  }
+  return changed;
+}
+function keepCompany(sheet, pageH, slack) {
+  var pages = paginate(flowNodes(sheet), pageH, slack);
+  pages.forEach(function (page, i) {
+    if (!i) return;
+    var problems = page.filter(function (item) { return isProblem(item.el); });
+    if (problems.length !== 1) return;
+    var prev = pages[i - 1];
+    var tail = null;
+    for (var k = prev.length - 1; k >= 0; k--) {
+      if (isProblem(prev[k].el)) { tail = prev[k]; break; }
+    }
+    if (!tail || tail.el.style.breakBefore === 'page') return;
+    var need = tail.h + sumH(page) - (pageH - slack);
+    if (need > 1) {
+      var fromTail = Math.min(shrinkable(tail.el, pageH), Math.max(0, need));
+      var fromPage = 0;
+      page.forEach(function (item) {
+        if (fromTail + fromPage >= need) return;
+        fromPage += shrinkable(item.el, pageH);
       });
+      if (fromTail + fromPage + 1 < need) return;
+      if (fromTail) shrink(tail.el, fromTail, pageH);
+      var left = need - fromTail;
+      page.forEach(function (item) {
+        if (left <= 1) return;
+        var cut = Math.min(left, shrinkable(item.el, pageH));
+        if (cut && shrink(item.el, cut, pageH)) left -= cut;
+      });
+    }
+    tail.el.style.breakBefore = 'page';
+  });
+}
+function keepHeadings(sheet, pageH, slack) {
+  paginate(flowNodes(sheet), pageH, slack).forEach(function (page, i, pages) {
+    if (i === pages.length - 1) return;
+    var last = page[page.length - 1];
+    if (last && last.el.matches('.band, h2, h3')) last.el.style.breakBefore = 'page';
+  });
+}
+function fillPages(sheet, pageH, slack) {
+  for (var n = 0; n < 5; n++) {
+    var grew = false;
+    paginate(flowNodes(sheet), pageH, slack).forEach(function (page) {
+      var room = pageH - slack - sumH(page);
+      if (room < pageH * 0.06) return;
+      var rows = page.filter(function (item) { return workBoxes(item.el).length; });
+      if (!rows.length) return;
+      var each = Math.min(room * 0.72 / rows.length, pageH * 0.2);
+      rows.forEach(function (item) {
+        Array.prototype.forEach.call(workBoxes(item.el), function (el) {
+          el.style.minHeight = (boxMin(el) + each) + 'px';
+        });
+      });
+      grew = true;
     });
-    var again = paginate(flowNodes(sheet), pageH, slack);
-    var absorbed = again.length < pages.length || again[again.length - 1].length !== 1;
-    if (absorbed) return;
-    saved.forEach(function (box) { box.el.style.minHeight = box.min + 'px'; });
+    if (!grew) break;
   }
-  if (prev.length >= 2) {
-    var moved = prev[prev.length - 1];
-    if (moved.h + sumH(last) <= pageH - slack) moved.el.style.breakBefore = 'page';
-  }
+}
+function packSheet(sheet, pageH, slack) {
+  pullForward(sheet, pageH, slack);
+  keepCompany(sheet, pageH, slack);
+  pullForward(sheet, pageH, slack);
+  keepHeadings(sheet, pageH, slack);
+  fillPages(sheet, pageH, slack);
 }
 if (document.readyState === 'complete') packWorkbookPages();
 else window.addEventListener('load', packWorkbookPages);
