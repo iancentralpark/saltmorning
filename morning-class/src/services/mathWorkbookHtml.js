@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { PORT } = require('../config');
+const installWorkbookPages = require('./mathWorkbookPages');
 const { renderFigureSvg } = require('./mathFigures');
 const { renderVisualSvg } = require('./mathVisuals');
 
@@ -62,19 +62,18 @@ function rich(text) {
   return out;
 }
 
-function katexCss(forPdf) {
-  if (!forPdf) {
-    return '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">';
-  }
-  try {
+let fontStyles;
+function katexCss() {
+  if (!katex) return '';
+  if (!fontStyles) {
     const cssPath = require.resolve('katex/dist/katex.min.css');
-    const css = fs.readFileSync(cssPath, 'utf8');
-    const base = 'http://127.0.0.1:' + PORT + '/vendor/katex/';
-    const inlined = css.replace(/url\(fonts\//g, 'url(' + base + 'fonts/');
-    return '<style>' + inlined + '</style>';
-  } catch (e) {
-    return '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">';
+    const css = fs.readFileSync(cssPath, 'utf8').replace(/src:url\(fonts\/([\w-]+\.woff2)\)[^}]+/g, (_, file) => {
+      const data = fs.readFileSync(path.join(path.dirname(cssPath), 'fonts', file)).toString('base64');
+      return 'src:url(data:font/woff2;base64,' + data + ') format("woff2")';
+    });
+    fontStyles = '<style>' + css + '</style>';
   }
+  return fontStyles;
 }
 
 const SECTION_LABELS_KO = {
@@ -124,7 +123,7 @@ function sectionLabel(section, lang) {
 }
 
 function cssQuote(value) {
-  return '"' + String(value || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]/g, ' ').slice(0, 140) + '"';
+  return '"' + String(value || '').slice(0, 140).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/</g, '\\3c ').replace(/[\r\n]/g, ' ') + '"';
 }
 
 const THEMES = {
@@ -256,6 +255,11 @@ p, li { orphans: 3; widows: 3; }
 .who i { width: 28mm; height: 5mm; border-bottom: 1px solid var(--ink); }
 .chapter { break-before: auto; }
 .sheet { break-before: page; width: 180mm; }
+.page-content, .page-unit { display: flow-root; width: 180mm; }
+.page-anchor { display: block; height: 0; }
+.page-unit > .akey { padding-bottom: 1.5mm; }
+.page-unit > .band { margin-bottom: 2mm; }
+.sheet[data-page] .page-unit:last-child .practice > :last-child { margin-bottom: 0; }
 h2, h3, .band, .opener, .kicker { break-after: avoid; }
 h2 { font-family: var(--sans); color: var(--accent); font-size: 16pt; margin: 0 0 4mm; }
 h3 { font-family: var(--sans); color: var(--accent); font-size: 12.5pt; margin: 0 0 1.5mm; }
@@ -276,6 +280,10 @@ a.toc-row::after { content: target-counter(attr(href), page); font-family: var(-
 .def { display: grid; grid-template-columns: 42mm 1fr; gap: 3mm; padding: 2mm 0; border-bottom: 1px solid var(--line); break-inside: avoid; }
 .def .term { font-family: var(--sans); font-weight: 700; color: var(--accent); }
 .example .exhead, .solution .exhead { font-family: var(--sans); font-weight: 700; color: var(--accent); letter-spacing: .04em; }
+.example > p, .solution > p { margin: 2mm 0; }
+.page-unit.tight { font-size: 11pt; line-height: 1.35; }
+.page-unit.tight .example, .page-unit.tight .solution, .page-unit.tight .concept { padding: 2.7mm 3.5mm; margin-bottom: 3mm; }
+.page-unit.tight .pair, .page-unit.tight .practice > .problem { margin-bottom: 3mm; }
 .steps { margin: 2mm 0 2mm 5mm; padding: 0; }
 .steps li { margin: 1mm 0; }
 .exanswer { margin-top: 2mm; padding-top: 2mm; border-top: 1px solid var(--line); font-weight: 700; }
@@ -390,7 +398,13 @@ body.theme-salt .ans .lab, body.theme-salt .exhead, body.theme-salt .def .term {
 @media screen {
   body { background: var(--desk); padding: 18px 0 40px; }
   .cover, .sheet { width: 210mm; min-height: 297mm; margin: 0 auto 16px; background: var(--paper); box-shadow: 0 10px 28px rgba(22, 28, 40, .16); }
-  .sheet { padding: 16mm 15mm; }
+  .sheet { position: relative; padding: 16mm 15mm; background: white; }
+  .sheet[data-page]::before, .sheet[data-page]::after, .sheet[data-page] > .page-content::after {
+    position: absolute; color: var(--muted); font: 8.5pt/1 var(--sans);
+  }
+  .sheet[data-page]::before { content: ${title}; top: 6mm; left: 15mm; right: 15mm; text-align: center; }
+  .sheet[data-page]::after { content: attr(data-page); bottom: 6mm; right: 15mm; color: var(--accent); }
+  .sheet[data-page] > .page-content::after { content: ${part}; bottom: 6mm; left: 15mm; }
   .chapter { width: auto; min-height: 0; margin: 0; padding: 0; background: transparent; box-shadow: none; }
 }
 @media print {
@@ -724,7 +738,7 @@ function practiceBlock(part, index, doc, counter) {
       const hint = g.section === 'guided' && q.hint ? '<p class="hint">' + escapeHtml(L.hint) + ': ' + rich(q.hint) + '</p>' : '';
       return {
         bulky: !!(q.figure || plan.layout === 'graph' || plan.layout === 'numberline'),
-        html: '<div class="problem"><div class="pnum">' + counter.n + '</div><div class="pbody"><p>' + rich(q.prompt) + '</p>' + answerSpace(q, mode, L, hint) + '</div></div>'
+        html: '<div class="problem" data-question-id="' + escapeHtml(q.id || (id + '-' + counter.n)) + '"><div class="pnum">' + counter.n + '</div><div class="pbody"><p>' + rich(q.prompt) + '</p>' + answerSpace(q, mode, L, hint) + '</div></div>'
       };
     });
     const pair = rendered.length >= 4 && rendered.every((item) => !item.bulky) &&
@@ -756,8 +770,8 @@ function practiceBlock(part, index, doc, counter) {
 function groupSheets(blocks, doc) {
   const layout = (doc && doc.layout) || {};
   const note = String(layout.note || '');
-  const flow = new Set((layout.flow || []).filter((kind) => kind !== 'contents'));
-  const splitSections = flow.size === 0 && /각 섹션|섹션마다|섹션별|every section|new page per section/i.test(note);
+  const flow = new Set((Array.isArray(layout.flow) ? layout.flow : []).filter((kind) => kind !== 'contents'));
+  const splitSections = flow.size === 0 && /각 섹션|섹션마다|섹션별|원래대로|every section|new page per section|reset/i.test(note);
   const chapterRun = flow.size === 0 && !splitSections;
   const groups = [];
   blocks.forEach((block) => {
@@ -766,9 +780,9 @@ function groupSheets(blocks, doc) {
       groups.push([block]);
       return;
     }
-    const continueSheet = chapterRun
-      ? block.kind !== 'teach' && groups.length > 0
-      : flow.has(block.kind) && groups.length > 0;
+    const previous = groups[groups.length - 1];
+    const continueSheet = previous && previous[0].kind !== 'contents' &&
+      (chapterRun ? block.kind !== 'teach' : flow.has(block.kind));
     if (continueSheet) groups[groups.length - 1].push(block);
     else groups.push([block]);
   });
@@ -813,7 +827,6 @@ function solutionsBlock(doc) {
 function renderWorkbookHtml(doc, options) {
   const opts = options || {};
   const part = opts.part || 'student';
-  const forPdf = !!opts.forPdf;
   const book = doc || {};
   const parts = partsOf(book);
   const ch = (parts[0] && parts[0].chapter) || book.chapter || {};
@@ -836,236 +849,8 @@ function renderWorkbookHtml(doc, options) {
     body += coverBlock(book, parts) + groupSheets(blocks, book);
   }
   return '<!DOCTYPE html><html lang="' + escapeHtml(book.language || 'en') + '"><head><meta charset="utf-8">' +
-    '<title>' + escapeHtml(title) + '</title>' + katexCss(forPdf) + '<style>' + pageCss(title, partName, theme.id) + '</style></head><body class="theme-' + theme.id + '">' +
-    body + '<script>' + packScript() + '</script></body></html>';
-}
-
-function packScript() {
-  return `
-function packWorkbookPages() {
-  document.querySelectorAll('.sheet').forEach(function (sheet) {
-    sheet.style.boxSizing = 'content-box';
-    sheet.style.width = '180mm';
-    sheet.style.padding = '0';
-    sheet.style.minHeight = '0';
-  });
-  var metrics = pageMetrics();
-  document.querySelectorAll('.sheet').forEach(function (sheet) {
-    if (sheet.querySelector('.practice, .example')) packSheet(sheet, metrics.pageH, metrics.slack);
-  });
-}
-function pageMetrics() {
-  var probe = document.createElement('div');
-  probe.style.cssText = 'position:absolute;left:-999px;top:0;width:1px;height:265mm;';
-  document.body.appendChild(probe);
-  var pageH = probe.getBoundingClientRect().height;
-  probe.remove();
-  return { pageH: pageH, slack: pageH * (3 / 265) };
-}
-function workbookPageReport() {
-  packWorkbookPages();
-  var metrics = pageMetrics();
-  var out = [];
-  Array.prototype.forEach.call(document.querySelectorAll('.sheet'), function (sheet) {
-    if (!sheet.querySelector('.practice, .example')) return;
-    paginate(flowNodes(sheet), metrics.pageH, metrics.slack).forEach(function (page) {
-      var problems = page.filter(function (item) { return isProblem(item.el); });
-      var used = sumH(page);
-      var room = Math.max(0, metrics.pageH - metrics.slack - used);
-      var avg = problems.length ? problems.reduce(function (n, item) { return n + item.h; }, 0) / problems.length : 0;
-      var perRow = problems.some(function (item) { return item.el.classList.contains('pair'); }) ? 2 : 1;
-      out.push({
-        problems: problems.length,
-        fill: used / (metrics.pageH - metrics.slack),
-        room: room,
-        avg: avg,
-        perRow: perRow
-      });
-    });
-  });
-  return out;
-}
-window.workbookPageReport = workbookPageReport;
-function flowNodes(sheet) {
-  var out = [];
-  function walk(el) {
-    if (!el || el.nodeType !== 1) return;
-    if (el.classList.contains('practice') || el.classList.contains('akey')) {
-      Array.prototype.forEach.call(el.children, function (row) { out.push(row); });
-      return;
-    }
-    if (el.matches('.pair, .problem, .solution, .example, .concept, .block, .def, .opener, .who, .band, h2, h3, p')) {
-      out.push(el);
-      return;
-    }
-    var kids = Array.prototype.filter.call(el.children, function (child) { return child.nodeType === 1; });
-    if (!kids.length) return;
-    kids.forEach(walk);
-  }
-  Array.prototype.forEach.call(sheet.children, walk);
-  return out;
-}
-function flowHeights(nodes) {
-  if (!nodes.length) return [];
-  var rects = nodes.map(function (el) { return el.getBoundingClientRect(); });
-  return nodes.map(function (el, i) {
-    if (i < nodes.length - 1) return Math.max(0, rects[i + 1].top - rects[i].top);
-    var mb = parseFloat(getComputedStyle(el).marginBottom) || 0;
-    return rects[i].height + mb;
-  });
-}
-function paginate(nodes, pageH, slack) {
-  var heights = flowHeights(nodes);
-  var pages = [];
-  var cur = [];
-  var y = 0;
-  nodes.forEach(function (el, i) {
-    var h = heights[i];
-    var forced = el.style.breakBefore === 'page';
-    if (cur.length && (forced || y + h > pageH - slack)) {
-      pages.push(cur);
-      cur = [];
-      y = 0;
-    }
-    cur.push({ el: el, h: h });
-    y += h;
-  });
-  if (cur.length) pages.push(cur);
-  return pages;
-}
-function sumH(items) {
-  return items.reduce(function (n, item) { return n + item.h; }, 0);
-}
-function isProblem(el) {
-  return el.matches('.problem, .pair, .example, .solution');
-}
-function workBoxes(el) {
-  var works = el.querySelectorAll('.work');
-  if (works.length) return works;
-  return el.querySelectorAll('.scaffold .st');
-}
-function floorOf(el, pageH) {
-  return el.classList.contains('st') ? pageH * (8 / 265) : pageH * (14 / 265);
-}
-function boxMin(el) {
-  return parseFloat(getComputedStyle(el).minHeight) || 0;
-}
-function shrinkable(el, pageH) {
-  var total = 0;
-  Array.prototype.forEach.call(workBoxes(el), function (box) {
-    total += Math.max(0, boxMin(box) - floorOf(box, pageH));
-  });
-  return total;
-}
-function shrink(el, px, pageH) {
-  var boxes = Array.prototype.slice.call(workBoxes(el));
-  if (!boxes.length || px <= 1) return false;
-  var room = shrinkable(el, pageH);
-  if (room + 0.5 < px) return false;
-  var left = px;
-  boxes.forEach(function (box, i) {
-    var min = boxMin(box);
-    var share = i === boxes.length - 1 ? left : left / (boxes.length - i);
-    var cut = Math.min(Math.max(0, min - floorOf(box, pageH)), share);
-    box.style.minHeight = (min - cut) + 'px';
-    left -= cut;
-  });
-  return true;
-}
-function pullForward(sheet, pageH, slack) {
-  var changed = false;
-  for (var pass = 0; pass < 4; pass++) {
-    var pages = paginate(flowNodes(sheet), pageH, slack);
-    var moved = false;
-    for (var p = 0; p < pages.length - 1; p++) {
-      var page = pages[p];
-      var room = pageH - slack - sumH(page);
-      if (room < pageH * 0.12) continue;
-      var nxt = pages[p + 1][0];
-      if (!nxt || nxt.el.style.breakBefore === 'page') continue;
-      var overflow = nxt.h - room;
-      if (overflow <= 1) continue;
-      if (shrink(nxt.el, overflow + 2, pageH)) moved = true;
-    }
-    if (!moved) break;
-    changed = true;
-  }
-  return changed;
-}
-function keepCompany(sheet, pageH, slack) {
-  var pages = paginate(flowNodes(sheet), pageH, slack);
-  pages.forEach(function (page, i) {
-    if (!i) return;
-    var problems = page.filter(function (item) { return isProblem(item.el); });
-    if (problems.length !== 1) return;
-    var prev = pages[i - 1];
-    var tail = null;
-    for (var k = prev.length - 1; k >= 0; k--) {
-      if (isProblem(prev[k].el)) { tail = prev[k]; break; }
-    }
-    if (!tail || tail.el.style.breakBefore === 'page') return;
-    var need = tail.h + sumH(page) - (pageH - slack);
-    if (need > 1) {
-      var fromTail = Math.min(shrinkable(tail.el, pageH), Math.max(0, need));
-      var fromPage = 0;
-      page.forEach(function (item) {
-        if (fromTail + fromPage >= need) return;
-        fromPage += shrinkable(item.el, pageH);
-      });
-      if (fromTail + fromPage + 1 < need) return;
-      if (fromTail) shrink(tail.el, fromTail, pageH);
-      var left = need - fromTail;
-      page.forEach(function (item) {
-        if (left <= 1) return;
-        var cut = Math.min(left, shrinkable(item.el, pageH));
-        if (cut && shrink(item.el, cut, pageH)) left -= cut;
-      });
-    }
-    tail.el.style.breakBefore = 'page';
-    tail.el.style.pageBreakBefore = 'always';
-  });
-}
-function keepHeadings(sheet, pageH, slack) {
-  paginate(flowNodes(sheet), pageH, slack).forEach(function (page, i, pages) {
-    if (i === pages.length - 1) return;
-    var last = page[page.length - 1];
-    if (last && last.el.matches('.band, h2, h3')) last.el.style.breakBefore = 'page';
-  });
-}
-function fillPages(sheet, pageH, slack) {
-  var cap = pageH * (8 / 265);
-  paginate(flowNodes(sheet), pageH, slack).forEach(function (page) {
-    var room = pageH - slack - sumH(page);
-    var used = sumH(page);
-    if (used < (pageH - slack) * 0.78) return;
-    if (room < pageH * 0.04) return;
-    var rows = page.filter(function (item) { return workBoxes(item.el).length; });
-    if (!rows.length) return;
-    var each = Math.min(cap, room / rows.length);
-    rows.forEach(function (item) {
-      var boxes = Array.prototype.slice.call(workBoxes(item.el));
-      var stacked = boxes.length > 1 && boxes[0].classList.contains('st');
-      boxes.forEach(function (el) {
-        var share = stacked ? each / boxes.length : each;
-        var limit = el.classList.contains('st') ? pageH * (14 / 265) : pageH * (46 / 265);
-        el.style.minHeight = Math.min(boxMin(el) + share, limit) + 'px';
-      });
-    });
-  });
-}
-function packSheet(sheet, pageH, slack) {
-  if (sheet.dataset.packed === '1') return;
-  pullForward(sheet, pageH, slack);
-  keepCompany(sheet, pageH, slack);
-  pullForward(sheet, pageH, slack);
-  keepHeadings(sheet, pageH, slack);
-  fillPages(sheet, pageH, slack);
-  keepCompany(sheet, pageH, slack);
-  sheet.dataset.packed = '1';
-}
-if (document.readyState === 'complete') packWorkbookPages();
-else window.addEventListener('load', packWorkbookPages);
-`;
+    '<title>' + escapeHtml(title) + '</title>' + katexCss() + '<style>' + pageCss(title, partName, theme.id) + '</style></head><body class="theme-' + theme.id + '">' +
+    body + '<script>(' + installWorkbookPages.toString() + ')();</script></body></html>';
 }
 
 module.exports = {

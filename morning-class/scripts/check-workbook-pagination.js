@@ -1,0 +1,206 @@
+'use strict';
+
+// node scripts/check-workbook-pagination.js [output-directory]
+// No server, credentials, network, or dependencies beyond morning-class.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { launchChromium } = require('../src/services/chromiumLaunch');
+const { renderWorkbookHtml, renderPdf, extraProblemsForPage } = require('../src/services/mathWorkbookService');
+const pdfjs = require('pdf-parse/lib/pdf.js/v1.10.100/build/pdf.js');
+const { workbook, labels } = require('./fixtures/workbookPagination');
+
+const output = process.argv[2];
+const keywords = new RegExp('\\b(' + labels.flat().join('|') + ')\\.', 'g');
+const tags = text => Array.from(text.matchAll(keywords), m => m[1]);
+const close = (a, b, delta = 0.1) => assert.ok(Math.abs(a - b) <= delta, `${a} vs ${b}`);
+const mm = 96 / 25.4;
+
+async function preview(browser, html, media) {
+  const page = await browser.newPage();
+  try {
+    await page.emulateMediaType(media);
+    await page.setOfflineMode(true);
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.setContent(html, { waitUntil: 'load' });
+    const snapshot = await page.evaluate(async () => {
+      await window.packWorkbookPages();
+      const snap = () => [...document.querySelectorAll('.sheet')].map(sheet => {
+        const content = sheet.querySelector('.page-content');
+        const style = getComputedStyle(sheet);
+        const box = sheet.getBoundingClientRect();
+        return {
+          group: sheet.dataset.group,
+          page: Number(sheet.dataset.page),
+          height: box.height, width: box.width,
+          padding: [parseFloat(style.paddingLeft), parseFloat(style.paddingTop)],
+          used: content.getBoundingClientRect().height,
+          excessWidth: content.scrollWidth - content.clientWidth,
+          tags: [...sheet.querySelectorAll('.problem .pbody > p:first-child, .solution > p:first-of-type')].map(p => p.textContent.split('.')[0]),
+          numbers: [...sheet.querySelectorAll('.pnum')].map(n => Number(n.textContent)),
+          questionIds: [...sheet.querySelectorAll('.problem')].map(e => e.dataset.questionId),
+          key: [...sheet.querySelectorAll('.akey > div')].map(row => [...row.children].map(c => c.textContent)),
+          titles: [...sheet.querySelectorAll('h2, .exhead, .kicker, .toc-row, .term, .concept h3, .rulebox h3')].map(e => e.innerText.trim()).filter(Boolean),
+          bandAlone: [...sheet.querySelectorAll('.band')].some(h => !h.closest('.page-unit').querySelector('.problem')),
+          ids: [...sheet.querySelectorAll('[id]')].map(e => e.id)
+        };
+      });
+      const raw = document.body.innerHTML;
+      const pages = snap();
+      const report = await window.workbookPageReport();
+      await window.packWorkbookPages();
+      return {
+        pages, report, stable: raw === document.body.innerHTML,
+        fonts: document.fonts.status, loadedFonts: [...document.fonts].filter(f => f.status === 'loaded').map(f => f.family),
+        missingTargets: [...document.querySelectorAll('a.toc-row')].filter(a => !document.getElementById(a.hash.slice(1))).map(a => a.hash),
+        text: [...document.querySelectorAll('.cover,.sheet')].map(el => el.textContent).join('').replace(/\s/g, ''),
+      };
+    });
+    assert.deepEqual(errors, []);
+    if (media === 'screen') {
+      // Print from an already opened offline HTML document, including a narrow
+      // window. A media switch must not silently change the fitted content.
+      await page.setViewport({ width: 390, height: 844 });
+      await page.emulateMediaType('print');
+      const switched = await page.evaluate(() => Array.from(document.querySelectorAll('.page-content'), e => e.getBoundingClientRect().height));
+      assert.equal(switched.length, snapshot.pages.length);
+      switched.forEach((h, i) => close(h, snapshot.pages[i].used));
+    }
+    assert.equal(snapshot.stable, true);
+    assert.equal(snapshot.fonts, 'loaded');
+    assert.deepEqual(snapshot.missingTargets, []);
+    // Compare every text node with the original content, not just fixture tags.
+    const original = await page.evaluate(source => {
+      const doc = new DOMParser().parseFromString(source, 'text/html');
+      return [...doc.querySelectorAll('.cover,.sheet')].map(el => el.textContent).join('').replace(/\s/g, '');
+    }, html);
+    assert.equal(snapshot.text, original, 'one or more source nodes were lost, duplicated or reordered');
+    for (const [i, p] of snapshot.pages.entries()) {
+      const r = snapshot.report[i];
+      assert.equal(r.page, p.page);
+      assert.deepEqual(r.numbers, p.numbers);
+      assert.deepEqual(r.questionIds, p.questionIds);
+      close(p.used, r.used);
+      assert.ok(p.used <= r.capacity + 0.1, `sheet ${p.page} overflows A4`);
+      assert.ok(p.excessWidth <= 1, `sheet ${p.page} extends outside paper margins by ${p.excessWidth}px`);
+      close(r.room, Math.max(0, r.capacity - p.used));
+      assert.equal(p.bandAlone, false);
+      if (media === 'screen') {
+        close(p.width, 210 * mm); close(p.height, 297 * mm);
+        close(p.padding[0], 15 * mm); close(p.padding[1], 16 * mm);
+      }
+    }
+    return snapshot;
+  } finally { await page.close(); }
+}
+
+async function physical(bytes) {
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), verbosity: 0 }).promise;
+  try {
+    const pages = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      const p = await doc.getPage(i);
+      close(p.view[2] * 25.4 / 72, 210, 0.5); close(p.view[3] * 25.4 / 72, 297, 0.5);
+      const items = (await p.getTextContent()).items;
+      const body = items.filter(t => t.transform[5] > 44 && t.transform[5] < 800);
+      pages.push({ tags: tags(body.map(t => t.str).join(' ')), text: body.map(t => t.str.trim()).filter(Boolean) });
+    }
+    return pages;
+  } finally { await doc.destroy(); }
+}
+
+async function check(browser, name, doc, part = 'student') {
+  const html = renderWorkbookHtml(doc, { part });
+  const screen = await preview(browser, html, 'screen');
+  const print = await preview(browser, html, 'print');
+  const membership = s => s.pages.map(p => ({ group: p.group, ids: p.ids, numbers: p.numbers, questionIds: p.questionIds, tags: p.tags, key: p.key }));
+  assert.deepEqual(membership(screen), membership(print), 'screen/print membership');
+  const pdfHtml = renderWorkbookHtml(doc, { part, forPdf: true });
+  const bytes = await renderPdf(pdfHtml);
+  const pages = await physical(bytes);
+  assert.equal(pages.length, screen.pages.length + 1, `${name}: physical pages vs sheets + cover`);
+  assert.deepEqual(pages.slice(1).map(p => p.tags), screen.pages.map(p => p.tags.filter(t => labels.flat().includes(t))), `${name}: PDF/preview membership`);
+  const normalize = s => s.replace(/\s+/g, '').toLowerCase();
+  for (const [i, p] of screen.pages.entries()) {
+    const text = normalize(pages[i+1].text.join(' '));
+    for (const title of p.titles) assert.ok(text.includes(normalize(title)), `${name}: "${title}" not physically on p${i+2}`);
+  }
+  if (output) {
+    fs.mkdirSync(output, { recursive: true });
+    fs.writeFileSync(path.join(output, name + '.html'), html);
+    fs.writeFileSync(path.join(output, name + '.pdf'), bytes);
+    fs.writeFileSync(path.join(output, name + '-report.json'), JSON.stringify(print.report, null, 2));
+  }
+  console.log(`${name}: ${pages.length} physical A4 pages; ${screen.pages.length} exact preview/report matches`);
+  return { screen, pages };
+}
+
+async function main() {
+  const browser = await launchChromium({ defaultViewport: { width: 794, height: 1123 } });
+  try {
+    const fixtures = [
+      ['student', {}, 3], ['split', { note: 'every section', flow: [] }, 9],
+      ['flow', { flow: ['guided'] }, 7]
+    ];
+    for (const [name, layout, groups] of fixtures) {
+      const { screen, pages } = await check(browser, name, workbook(layout));
+      assert.equal(new Set(screen.pages.map(p => p.group)).size, groups);
+      assert.deepEqual(pages.flatMap(p => p.tags), labels.flat());
+      assert.ok(screen.loadedFonts.includes('KaTeX_Main'));
+      const group = id => screen.pages.find(p => p.ids.includes(id)).group;
+      assert.notEqual(group('ch-pa-c04'), group('ch-pa-c05'));
+      assert.equal(group('ch-pa-c04-ex') === group('ch-pa-c04-guided'), name !== 'split');
+      assert.equal(group('ch-pa-c04-guided') === group('ch-pa-c04-basic'), name === 'student');
+      const eight = pages.findIndex(p => p.tags.includes('Pennants'));
+      const pie = pages.findIndex(p => p.tags.includes('Mosaic'));
+      if (name === 'split') {
+        assert.ok(pages[eight].tags.includes('Banners'), 'avoid terminal orphan #8');
+        const tail = screen.report.at(-1);
+        assert.ok(tail.topUp.room > tail.room, 'extra writing space remains available to generation');
+        assert.equal(extraProblemsForPage(tail, { sectionRoom: 1 }), 1);
+        assert.equal(extraProblemsForPage(tail, { totalRoom: 0 }), 0);
+      }
+      if (name === 'student') {
+        assert.ok(screen.report[pie-1].fill >= .8 || pages[pie].tags.includes('Library'), 'no avoidable gap after pie #1');
+        assert.deepEqual(await physical(await renderPdf(renderWorkbookHtml(workbook(layout), { forPdf: true }))), pages, 'independent export is repeatable');
+      }
+      console.log(`  ratio #8 p${eight+1} [${pages[eight].tags.join(', ')}]; pie #1 p${pie+1} [${pages[pie].tags.join(', ')}] ${(100 * screen.report[pie-1].fill).toFixed(1)}% full`);
+    }
+    const book = workbook();
+    const answers = await check(browser, 'answers', book, 'answers');
+    for (let i = 0; i < book.parts.length; i++) {
+      const expected = book.parts[i].questions.map((q, j) => [String(j+1), q.answer]);
+      assert.deepEqual(answers.screen.pages[i].key, expected);
+      assert.deepEqual(answers.pages[i+1].text.filter(t => /^\d+$/.test(t)), expected.flat());
+    }
+    await check(browser, 'solutions', book, 'solutions');
+    const longKey = { ...book.parts[0], questions: Array.from({ length: 80 }, (_, i) => ({
+      ...book.parts[0].questions[0], id: `row-${i}`, answer: String(200+i)
+    })) };
+    const long = await check(browser, 'long-key', longKey, 'answers');
+    assert.ok(long.pages.length > 2);
+    for (const [i, row] of long.screen.pages.entries()) {
+      assert.deepEqual(long.pages[i+1].text.filter(t => /^\d+$/.test(t)), row.key.flat());
+    }
+    const contents = { ...book, parts: Array.from({ length: 19 }, (_, i) => ({
+      chapter: { id: `intro-${i}`, title: `Lesson ${i+1}` }
+    })) };
+    const toc = await check(browser, 'long-contents', contents);
+    assert.ok(toc.screen.pages.filter(p => p.group === '1').length > 1, 'long contents span multiple physical sheets');
+    // Legacy single-part shape, oversized indivisible content and filtered items.
+    const legacy = { ...book.parts[0], language: 'en', theme: 'classic' };
+    legacy.questions = [legacy.questions[0], { ...legacy.questions[1], verification: { status: 'failed' } }];
+    legacy.questions[0] = { ...legacy.questions[0], section: 'mastery', prompt: 'Tiles. ' + 'Explain your reasoning in this step.\n'.repeat(65) };
+    const edge = await check(browser, 'oversize', legacy);
+    assert.deepEqual(edge.pages.flatMap(p => p.tags), ['Tiles']);
+    assert.ok(edge.screen.report.some(p => p.minScale < 1));
+    assert.ok(edge.pages.some(p => p.text.join(' ').toLowerCase().includes('score')));
+    const wide = { ...legacy, questions: [{ ...legacy.questions[0],
+      prompt: 'Bracelets. Read the full label $\\text{' + 'A'.repeat(160) + 'Z}$.'
+    }] };
+    const wideRun = await check(browser, 'wide', wide);
+    assert.ok(wideRun.screen.report.some(p => p.minScale < 1));
+  } finally { await browser.close(); }
+}
+main().catch(e => { console.error(e); process.exitCode = 1; });

@@ -733,10 +733,11 @@ function extraProblemsForPage(page, limits) {
     lim.totalRoom == null ? PAGE_TOP_UP : lim.totalRoom
   ));
   if (!page || cap < 1) return 0;
-  const fill = Number(page.fill) || 0;
+  const space = page.topUp || page;
+  const fill = Number(space.fill) || 0;
   const problems = Number(page.problems) || 0;
-  const room = Number(page.room) || 0;
-  const avg = Number(page.avg) || 0;
+  const room = Number(space.room) || 0;
+  const avg = Number(space.avg) || 0;
   const perRow = page.perRow === 2 ? 2 : 1;
   if (fill >= 0.78 || problems >= 6) return 0;
   if (!(avg >= 40) || room < avg * 1.15) return 0;
@@ -751,6 +752,14 @@ function lastPracticeSection(part) {
   return '';
 }
 
+async function prepareWorkbookPrint(page, html) {
+  await page.emulateMediaType('print');
+  await page.setContent(html, { waitUntil: 'load', timeout: 90000 });
+  await page.evaluate(async () => {
+    if (window.packWorkbookPages) await window.packWorkbookPages();
+  });
+}
+
 async function measurePracticePages(html) {
   const { launchChromium } = require('./chromiumLaunch');
   const browser = await launchChromium({
@@ -758,8 +767,7 @@ async function measurePracticePages(html) {
   });
   try {
     const page = await browser.newPage();
-    await page.emulateMediaType('print');
-    await page.setContent(html, { waitUntil: 'load', timeout: 60000 });
+    await prepareWorkbookPrint(page, html);
     const report = await page.evaluate(function () {
       return window.workbookPageReport ? window.workbookPageReport() : [];
     });
@@ -1528,11 +1536,7 @@ async function renderPdf(html) {
   });
   try {
     const page = await browser.newPage();
-    await page.emulateMediaType('print');
-    await page.setContent(html, { waitUntil: 'networkidle0', timeout: 90000 });
-    await page.evaluate(function () {
-      if (window.packWorkbookPages) window.packWorkbookPages();
-    });
+    await prepareWorkbookPrint(page, html);
     const pdf = await page.pdf({
       format: 'A4',
       printBackground: true,
