@@ -47,6 +47,10 @@ app.use(express.static(path.join(__dirname, '..', 'public'), {
     if (/\.html$/i.test(filePath)) {
       res.setHeader('Cache-Control', 'no-cache');
     }
+    if (/student-debrief\.html$/i.test(filePath)) {
+      const { FRAME_ANCESTORS } = require('./services/debriefLaunchService');
+      res.setHeader('Content-Security-Policy', 'frame-ancestors ' + FRAME_ANCESTORS);
+    }
   }
 }));
 
@@ -132,6 +136,20 @@ app.get('/tools/essay-markup', (req, res) => {
 
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
+});
+
+app.get('/debrief/launch', async (req, res) => {
+  const debriefLaunch = require('./services/debriefLaunchService');
+  res.setHeader('Content-Security-Policy', 'frame-ancestors ' + debriefLaunch.FRAME_ANCESTORS);
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Robots-Tag', 'noindex');
+  try {
+    const result = await debriefLaunch.openLaunch(String(req.query.ticket || ''));
+    res.status(result.status).type('html').send(result.html);
+  } catch (e) {
+    res.status(500).type('html').send(debriefLaunch.messagePage('Could not open Oral Debrief.'));
+  }
 });
 
 const server = http.createServer(app);

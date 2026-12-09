@@ -459,6 +459,7 @@ router.get('/health', async (req, res) => {
       hasApiKey: !!process.env.GOOGLE_API_KEY
     },
     vocab,
+    oralDebriefLaunch: require('./services/debriefLaunchService').isConfigured(),
     vocabEngine: engine,
     opsDb,
     gradesStorage,
@@ -5555,6 +5556,16 @@ router.delete('/debrief/assignments/:assignmentId', requireRole('teacher', 'admi
 router.get('/student/debrief-assignments', requireRole('student'), async (req, res) => {
   try {
     res.json(await debriefAssignments.listForStudent(req.session.classId, req.session.studentId));
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not load debrief assignments.' });
+  }
+});
+
+router.get('/debrief/mrpark/assignments', async (req, res) => {
+  try {
+    const debriefLaunch = require('./services/debriefLaunchService');
+    const result = await debriefLaunch.listAssignments(debriefLaunch.readTicket(req));
+    res.status(result.status).json(result.body);
   } catch (e) {
     res.status(e.statusCode || 500).json({ error: e.message || 'Could not load debrief assignments.' });
   }
