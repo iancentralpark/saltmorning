@@ -784,24 +784,23 @@ async function topUpShortPage(job) {
   const section = lastPracticeSection(part);
   if (!section) return;
   const sectionHave = questions.filter((q) => q.section === section).length;
-  const totalHave = (job.document.parts || []).reduce(function (n, p) {
-    return n + ((p.questions || []).length);
-  }, 0);
   const limits = {
     maxAdd: PAGE_TOP_UP,
     sectionRoom: Math.max(0, MAX_SECTION - sectionHave),
-    totalRoom: Math.max(0, MAX_TOTAL - totalHave)
+    totalRoom: Math.max(0, MAX_TOTAL - questions.length)
   };
   if (limits.sectionRoom < 1 || limits.totalRoom < 1) return;
+  // Some curricula defer verification until the next generation stage. Measure
+  // exactly what would print, without changing or filtering the saved questions.
+  const printable = questions.map(q => q.verification ? q : settleQuestion(q, job.chapter, job.options.language));
+  const measure = (extra = []) => measurePracticePages(renderWorkbookHtml({
+    title: job.title, language: job.options.language, theme: job.options.theme,
+    layout: (job.document && job.document.layout) || {},
+    parts: [{ ...part, questions: printable.concat(extra) }]
+  }));
   let pages = [];
   try {
-    pages = await measurePracticePages(renderWorkbookHtml({
-      title: job.title,
-      language: job.options.language,
-      theme: job.options.theme,
-      layout: (job.document && job.document.layout) || {},
-      parts: [part]
-    }));
+    pages = await measure();
   } catch (e) {
     return;
   }
@@ -816,18 +815,35 @@ async function topUpShortPage(job) {
     part.warnings.push('마지막 페이지를 채울 문항을 더 만들지 못했습니다.');
     return;
   }
-  let added = 0;
+  const candidates = [];
   rows.forEach((row) => {
     const key = String(row.prompt || '').toLowerCase();
-    if (!key || seen.has(key) || added >= need) return;
-    if (!keepQuestion(row, job.chapter, job.options.language)) return;
+    if (!key || seen.has(key) || candidates.length >= need) return;
+    const checked = settleQuestion(row, job.chapter, job.options.language);
+    if (checked.verification.status === 'failed') return;
     seen.add(key);
-    questions.push(row);
-    added += 1;
+    candidates.push(checked);
   });
-  if (!added) {
+  if (!candidates.length) {
     part.warnings = part.warnings || [];
     part.warnings.push('마지막 페이지가 짧아서 ' + section + ' 문항을 더 요청했지만 통과한 문항이 없습니다.');
+    return;
+  }
+  // The estimate cannot know the generated stem length or drawing area. Only
+  // append extras that actually fit the existing page budget; never remove a
+  // requested question. Check prefixes (pairing can change at an odd count).
+  try {
+    while (candidates.length && job.status !== 'cancelled') {
+      const trial = await measure(candidates);
+      if (job.status === 'cancelled') return;
+      if (trial.length && trial.length <= pages.length) {
+        questions.push(...candidates);
+        return;
+      }
+      candidates.pop();
+    }
+  } catch (e) {
+    // Page top-up is optional; a renderer failure leaves the chapter intact.
   }
 }
 
