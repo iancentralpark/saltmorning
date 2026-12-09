@@ -470,24 +470,72 @@ async function stageOutline(job) {
   clearRetries(job);
 }
 
+function figureFirstExamples(job) {
+  return visuals.requiresFigure(job.chapter, 'example') && !isGeometryChapter(job.chapter) && !isChecked(job.chapter);
+}
+
+async function askFigureSpecs(job, role, count, avoid) {
+  const parsed = await askJson([
+    'Choose ' + count + ' different figures for ' + role + ' items in this chapter.',
+    'Return figure specs only. Do not write a prompt, steps, answer, or expression.',
+    languageNote(job.options.language),
+    levelNote(job.options.level, job.chapter),
+    'Chapter: ' + JSON.stringify(chapterBrief(job.chapter)),
+    visuals.guide(job.chapter),
+    visuals.requirement(job.chapter, role),
+    'Do not use ask "show". Do not use proportion or change.',
+    avoid.length ? ('Do not repeat these figures: ' + JSON.stringify(avoid.slice(-8))) : '',
+    'Return {"figures":[{}]} with exactly ' + count + ' figures.'
+  ].filter(Boolean).join('\n\n'), 2500);
+  return Array.isArray(parsed.figures) ? parsed.figures : [];
+}
+
+function itemFromFigure(spec, job, role) {
+  const figure = visuals.normalize(spec, job.chapter, role);
+  if (!figure || figure.ask === 'show') return null;
+  const built = visuals.questionFromFigure(figure, job.options.language);
+  if (!built) return null;
+  const item = {
+    prompt: built.prompt,
+    steps: built.steps,
+    answer: built.answer,
+    expression: built.expression,
+    figure: figure,
+    section: role,
+    hint: role === 'guided' ? String((built.steps || [])[0] || '') : '',
+    type: 'computation',
+    objectiveId: (job.chapter.objectives && job.chapter.objectives[0] && job.chapter.objectives[0].id) || ''
+  };
+  const fitted = fitVisual(item, job.chapter, role);
+  if (!fitted) return null;
+  const verification = fitted.expression ? verifyQuestion(fitted) : { status: 'needs_review', reason: role };
+  if (verification.status === 'failed') return null;
+  return Object.assign({}, item, fitted, { verification: verification });
+}
+
 async function stageTeach(job) {
   const doc = bucket(job);
+  const fromFigure = figureFirstExamples(job);
   const parsed = await askJson([
     'Write the instructional pages for this chapter.',
     languageNote(job.options.language),
     levelNote(job.options.level, job.chapter),
     'Chapter: ' + JSON.stringify(chapterBrief(job.chapter)),
     'Sequence: ' + JSON.stringify(doc.lessons || []),
-    'Return JSON with introduction, concepts (3 to 5), definitions (4 to 8), rules (3 to 6), examples (' + job.options.examples + ').',
+    fromFigure
+      ? 'Return JSON with introduction, concepts (3 to 5), definitions (4 to 8), rules (3 to 6). Do not write examples.'
+      : 'Return JSON with introduction, concepts (3 to 5), definitions (4 to 8), rules (3 to 6), examples (' + job.options.examples + ').',
     figureGuide(job.chapter),
-    visuals.guide(job.chapter),
-    visuals.requirement(job.chapter, 'example'),
+    fromFigure ? '' : visuals.guide(job.chapter),
+    fromFigure ? '' : visuals.requirement(job.chapter, 'example'),
     'Each concept has title, body, and figure when the figure rules ask for one.',
-    'Each example has prompt, steps (array of why-this-step strings), answer, expression, and figure when the figure rules ask for one.',
-    'Schema: {"introduction":"","concepts":[{"title":"","body":"","figure":{}}],"definitions":[{"term":"","meaning":""}],"rules":[{"name":"","formula":"","note":""}],"examples":[{"prompt":"","steps":[],"answer":"","expression":"","figure":{}}]}'
+    fromFigure ? '' : 'Each example has prompt, steps (array of why-this-step strings), answer, expression, and figure when the figure rules ask for one.',
+    fromFigure
+      ? 'Schema: {"introduction":"","concepts":[{"title":"","body":"","figure":{}}],"definitions":[{"term":"","meaning":""}],"rules":[{"name":"","formula":"","note":""}]}'
+      : 'Schema: {"introduction":"","concepts":[{"title":"","body":"","figure":{}}],"definitions":[{"term":"","meaning":""}],"rules":[{"name":"","formula":"","note":""}],"examples":[{"prompt":"","steps":[],"answer":"","expression":"","figure":{}}]}'
   ].filter(Boolean).join('\n\n'), 9000);
   const teach = cleanTeach(parsed, job.chapter);
-  if (!teach.concepts.length || !teach.examples.length) {
+  if (!teach.concepts.length || (!fromFigure && !teach.examples.length)) {
     const err = new Error('수업 본문이 비어 있습니다. 다시 생성해 주세요.');
     err.statusCode = 502;
     throw err;
@@ -530,11 +578,28 @@ async function stageTeach(job) {
     }).filter(Boolean);
   }
   const wanted = job.options.examples || 0;
-  let pool = takeExamples(teach.examples);
+  let pool = fromFigure ? [] : takeExamples(teach.examples);
   let exampleTries = 0;
   while (pool.length < wanted && exampleTries < 3) {
     exampleTries += 1;
     const need = wanted - pool.length;
+    if (fromFigure) {
+      const specs = await askFigureSpecs(job, 'example', need, pool.map((ex) => ex.figure));
+      specs.forEach((spec) => {
+        if (pool.length >= wanted) return;
+        const item = itemFromFigure(spec, job, 'example');
+        if (!item) return;
+        if (pool.some((have) => have.prompt === item.prompt)) return;
+        pool.push({
+          prompt: item.prompt,
+          steps: item.steps,
+          answer: item.answer,
+          figure: item.figure,
+          verification: item.verification
+        });
+      });
+      continue;
+    }
     const more = await askJson([
       'Write ' + need + ' more worked examples for this chapter.',
       languageNote(job.options.language),
@@ -569,6 +634,15 @@ async function stageTeach(job) {
 }
 
 async function fetchBatch(job, section, need, already) {
+  if (section === 'guided' && figureFirstExamples(job)) {
+    const specs = await askFigureSpecs(job, 'guided', need, []);
+    return specs.map((spec) => {
+      const item = itemFromFigure(spec, job, 'guided');
+      if (!item) return null;
+      if (already.some((stem) => String(stem).toLowerCase() === item.prompt.toLowerCase())) return null;
+      return cleanQuestion(item, section, job.chapter);
+    }).filter(Boolean);
+  }
   const slot = visuals.figureSlot(job.chapter, section);
   const parsed = await askJson([
     'Write ' + need + ' ' + section + ' practice questions for this chapter.',
