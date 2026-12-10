@@ -104,6 +104,11 @@ app.get('/tools/sat-bank', (req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'tools', 'sat-bank.html'));
 });
 
+app.get(['/tools/syntax-lab', '/admin/syntax/workbook'], (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.sendFile(path.join(__dirname, '..', 'public', 'tools', 'syntax-lab.html'));
+});
+
 app.get('/tools/sat-tests', (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
   res.sendFile(path.join(__dirname, '..', 'public', 'tools', 'sat-tests.html'));
@@ -157,6 +162,7 @@ const server = http.createServer(app);
 initRealtime(server);
 ensureOpsDbStarted()
   .then(() => require('./services/sat/satImportService').resumeOnBoot())
+  .then(() => require('./services/sat/satSyntaxLabService').sweepInterrupted())
   .catch((e) => console.warn('SAT import resume:', e.message));
 
 server.listen(PORT, () => {

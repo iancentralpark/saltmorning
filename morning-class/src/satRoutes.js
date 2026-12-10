@@ -10,7 +10,9 @@ const satExam = require('./services/sat/satExamService');
 const satStats = require('./services/sat/satStatsService');
 const satReview = require('./services/sat/satReviewService');
 const taxonomy = require('./services/sat/satTaxonomy');
+const syntaxLab = require('./services/sat/satSyntaxLabService');
 const { isAdminPortalRole } = require('./auth/tokenAuth');
+const { syntaxLabJobLimiter } = require('./middleware/rateLimit');
 
 const router = express.Router();
 
@@ -468,6 +470,79 @@ router.delete('/sessions/:id/reviews', async (req, res) => {
     const filter = await statsFilter(req);
     res.json(await satReview.teacherDeleteSessionNotes(req.params.id, filter));
   } catch (e) { fail(res, e, '복습 기록을 지우지 못했습니다.'); }
+});
+
+// --- Syntax Lab (admin) ----------------------------------------------------
+
+router.get('/syntax/overview', requireAdminPortal, async (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    res.json(await syntaxLab.overview());
+  } catch (e) { fail(res, e, 'Syntax Lab 현황을 불러오지 못했습니다.'); }
+});
+
+router.get('/syntax/sentences', requireAdminPortal, async (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    res.json(await syntaxLab.listSentences(req.query || {}));
+  } catch (e) { fail(res, e, '문장 목록을 불러오지 못했습니다.'); }
+});
+
+router.get('/syntax/workbook', requireAdminPortal, async (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const raw = String((req.query && req.query.ids) || '');
+    const ids = raw ? raw.split(',').map((id) => id.trim()).filter(Boolean) : [];
+    res.json(await syntaxLab.workbook({
+      ids: ids,
+      category: req.query && req.query.category
+    }));
+  } catch (e) { fail(res, e, '교재를 불러오지 못했습니다.'); }
+});
+
+router.get('/syntax/jobs/:id', requireAdminPortal, async (req, res) => {
+  try {
+    const job = await syntaxLab.getJob(req.params.id);
+    if (!job) return res.status(404).json({ error: '작업을 찾을 수 없습니다.' });
+    res.set('Cache-Control', 'no-store');
+    res.json(job);
+  } catch (e) { fail(res, e); }
+});
+
+router.post('/syntax/scan', requireAdminPortal, syntaxLabJobLimiter, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const started = await syntaxLab.startJob('scan', userKey(req), (progress) => {
+      return syntaxLab.scanBatch({ limit: body.limit, hardOnly: body.hardOnly }, progress);
+    });
+    res.status(202).json(started);
+  } catch (e) { fail(res, e, '추출을 시작하지 못했습니다.'); }
+});
+
+router.post('/syntax/tag', requireAdminPortal, syntaxLabJobLimiter, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const started = await syntaxLab.startJob('tag', userKey(req), (progress) => {
+      return syntaxLab.tagBatch({ limit: body.limit }, progress);
+    });
+    res.status(202).json(started);
+  } catch (e) { fail(res, e, '태깅을 시작하지 못했습니다.'); }
+});
+
+router.post('/syntax/generate', requireAdminPortal, syntaxLabJobLimiter, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const started = await syntaxLab.startJob('lesson', userKey(req), (progress) => {
+      return syntaxLab.generateLessons({ ids: body.ids }, progress);
+    });
+    res.status(202).json(started);
+  } catch (e) { fail(res, e, '강의안 생성을 시작하지 못했습니다.'); }
+});
+
+router.post('/syntax/sentences/:id/status', requireAdminPortal, async (req, res) => {
+  try {
+    res.json(await syntaxLab.setStatus(req.params.id, (req.body || {}).status));
+  } catch (e) { fail(res, e, '상태를 바꾸지 못했습니다.'); }
 });
 
 module.exports = router;
