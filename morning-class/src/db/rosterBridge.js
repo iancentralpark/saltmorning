@@ -26,7 +26,8 @@ const HEADERS = {
     'StudentID', 'PhotoPath', 'DateOfBirth', 'Gender', 'Nationality',
     'Address', 'Phone', 'Email', 'ParentName', 'ParentPhone', 'ParentEmail',
     'EmergencyContact', 'EmergencyPhone', 'PreviousSchool', 'GradeLevel',
-    'EnrolledDate', 'Notes', 'UpdatedAt'
+    'EnrolledDate', 'Notes', 'UpdatedAt',
+    'KoreanName', 'EnglishName', 'PreferredName'
   ],
   [STUDENT_PROFILE_FIELDS_SHEET]: ['FieldID', 'StudentID', 'Section', 'Label', 'Value', 'SortOrder'],
   [TEACHER_LIST_SHEET]: [
@@ -105,11 +106,31 @@ async function loadStudents() {
   ]);
 }
 
+let studentNameColsReady = false;
+async function ensureStudentNameColumns() {
+  if (studentNameColsReady) return;
+  await query(
+    'ALTER TABLE ' + table('student_profiles') +
+      " ADD COLUMN IF NOT EXISTS korean_name TEXT NOT NULL DEFAULT ''"
+  );
+  await query(
+    'ALTER TABLE ' + table('student_profiles') +
+      " ADD COLUMN IF NOT EXISTS english_name TEXT NOT NULL DEFAULT ''"
+  );
+  await query(
+    'ALTER TABLE ' + table('student_profiles') +
+      " ADD COLUMN IF NOT EXISTS preferred_name TEXT NOT NULL DEFAULT ''"
+  );
+  studentNameColsReady = true;
+}
+
 async function loadStudentProfiles() {
+  await ensureStudentNameColumns();
   const r = await query(
     'SELECT student_id, photo_path, date_of_birth, gender, nationality, address, phone, email,' +
       ' parent_name, parent_phone, parent_email, emergency_contact, emergency_phone,' +
-      ' previous_school, grade_level, enrolled_date, notes, updated_at FROM ' +
+      ' previous_school, grade_level, enrolled_date, notes, updated_at,' +
+      ' korean_name, english_name, preferred_name FROM ' +
       table('student_profiles') + ' ORDER BY student_id'
   );
   return r.rows.map((row) => [
@@ -117,7 +138,8 @@ async function loadStudentProfiles() {
     row.address, row.phone, row.email, row.parent_name, row.parent_phone, row.parent_email,
     row.emergency_contact, row.emergency_phone, row.previous_school, row.grade_level,
     row.enrolled_date, row.notes,
-    row.updated_at ? new Date(row.updated_at).toISOString() : ''
+    row.updated_at ? new Date(row.updated_at).toISOString() : '',
+    row.korean_name, row.english_name, row.preferred_name
   ]);
 }
 
@@ -256,12 +278,14 @@ async function upsertStudent(row) {
 async function upsertStudentProfile(row) {
   const studentId = s(row, 0);
   if (!studentId) return;
+  await ensureStudentNameColumns();
   await query(
     'INSERT INTO ' + table('student_profiles') +
       ' (student_id, photo_path, date_of_birth, gender, nationality, address, phone, email,' +
       ' parent_name, parent_phone, parent_email, emergency_contact, emergency_phone,' +
-      ' previous_school, grade_level, enrolled_date, notes, updated_at)' +
-      ' VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,now())' +
+      ' previous_school, grade_level, enrolled_date, notes, updated_at,' +
+      ' korean_name, english_name, preferred_name)' +
+      ' VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,now(),$18,$19,$20)' +
       ' ON CONFLICT (student_id) DO UPDATE SET' +
       ' photo_path = EXCLUDED.photo_path, date_of_birth = EXCLUDED.date_of_birth,' +
       ' gender = EXCLUDED.gender, nationality = EXCLUDED.nationality, address = EXCLUDED.address,' +
@@ -269,11 +293,13 @@ async function upsertStudentProfile(row) {
       ' parent_phone = EXCLUDED.parent_phone, parent_email = EXCLUDED.parent_email,' +
       ' emergency_contact = EXCLUDED.emergency_contact, emergency_phone = EXCLUDED.emergency_phone,' +
       ' previous_school = EXCLUDED.previous_school, grade_level = EXCLUDED.grade_level,' +
-      ' enrolled_date = EXCLUDED.enrolled_date, notes = EXCLUDED.notes, updated_at = now()',
+      ' enrolled_date = EXCLUDED.enrolled_date, notes = EXCLUDED.notes, updated_at = now(),' +
+      ' korean_name = EXCLUDED.korean_name, english_name = EXCLUDED.english_name,' +
+      ' preferred_name = EXCLUDED.preferred_name',
     [
       studentId, s(row, 1), s(row, 2), s(row, 3), s(row, 4), s(row, 5), s(row, 6), s(row, 7),
       s(row, 8), s(row, 9), s(row, 10), s(row, 11), s(row, 12), s(row, 13), s(row, 14),
-      s(row, 15), s(row, 16)
+      s(row, 15), s(row, 16), s(row, 18), s(row, 19), s(row, 20)
     ]
   );
 }

@@ -18,14 +18,16 @@ const PROFILE_COL = {
   studentId: 0, photoPath: 1, dateOfBirth: 2, gender: 3, nationality: 4,
   address: 5, phone: 6, email: 7, parentName: 8, parentPhone: 9, parentEmail: 10,
   emergencyContact: 11, emergencyPhone: 12, previousSchool: 13, gradeLevel: 14,
-  enrolledDate: 15, notes: 16, updatedAt: 17
+  enrolledDate: 15, notes: 16, updatedAt: 17,
+  koreanName: 18, englishName: 19, preferredName: 20
 };
 
 const PROFILE_HEADERS = [
   'StudentID', 'PhotoPath', 'DateOfBirth', 'Gender', 'Nationality',
   'Address', 'Phone', 'Email', 'ParentName', 'ParentPhone', 'ParentEmail',
   'EmergencyContact', 'EmergencyPhone', 'PreviousSchool', 'GradeLevel',
-  'EnrolledDate', 'Notes', 'UpdatedAt'
+  'EnrolledDate', 'Notes', 'UpdatedAt',
+  'KoreanName', 'EnglishName', 'PreferredName'
 ];
 
 const FIELD_COL = { fieldId: 0, studentId: 1, section: 2, label: 3, value: 4, sortOrder: 5 };
@@ -54,6 +56,39 @@ function newId(prefix) {
 
 function isoNow() {
   return new Date().toISOString();
+}
+
+function studentDisplayName(parts, fallback) {
+  parts = parts || {};
+  const preferred = String(parts.preferredName || '').trim();
+  const english = String(parts.englishName || '').trim();
+  const korean = String(parts.koreanName || '').trim();
+  return preferred || english || korean || String(fallback || '').trim();
+}
+
+function profileRange(rowIndex) {
+  let n = PROFILE_HEADERS.length;
+  let letters = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    letters = String.fromCharCode(65 + rem) + letters;
+    n = Math.floor((n - 1) / 26);
+  }
+  return 'A' + rowIndex + ':' + letters + rowIndex;
+}
+
+function emptyProfile(studentId) {
+  return {
+    studentId,
+    photoPath: '',
+    dateOfBirth: '', gender: '', nationality: '',
+    address: '', phone: '', email: '',
+    parentName: '', parentPhone: '', parentEmail: '',
+    emergencyContact: '', emergencyPhone: '',
+    previousSchool: '', gradeLevel: '', enrolledDate: '', notes: '',
+    updatedAt: '',
+    koreanName: '', englishName: '', preferredName: ''
+  };
 }
 
 function emptyTemplates() {
@@ -98,7 +133,10 @@ function rowToProfile(row) {
     gradeLevel: String(row[PROFILE_COL.gradeLevel] || ''),
     enrolledDate: String(row[PROFILE_COL.enrolledDate] || ''),
     notes: String(row[PROFILE_COL.notes] || ''),
-    updatedAt: String(row[PROFILE_COL.updatedAt] || '')
+    updatedAt: String(row[PROFILE_COL.updatedAt] || ''),
+    koreanName: String(row[PROFILE_COL.koreanName] || ''),
+    englishName: String(row[PROFILE_COL.englishName] || ''),
+    preferredName: String(row[PROFILE_COL.preferredName] || '')
   };
 }
 
@@ -121,7 +159,10 @@ function profileToRow(profile) {
     profile.gradeLevel || '',
     profile.enrolledDate || '',
     profile.notes || '',
-    profile.updatedAt || isoNow()
+    profile.updatedAt || isoNow(),
+    profile.koreanName || '',
+    profile.englishName || '',
+    profile.preferredName || ''
   ];
 }
 
@@ -195,7 +236,10 @@ function mergeStudentSummary(listRow, profile, classNames) {
     className: base.classId ? (classNames[base.classId] || base.classId) : '—',
     photoPath: p.photoPath || '',
     gradeLevel: p.gradeLevel || '',
-    parentName: p.parentName || ''
+    parentName: p.parentName || '',
+    koreanName: p.koreanName || '',
+    englishName: p.englishName || '',
+    preferredName: p.preferredName || ''
   };
 }
 
@@ -220,7 +264,11 @@ async function listStudents(options) {
     if (classFilter && base.classId !== classFilter) continue;
     if (statusFilter && base.status !== statusFilter) continue;
     if (query) {
-      const hay = [base.studentId, base.name, base.classId, base.loginId].join(' ').toLowerCase();
+      const p = profileMap[base.studentId] || {};
+      const hay = [
+        base.studentId, base.name, base.classId, base.loginId,
+        p.koreanName, p.englishName, p.preferredName
+      ].join(' ').toLowerCase();
       if (!hay.includes(query)) continue;
     }
     students.push(mergeStudentSummary(listRows[i], profileMap[base.studentId], classNames));
@@ -250,15 +298,7 @@ async function getStudent(studentId) {
   if (!listRow) throw new Error('Student not found.');
 
   const summary = mergeStudentSummary(listRow, profileMap[studentId], classNames);
-  const profile = profileMap[studentId] || {
-    studentId,
-    photoPath: '',
-    dateOfBirth: '', gender: '', nationality: '',
-    address: '', phone: '', email: '',
-    parentName: '', parentPhone: '', parentEmail: '',
-    emergencyContact: '', emergencyPhone: '',
-    previousSchool: '', gradeLevel: '', enrolledDate: '', notes: '', updatedAt: ''
-  };
+  const profile = profileMap[studentId] || emptyProfile(studentId);
 
   return {
     ...summary,
@@ -275,13 +315,14 @@ async function saveStudent(payload) {
   const isNew = !studentId;
   if (!studentId) studentId = await nextStudentId();
 
-  const name = String(payload.name || '').trim();
+  const profileIn = payload.profile || {};
+  const name = studentDisplayName(profileIn, payload.name);
   const classId = String(payload.classId || '').trim();
   const status = String(payload.status || 'Enrolled').trim() || 'Enrolled';
   const loginId = String(payload.loginId || '').trim();
   const password = String(payload.password || '').trim();
 
-  if (!name) throw new Error('Student name is required.');
+  if (!name) throw new Error('Enter a Korean name, English name, or preferred name.');
 
   const listRows = await getSheetRows(STUDENT_LIST_SHEET, { skipCache: true });
   let listRowIndex = -1;
@@ -328,7 +369,10 @@ async function saveStudent(payload) {
     gradeLevel: String(profilePayload.gradeLevel || ''),
     enrolledDate: String(profilePayload.enrolledDate || ''),
     notes: String(profilePayload.notes || ''),
-    updatedAt: isoNow()
+    updatedAt: isoNow(),
+    koreanName: String(profilePayload.koreanName || ''),
+    englishName: String(profilePayload.englishName || ''),
+    preferredName: String(profilePayload.preferredName || '')
   };
 
   const profileRows = await getSheetRows(STUDENT_PROFILE_SHEET, { skipCache: true });
@@ -341,7 +385,7 @@ async function saveStudent(payload) {
   }
   const profileRow = profileToRow(profile);
   if (profileRowIndex > 0) {
-    await updateRange(STUDENT_PROFILE_SHEET, `A${profileRowIndex}:R${profileRowIndex}`, [profileRow]);
+    await updateRange(STUDENT_PROFILE_SHEET, profileRange(profileRowIndex), [profileRow]);
   } else {
     await appendRows(STUDENT_PROFILE_SHEET, [profileRow]);
   }
@@ -476,12 +520,7 @@ async function saveStudentPhoto(studentId, file) {
   await ensureRegistrySheets();
   const profileMap = await loadProfileMap();
   const existing = profileMap[studentId];
-  const profile = existing || {
-    studentId, photoPath: '', dateOfBirth: '', gender: '', nationality: '',
-    address: '', phone: '', email: '', parentName: '', parentPhone: '', parentEmail: '',
-    emergencyContact: '', emergencyPhone: '', previousSchool: '', gradeLevel: '',
-    enrolledDate: '', notes: '', updatedAt: ''
-  };
+  const profile = existing || emptyProfile(studentId);
   profile.photoPath = webPath;
   profile.updatedAt = isoNow();
 
@@ -495,7 +534,7 @@ async function saveStudentPhoto(studentId, file) {
   }
   const row = profileToRow(profile);
   if (profileRowIndex > 0) {
-    await updateRange(STUDENT_PROFILE_SHEET, `A${profileRowIndex}:R${profileRowIndex}`, [row]);
+    await updateRange(STUDENT_PROFILE_SHEET, profileRange(profileRowIndex), [row]);
   } else {
     await appendRows(STUDENT_PROFILE_SHEET, [row]);
   }
@@ -558,7 +597,7 @@ async function deleteStudent(studentId) {
     if (String(profileRows[i][PROFILE_COL.studentId]) !== studentId) continue;
     await updateRange(
       STUDENT_PROFILE_SHEET,
-      `A${i + 1}:R${i + 1}`,
+      profileRange(i + 1),
       [new Array(PROFILE_HEADERS.length).fill('')]
     );
     invalidateSheetRowsCache(STUDENT_PROFILE_SHEET);
@@ -631,6 +670,7 @@ async function deleteStudent(studentId) {
 
 module.exports = {
   SECTION_TEMPLATES,
+  studentDisplayName,
   ensureRegistrySheets,
   listStudents,
   getStudent,
