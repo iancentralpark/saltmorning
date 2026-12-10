@@ -300,6 +300,7 @@ async function askWorksheetJson(prompt) {
       temperature: 0.55,
       maxOutputTokens: 14000,
       responseMimeType: 'application/json',
+      jsonThinking: 'off',
       model: claudeModel()
     });
     const text = (result && (result.answer || result.text)) || result;

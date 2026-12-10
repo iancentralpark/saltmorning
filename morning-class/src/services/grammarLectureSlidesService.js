@@ -268,6 +268,7 @@ async function askClaudeJson(system, prompt, opts) {
       temperature: opts.temperature != null ? opts.temperature : 0.45,
       maxOutputTokens: opts.maxOutputTokens || 8000,
       responseMimeType: 'application/json',
+      jsonThinking: 'off',
       models: lectureClaudeModels()
     });
     const text = (result && (result.answer || result.text)) || result;

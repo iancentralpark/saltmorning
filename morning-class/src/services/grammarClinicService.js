@@ -584,6 +584,9 @@ async function askJson(prompt, opts) {
       maxOutputTokens: opts.maxOutputTokens || 8192,
       timeoutMs: opts.timeoutMs || 120000,
       responseMimeType: 'application/json',
+      // Sonnet 5.5 adaptive thinking counts against max_tokens and was
+      // cutting exam JSON off mid-item (stop_reason max_tokens).
+      jsonThinking: 'off',
       model: claudeModel()
     });
     const text = (result && (result.answer || result.text)) || result;
@@ -591,6 +594,7 @@ async function askJson(prompt, opts) {
     if (!parsed) {
       const err = new Error('AI returned invalid JSON.');
       err.statusCode = 502;
+      if (result && result.stopReason) err.stopReason = result.stopReason;
       throw err;
     }
     return parsed;
@@ -682,7 +686,7 @@ async function regenerateOneItem({ unit, questionType, difficulty, grade, reason
     'TRANSLATION_MCQ는 koreanPrompt+영어 선지. BOX_CHOICE는 (A)~(C) 네모 선택.',
     'PASSAGE_* 는 contextBox.type=PASSAGE 로 70단어 이상 연결 본문. 단문 나열 금지.',
     '영작/배열은 koreanPrompt(+단어풀) 필수. 빈 contextBox 금지.'
-  ].join('\n'), { temperature: 0.4, maxOutputTokens: 4096 });
+  ].join('\n'), { temperature: 0.4, maxOutputTokens: 8192 });
   const raw = parsed.items ? parsed.items[0] : parsed;
   return coerceItem(raw, { unitId: unit.unitId, questionType, difficulty });
 }
@@ -765,7 +769,7 @@ async function generateExamPaper(opts) {
     let parsed;
     try {
       parsed = await askJson(prompt, {
-        maxOutputTokens: Math.min(8000, 1500 + sliceTypes.length * 550),
+        maxOutputTokens: Math.min(16000, 4000 + sliceTypes.length * 2200),
         timeoutMs: 120000
       });
     } catch (chunkErr) {
@@ -872,7 +876,12 @@ async function generateExamPaper(opts) {
 
   const items = itemsByIndex.filter(Boolean);
   if (!items.length) {
-    const err = new Error('완전한 문항을 만들지 못했습니다. 문법 포인트를 바꿔 다시 시도해 주세요.');
+    const cutOff = warnings.length > 0 && warnings.every((w) =>
+      (w.warnings || []).indexOf('chunk_failed') !== -1
+    );
+    const err = new Error(cutOff
+      ? '문항을 끝까지 받지 못했습니다. 잠시 후 다시 시도해 주세요.'
+      : '완전한 문항을 만들지 못했습니다. 문법 포인트를 바꿔 다시 시도해 주세요.');
     err.statusCode = 502;
     throw err;
   }
