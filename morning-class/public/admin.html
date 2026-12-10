@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Inter:wght@400;500;600;700&family=Merriweather:wght@400;700&family=Noto+Serif+KR:wght@400;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/app.css?v=20261130acct1">
+  <link rel="stylesheet" href="/css/app.css?v=20261210class2">
   <link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/main.min.css" rel="stylesheet">
 </head>
 <body>
@@ -302,7 +302,7 @@
         </form>
 
         <div class="teacher-tab-panel hidden" data-teacher-panel="classes">
-          <p class="muted small" id="teacherClassesHint">Assign this person as Homeroom or subject teacher. Homeroom is set only here — not as free-text class IDs.</p>
+          <p class="muted small" id="teacherClassesHint">Assign this person as homeroom or subject teacher. The class homeroom can also be set from People → Classes.</p>
           <div id="teacherClassesGate" class="hidden">
             <p class="muted">Save the faculty member first, then assign classes.</p>
           </div>
@@ -861,7 +861,7 @@
   <script src="/js/teacher-analytics.js?v=20260902la3"></script>
 <script src="/js/messenger.js?v=20260813gap1"></script>
 <script src="/js/student-registry.js?v=20260817mobile1"></script>
-<script src="/js/class-registry.js?v=20260908class1"></script>
+<script src="/js/class-registry.js?v=20261210class2"></script>
 <script src="/js/timetable.js?v=20260901click1"></script>
 <script src="/js/timetable-setup.js?v=20260901click1"></script>
 <script src="/js/report-card-print.js?v=20260831rc3"></script>
@@ -1024,20 +1024,38 @@
     SaltLesson.loadAdminSemesterPlans();
   });
 
+  function classOptionRows() {
+    return (classes || []).slice().sort((a, b) =>
+      String(a.name || a.classId || '').localeCompare(String(b.name || b.classId || ''), undefined, { sensitivity: 'base' })
+    );
+  }
+
+  function classOptionHtml(list, withBlank) {
+    const rows = list || classOptionRows();
+    const blank = withBlank ? '<option value="">All classes</option>' : '';
+    return blank + rows.map(c =>
+      '<option value="' + escapeHtml(c.classId) + '">' + escapeHtml(c.name || c.classId) + '</option>'
+    ).join('');
+  }
+
   function syncClassDropdowns() {
-    const opts = '<option value="">All classes</option>' +
-      classes.map(c => '<option value="' + escapeHtml(c.classId) + '">' + escapeHtml(c.name) + '</option>').join('');
+    const opts = classOptionHtml(classOptionRows(), true);
     $('monitorClass').innerHTML = opts;
     if ($('learnClass')) {
       const keep = $('learnClass').value;
       $('learnClass').innerHTML = '<option value="">' + escapeHtml(SaltI18n.t('admin.learning.allClasses', 'All classes')) + '</option>' +
-        classes.map(c => '<option value="' + escapeHtml(c.classId) + '">' + escapeHtml(c.name) + '</option>').join('');
+        classOptionHtml(classOptionRows(), false);
       if (keep) $('learnClass').value = keep;
     }
     $('lpAdminClass').innerHTML = opts;
     if ($('rcFieldsClass')) {
       $('rcFieldsClass').innerHTML = '<option value="*">* (All classes)</option>' +
-        classes.map(c => '<option value="' + escapeHtml(c.classId) + '">' + escapeHtml(c.name) + '</option>').join('');
+        classOptionHtml(classOptionRows(), false);
+    }
+    if ($('assignClass')) {
+      const keepAssign = $('assignClass').value;
+      $('assignClass').innerHTML = classOptionHtml(classOptionRows(), false);
+      if (keepAssign) $('assignClass').value = keepAssign;
     }
     if (typeof SaltStudentRegistry !== 'undefined' && SaltStudentRegistry.setClasses) {
       SaltStudentRegistry.setClasses(classes);
@@ -1221,20 +1239,17 @@
 
   async function loadClasses() {
     const [data, tData] = await Promise.all([
-      api('/api/admin/classes', {}, role),
+      api('/api/admin/classes?detailed=1', {}, role),
       api('/api/admin/teachers', {}, role)
     ]);
     classes = data.classes || [];
-    syncClassDropdowns();
     teachers = tData.teachers || [];
     $('lpAdminTeacher').innerHTML = '<option value="">All teachers</option>' +
       teachers.map(t => '<option value="' + escapeHtml(t.teacherId) + '">' + escapeHtml(t.displayName || t.name) + '</option>').join('');
     $('assignTeacher').innerHTML = teachers.map(t =>
       '<option value="' + escapeHtml(t.teacherId) + '">' + escapeHtml(t.displayName || t.name) + '</option>'
     ).join('');
-    $('assignClass').innerHTML = classes.map(c =>
-      '<option value="' + escapeHtml(c.classId) + '">' + escapeHtml(c.name) + '</option>'
-    ).join('');
+    syncClassDropdowns();
   }
 
   let allAssignments = [];
@@ -1262,8 +1277,10 @@
       panel.classList.toggle('hidden', panel.dataset.teacherPanel !== teacherEditorTab);
     });
     if (teacherEditorTab === 'classes') {
-      syncTeacherClassesGate();
-      renderAssignmentTable();
+      loadClasses().catch(() => {}).finally(() => {
+        syncTeacherClassesGate();
+        renderAssignmentTable();
+      });
     }
     if (teacherEditorTab === 'permissions') updateTeacherPermSummary();
   }

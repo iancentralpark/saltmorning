@@ -227,6 +227,7 @@ const {
 const {
   listClassesDetailed,
   getClassDetail,
+  setClassHomeroom,
   saveClass,
   deleteClass,
   listAvailableStudents,
@@ -3276,6 +3277,20 @@ router.get('/admin/classes', requireRole('admin'), async (req, res) => {
   }
 });
 
+router.get('/admin/classes/teacher-options', requireRole('admin'), async (req, res) => {
+  try {
+    const teachers = await listTeachers();
+    const options = (teachers || []).map((t) => ({
+      teacherId: t.teacherId,
+      name: t.displayName || t.name || t.teacherId
+    })).filter((t) => t.teacherId);
+    options.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    res.json({ teachers: options });
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Could not load teachers.' });
+  }
+});
+
 router.get('/admin/classes/:classId', requireRole('admin'), async (req, res) => {
   try {
     res.json({ class: await getClassDetail(req.params.classId) });
@@ -3290,6 +3305,41 @@ router.post('/admin/classes', requireRole('admin'), async (req, res) => {
     res.json({ class: cls });
   } catch (e) {
     res.status(400).json({ error: e.message || 'Could not save class.' });
+  }
+});
+
+router.post('/admin/classes/:classId/homeroom', requireRole('admin'), async (req, res) => {
+  try {
+    const teacherId = req.body && req.body.teacherId;
+    const cls = await setClassHomeroom(req.params.classId, teacherId);
+    res.json({ class: cls });
+  } catch (e) {
+    const status = e.message === 'Class not found.' || e.message === 'Teacher not found.' ? 404 : 400;
+    res.status(status).json({ error: e.message || 'Could not set the homeroom teacher.' });
+  }
+});
+
+router.post('/admin/classes/:classId/assignments', requireRole('admin'), async (req, res) => {
+  try {
+    const body = req.body || {};
+    await saveAdminClassAssignment({
+      teacherId: body.teacherId,
+      classId: req.params.classId,
+      assignmentType: body.assignmentType || 'Subject',
+      subject: body.subject
+    });
+    res.json({ class: await getClassDetail(req.params.classId) });
+  } catch (e) {
+    res.status(400).json({ error: e.message || 'Could not add the teacher.' });
+  }
+});
+
+router.delete('/admin/classes/:classId/assignments', requireRole('admin'), async (req, res) => {
+  try {
+    await deleteAdminClassAssignment(req.body || {});
+    res.json({ class: await getClassDetail(req.params.classId) });
+  } catch (e) {
+    res.status(400).json({ error: e.message || 'Could not remove the teacher.' });
   }
 });
 

@@ -112,8 +112,94 @@ async function listClassesDetailed() {
       studentCount: countByClass[cls.classId] || 0
     });
   }
+  const homeroomNames = await homeroomNameByClass();
   classes.sort((a, b) => a.name.localeCompare(b.name));
+  classes.forEach((cls) => {
+    cls.homeroomTeacherName = homeroomNames[cls.classId] || '';
+  });
   return classes;
+}
+
+function planHomeroomIds(raw, classId, include) {
+  const { parseHomeroomClassIds, serializeHomeroomClassIds } = require('./teacherPortalService');
+  const ids = parseHomeroomClassIds(raw);
+  const has = ids.includes(classId);
+  if (has === !!include) {
+    return { changed: false, value: serializeHomeroomClassIds(ids) };
+  }
+  const next = include ? ids.concat([classId]) : ids.filter((id) => id !== classId);
+  return { changed: true, value: serializeHomeroomClassIds(next) };
+}
+
+async function homeroomNameByClass() {
+  const { parseHomeroomClassIds } = require('./teacherPortalService');
+  const { teacherDisplayNameMap } = require('./teacherRegistryService');
+  const [teacherRows, assignRows, names] = await Promise.all([
+    getSheetRows(TEACHER_LIST_SHEET).catch(() => []),
+    getSheetRows(CLASS_TEACHERS_SHEET).catch(() => []),
+    teacherDisplayNameMap().catch(() => ({}))
+  ]);
+  const map = {};
+  for (let i = 1; i < teacherRows.length; i++) {
+    const teacherId = String(teacherRows[i][0] || '').trim();
+    if (!teacherId) continue;
+    const label = names[teacherId] || String(teacherRows[i][1] || teacherId);
+    parseHomeroomClassIds(teacherRows[i][4]).forEach((classId) => {
+      if (!map[classId]) map[classId] = label;
+    });
+  }
+  for (let i = 1; i < assignRows.length; i++) {
+    const classId = String(assignRows[i][0] || '').trim();
+    if (!classId || map[classId]) continue;
+    if (String(assignRows[i][2] || '').trim().toLowerCase() !== 'homeroom') continue;
+    const teacherId = String(assignRows[i][1] || '').trim();
+    if (!teacherId) continue;
+    map[classId] = names[teacherId] || teacherId;
+  }
+  return map;
+}
+
+async function listAssignmentsForClass(classId) {
+  classId = String(classId || '').trim();
+  const { teacherDisplayNameMap } = require('./teacherRegistryService');
+  const names = await teacherDisplayNameMap().catch(() => ({}));
+  const [assignRows, customRows] = await Promise.all([
+    getSheetRows(CLASS_TEACHERS_SHEET).catch(() => []),
+    getSheetRows(TEACHER_CLASS_SUBJECTS_SHEET).catch(() => [])
+  ]);
+  const out = [];
+  for (let i = 1; i < assignRows.length; i++) {
+    if (String(assignRows[i][0] || '').trim() !== classId) continue;
+    const teacherId = String(assignRows[i][1] || '').trim();
+    if (!teacherId) continue;
+    out.push({
+      source: 'admin',
+      rowIndex: i + 1,
+      teacherId,
+      teacherName: names[teacherId] || teacherId,
+      assignmentType: String(assignRows[i][2] || 'Subject'),
+      subject: String(assignRows[i][3] || '').trim()
+    });
+  }
+  for (let i = 1; i < customRows.length; i++) {
+    if (String(customRows[i][1] || '').trim() !== classId) continue;
+    const teacherId = String(customRows[i][0] || '').trim();
+    const subject = String(customRows[i][2] || '').trim();
+    if (!teacherId || !subject) continue;
+    out.push({
+      source: 'teacher',
+      rowIndex: i + 1,
+      teacherId,
+      teacherName: names[teacherId] || teacherId,
+      assignmentType: 'Subject',
+      subject
+    });
+  }
+  out.sort((a, b) =>
+    a.teacherName.localeCompare(b.teacherName) ||
+    a.subject.localeCompare(b.subject)
+  );
+  return out;
 }
 
 async function getClassById(classId) {
@@ -141,7 +227,67 @@ async function getClassDetail(classId) {
   if (!cls) throw new Error('Class not found.');
 
   const students = await getClassRoster(classId);
-  return { ...cls, allowedDaysLabel: cls.allowedDays.join(','), students };
+  const { getHomeroomTeacherId } = require('./teacherPortalService');
+  const [homeroomTeacherId, assignments] = await Promise.all([
+    getHomeroomTeacherId(classId).catch(() => ''),
+    listAssignmentsForClass(classId)
+  ]);
+  return {
+    ...cls,
+    allowedDaysLabel: cls.allowedDays.join(','),
+    students,
+    homeroomTeacherId: homeroomTeacherId || '',
+    assignments
+  };
+}
+
+async function setClassHomeroom(classId, teacherId) {
+  classId = String(classId || '').trim();
+  teacherId = String(teacherId || '').trim();
+  if (!classId) throw new Error('Class ID is required.');
+  const cls = await getClassById(classId);
+  if (!cls) throw new Error('Class not found.');
+
+  const teacherRows = await getSheetRows(TEACHER_LIST_SHEET, { skipCache: true });
+  if (teacherId) {
+    let found = false;
+    for (let i = 1; i < teacherRows.length; i++) {
+      if (String(teacherRows[i][0] || '').trim() === teacherId) { found = true; break; }
+    }
+    if (!found) throw new Error('Teacher not found.');
+  }
+
+  for (let i = 1; i < teacherRows.length; i++) {
+    const id = String(teacherRows[i][0] || '').trim();
+    if (!id) continue;
+    const next = planHomeroomIds(teacherRows[i][4], classId, id === teacherId);
+    if (!next.changed) continue;
+    await updateRange(TEACHER_LIST_SHEET, 'E' + (i + 1), [[next.value]]);
+  }
+  invalidateSheetRowsCache(TEACHER_LIST_SHEET);
+
+  const assignRows = await getSheetRows(CLASS_TEACHERS_SHEET, { skipCache: true });
+  const removeIdx = [];
+  let kept = false;
+  for (let i = 1; i < assignRows.length; i++) {
+    if (String(assignRows[i][0] || '').trim() !== classId) continue;
+    if (String(assignRows[i][2] || '').trim().toLowerCase() !== 'homeroom') continue;
+    if (String(assignRows[i][3] || '').trim()) continue;
+    const rowTeacher = String(assignRows[i][1] || '').trim();
+    if (teacherId && rowTeacher === teacherId) {
+      kept = true;
+      continue;
+    }
+    removeIdx.push(i + 1);
+  }
+  if (removeIdx.length) {
+    await deleteRows(CLASS_TEACHERS_SHEET, removeIdx);
+    invalidateSheetRowsCache(CLASS_TEACHERS_SHEET);
+  }
+  if (teacherId && !kept) {
+    await appendRows(CLASS_TEACHERS_SHEET, [[classId, teacherId, 'Homeroom', '']]);
+  }
+  return getClassDetail(classId);
 }
 
 async function saveClass(payload) {
@@ -357,6 +503,8 @@ module.exports = {
   normalizePortalMode,
   listClassesDetailed,
   getClassDetail,
+  planHomeroomIds,
+  setClassHomeroom,
   saveClass,
   getClassById,
   deleteClass,
