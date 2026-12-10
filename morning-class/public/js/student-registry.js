@@ -818,7 +818,7 @@
       escapeHtml(parts.english) + '" placeholder="Gildong Hong" autocomplete="off"></label>' +
       '<label>Preferred name <input class="sr-input" data-key="preferredName" value="' +
       escapeHtml(parts.preferred) + '" placeholder="Gildong" autocomplete="off"></label>' +
-      '<p class="muted small sr-span2">Class lists use the preferred name, then the English name, then the Korean name.</p>'
+      '<p class="muted small sr-span2">Lists show the preferred name with the family name, so students are easy to tell apart.</p>'
     );
   }
 

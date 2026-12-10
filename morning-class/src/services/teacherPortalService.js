@@ -192,8 +192,13 @@ async function getClassRoster(classId) {
       name: String(rows[i][1] || '')
     });
   }
-  students.sort((a, b) => a.name.localeCompare(b.name));
-  return students;
+  let named = students;
+  try {
+    const { withListNames } = require('./studentRegistryService');
+    named = await withListNames(students);
+  } catch (_) { /* roster still lists the stored name */ }
+  named.sort((a, b) => a.name.localeCompare(b.name));
+  return named;
 }
 
 module.exports = {

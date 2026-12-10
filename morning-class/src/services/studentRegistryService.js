@@ -58,12 +58,47 @@ function isoNow() {
   return new Date().toISOString();
 }
 
+const KOREAN_SURNAMES = [
+  '남궁', '선우', '독고', '제갈', '사공', '황보', '서문', '동방', '망절', '장곡', '어금', '소봉'
+];
+
+function koreanSurname(korean) {
+  const compact = String(korean || '').replace(/\s/g, '');
+  if (!compact) return '';
+  const two = KOREAN_SURNAMES.find((surname) => compact.startsWith(surname));
+  return two || compact.charAt(0);
+}
+
+function englishSurname(english) {
+  const raw = String(english || '').trim();
+  if (!raw) return '';
+  const parts = raw.split(/\s+/).filter(Boolean);
+  if (parts.length < 2) return '';
+  if (parts[0].endsWith(',')) return parts[0].replace(/,+$/, '');
+  return parts[parts.length - 1].replace(/,+$/, '');
+}
+
+function alreadyHasSurname(preferred, surname) {
+  const name = String(preferred || '').trim();
+  const family = String(surname || '').trim();
+  if (!name || !family) return false;
+  if (name.toLowerCase() === family.toLowerCase()) return true;
+  if (/[가-힣]/.test(family)) {
+    const compact = name.replace(/\s/g, '');
+    return compact.startsWith(family) || compact.endsWith(family);
+  }
+  return name.toLowerCase().split(/[\s,]+/).filter(Boolean).includes(family.toLowerCase());
+}
+
 function studentDisplayName(parts, fallback) {
   parts = parts || {};
   const preferred = String(parts.preferredName || '').trim();
   const english = String(parts.englishName || '').trim();
   const korean = String(parts.koreanName || '').trim();
-  return preferred || english || korean || String(fallback || '').trim();
+  if (!preferred) return english || korean || String(fallback || '').trim();
+  const family = (/[가-힣]/.test(preferred) ? koreanSurname(korean) : '') || englishSurname(english) || koreanSurname(korean);
+  if (!family || alreadyHasSurname(preferred, family)) return preferred;
+  return /[가-힣]/.test(family) ? (family + ' ' + preferred) : (preferred + ' ' + family);
 }
 
 function profileRange(rowIndex) {
@@ -233,6 +268,7 @@ function mergeStudentSummary(listRow, profile, classNames) {
   const p = profile || {};
   return {
     ...base,
+    name: studentDisplayName(p, base.name),
     className: base.classId ? (classNames[base.classId] || base.classId) : '—',
     photoPath: p.photoPath || '',
     gradeLevel: p.gradeLevel || '',
@@ -241,6 +277,16 @@ function mergeStudentSummary(listRow, profile, classNames) {
     englishName: p.englishName || '',
     preferredName: p.preferredName || ''
   };
+}
+
+async function withListNames(students) {
+  const profileMap = await loadProfileMap();
+  return (students || []).map((student) => {
+    const profile = profileMap[student.studentId] || {};
+    const name = studentDisplayName(profile, student.name);
+    if (!name || name === student.name) return student;
+    return Object.assign({}, student, { name });
+  });
 }
 
 async function listStudents(options) {
@@ -671,6 +717,7 @@ async function deleteStudent(studentId) {
 module.exports = {
   SECTION_TEMPLATES,
   studentDisplayName,
+  withListNames,
   ensureRegistrySheets,
   listStudents,
   getStudent,
