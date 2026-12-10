@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SAT Syntax Lab — Salt Morning</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=20261129mark2">
+  <style>
+    :root {
+      --ink: #172033;
+      --muted: #5c6b7a;
+      --line: #d5deea;
+      --card: #fff;
+      --brand: #1f4a98;
+      --brand-deep: #163a7a;
+      --paper: #f4f7fb;
+      --ok: #166534;
+      --ok-bg: #dcfce7;
+      --bad: #9f1239;
+      --bad-bg: #ffe4e6;
+      --warn: #9a3412;
+      --warn-bg: #fff7ed;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Source Sans 3", "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+    }
+    header.top {
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      align-items: center;
+      padding: .7rem 1.2rem;
+      background: #fff;
+      border-bottom: 1px solid var(--line);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    h1 { font-family: Georgia, "Times New Roman", serif; font-size: 1.35rem; margin: 0; color: var(--brand-deep); }
+    h2 { font-size: 1.05rem; margin: 0 0 .4rem; }
+    main { padding: 1rem 1.2rem 3rem; max-width: 980px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 1rem 1.1rem; }
+    .card + .card, .sentence + .sentence, .sheet-item + .sheet-item { margin-top: .8rem; }
+    button, .tab {
+      font: inherit;
+      font-weight: 700;
+      border-radius: 9px;
+      border: 1px solid var(--line);
+      background: #fff;
+      padding: .45rem .75rem;
+      cursor: pointer;
+      color: var(--ink);
+    }
+    button.primary { background: var(--brand); color: #fff; border-color: var(--brand); }
+    button.quiet { border-color: transparent; color: var(--muted); font-weight: 600; }
+    button.good { color: var(--ok); }
+    button.bad { color: var(--bad); }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    input[type="number"] { font: inherit; padding: .4rem .5rem; border: 1px solid var(--line); border-radius: 8px; width: 5.2rem; }
+    .muted { color: var(--muted); font-size: .88rem; }
+    .row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+    .hidden { display: none !important; }
+    .error { color: var(--bad); font-size: .92rem; }
+    .bar { height: 8px; background: #e6eef2; border-radius: 99px; overflow: hidden; margin: .45rem 0 .2rem; }
+    .bar span { display: block; height: 100%; background: var(--brand); width: 0; }
+    .pill { display: inline-block; border-radius: 99px; padding: .05rem .5rem; font-size: .75rem; font-weight: 700; background: #eef2f6; color: var(--muted); }
+    .pill.on { background: var(--brand); color: #fff; }
+    .pill.score { background: #e8eef9; color: var(--brand-deep); }
+    .tabs { display: flex; gap: .35rem; flex-wrap: wrap; margin: .7rem 0; }
+    .tabs button.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .sentence { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 1rem 1.05rem; }
+    .sentence p { margin: .35rem 0; line-height: 1.55; }
+    .quote { font-size: 1.02rem; line-height: 1.65; }
+    .skeleton { font-family: Georgia, serif; }
+    .label { font-size: .75rem; font-weight: 700; letter-spacing: .03em; color: var(--muted); margin-top: .7rem; }
+    .views { display: flex; gap: .3rem; }
+    .views button.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .bookhead { margin: 0 0 1rem; }
+    .bookhead h2 { font-family: Georgia, serif; font-size: 1.4rem; color: var(--brand-deep); }
+    .sheet-item {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 1rem 1.1rem 1.15rem;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .sheet-item .num { font-weight: 700; color: var(--brand); margin: 0; }
+    .passage { font-size: 1.05rem; line-height: 2.15; margin: .4rem 0 .2rem; }
+    .formula { font-family: Georgia, "Times New Roman", serif; font-size: 1.05rem; background: #f3f6fb; border-radius: 8px; padding: .45rem .7rem; }
+    .board { font-size: 1.02rem; line-height: 1.7; }
+    .board .mod { color: #5c6b7a; }
+    .board .mark { color: var(--brand-deep); font-family: Georgia, serif; }
+    ol.steps { margin: .2rem 0 .4rem; padding-left: 1.2rem; }
+    ol.steps li { margin: .25rem 0; line-height: 1.45; }
+    .note { border-left: 3px solid var(--line); padding: .1rem 0 .1rem .7rem; margin-top: .45rem; }
+    .blank { margin-top: .85rem; }
+    .blank .label { margin-top: 0; }
+    .line { border-bottom: 1px solid #222; height: 1.85rem; margin-top: .35rem; }
+    body.mode-student { background: #fff; color: #111; }
+    body.mode-student .sheet-item { border: 1px solid #222; border-radius: 0; background: #fff; color: #111; }
+    body.mode-student .bookhead h2, body.mode-student .sheet-item .num { color: #111; }
+    body.mode-teacher .student-only { display: none; }
+    body.mode-student .teacher-only { display: none !important; }
+    body.mode-student .passage { line-height: 2.2; }
+    @media print {
+      body { background: #fff; }
+      header.top, .noprint { display: none !important; }
+      main { padding: 0; max-width: none; }
+      body.view-workbook #lab { display: none !important; }
+      body.view-workbook #workbook { display: block !important; }
+      .sheet-item { break-inside: avoid; page-break-inside: avoid; box-shadow: none; }
+      body.mode-student .sheet-item { border-color: #000; }
+      @page { size: A4; margin: 14mm; }
+    }
+  </style>
+</head>
+<body class="view-lab mode-teacher">
+  <header class="top noprint">
+    <div>
+      <h1>SAT Syntax Lab</h1>
+      <p class="muted" style="margin:.15rem 0 0">고난도 구문을 골라 인강 대본과 인쇄 교재를 만듭니다.</p>
+    </div>
+    <div class="views" role="tablist">
+      <button type="button" id="viewLab" class="on">추출 · 채택</button>
+      <button type="button" id="viewBook">교재 · 대본</button>
+    </div>
+  </header>
+  <main>
+    <p id="pageError" class="error hidden"></p>
+    <p id="jobNote" class="muted hidden"></p>
+
+    <section id="lab">
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <h2 style="margin:0">스캔</h2>
+          <b id="scanLabel">Scanned: –</b>
+        </div>
+        <div class="bar" aria-hidden="true"><span id="scanBar"></span></div>
+        <p class="muted" id="scanDetail">Reading &amp; Writing 문항만 읽습니다. 점수 5 이상인 문장만 AI 대기열에 넣습니다.</p>
+        <div class="row" style="margin-top:.7rem">
+          <label>문항 수 <input id="scanLimit" type="number" min="1" max="200" value="100"></label>
+          <label class="row"><input id="hardOnly" type="checkbox"> Hard만</label>
+          <button type="button" class="primary" id="scanBtn">미스캔 문항 추출</button>
+          <span class="muted" id="hardLeft"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <h2 style="margin:0">AI 태깅</h2>
+          <span class="pill" id="pendingPill">Pending AI 0</span>
+        </div>
+        <p class="muted">20문장씩 구조 점수와 유형을 붙입니다. 복잡도 6 미만은 자동으로 제외됩니다.</p>
+        <div class="row">
+          <button type="button" class="primary" id="tagBtn">미분석 문장 태깅</button>
+          <span class="muted" id="modelNote"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <h2 style="margin:0">채택 문장</h2>
+          <button type="button" class="primary" id="genBtn">강의안 만들기</button>
+        </div>
+        <p class="muted" id="genNote">채택한 문장만 인강 대본과 학생 교재 칸을 만듭니다. 한 번에 20문장까지입니다.</p>
+        <div class="tabs" id="statusTabs"></div>
+        <div class="tabs" id="catTabs"></div>
+        <div id="list"></div>
+      </div>
+    </section>
+
+    <section id="workbook" class="hidden">
+      <div class="row noprint" style="margin-bottom:.8rem">
+        <div class="views" role="tablist">
+          <button type="button" id="modeTeacher" class="on">교사용 인강 대본</button>
+          <button type="button" id="modeStudent">학생용 인쇄 교재</button>
+        </div>
+        <button type="button" class="primary" id="printBtn">A4 인쇄</button>
+        <span class="muted" id="bookCount"></span>
+      </div>
+      <div id="book"></div>
+    </section>
+  </main>
+  <script>
+(function () {
+  'use strict';
+
+  var CAT = {
+    Appositive_Insertion: '동격·삽입',
+    Nested_Clauses: '중첩절',
+    Inversion: '도치',
+    Ellipsis_Proverb: '생략·대동사',
+    Zero_Relative_Clash: '관계사 생략',
+    Double_Negative: '이중 부정',
+    Concession_Contrast: '양보·대조',
+    Counterfactual: '가정법',
+    Participial_Phrase: '분사구문',
+    Nominalization: '명사화',
+    New_Pattern: '새 유형'
+  };
+  var SIGNAL = {
+    long_28: '28단어+',
+    long_38: '38단어+',
+    commas: '쉼표',
+    punct: '구두점',
+    nested: '중첩',
+    inversion: '문두 도치'
+  };
+  var STATUS = [
+    { id: 'analyzed', label: '분석됨' },
+    { id: 'selected', label: '채택' },
+    { id: 'rejected', label: '제외' },
+    { id: 'pending_ai', label: 'AI 대기' }
+  ];
+
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function token() {
+    try {
+      return localStorage.getItem('salt_admin_token') || sessionStorage.getItem('salt_admin_token') || '';
+    } catch (e) { return ''; }
+  }
+  function api(url, opts) {
+    opts = opts || {};
+    var headers = { Authorization: 'Bearer ' + token() };
+    var body = opts.body;
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      body = JSON.stringify(body);
+    }
+    return fetch('/api/sat' + url, { method: opts.method || 'GET', headers: headers, body: body }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (res.status === 401 || res.status === 403) {
+          throw new Error('관리자 로그인이 필요합니다. 관리자 포털에서 로그인한 뒤 이 창을 새로고침해 주세요.');
+        }
+        if (!res.ok) throw new Error((data && data.error) || '요청에 실패했습니다.');
+        return data;
+      });
+    });
+  }
+
+  var state = {
+    view: 'lab',
+    mode: 'teacher',
+    status: 'analyzed',
+    category: '',
+    overview: null,
+    busy: false,
+    book: []
+  };
+
+  function showError(message) {
+    $('pageError').textContent = message || '';
+    $('pageError').classList.toggle('hidden', !message);
+  }
+  function setBusy(on, note) {
+    state.busy = !!on;
+    ['scanBtn', 'tagBtn', 'genBtn'].forEach(function (id) {
+      $(id).disabled = !!on;
+    });
+    $('jobNote').textContent = note || '';
+    $('jobNote').classList.toggle('hidden', !note);
+  }
+
+  function boardHtml(text) {
+    return esc(text)
+      .replace(/«S»\s*/g, '<b class="mark">S</b> ')
+      .replace(/«V»\s*/g, '<b class="mark">V</b> ')
+      .replace(/\[/g, '<span class="mod">[')
+      .replace(/\]/g, ']</span>');
+  }
+
+  function catLabel(id) {
+    return CAT[id] || id || '미분류';
+  }
+
+  function paintOverview(data) {
+    state.overview = data;
+    var total = data.rwTotal || 0;
+    var scanned = data.scanned || 0;
+    var pct = total ? Math.round((scanned / total) * 100) : 0;
+    $('scanLabel').textContent = 'Scanned: ' + scanned.toLocaleString('ko-KR') + ' / ' + total.toLocaleString('ko-KR');
+    $('scanBar').style.width = pct + '%';
+    $('hardLeft').textContent = 'Hard 미스캔 ' + (data.unscannedHard || 0).toLocaleString('ko-KR');
+    $('pendingPill').textContent = 'Pending AI ' + ((data.counts && data.counts.pending_ai) || 0).toLocaleString('ko-KR');
+    var needs = data.needsLesson || 0;
+    var ready = data.withLesson || 0;
+    $('genNote').textContent = '강의안이 없는 채택 문장 ' + needs + '개 · 교재에 실을 문장 ' + ready + '개. 한 번에 20문장까지 만듭니다.';
+    $('genBtn').disabled = state.busy || needs < 1;
+    $('tagBtn').disabled = state.busy || !data.counts || !data.counts.pending_ai;
+    var bits = [];
+    if (data.tagModel) bits.push('태깅 ' + data.tagModel);
+    if (data.lessonModel) bits.push('강의안 ' + data.lessonModel);
+    $('modelNote').textContent = bits.join(' · ');
+    paintStatusTabs(data);
+    paintCatTabs(data);
+  }
+
+  function countForStatus(data, status) {
+    return (data.counts && data.counts[status]) || 0;
+  }
+
+  function paintStatusTabs(data) {
+    $('statusTabs').innerHTML = STATUS.map(function (item) {
+      var n = countForStatus(data, item.id);
+      return '<button type="button" data-status="' + item.id + '"' + (state.status === item.id ? ' class="on"' : '') + '>' +
+        esc(item.label) + ' ' + n + '</button>';
+    }).join('');
+  }
+
+  function paintCatTabs(data) {
+    var cats = (data && data.categories) || [];
+    var html = '<button type="button" data-cat=""' + (state.category === '' ? ' class="on"' : '') + '>전체</button>';
+    html += cats.map(function (cat) {
+      var n = state.status === 'selected' ? cat.selected : (state.status === 'analyzed' ? cat.analyzed : '');
+      return '<button type="button" data-cat="' + esc(cat.id) + '"' + (state.category === cat.id ? ' class="on"' : '') + '>' +
+        esc(catLabel(cat.id)) + ' ' + n + '</button>';
+    }).join('');
+    $('catTabs').innerHTML = html;
+  }
+
+  function signalText(signals) {
+    return (signals || []).map(function (s) { return SIGNAL[s] || s; }).join(' · ');
+  }
+
+  function paintCards(rows) {
+    var host = $('list');
+    if (!rows.length) {
+      host.innerHTML = '<p class="muted">이 조건의 문장이 없습니다.</p>';
+      return;
+    }
+    host.innerHTML = rows.map(function (row) {
+      var actions = '';
+      if (row.status === 'analyzed') {
+        actions = '<button type="button" class="good" data-act="selected" data-id="' + esc(row.id) + '">채택</button>' +
+          '<button type="button" class="bad" data-act="rejected" data-id="' + esc(row.id) + '">제외</button>';
+      } else if (row.status === 'selected') {
+        actions = '<button type="button" data-act="analyzed" data-id="' + esc(row.id) + '">채택 해제</button>' +
+          '<button type="button" class="bad" data-act="rejected" data-id="' + esc(row.id) + '">제외</button>';
+      } else if (row.status === 'rejected') {
+        actions = '<button type="button" data-act="analyzed" data-id="' + esc(row.id) + '">되돌리기</button>';
+      }
+      return '<article class="sentence">' +
+        '<div class="row">' +
+          '<span class="pill score">' + (row.complexity ? ('구조 ' + row.complexity) : ('휴리스틱 ' + row.heuristicScore)) + '</span>' +
+          (row.primaryCategory ? '<span class="pill">' + esc(catLabel(row.primaryCategory)) + '</span>' : '') +
+          (row.hasLesson ? '<span class="pill">강의안</span>' : '') +
+          '<span class="muted">' + esc(row.sourceId || row.difficulty || '') + '</span>' +
+        '</div>' +
+        '<p class="quote">' + esc(row.sentence) + '</p>' +
+        (signalText(row.signals) ? '<p class="muted">' + esc(signalText(row.signals)) + ' · ' + row.wordCount + '단어</p>' : '') +
+        (row.coreSkeletonEn ? '<div class="label">핵심 뼈대</div><p class="skeleton">' + esc(row.coreSkeletonEn) + '</p>' : '') +
+        (row.trapSummaryKr ? '<div class="label">오독 함정</div><p>' + esc(row.trapSummaryKr) + '</p>' : '') +
+        '<div class="row" style="margin-top:.6rem">' + actions + '</div>' +
+      '</article>';
+    }).join('');
+  }
+
+  function paintWorkbook(rows, mode) {
+    state.book = rows || [];
+    state.mode = mode || state.mode;
+    document.body.classList.toggle('mode-student', state.mode === 'student');
+    document.body.classList.toggle('mode-teacher', state.mode !== 'student');
+    $('modeTeacher').classList.toggle('on', state.mode !== 'student');
+    $('modeStudent').classList.toggle('on', state.mode === 'student');
+    $('bookCount').textContent = state.book.length ? (state.book.length + '문장') : '';
+    var host = $('book');
+    if (!state.book.length) {
+      host.innerHTML = '<p class="muted">채택한 문장의 강의안이 아직 없습니다. 추출 화면에서 채택한 뒤 강의안 만들기를 눌러 주세요.</p>';
+      return;
+    }
+    var title = state.mode === 'student' ? 'SAT Syntax' : 'SAT Syntax · 교사용 대본';
+    var sub = state.mode === 'student'
+      ? '원문에 괄호를 치고, 뼈대와 한 문장 요약을 직접 쓰세요.'
+      : '판서 공식, 해부 문장, 3단계 스크립트, 학생군별 함정.';
+    var html = '<div class="bookhead"><h2>' + esc(title) + '</h2><p class="muted">' + esc(sub) + '</p></div>';
+    html += state.book.map(function (row, i) {
+      var lesson = row.lesson || {};
+      var steps = (lesson.steps || []).map(function (step) { return '<li>' + esc(step) + '</li>'; }).join('');
+      return '<article class="sheet-item">' +
+        '<p class="num">' + (i + 1) + '. <span class="teacher-only">' + esc(catLabel(row.primaryCategory)) + '</span></p>' +
+        '<p class="passage">' + esc(row.sentence) + '</p>' +
+        '<div class="teacher-only">' +
+          (lesson.formula ? '<div class="label">구문 공식</div><p class="formula">' + esc(lesson.formula) + '</p>' : '') +
+          (lesson.boardSentence ? '<div class="label">판서 해부</div><p class="board">' + boardHtml(lesson.boardSentence) + '</p>' : '') +
+          (steps ? '<div class="label">3단계</div><ol class="steps">' + steps + '</ol>' : '') +
+          (lesson.eflNoteKr ? '<div class="note"><div class="label">국내파</div><p>' + esc(lesson.eflNoteKr) + '</p></div>' : '') +
+          (lesson.heritageNoteKr ? '<div class="note"><div class="label">반원어민</div><p>' + esc(lesson.heritageNoteKr) + '</p></div>' : '') +
+          (lesson.takeawayKr ? '<div class="label">한국어 의역</div><p>' + esc(lesson.takeawayKr) + '</p>' : '') +
+        '</div>' +
+        '<div class="blank student-only">' +
+          '<div class="label">Core Skeleton</div>' +
+          '<div class="line"></div><div class="line"></div>' +
+        '</div>' +
+        '<div class="blank student-only">' +
+          '<div class="label">One-Sentence Takeaway · 15 words</div>' +
+          '<div class="line"></div><div class="line"></div>' +
+        '</div>' +
+      '</article>';
+    }).join('');
+    host.innerHTML = html;
+  }
+
+  function loadList() {
+    var q = '/syntax/sentences?status=' + encodeURIComponent(state.status) + '&limit=40';
+    if (state.category) q += '&category=' + encodeURIComponent(state.category);
+    return api(q).then(function (data) { paintCards(data.sentences || []); });
+  }
+
+  function loadWorkbook() {
+    var q = '/syntax/workbook';
+    if (state.category) q += '?category=' + encodeURIComponent(state.category);
+    return api(q).then(function (data) { paintWorkbook(data.sentences || [], state.mode); });
+  }
+
+  function refresh() {
+    return api('/syntax/overview').then(function (data) {
+      paintOverview(data);
+      if (state.view === 'workbook') return loadWorkbook();
+      return loadList();
+    }).catch(function (e) { showError(e.message); });
+  }
+
+  function poll(jobId) {
+    return api('/syntax/jobs/' + encodeURIComponent(jobId)).then(function (job) {
+      var note = (job.progress && job.progress.message) || job.status;
+      setBusy(job.status === 'running', note);
+      if (job.status === 'running') {
+        return new Promise(function (resolve) {
+          setTimeout(function () { resolve(poll(jobId)); }, 1500);
+        });
+      }
+      if (job.status === 'error') throw new Error(job.error || '작업에 실패했습니다.');
+      return job;
+    });
+  }
+
+  function runJob(path, body) {
+    showError('');
+    setBusy(true, '시작하는 중');
+    return api(path, { method: 'POST', body: body || {} }).then(function (started) {
+      return poll(started.jobId);
+    }).then(function () {
+      setBusy(false, '');
+      return refresh();
+    }).catch(function (e) {
+      setBusy(false, '');
+      showError(e.message);
+    });
+  }
+
+  function setView(name) {
+    state.view = name === 'workbook' ? 'workbook' : 'lab';
+    document.body.classList.toggle('view-workbook', state.view === 'workbook');
+    document.body.classList.toggle('view-lab', state.view !== 'workbook');
+    $('lab').classList.toggle('hidden', state.view !== 'lab');
+    $('workbook').classList.toggle('hidden', state.view !== 'workbook');
+    $('viewLab').classList.toggle('on', state.view !== 'workbook');
+    $('viewBook').classList.toggle('on', state.view === 'workbook');
+    var next = state.view === 'workbook' ? '/tools/syntax-lab#workbook' : '/tools/syntax-lab';
+    if (location.pathname + location.hash !== next) history.replaceState(null, '', next);
+    refresh();
+  }
+
+  function setMode(mode) {
+    paintWorkbook(state.book, mode === 'student' ? 'student' : 'teacher');
+  }
+
+  $('viewLab').addEventListener('click', function () { setView('lab'); });
+  $('viewBook').addEventListener('click', function () { setView('workbook'); });
+  $('modeTeacher').addEventListener('click', function () { setMode('teacher'); });
+  $('modeStudent').addEventListener('click', function () { setMode('student'); });
+  $('printBtn').addEventListener('click', function () { window.print(); });
+  $('scanBtn').addEventListener('click', function () {
+    runJob('/syntax/scan', {
+      limit: Number($('scanLimit').value) || 100,
+      hardOnly: $('hardOnly').checked
+    });
+  });
+  $('tagBtn').addEventListener('click', function () { runJob('/syntax/tag', { limit: 20 }); });
+  $('genBtn').addEventListener('click', function () { runJob('/syntax/generate', {}); });
+  $('statusTabs').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-status]');
+    if (!btn) return;
+    state.status = btn.getAttribute('data-status');
+    refresh();
+  });
+  $('catTabs').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-cat]');
+    if (!btn) return;
+    state.category = btn.getAttribute('data-cat') || '';
+    refresh();
+  });
+  $('list').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-act]');
+    if (!btn || state.busy) return;
+    btn.disabled = true;
+    api('/syntax/sentences/' + encodeURIComponent(btn.getAttribute('data-id')) + '/status', {
+      method: 'POST',
+      body: { status: btn.getAttribute('data-act') }
+    }).then(function () { return refresh(); }).catch(function (err) {
+      showError(err.message);
+      btn.disabled = false;
+    });
+  });
+
+  window.SyntaxLab = {
+    boardHtml: boardHtml,
+    paintCards: paintCards,
+    paintWorkbook: paintWorkbook,
+    setMode: setMode,
+    setView: setView
+  };
+
+  var openBook = location.hash === '#workbook' || /\/workbook\/?$/.test(location.pathname);
+  if (openBook) {
+    state.view = 'workbook';
+    $('lab').classList.add('hidden');
+    $('workbook').classList.remove('hidden');
+    $('viewLab').classList.remove('on');
+    $('viewBook').classList.add('on');
+    document.body.classList.add('view-workbook');
+    document.body.classList.remove('view-lab');
+  }
+  refresh();
+})();
+  </script>
+</body>
+</html>

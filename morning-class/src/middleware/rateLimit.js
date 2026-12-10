@@ -66,6 +66,19 @@ const aiRateLimiter = createRateLimiter({
  * delay. Cap job starts (upload + generate), not each model call — otherwise
  * the shared AI limiter (12/min) would choke multi-part workbooks.
  */
+const syntaxLabJobLimiter = createRateLimiter({
+  windowMs: 10 * 60 * 1000,
+  max: 40,
+  keyFn: (req) => {
+    const sid =
+      (req.session && (req.session.teacherId || req.session.adminId || req.session.userId)) ||
+      req.ip ||
+      'unknown';
+    return 'syntax-lab:' + sid;
+  },
+  message: 'Syntax Lab is busy. Please wait a few minutes before starting another batch.'
+});
+
 const novelStudyJobLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   max: 6,
@@ -79,4 +92,10 @@ const novelStudyJobLimiter = createRateLimiter({
   message: 'Novel Study is busy. Please wait a few minutes before starting another workbook.'
 });
 
-module.exports = { createRateLimiter, loginRateLimiter, aiRateLimiter, novelStudyJobLimiter };
+module.exports = {
+  createRateLimiter,
+  loginRateLimiter,
+  aiRateLimiter,
+  novelStudyJobLimiter,
+  syntaxLabJobLimiter
+};
