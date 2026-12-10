@@ -568,6 +568,101 @@ function validateItem(item, unitMap) {
   return { ok: !hardFail, warnings };
 }
 
+/**
+ * 복수 선택으로 나왔지만 정답 선지가 "ⓐ, ⓒ"처럼 기호 조합이면
+ * 기호 조합 문항으로 인정한다. 선지가 하나뿐인 복수 선택은 그대로 둔다.
+ */
+function salvageItem(item) {
+  if (!item || item.questionType !== 'SENTENCE_AUTHENTICITY_MULTIPLE') return item;
+  const nums = (item.answer && item.answer.correctChoiceNumbers) || [];
+  if (nums.length !== 1) return item;
+  const choice = (item.choices || []).find((c) => c.number === nums[0]);
+  const marks = String((choice && choice.text) || '').match(/[ⓐ-ⓔ]/g) || [];
+  if (marks.length >= 2) item.questionType = 'SENTENCE_AUTHENTICITY_COMBINED';
+  return item;
+}
+
+const FILL_FALLBACK_TYPES = [
+  'SENTENCE_AUTHENTICITY_SINGLE',
+  'BLANK_COMPLETION',
+  'UNDERLINE_CORRECTION'
+];
+
+function fillQuestionType(plannedType, attempt) {
+  if (!attempt) return plannedType || FILL_FALLBACK_TYPES[0];
+  return FILL_FALLBACK_TYPES[(attempt - 1) % FILL_FALLBACK_TYPES.length];
+}
+
+/**
+ * Keep generating the empty slots until the paper has `count` items.
+ * Attempt 0 repeats the planned type. Later attempts switch to types
+ * that usually pass validation, on the same grammar unit.
+ */
+async function fillMissingSlots(opts) {
+  const itemsByIndex = opts.itemsByIndex;
+  const count = opts.count;
+  const parallel = Math.max(1, opts.parallel || 3);
+  const maxAttempts = Math.max(1, opts.maxAttempts || 3);
+  const notes = [];
+  let pending = [];
+  for (let i = 0; i < count; i++) {
+    if (!itemsByIndex[i]) pending.push({ index: i, attempt: 0, lastWarnings: [] });
+  }
+  while (pending.length) {
+    if (opts.onRound) opts.onRound(itemsByIndex.filter(Boolean).length, pending.length);
+    const wave = pending.slice(0, parallel);
+    pending = pending.slice(parallel);
+    const results = await Promise.all(wave.map(async (slot) => {
+      const questionType = fillQuestionType(opts.typePlan[slot.index], slot.attempt);
+      try {
+        const made = await opts.makeItem({
+          index: slot.index,
+          questionType,
+          unitId: opts.unitPlan[slot.index],
+          attempt: slot.attempt,
+          reason: (slot.lastWarnings || []).join(',')
+        });
+        return { slot, questionType, made };
+      } catch (err) {
+        return { slot, questionType, error: err };
+      }
+    }));
+    for (let r = 0; r < results.length; r++) {
+      const row = results[r];
+      if (row.error && (row.error.statusCode === 503 || /not configured|ANTHROPIC/i.test(row.error.message || ''))) {
+        throw row.error;
+      }
+      if (row.made && row.made.ok && row.made.item) {
+        itemsByIndex[row.slot.index] = row.made.item;
+        if (row.questionType !== opts.typePlan[row.slot.index]) {
+          notes.push({
+            index: row.slot.index + 1,
+            warnings: ['type_fallback'],
+            note: row.questionType,
+            soft: true
+          });
+        } else if (row.made.warnings && row.made.warnings.length) {
+          notes.push({ index: row.slot.index + 1, warnings: row.made.warnings, soft: true });
+        }
+        continue;
+      }
+      const warnings = (row.made && row.made.warnings) || ['retry_failed'];
+      const next = row.slot.attempt + 1;
+      if (next < maxAttempts) {
+        pending.push({ index: row.slot.index, attempt: next, lastWarnings: warnings });
+      } else {
+        notes.push({
+          index: row.slot.index + 1,
+          warnings,
+          dropped: true,
+          error: row.error ? row.error.message : undefined
+        });
+      }
+    }
+  }
+  return notes;
+}
+
 async function askJson(prompt, opts) {
   opts = opts || {};
   if (!isClaudeConfigured()) {
@@ -698,8 +793,6 @@ async function generateExamPaper(opts) {
   const count = clampCount(opts.questionCount || opts.totalQuestions || 10);
   const unitIds = Array.isArray(opts.unitIds) ? opts.unitIds.map(String) : [];
   const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
-  // Large sets: skip/limit repairs — retries dominate wall time.
-  const maxRepairPasses = count >= 30 ? 0 : (count >= 20 ? 1 : 2);
   const parallel = count >= 20 ? GENERATE_PARALLEL : 1;
   if (unitIds.length < 1) {
     const err = new Error('문법 요소를 하나 이상 선택하세요.');
@@ -802,34 +895,11 @@ async function generateExamPaper(opts) {
         questionType: sliceTypes[j],
         difficulty
       };
-      let item = coerceItem(rawItems[j] || {}, fallback);
+      let item = salvageItem(coerceItem(rawItems[j] || {}, fallback));
       if (!item.unitId) item.unitId = sliceUnits[j];
       if (!QUESTION_TYPES.includes(item.questionType)) item.questionType = sliceTypes[j];
 
-      let check = validateItem(item, unitMap);
-      if (!check.ok && maxRepairPasses > 0) {
-        for (let pass = 0; pass < maxRepairPasses && !check.ok; pass++) {
-          try {
-            const unit = unitMap[item.unitId] || units[0];
-            item = await regenerateOneItem({
-              unit,
-              questionType: sliceTypes[j],
-              difficulty,
-              grade,
-              reason: (pass ? 'retry_' + (pass + 1) + ':' : '') + check.warnings.join(',')
-            });
-            check = validateItem(item, unitMap);
-          } catch (e) {
-            localWarnings.push({
-              index: i + 1,
-              warnings: (check.warnings || []).concat(['retry_failed']),
-              error: e.message
-            });
-            check = { ok: false, warnings: (check.warnings || []).concat(['retry_failed']) };
-            break;
-          }
-        }
-      }
+      const check = validateItem(item, unitMap);
 
       if (!check.ok) {
         localWarnings.push({ index: i + 1, warnings: check.warnings, dropped: true });
@@ -874,6 +944,46 @@ async function generateExamPaper(opts) {
     report(itemsReady + '/' + count + ' 문항 확보', { chunk: to, totalChunks });
   }
 
+  const fillNotes = await fillMissingSlots({
+    itemsByIndex,
+    typePlan,
+    unitPlan,
+    count,
+    parallel: 3,
+    maxAttempts: 3,
+    onRound(ready, left) {
+      itemsReady = ready;
+      report(
+        ready + '/' + count + ' 문항 확보. 빈 칸 ' + left + '개를 다시 출제합니다…',
+        { chunk: totalChunks, totalChunks }
+      );
+    },
+    async makeItem(slot) {
+      const unit = unitMap[slot.unitId] || units[0];
+      const item = salvageItem(await regenerateOneItem({
+        unit,
+        questionType: slot.questionType,
+        difficulty,
+        grade,
+        reason: slot.reason || 'incomplete'
+      }));
+      if (!item.unitId) item.unitId = slot.unitId;
+      if (slot.attempt > 0 || !QUESTION_TYPES.includes(item.questionType)) {
+        item.questionType = slot.questionType;
+      }
+      const check = validateItem(item, unitMap);
+      return { ok: check.ok, item, warnings: check.warnings };
+    }
+  });
+  for (let i = warnings.length - 1; i >= 0; i--) {
+    const w = warnings[i];
+    if (!w || w.soft) continue;
+    const idx = (w.index || 0) - 1;
+    if (idx >= 0 && idx < count && itemsByIndex[idx]) warnings.splice(i, 1);
+  }
+  fillNotes.forEach((note) => warnings.push(note));
+  itemsReady = itemsByIndex.filter(Boolean).length;
+
   const items = itemsByIndex.filter(Boolean);
   if (!items.length) {
     const cutOff = warnings.length > 0 && warnings.every((w) =>
@@ -884,6 +994,14 @@ async function generateExamPaper(opts) {
       : '완전한 문항을 만들지 못했습니다. 문법 포인트를 바꿔 다시 시도해 주세요.');
     err.statusCode = 502;
     throw err;
+  }
+  if (items.length < count) {
+    warnings.push({
+      index: 0,
+      warnings: ['short_paper'],
+      note: '요청 ' + count + '문항 중 ' + items.length + '문항만 검증을 통과했습니다.',
+      soft: false
+    });
   }
 
   report('시험지 조립 중… (' + items.length + '문항)', { chunk: totalChunks, totalChunks });
@@ -1389,6 +1507,9 @@ module.exports = {
   renderQuestionsHtml,
   renderAnswersHtml,
   validateItem,
+  salvageItem,
+  fillQuestionType,
+  fillMissingSlots,
   isClaudeConfigured,
   /** @deprecated use isClaudeConfigured — catalog route compat */
   isGeminiConfigured: isClaudeConfigured,

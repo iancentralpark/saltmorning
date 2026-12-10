@@ -730,7 +730,10 @@
     showPreview();
     var soft = (data.warnings || []).filter(function (w) { return w.soft; }).length;
     var hard = (data.warnings || []).filter(function (w) { return !w.soft; }).length;
-    var msg = '생성 완료 — ' + ((data.paper && data.paper.totalQuestions) || 0) + '문항';
+    var got = (data.paper && data.paper.totalQuestions) || 0;
+    var asked = Number($('countSelect') && $('countSelect').value) || got;
+    var msg = '생성 완료 — ' + got + '문항';
+    if (data.paper && asked && got !== asked) msg += ' (요청 ' + asked + '문항)';
     if (hard) msg += ' (일부 문항 검증 경고 ' + hard + ')';
     else if (soft) msg += ' (경미한 경고 ' + soft + ')';
     setStatus(msg, 'ok');
