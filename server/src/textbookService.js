@@ -65,6 +65,8 @@ async function addClassTextbook(classId, name, type, unitType, totalUnits, start
   const id = 'TB_' + classId + '_' + Date.now();
   await appendRows(TEXTBOOK_SHEETS.BOOKS, [[id, classId, n, t, ut, total, startStr, 'Active', '']]);
   cacheDeletePrefix('sidebar_v1_');
+  invalidateWorkCache(classId);
+  invalidateSheetRowsCache(TEXTBOOK_SHEETS.BOOKS);
   return { textbookId: id, message: 'Textbook added.' };
 }
 
@@ -87,6 +89,9 @@ async function promoteNextQueuedTextbook(classId, completedType) {
   const added = await addClassTextbook(classId, next.name, next.type, next.unitType, next.totalUnits, null);
   // Prefer delete by queueId (row index can drift with filtered/cached sheet views).
   await deleteTextbookQueueItem(next.queueId);
+  invalidateWorkCache(classId);
+  invalidateSheetRowsCache(TEXTBOOK_SHEETS.BOOKS);
+  invalidateSheetRowsCache(TEXTBOOK_SHEETS.QUEUE);
   return {
     textbookId: added.textbookId,
     name: next.name,
@@ -106,6 +111,8 @@ async function addTextbookToQueue(classId, name, type, unitType, totalUnits) {
   const queueId = 'TQ_' + classId + '_' + Date.now();
   await appendRows(TEXTBOOK_SHEETS.QUEUE, [[queueId, classId, maxSort + 1, n, fields.type, fields.unitType, fields.totalUnits, now]]);
   cacheDeletePrefix('sidebar_v1_');
+  invalidateWorkCache(classId);
+  invalidateSheetRowsCache(TEXTBOOK_SHEETS.QUEUE);
   return { message: 'Added to queue.', queueId, name: n };
 }
 
@@ -117,8 +124,11 @@ async function updateTextbookQueueItem(queueId, name, type, unitType, totalUnits
   const idStr = String(queueId);
   for (let i = 1; i < data.length; i++) {
     if (String(data[i][0]) !== idStr) continue;
+    const classId = String(data[i][1] || '');
     await updateRange(TEXTBOOK_SHEETS.QUEUE, `D${i + 1}:G${i + 1}`, [[n, fields.type, fields.unitType, fields.totalUnits]]);
     cacheDeletePrefix('sidebar_v1_');
+    if (classId) invalidateWorkCache(classId);
+    invalidateSheetRowsCache(TEXTBOOK_SHEETS.QUEUE);
     return { message: 'Queue item updated.', queueId: idStr, name: n };
   }
   throw new Error('Queue item not found.');
@@ -129,8 +139,11 @@ async function deleteTextbookQueueItem(queueId) {
   const idStr = String(queueId);
   for (let i = data.length - 1; i >= 1; i--) {
     if (String(data[i][0]) === idStr) {
+      const classId = String(data[i][1] || '');
       await deleteRow(TEXTBOOK_SHEETS.QUEUE, i + 1);
       cacheDeletePrefix('sidebar_v1_');
+      if (classId) invalidateWorkCache(classId);
+      invalidateSheetRowsCache(TEXTBOOK_SHEETS.QUEUE);
       return { message: 'Removed from queue.' };
     }
   }
@@ -160,36 +173,99 @@ async function updateClassTextbook(textbookId, name, type, unitType, totalUnits,
 }
 
 async function completeClassTextbook(textbookId) {
-  const data = await getSheetRows(TEXTBOOK_SHEETS.BOOKS);
-  const now = formatDateTimeNow(TIMEZONE);
-  for (let i = 1; i < data.length; i++) {
-    if (data[i][0] !== textbookId) continue;
-    const classId = data[i][1];
-    const completedType = String(data[i][3] || '').trim();
-    await updateRange(TEXTBOOK_SHEETS.BOOKS, `H${i + 1}:I${i + 1}`, [['Completed', now]]);
-    const next = await promoteNextQueuedTextbook(classId, completedType);
-    cacheDeletePrefix('sidebar_v1_');
-    if (next && next.skipped) {
+  textbookId = String(textbookId || '').trim();
+  if (!textbookId) throw new Error('Textbook not found.');
+
+  let classId = '';
+  let completedType = '';
+  let didComplete = false;
+
+  if (isSupabaseEnabled()) {
+    const db = getSupabase();
+    // Atomic Active → Completed. Only the request that wins the race may promote.
+    const { data: updated, error: upErr } = await db
+      .from('class_textbooks')
+      .update({
+        status: 'Completed',
+        completed_at: new Date().toISOString()
+      })
+      .eq('textbook_id', textbookId)
+      .neq('status', 'Completed')
+      .select('textbook_id, class_id, book_type, name')
+      .maybeSingle();
+    if (upErr) throw new Error(upErr.message || 'Could not mark textbook complete.');
+
+    if (!updated) {
+      const { data: book, error } = await db
+        .from('class_textbooks')
+        .select('textbook_id, class_id, book_type, status, name')
+        .eq('textbook_id', textbookId)
+        .maybeSingle();
+      if (error) throw new Error(error.message || 'Database error.');
+      if (!book) throw new Error('Textbook not found.');
+      invalidateWorkCache(String(book.class_id || ''));
       return {
-        message: 'Textbook marked complete. Next ' + (next.type || completedType) + ' in queue ("' + next.name + '") still needs type & total — edit it in Up Next.',
-        queueBlocked: true
+        message: '"' + (book.name || 'Textbook') + '" was already marked complete. Nothing else was started.',
+        alreadyCompleted: true
       };
     }
-    if (next) {
-      return {
-        message: 'Textbook marked complete. Now reading: "' + next.name + '" (' + next.type + ').',
-        nextTextbook: next
-      };
+
+    classId = String(updated.class_id || '');
+    completedType = String(updated.book_type || '').trim();
+    didComplete = true;
+  } else {
+    const data = await getSheetRows(TEXTBOOK_SHEETS.BOOKS, { skipCache: true });
+    const now = formatDateTimeNow(TIMEZONE);
+    let found = false;
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][0] || '') !== textbookId) continue;
+      found = true;
+      classId = String(data[i][1] || '');
+      completedType = String(data[i][3] || '').trim();
+      const status = String(data[i][7] || '').trim();
+      if (status === 'Completed') {
+        invalidateWorkCache(classId);
+        return {
+          message: '"' + String(data[i][2] || 'Textbook') + '" was already marked complete. Nothing else was started.',
+          alreadyCompleted: true
+        };
+      }
+      await updateRange(TEXTBOOK_SHEETS.BOOKS, 'H' + (i + 1) + ':I' + (i + 1), [['Completed', now]]);
+      didComplete = true;
+      break;
     }
-    if (completedType) {
-      return {
-        message: 'Textbook marked complete. No ' + completedType + ' book is queued in Up Next.',
-        queueBlocked: false
-      };
-    }
-    return { message: 'Textbook marked complete. Progress history is kept in the sheet.' };
+    if (!found) throw new Error('Textbook not found.');
   }
-  throw new Error('Textbook not found.');
+
+  if (!didComplete) {
+    return { message: 'Textbook was already marked complete. Nothing else was started.', alreadyCompleted: true };
+  }
+
+  const next = await promoteNextQueuedTextbook(classId, completedType);
+  cacheDeletePrefix('sidebar_v1_');
+  invalidateWorkCache(classId);
+  invalidateSheetRowsCache(TEXTBOOK_SHEETS.BOOKS);
+  invalidateSheetRowsCache(TEXTBOOK_SHEETS.QUEUE);
+
+  if (next && next.skipped) {
+    return {
+      message: 'Textbook marked complete. Next ' + (next.type || completedType) + ' in queue ("' + next.name + '") still needs type & total — edit it in Up Next.',
+      queueBlocked: true
+    };
+  }
+  if (next) {
+    return {
+      message: 'Textbook marked complete. Now reading: "' + next.name + '" (' + next.type + ').',
+      nextTextbook: next
+    };
+  }
+  if (completedType) {
+    return {
+      message: 'Textbook marked complete. No ' + completedType + ' book is queued in Up Next.',
+      queueBlocked: false
+    };
+  }
+  return { message: 'Textbook marked complete. Progress history is kept.' };
 }
 
 async function saveTextbookProgress(classId, dateStr, records) {

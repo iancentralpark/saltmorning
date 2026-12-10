@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blaze · Luna 원본</title>
+  <style>
+    :root { color-scheme: light; }
+    body { margin: 0; font: 15px/1.4 "Segoe UI", sans-serif; background: #f4efe6; color: #2b241c; }
+    header { padding: 16px 20px 0; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    p { margin: 0; color: #6d6256; max-width: 640px; }
+    .bar { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 20px; }
+    button { border: 1px solid #d9d0c4; background: #fff; border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+    button.on { background: #2b241c; color: #fff; border-color: #2b241c; }
+    canvas { display: block; margin: 0 auto; background:
+      radial-gradient(circle at 50% 42%, #fffaf3 0, #efe4d4 70%);
+      border-radius: 16px; }
+    .stage { padding: 0 20px 24px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Blaze · Luna</h1>
+    <p>몸 비율과 동작은 원래 그림 그대로입니다. 옷 버튼은 얼굴, 머리카락, 손, 장식은 두고 옷 부분만 바꿉니다. 오른쪽은 그 그림을 뒤집습니다.</p>
+  </header>
+  <div class="bar" id="who">
+    <button data-k="who" data-v="wizard" class="on">Blaze</button>
+    <button data-k="who" data-v="witch">Luna</button>
+  </div>
+  <div class="bar" id="face">
+    <button data-k="flip" data-v="0" class="on">왼쪽</button>
+    <button data-k="flip" data-v="1">오른쪽</button>
+  </div>
+  <div class="bar" id="cloth">
+    <button data-k="outfit" data-v="base" class="on">기본 옷</button>
+    <button data-k="outfit" data-v="red">빨간 옷</button>
+    <button data-k="outfit" data-v="mint">민트 옷</button>
+  </div>
+  <div class="bar" id="clips">
+    <button data-k="clip" data-v="idle" class="on">대기</button>
+    <button data-k="clip" data-v="walk">걷기</button>
+    <button data-k="clip" data-v="cast">시전</button>
+    <button data-k="clip" data-v="hurt">피격</button>
+    <button data-k="clip" data-v="ko">쓰러짐</button>
+    <button data-k="clip" data-v="happy">기쁨</button>
+  </div>
+  <div class="stage"><canvas id="c" width="720" height="840"></canvas></div>
+  <script src="proto.js?v=17"></script>
+</body>
+</html>

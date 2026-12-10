@@ -366,6 +366,69 @@
             color: #b8d9f5;
             border-color: rgba(120, 160, 200, 0.35);
         }
+
+        .sound-gate {
+            position: fixed;
+            inset: 0;
+            z-index: 50;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 1.25rem;
+            background: rgba(15, 23, 42, 0.72);
+            backdrop-filter: blur(4px);
+            cursor: pointer;
+        }
+        .sound-gate.hidden { display: none !important; }
+        .sound-gate-card {
+            width: min(360px, 100%);
+            text-align: center;
+            background: #fff;
+            border-radius: 24px;
+            border: 3px solid rgba(255, 159, 67, 0.55);
+            box-shadow: 0 10px 0 rgba(255, 159, 67, 0.2), 0 24px 48px rgba(0, 0, 0, 0.25);
+            padding: 1.5rem 1.25rem 1.35rem;
+            font-family: 'Fredoka', 'Nunito', sans-serif;
+        }
+        .sound-gate-card .icon { font-size: 2.4rem; margin-bottom: 0.45rem; }
+        .sound-gate-card h2 {
+            margin: 0 0 0.4rem;
+            font-size: 1.35rem;
+            color: #2a8fc9;
+        }
+        .sound-gate-card p {
+            margin: 0 0 1rem;
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: #636e72;
+            line-height: 1.4;
+        }
+        .sound-gate-card .tap-btn {
+            border: none;
+            border-radius: 999px;
+            padding: 0.75rem 1.4rem;
+            font-size: 1.05rem;
+            font-weight: 800;
+            font-family: inherit;
+            color: #fff;
+            background: linear-gradient(135deg, #ff9f43, #e74c3c);
+            box-shadow: 0 4px 0 #c0392b;
+            cursor: pointer;
+        }
+        .sound-gate.alarm-needed .sound-gate-card {
+            border-color: #e74c3c;
+            animation: gate-pulse 0.7s ease-in-out infinite alternate;
+        }
+        @keyframes gate-pulse {
+            from { transform: scale(1); }
+            to { transform: scale(1.03); }
+        }
+        [data-theme="dark"] .sound-gate-card {
+            background: #1e242e;
+            border-color: rgba(120, 160, 200, 0.45);
+        }
+        [data-theme="dark"] .sound-gate-card h2 { color: #b8d9f5; }
+        [data-theme="dark"] .sound-gate-card p { color: #9aa3ad; }
     </style>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -373,6 +436,14 @@
 </head>
 <body>
     <script>if (/\bembed=1\b/.test(location.search)) document.documentElement.classList.add('tool-embedded');</script>
+    <div class="sound-gate hidden" id="soundGate" role="button" tabindex="0" aria-label="Tap to play alarm">
+        <div class="sound-gate-card">
+            <div class="icon" aria-hidden="true">🔊</div>
+            <h2 id="soundGateTitle">Time's up — tap for sound</h2>
+            <p id="soundGateMsg">Sound was blocked. Tap once to play the loud alarm.</p>
+            <button type="button" class="tap-btn" id="soundGateBtn">Tap to play alarm</button>
+        </div>
+    </div>
     <div class="timer-shell">
         <div class="popup-snail-mark" aria-hidden="true">
             <svg class="snail-svg snail-mascot-sm"><use href="#mrpark-snail"/></svg>
@@ -407,9 +478,19 @@
         let paused = false;
         let done = false;
         let tickId = null;
+        let soundArmed = false;
+        let pendingAlarm = false;
+        let alarmPlaying = false;
+        let keepaliveId = null;
+        let heartbeatId = null;
+        let alarmChannel = null;
+        let alarmRetryTimers = [];
 
         const display = document.getElementById('display');
         const pauseBtn = document.getElementById('pauseBtn');
+        const soundGate = document.getElementById('soundGate');
+        const soundGateBtn = document.getElementById('soundGateBtn');
+        const TICK_FINAL_SECONDS = 10;
 
         function pad(n) { return n < 10 ? '0' + n : String(n); }
 
@@ -420,25 +501,264 @@
             document.title = display.textContent + ' — Timer';
         }
 
-        function beep() {
+        function hasTeacherHost() {
             try {
-                const ctx = new (window.AudioContext || window.webkitAudioContext)();
-                [0, 0.35, 0.7].forEach(function(delay) {
-                    const o = ctx.createOscillator();
-                    const g = ctx.createGain();
+                if (window.opener && !window.opener.closed) return true;
+            } catch (e) { /* ignore */ }
+            try {
+                if (window.parent && window.parent !== window) return true;
+            } catch (e2) { /* ignore */ }
+            return false;
+        }
+
+        function notifyTeacher(type, extra) {
+            var payload = { source: 'mrpark-timer', type: type };
+            if (extra && typeof extra === 'object') {
+                Object.keys(extra).forEach(function(k) { payload[k] = extra[k]; });
+            }
+            try {
+                if (window.opener && !window.opener.closed) {
+                    window.opener.postMessage(payload, '*');
+                }
+            } catch (e) { /* ignore */ }
+            try {
+                if (window.parent && window.parent !== window) {
+                    window.parent.postMessage(payload, '*');
+                }
+            } catch (e2) { /* ignore */ }
+            try {
+                if (!alarmChannel) alarmChannel = new BroadcastChannel('mrpark-timer');
+                alarmChannel.postMessage(payload);
+            } catch (e3) { /* ignore */ }
+        }
+
+        function notifyTeacherAlarm() {
+            notifyTeacher('alarm');
+        }
+
+        function notifyTeacherHeartbeat() {
+            if (done) return;
+            notifyTeacher('heartbeat', { remaining: remaining, paused: paused });
+        }
+
+        function notifyTeacherTick() {
+            if (done || paused || remaining > TICK_FINAL_SECONDS || remaining <= 0) return;
+            notifyTeacher('tick', { remaining: remaining, odd: remaining % 2 });
+        }
+
+        function playTickNow(odd) {
+            try {
+                var ctx = getAudioCtx();
+                if (!ctx || ctx.state !== 'running' || alarmPlaying) return false;
+                var now = ctx.currentTime;
+                var o = ctx.createOscillator();
+                var g = ctx.createGain();
+                o.type = 'square';
+                o.frequency.setValueAtTime(odd ? 1180 : 780, now);
+                o.connect(g);
+                g.connect(ctx.destination);
+                g.gain.setValueAtTime(0.0001, now);
+                g.gain.exponentialRampToValueAtTime(0.16, now + 0.004);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+                o.start(now);
+                o.stop(now + 0.055);
+                return true;
+            } catch (e) {
+                return false;
+            }
+        }
+
+        /** Tick only in the final 10 seconds — no mute toggle. */
+        function tickSound() {
+            if (remaining > TICK_FINAL_SECONDS || remaining <= 0) return;
+            notifyTeacherTick();
+            if (hasTeacherHost()) return;
+            var ctx = getAudioCtx();
+            if (soundArmed && ctx && ctx.state === 'running') {
+                playTickNow(remaining % 2);
+            }
+        }
+
+        function clearAlarmRetries() {
+            alarmRetryTimers.forEach(function(id) { clearTimeout(id); });
+            alarmRetryTimers = [];
+        }
+
+        function scheduleAlarmRetries() {
+            clearAlarmRetries();
+            [400, 900, 1800, 3000].forEach(function(delay) {
+                alarmRetryTimers.push(setTimeout(function() {
+                    if (alarmPlaying) return;
+                    notifyTeacherAlarm();
+                    var ctx = getAudioCtx();
+                    if (ctx && ctx.state === 'suspended') {
+                        ctx.resume().then(function() {
+                            if (ctx.state === 'running') {
+                                soundArmed = true;
+                                playAlarmNow();
+                            }
+                        }).catch(function() {});
+                        return;
+                    }
+                    if (soundArmed && ctx && ctx.state === 'running') {
+                        playAlarmNow();
+                        return;
+                    }
+                    if (delay >= 1800) showAlarmTapGate();
+                }, delay));
+            });
+        }
+
+        function getAudioCtx() {
+            try {
+                if (!window.__timerAudioCtx) {
+                    window.__timerAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+                return window.__timerAudioCtx;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function playSilentUnlock(ctx) {
+            try {
+                var buf = ctx.createBuffer(1, 1, ctx.sampleRate || 22050);
+                var src = ctx.createBufferSource();
+                src.buffer = buf;
+                src.connect(ctx.destination);
+                src.start(0);
+            } catch (e) { /* ignore */ }
+        }
+
+        function startKeepalive() {
+            if (keepaliveId) return;
+            keepaliveId = setInterval(function() {
+                if (!soundArmed || done) return;
+                var ctx = getAudioCtx();
+                if (!ctx) return;
+                if (ctx.state === 'suspended') {
+                    ctx.resume().then(function() { playSilentUnlock(ctx); }).catch(function() {});
+                } else {
+                    playSilentUnlock(ctx);
+                }
+            }, 8000);
+        }
+
+        function hideSoundGate() {
+            if (soundGate) soundGate.classList.add('hidden');
+            if (soundGate) soundGate.classList.remove('alarm-needed');
+        }
+
+        function showAlarmTapGate() {
+            if (!soundGate) return;
+            soundGate.classList.remove('hidden');
+            soundGate.classList.add('alarm-needed');
+        }
+
+        function armSoundFromGesture() {
+            var ctx = getAudioCtx();
+            if (!ctx) {
+                soundArmed = false;
+                return Promise.resolve(false);
+            }
+            var ready = ctx.state === 'suspended' ? ctx.resume() : Promise.resolve();
+            return ready.then(function() {
+                playSilentUnlock(ctx);
+                soundArmed = ctx.state === 'running';
+                if (soundArmed) {
+                    startKeepalive();
+                    hideSoundGate();
+                    if (pendingAlarm) {
+                        pendingAlarm = false;
+                        playAlarmNow();
+                    }
+                }
+                return soundArmed;
+            }).catch(function() {
+                return false;
+            });
+        }
+
+        function playAlarmNow() {
+            try {
+                var ctx = getAudioCtx();
+                if (!ctx || ctx.state !== 'running') {
+                    pendingAlarm = true;
+                    showAlarmTapGate();
+                    return false;
+                }
+                if (alarmPlaying) return true;
+                alarmPlaying = true;
+                pendingAlarm = false;
+                hideSoundGate();
+
+                var now = ctx.currentTime;
+                var bursts = [
+                    { at: 0, freq: 1046.5, dur: 0.28 },
+                    { at: 0.32, freq: 880, dur: 0.28 },
+                    { at: 0.64, freq: 1174.7, dur: 0.28 },
+                    { at: 1.05, freq: 988, dur: 0.55 },
+                    { at: 1.7, freq: 1318.5, dur: 0.35 },
+                    { at: 2.1, freq: 880, dur: 0.35 },
+                    { at: 2.5, freq: 1318.5, dur: 0.7 }
+                ];
+                bursts.forEach(function(b) {
+                    var o = ctx.createOscillator();
+                    var g = ctx.createGain();
+                    o.type = 'square';
+                    o.frequency.setValueAtTime(b.freq, now + b.at);
                     o.connect(g);
                     g.connect(ctx.destination);
-                    o.frequency.value = 880;
-                    g.gain.value = 0.15;
-                    o.start(ctx.currentTime + delay);
-                    o.stop(ctx.currentTime + delay + 0.2);
+                    var t0 = now + b.at;
+                    g.gain.setValueAtTime(0.0001, t0);
+                    g.gain.exponentialRampToValueAtTime(0.95, t0 + 0.02);
+                    g.gain.setValueAtTime(0.95, t0 + Math.max(0.05, b.dur - 0.08));
+                    g.gain.exponentialRampToValueAtTime(0.0001, t0 + b.dur);
+                    o.start(t0);
+                    o.stop(t0 + b.dur + 0.02);
                 });
-            } catch (e) { /* ignore */ }
+
+                setTimeout(function() { alarmPlaying = false; }, 3600);
+                return true;
+            } catch (e) {
+                alarmPlaying = false;
+                pendingAlarm = true;
+                showAlarmTapGate();
+                return false;
+            }
+        }
+
+        function beep() {
+            // Primary: teacher portal (unlocked by the 2/5/10 min click).
+            notifyTeacherAlarm();
+            scheduleAlarmRetries();
+            var ctx = getAudioCtx();
+            if (soundArmed && ctx && ctx.state === 'running') {
+                if (playAlarmNow()) return;
+            }
+            if (ctx && ctx.state === 'suspended') {
+                ctx.resume().then(function() {
+                    if (ctx.state === 'running') {
+                        soundArmed = true;
+                        if (!playAlarmNow()) showAlarmTapGate();
+                    } else {
+                        showAlarmTapGate();
+                    }
+                }).catch(function() {
+                    showAlarmTapGate();
+                });
+                return;
+            }
+            showAlarmTapGate();
         }
 
         function onFinish() {
             done = true;
             remaining = 0;
+            if (heartbeatId) {
+                clearInterval(heartbeatId);
+                heartbeatId = null;
+            }
             render();
             display.classList.add('done');
             document.body.classList.add('done');
@@ -455,21 +775,28 @@
                 return;
             }
             render();
+            tickSound();
         }
 
         function start() {
             if (tickId) clearInterval(tickId);
             tickId = setInterval(tick, 1000);
+            notifyTeacherHeartbeat();
+            if (!heartbeatId) {
+                heartbeatId = setInterval(notifyTeacherHeartbeat, 20000);
+            }
         }
 
         function clearDoneState() {
             done = false;
+            clearAlarmRetries();
             display.classList.remove('done');
             document.body.classList.remove('done');
             pauseBtn.disabled = false;
         }
 
         function adjustSeconds(delta) {
+            armSoundFromGesture();
             if (done) {
                 if (delta <= 0) return;
                 clearDoneState();
@@ -488,21 +815,38 @@
             render();
         }
 
+        function onSoundGateActivate(e) {
+            if (e) e.preventDefault();
+            armSoundFromGesture();
+        }
+
+        if (soundGate) {
+            soundGate.addEventListener('pointerdown', onSoundGateActivate);
+            soundGate.addEventListener('click', onSoundGateActivate);
+        }
+        if (soundGateBtn) {
+            soundGateBtn.addEventListener('click', function(e) {
+                e.stopPropagation();
+                armSoundFromGesture();
+            });
+        }
+
         document.getElementById('minus10Btn').addEventListener('click', function() {
             adjustSeconds(-10);
         });
-
         document.getElementById('plus10Btn').addEventListener('click', function() {
             adjustSeconds(10);
         });
-
         pauseBtn.addEventListener('click', function() {
+            armSoundFromGesture();
             if (done) return;
             paused = !paused;
             pauseBtn.textContent = paused ? 'Resume' : 'Pause';
         });
-
         document.getElementById('resetBtn').addEventListener('click', function() {
+            pendingAlarm = false;
+            clearAlarmRetries();
+            armSoundFromGesture();
             done = false;
             paused = false;
             remaining = TOTAL;
@@ -510,9 +854,14 @@
             document.body.classList.remove('done');
             pauseBtn.disabled = false;
             pauseBtn.textContent = 'Pause';
+            hideSoundGate();
             render();
             start();
         });
+
+        document.addEventListener('pointerdown', function() {
+            armSoundFromGesture();
+        }, { once: true, capture: true });
 
         render();
         start();

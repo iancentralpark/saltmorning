@@ -1,0 +1,3845 @@
+{
+  "version": 1,
+  "nodes": {
+    "G07_SENT_INVERSION_NEG": {
+      "kid_title": "Negative Start Inversion",
+      "formula": "Never/Rarely + aux + subject",
+      "explain": "When you start a sentence with 'never' or 'rarely,' flip the subject and the helping verb.",
+      "why_bad": "'Never I have seen' is missing the flipped verb 'have'.",
+      "grade_level": 7,
+      "topic_name": "NEGATIVE INVERSION",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:42.766Z"
+    },
+    "G07_SENT_PARTICIPLE_CLAUSE": {
+      "kid_title": "Participle Clause Subject",
+      "formula": "Verb-ing clause, main subject",
+      "explain": "The subject doing the action in the 'verb-ing' part must be the same as the main subject.",
+      "why_bad": "'the rain started' is not the subject doing the 'walking'.",
+      "grade_level": 7,
+      "topic_name": "PARTICIPLE CLAUSES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:42.766Z"
+    },
+    "G07_SENT_ABSOLUTE_LIGHT": {
+      "kid_title": "Absolute Phrase Rule",
+      "formula": "Noun + participle, main clause",
+      "explain": "Use a noun followed by a participle (like -ing or -ed) to add extra info before the main sentence.",
+      "why_bad": "'The weather was cold' is a full sentence, not an absolute phrase.",
+      "grade_level": 7,
+      "topic_name": "ABSOLUTE PHRASE INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:42.766Z"
+    },
+    "G07_SENT_SAT_FRAGMENT": {
+      "kid_title": "Dependent Clause Needs Main",
+      "formula": "Dependent clause needs main",
+      "explain": "A dependent clause, which starts with words like 'although,' cannot stand alone as a sentence.",
+      "why_bad": "'Although the data were clear' is a dependent clause and needs a main clause.",
+      "grade_level": 7,
+      "topic_name": "ACADEMIC FRAGMENTS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:42.766Z"
+    },
+    "G07_POS_CONTEXT_POS_SHIFT": {
+      "kid_title": "Word Role Changes",
+      "formula": "Context decides POS",
+      "explain": "The same word can be different parts of speech (like noun or verb). Look at how it's used.",
+      "why_bad": "'present' is used as a noun when a verb is needed here.",
+      "grade_level": 7,
+      "topic_name": "CONTEXTUAL POS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:42.766Z"
+    },
+    "G07_POS_PARALLEL_POS": {
+      "kid_title": "Keep Word Types Same",
+      "formula": "Adj, Adj, and Adj",
+      "explain": "When listing things, make sure they are all the same type of word, like all adjectives.",
+      "why_bad": "'smart, kindness, brave' mixes adjectives and a noun.",
+      "grade_level": 7,
+      "topic_name": "PARALLEL POS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:42.766Z"
+    },
+    "G07_POS_DICT_AFFECT_EFFECT": {
+      "kid_title": "Affect vs. Effect",
+      "formula": "affect=verb · effect=noun",
+      "explain": "Use 'affect' as a verb meaning to influence. Use 'effect' as a noun meaning a result.",
+      "why_bad": "'effected' is a noun, but a verb is needed to show influence.",
+      "grade_level": 7,
+      "topic_name": "AFFECT / EFFECT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:42.766Z"
+    },
+    "G07_POS_PREP_IDIOM_ADV": {
+      "kid_title": "Prep Phrase Needs Noun",
+      "formula": "prep + noun (not a sentence)",
+      "explain": "Phrases like 'in spite of' or 'due to' must be followed by a noun or noun phrase.",
+      "why_bad": "'In spite of he was tired' is followed by a sentence, not a noun phrase.",
+      "grade_level": 7,
+      "topic_name": "ADVANCED PREPS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:42.766Z"
+    },
+    "G01_SENT_STATEMENT_PERIOD": {
+      "kid_title": "Tell a Sentence",
+      "formula": "Start with Capital, end with Period.",
+      "explain": "When you tell something, start the first word with a big letter and end with a dot.",
+      "why_bad": "'the dog ran' is missing a capital letter and a period.",
+      "grade_level": 1,
+      "topic_name": "STATEMENTS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:23.442Z"
+    },
+    "G01_SENT_QUESTION_MARK": {
+      "kid_title": "Ask a Question",
+      "formula": "Start with Capital, end with Question Mark.",
+      "explain": "When you ask something, start the first word with a big letter and end with a question mark.",
+      "why_bad": "'where is my bag' is missing a capital letter and a question mark.",
+      "grade_level": 1,
+      "topic_name": "QUESTIONS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:23.443Z"
+    },
+    "G01_SENT_EXCLAIM": {
+      "kid_title": "Shout it Out",
+      "formula": "Start with Capital, end with Exclamation Mark.",
+      "explain": "When you shout or feel excited, start with a big letter and end with a mark like '!'",
+      "why_bad": "'wow that is big' is missing a capital letter and an exclamation mark.",
+      "grade_level": 1,
+      "topic_name": "EXCLAMATIONS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:23.443Z"
+    },
+    "G01_SENT_WORD_ORDER": {
+      "kid_title": "Who Does What",
+      "formula": "Who + Action",
+      "explain": "Say who is doing something first, then say what they are doing.",
+      "why_bad": "'Runs the dog' puts the action before who is doing it.",
+      "grade_level": 1,
+      "topic_name": "WORD ORDER",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:23.443Z"
+    },
+    "G01_POS_NOUN_ID": {
+      "kid_title": "Naming Words",
+      "formula": "Naming word = Noun",
+      "explain": "A noun is a word for a person, place, or thing. Use nouns to name things.",
+      "why_bad": "'run' is an action, not a person, place, or thing.",
+      "grade_level": 1,
+      "topic_name": "NOUNS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:23.443Z"
+    },
+    "G01_POS_VERB_ID": {
+      "kid_title": "Action Words",
+      "formula": "Action word = Verb",
+      "explain": "A verb is a word that shows action. It tells what someone or something does.",
+      "why_bad": "'happy' describes something, it doesn't show an action.",
+      "grade_level": 1,
+      "topic_name": "VERBS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:23.443Z"
+    },
+    "G01_POS_ADJ_ID": {
+      "kid_title": "Describing Words",
+      "formula": "Describing word + Naming word",
+      "explain": "Use describing words (adjectives) before the naming word (noun) they describe.",
+      "why_bad": "'ball red' puts the describing word after the noun.",
+      "grade_level": 1,
+      "topic_name": "ADJECTIVES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:23.443Z"
+    },
+    "G01_POS_PRONOUN_ID": {
+      "kid_title": "Short Name Words",
+      "formula": "Name -> he/she/they",
+      "explain": "Use words like 'he', 'she', or 'they' instead of repeating someone's name.",
+      "why_bad": "'Mia said Mia' repeats the name instead of using a shorter word.",
+      "grade_level": 1,
+      "topic_name": "PRONOUNS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:23.443Z"
+    },
+    "G01_NOUN_PLURALS": {
+      "kid_title": "More Than One",
+      "formula": "Noun + -s / -es",
+      "explain": "When you have more than one of something, add -s or -es to the end of the word.",
+      "why_bad": "'cat' is one, but we need more than one.",
+      "grade_level": 1,
+      "topic_name": "PLURAL NOUNS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:26.398Z"
+    },
+    "G01_NOUN_SUBJECT_PRONOUNS": {
+      "kid_title": "Who Is Doing It?",
+      "formula": "[ I / He / She / We / They ] + Verb",
+      "explain": "Use I, he, she, we, or they when someone is doing the action. These words tell WHO.",
+      "why_bad": "'Him' is not the person doing the running.",
+      "grade_level": 1,
+      "topic_name": "SUBJECT PRONOUNS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:26.398Z"
+    },
+    "G01_NOUN_A_AN": {
+      "kid_title": "A or An?",
+      "formula": "[ a + consonant ] · [ an + vowel ]",
+      "explain": "Use 'a' before words that start with a consonant sound. Use 'an' before words that start with a vowel sound.",
+      "why_bad": "'apple' starts with a vowel sound, so 'an' is needed.",
+      "grade_level": 1,
+      "topic_name": "A / AN",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:26.398Z"
+    },
+    "G01_NOUN_THE_BASICS": {
+      "kid_title": "The Special Thing",
+      "formula": "the + known noun",
+      "explain": "Use 'the' when you know exactly which thing you are talking about. It's special!",
+      "why_bad": "We know which moon, so 'the moon' is right.",
+      "grade_level": 1,
+      "topic_name": "THE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:26.398Z"
+    },
+    "G01_VERB_BE_AM_IS_ARE": {
+      "kid_title": "Am, Is, or Are?",
+      "formula": "I am · He/She/It is · We/You/They are",
+      "explain": "Use 'am' with I. Use 'is' with he, she, or it. Use 'are' with we, you, or they.",
+      "why_bad": "'She' needs 'is', not 'are'.",
+      "grade_level": 1,
+      "topic_name": "BE VERBS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:26.398Z"
+    },
+    "G01_VERB_PRESENT_SIMPLE": {
+      "kid_title": "Happens Now",
+      "formula": "[ Who ] + Verb (+ -s for he/she/it)",
+      "explain": "For things that happen now or always, use the verb. Add -s if the 'who' is he, she, or it.",
+      "why_bad": "'She' needs the verb to end in -s.",
+      "grade_level": 1,
+      "topic_name": "PRESENT SIMPLE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:26.398Z"
+    },
+    "G01_VERB_PAST_SIMPLE": {
+      "kid_title": "Happened Before",
+      "formula": "[ Who ] + past verb",
+      "explain": "For things that finished in the past, use the past form of the verb. Often it ends in -ed.",
+      "why_bad": "The walk happened yesterday, so it needs the past tense verb.",
+      "grade_level": 1,
+      "topic_name": "PAST SIMPLE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:26.398Z"
+    },
+    "G01_VERB_FUTURE_WILL": {
+      "kid_title": "Will Happen Later",
+      "formula": "[ will ] + Verb",
+      "explain": "Use 'will' before the verb to talk about something that will happen in the future.",
+      "why_bad": "'Will' is followed by the base verb, not the -s form.",
+      "grade_level": 1,
+      "topic_name": "FUTURE WILL",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:26.398Z"
+    },
+    "G01_VERB_PRESENT_PROGRESSIVE": {
+      "kid_title": "Action Happening Now",
+      "formula": "am/is/are + verb-ing",
+      "explain": "Use am, is, or are with a verb ending in -ing to show an action happening right now.",
+      "why_bad": "'run' is not an -ing word. We need 'running'.",
+      "grade_level": 1,
+      "topic_name": "PRESENT PROGRESSIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:29.362Z"
+    },
+    "G01_VBL_TO_VERB_WANT": {
+      "kid_title": "Want To Do Something",
+      "formula": "want/like/need + to + verb",
+      "explain": "When you want, like, or need to do something, put 'to' before the action word.",
+      "why_bad": "'want go' is missing the word 'to' before the action word 'go'.",
+      "grade_level": 1,
+      "topic_name": "TO + VERB",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:29.362Z"
+    },
+    "G01_VBL_CAN_ABILITY": {
+      "kid_title": "Can Do It",
+      "formula": "can + base verb",
+      "explain": "When you say you 'can' do something, the action word stays in its simple form, like 'sing'.",
+      "why_bad": "'can sings' is wrong. 'sings' is not the simple form of the verb.",
+      "grade_level": 1,
+      "topic_name": "CAN",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:29.362Z"
+    },
+    "G01_REL_WHO_BASIC": {
+      "kid_title": "Who For People",
+      "formula": "who + action",
+      "explain": "Use 'who' to talk about people. It connects a person to what they are doing.",
+      "why_bad": "'which' is for things, not people. We need 'who' for 'girl'.",
+      "grade_level": 1,
+      "topic_name": "WHO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:29.362Z"
+    },
+    "G01_REL_THAT_BASIC": {
+      "kid_title": "That For Things",
+      "formula": "that + action",
+      "explain": "Use 'that' to talk about things or animals. It connects the thing to what it is doing.",
+      "why_bad": "'who' is for people, not things. We need 'that' for 'book'.",
+      "grade_level": 1,
+      "topic_name": "THAT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:29.362Z"
+    },
+    "G01_COND_IF_FIRST_LIGHT": {
+      "kid_title": "If It Happens, Then...",
+      "formula": "If + present, will + verb",
+      "explain": "If you talk about a future plan, start with 'If' and the present tense, then say 'will' and the action.",
+      "why_bad": "'we stay home' is present tense. We need 'will stay' for a future plan.",
+      "grade_level": 1,
+      "topic_name": "IF…WILL",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:29.362Z"
+    },
+    "G01_COND_WHEN_TIME": {
+      "kid_title": "When It Happens",
+      "formula": "When + present, will...",
+      "explain": "When you talk about a future time, use the present tense after 'When'. The other part might use 'will'.",
+      "why_bad": "'When I will arrive' uses 'will' too early. Use simple present after 'When'.",
+      "grade_level": 1,
+      "topic_name": "WHEN CLAUSES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:29.362Z"
+    },
+    "G01_ADV_COMMA_LIST": {
+      "kid_title": "Commas In Lists",
+      "formula": "A, B, and C",
+      "explain": "Put commas between words in a list. Put 'and' before the last word.",
+      "why_bad": "'cats dogs and birds' is missing commas between the words in the list.",
+      "grade_level": 1,
+      "topic_name": "LIST COMMAS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:29.362Z"
+    },
+    "G01_ADV_SPACING_CAPS": {
+      "kid_title": "Capital Names And I",
+      "formula": "Names + I -> Capital",
+      "explain": "Always use a big letter for names of people and the word 'I'. It shows respect!",
+      "why_bad": "'i' should be 'I'. 'sam' should be 'Sam'.",
+      "grade_level": 1,
+      "topic_name": "CAPITAL NAMES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:33.364Z"
+    },
+    "G01_ADV_END_MARK_CHOICE": {
+      "kid_title": "End Marks Matter",
+      "formula": "Tell . Ask ? Wow !",
+      "explain": "Use a period (.) for telling, a question mark (?) for asking, and an exclamation point (!) for excitement.",
+      "why_bad": "'Where is Dad.' is telling, but it asks a question, so it needs '?'.",
+      "grade_level": 1,
+      "topic_name": "END MARKS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:33.364Z"
+    },
+    "G01_SENT_COMPLETE_CLAUSE": {
+      "kid_title": "Complete Ideas",
+      "formula": "[Who?] + [Action!] = Complete Idea",
+      "explain": "A complete idea needs someone doing something. Make sure your sentence has both parts.",
+      "why_bad": "'Running in the rain.' is missing who is running and what they did.",
+      "grade_level": 1,
+      "topic_name": "COMPLETE IDEA",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:33.364Z"
+    },
+    "G01_POS_PREP_PLACE": {
+      "kid_title": "Prepositions Show Place",
+      "formula": "[in/on/under/at] + place",
+      "explain": "Use words like 'in', 'on', 'under', or 'at' to tell where something is.",
+      "why_bad": "'the table' is a place, but it needs 'on' to show where the book is.",
+      "grade_level": 1,
+      "topic_name": "PREPOSITIONS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:33.364Z"
+    },
+    "G01_NOUN_OBJECT_ME_US": {
+      "kid_title": "Object Pronouns",
+      "formula": "Verb + [me/him/her/us/them]",
+      "explain": "Use 'me', 'him', 'her', 'us', or 'them' after an action word (verb).",
+      "why_bad": "'helped I' is wrong. After 'helped', use 'me'.",
+      "grade_level": 1,
+      "topic_name": "OBJECT PRONOUNS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:33.364Z"
+    },
+    "G01_VERB_DO_DOES": {
+      "kid_title": "Do Or Does",
+      "formula": "Does + he/she/it · Do + I/you/we/they",
+      "explain": "Use 'does' for he, she, or it. Use 'do' for I, you, we, or they.",
+      "why_bad": "'Does she likes pizza?' needs 'like' not 'likes' after 'Does'.",
+      "grade_level": 1,
+      "topic_name": "DO / DOES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:33.364Z"
+    },
+    "G01_VERB_HAVE_HAS": {
+      "kid_title": "Have Or Has",
+      "formula": "He/She/It has · I/You/We/They have",
+      "explain": "Use 'has' for he, she, or it. Use 'have' for I, you, we, or they.",
+      "why_bad": "'She have a cat.' is wrong. Use 'has' with 'She'.",
+      "grade_level": 1,
+      "topic_name": "HAVE / HAS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:33.364Z"
+    },
+    "G01_ADV_NO_RUNON": {
+      "kid_title": "One Idea Per Sentence",
+      "formula": "Idea . Idea (not smash)",
+      "explain": "Each sentence should have only one main idea. Use a period to separate ideas.",
+      "why_bad": "'I ran I fell.' smashes two ideas. Make it two sentences.",
+      "grade_level": 1,
+      "topic_name": "NO RUN-ONS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:33.364Z"
+    },
+    "G02_SENT_TYPES_REVIEW": {
+      "kid_title": "Sentence Endings",
+      "formula": ". ? ! and commands",
+      "explain": "End your sentences with a dot, question mark, or exclamation point. Commands use a dot.",
+      "why_bad": "'sit down.' is a command, but it needs a period at the end.",
+      "grade_level": 2,
+      "topic_name": "SENTENCE TYPES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:36.325Z"
+    },
+    "G02_SENT_COMPOUND_AND": {
+      "kid_title": "Join With And",
+      "formula": "Idea + and + Idea",
+      "explain": "Use 'and' to join two short ideas that go together. Make them one longer sentence.",
+      "why_bad": "'I ran. And I jumped.' is too choppy. Use 'and' to connect.",
+      "grade_level": 2,
+      "topic_name": "AND JOIN",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:36.325Z"
+    },
+    "G02_SENT_BUT_JOIN": {
+      "kid_title": "Join With But",
+      "formula": "Idea + but + Idea",
+      "explain": "Use 'but' to join two ideas that are different or opposite. Show a contrast.",
+      "why_bad": "'I tired but I happy.' is broken. Use 'but' to connect contrasting ideas.",
+      "grade_level": 2,
+      "topic_name": "BUT JOIN",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:36.325Z"
+    },
+    "G02_SENT_SO_JOIN": {
+      "kid_title": "Join With So",
+      "formula": "Cause + so + Result",
+      "explain": "Use 'so' to show why something happened. The first part is the cause, the second is the result.",
+      "why_bad": "'It was hot so we swam.' is missing a comma before 'so'.",
+      "grade_level": 2,
+      "topic_name": "SO JOIN",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:36.325Z"
+    },
+    "G02_POS_ADV_LY": {
+      "kid_title": "Adverbs Add -ly",
+      "formula": "Verb + [ -ly adverb ]",
+      "explain": "Add '-ly' to words that tell how an action happens. This makes them adverbs.",
+      "why_bad": "'She runs quick.' is wrong. Add '-ly' to make 'quickly'.",
+      "grade_level": 2,
+      "topic_name": "ADVERBS -LY",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:36.325Z"
+    },
+    "G02_POS_ADJ_VS_ADV": {
+      "kid_title": "Adjective or Adverb?",
+      "formula": "Adj→Noun · Adv→Verb",
+      "explain": "Use adjectives to describe nouns (people, places, things). Use adverbs to describe verbs (actions).",
+      "why_bad": "'carefully driver' is wrong. 'driver' is a noun, needs an adjective 'careful'.",
+      "grade_level": 2,
+      "topic_name": "ADJ VS ADV",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:36.325Z"
+    },
+    "G02_POS_CONJ_AND_BUT_SO": {
+      "kid_title": "Connect With Conjunctions",
+      "formula": "and · but · so",
+      "explain": "Use 'and' to add, 'but' to contrast, and 'so' to show a result. They connect words or ideas.",
+      "why_bad": "'I like tea coffee.' is missing 'and' to connect the two things.",
+      "grade_level": 2,
+      "topic_name": "COORDINATING",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:36.325Z"
+    },
+    "G02_POS_PREP_TIME": {
+      "kid_title": "Time Prepositions",
+      "formula": "in month · on day · at time",
+      "explain": "Use 'in' for months, 'on' for days, and 'at' for specific times.",
+      "why_bad": "'We meet Monday morning.' is wrong. Use 'on' before days like Monday.",
+      "grade_level": 2,
+      "topic_name": "TIME PREPS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:36.325Z"
+    },
+    "G02_NOUN_POSSESSIVE_S": {
+      "kid_title": "Whose Is It?",
+      "formula": "Owner + 's + thing",
+      "explain": "Show who owns something by adding 's after their name. Like 'Mom's car'.",
+      "why_bad": "'Tom' is the owner, but 's is missing.",
+      "grade_level": 2,
+      "topic_name": "POSSESSIVE 'S",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:39.682Z"
+    },
+    "G02_NOUN_THIS_THAT": {
+      "kid_title": "This Or That?",
+      "formula": "this (near) · that (far)",
+      "explain": "Use 'this' for one thing close to you. Use 'that' for one thing far away.",
+      "why_bad": "'This' means near, but the stars are far away.",
+      "grade_level": 2,
+      "topic_name": "THIS / THAT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:39.682Z"
+    },
+    "G02_NOUN_THESE_THOSE": {
+      "kid_title": "These Or Those?",
+      "formula": "these (near) · those (far)",
+      "explain": "Use 'these' for many things close. Use 'those' for many things far away.",
+      "why_bad": "'These' means near, but the books are far away.",
+      "grade_level": 2,
+      "topic_name": "THESE / THOSE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:39.682Z"
+    },
+    "G02_NOUN_SOME_ANY": {
+      "kid_title": "Some Or Any?",
+      "formula": "some (+) · any (?/-)",
+      "explain": "Use 'some' when you have something. Use 'any' when you don't have it or ask.",
+      "why_bad": "'Some' is for having, not for saying you don't have.",
+      "grade_level": 2,
+      "topic_name": "SOME / ANY",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:39.682Z"
+    },
+    "G02_VERB_PRESENT_S_REVIEW": {
+      "kid_title": "He/She/It Needs S",
+      "formula": "He/She/It + Verb-s",
+      "explain": "When talking about he, she, or it, add an 's' to the action word.",
+      "why_bad": "'He' needs an 's' on the verb 'play'.",
+      "grade_level": 2,
+      "topic_name": "PRESENT -S",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:39.682Z"
+    },
+    "G02_VERB_IRREGULAR_PAST": {
+      "kid_title": "Past Tense Changes",
+      "formula": "go→went · eat→ate · see→saw",
+      "explain": "Some words change a lot for the past. 'Go' becomes 'went', not 'goed'.",
+      "why_bad": "'Goed' is not a real past tense word.",
+      "grade_level": 2,
+      "topic_name": "IRREGULAR PAST",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:39.682Z"
+    },
+    "G02_VERB_WAS_WERE": {
+      "kid_title": "Was Or Were?",
+      "formula": "I/he/she/it was · we/you/they were",
+      "explain": "Use 'was' for one person (I, he, she, it). Use 'were' for more than one.",
+      "why_bad": "'They' means more than one, so it needs 'were'.",
+      "grade_level": 2,
+      "topic_name": "WAS / WERE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:39.682Z"
+    },
+    "G02_VERB_GOING_TO": {
+      "kid_title": "Going To Future",
+      "formula": "[ be ] + going to + Verb",
+      "explain": "To say what will happen, use 'am/is/are going to' then the action word.",
+      "why_bad": "After 'going to', use the simple action word, not one with -s.",
+      "grade_level": 2,
+      "topic_name": "GOING TO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:39.682Z"
+    },
+    "G02_VERB_PAST_PROGRESSIVE": {
+      "kid_title": "Was Were Doing",
+      "formula": "was/were + verb-ing",
+      "explain": "Use 'was' or 'were' with a verb ending in '-ing' to tell about something happening in the past.",
+      "why_bad": "'walk' is not an '-ing' word. Use 'walking'.",
+      "grade_level": 2,
+      "topic_name": "PAST PROGRESSIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:42.455Z"
+    },
+    "G02_VBL_LIKE_ING": {
+      "kid_title": "Like Verb-ing",
+      "formula": "like/enjoy + verb-ing",
+      "explain": "When you like or enjoy something, use the verb form that ends in '-ing'.",
+      "why_bad": "'swim' is not an '-ing' word. Use 'swimming'.",
+      "grade_level": 2,
+      "topic_name": "LIKE + -ING",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:42.455Z"
+    },
+    "G02_VBL_MUST_HAVE_TO": {
+      "kid_title": "Must Go",
+      "formula": "must + verb · have to + verb",
+      "explain": "Use 'must' or 'have to' followed by the base verb to show you need to do something.",
+      "why_bad": "'must to go' is wrong. Use 'must go'.",
+      "grade_level": 2,
+      "topic_name": "MUST / HAVE TO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:42.455Z"
+    },
+    "G02_REL_WHO_WHICH": {
+      "kid_title": "Who For People",
+      "formula": "who→people · which→things",
+      "explain": "Use 'who' when talking about people. Use 'which' when talking about things.",
+      "why_bad": "'car who' is wrong. Use 'car which'.",
+      "grade_level": 2,
+      "topic_name": "WHO / WHICH",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:42.455Z"
+    },
+    "G02_REL_WHERE_BASIC": {
+      "kid_title": "Where For Places",
+      "formula": "place + where + clause",
+      "explain": "Use 'where' to talk about a place. It connects the place to what happens there.",
+      "why_bad": "'park which' is wrong. Use 'park where'.",
+      "grade_level": 2,
+      "topic_name": "WHERE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:42.455Z"
+    },
+    "G02_COND_ZERO_COND": {
+      "kid_title": "If Then Facts",
+      "formula": "If + present, present",
+      "explain": "Use this rule for facts. If one thing happens, another thing always happens too.",
+      "why_bad": "'will melted' is wrong. Use 'melts'.",
+      "grade_level": 2,
+      "topic_name": "ZERO CONDITIONAL",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:42.455Z"
+    },
+    "G02_COND_FIRST_COND": {
+      "kid_title": "If Then Future",
+      "formula": "If + present, will + Verb",
+      "explain": "Use this rule for future plans. If something happens, then something else will happen.",
+      "why_bad": "'if it will rain' is wrong. Use 'if it rains'.",
+      "grade_level": 2,
+      "topic_name": "FIRST CONDITIONAL",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:42.455Z"
+    },
+    "G02_ADV_APOSTROPHE_POSSESS": {
+      "kid_title": "Cat's Tail",
+      "formula": "cats (many) · cat's (owner)",
+      "explain": "Put an apostrophe before the 's' to show something belongs to one thing.",
+      "why_bad": "'cats tail' is wrong. Use 'cat's tail'.",
+      "grade_level": 2,
+      "topic_name": "APOSTROPHE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:42.455Z"
+    },
+    "G02_ADV_COMMA_COMPOUND": {
+      "kid_title": "Comma Before But",
+      "formula": "Idea, but Idea",
+      "explain": "When you join two ideas with 'but', put a comma before it. This helps us know when one idea stops and the next begins.",
+      "why_bad": "'but I failed' is not a separate idea yet.",
+      "grade_level": 2,
+      "topic_name": "COMMA BEFORE BUT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:46.178Z"
+    },
+    "G02_ADV_QUOTES_BASIC": {
+      "kid_title": "Quotation Marks",
+      "formula": "\"...\", said X.",
+      "explain": "Put quotation marks around the exact words someone says. A comma goes before the opening quote if 'said' comes first.",
+      "why_bad": "The words 'hello' are spoken, so they need quotes.",
+      "grade_level": 2,
+      "topic_name": "QUOTATION MARKS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:46.178Z"
+    },
+    "G02_SENT_SUBJECT_PREDICATE": {
+      "kid_title": "Subject and Predicate",
+      "formula": "[ Subject ] + [ Predicate ]",
+      "explain": "A sentence needs two parts: who or what it's about (subject) and what they do (predicate).",
+      "why_bad": "'Jumped over the fence' is what happened, but not who did it.",
+      "grade_level": 2,
+      "topic_name": "SUBJECT + PREDICATE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:46.178Z"
+    },
+    "G02_POS_ARTICLE_REVIEW": {
+      "kid_title": "A, An, or The",
+      "formula": "a/an unknown · the known",
+      "explain": "Use 'a' or 'an' for things we don't know yet. Use 'the' for things we already know or can see.",
+      "why_bad": "'an unicorn' is wrong because 'unicorn' starts with a 'y' sound.",
+      "grade_level": 2,
+      "topic_name": "ARTICLES REVIEW",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:46.178Z"
+    },
+    "G02_NOUN_COUNT_NONCOUNT_LIGHT": {
+      "kid_title": "Count or Not Count",
+      "formula": "a/an + count · some + noncount",
+      "explain": "Use 'a' or 'an' for things you can count, like 'a book'. Use 'some' for things you can't count, like 'some water'.",
+      "why_bad": "'a water' is wrong because water is not something we count.",
+      "grade_level": 2,
+      "topic_name": "COUNT BASICS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:46.178Z"
+    },
+    "G02_VERB_DONT_DOESNT": {
+      "kid_title": "Don't or Doesn't",
+      "formula": "doesn't + base · don't + base",
+      "explain": "Use 'doesn't' with 'he', 'she', or 'it'. Use 'don't' with 'I', 'you', 'we', or 'they'. Always use the base verb after.",
+      "why_bad": "'doesn't likes' is wrong; 'likes' needs to be the base verb 'like'.",
+      "grade_level": 2,
+      "topic_name": "DON'T / DOESN'T",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:46.178Z"
+    },
+    "G02_VBL_LET_MAKE": {
+      "kid_title": "Let and Make",
+      "formula": "let/make + Object + Verb",
+      "explain": "When you tell someone to do something, use 'let' or 'make' followed by the person and the action verb without 'to'.",
+      "why_bad": "'let me to go' is wrong; the 'to' is not needed after 'let'.",
+      "grade_level": 2,
+      "topic_name": "LET / MAKE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:46.178Z"
+    },
+    "G02_REL_WHOSE_LIGHT": {
+      "kid_title": "Whose for Owning",
+      "formula": "whose + noun",
+      "explain": "Use 'whose' to ask or say who something belongs to. It connects a person to their thing.",
+      "why_bad": "'who's bag' is wrong; 'who's' means 'who is', not belonging to.",
+      "grade_level": 2,
+      "topic_name": "WHOSE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:46.178Z"
+    },
+    "G03_SENT_COMPOUND_FANBOYS": {
+      "kid_title": "Join Ideas With Fanboys",
+      "formula": "Idea, FANBOYS Idea",
+      "explain": "Use Fanboys words like 'and' or 'but' to join two complete ideas. Make sure both parts can stand alone.",
+      "why_bad": "'I was tired' and 'I slept' are two ideas that need a Fanboys word.",
+      "grade_level": 3,
+      "topic_name": "FANBOYS INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:49.430Z"
+    },
+    "G03_SENT_COMPLEX_BECAUSE": {
+      "kid_title": "Tell Why With Because",
+      "formula": "Main idea + because + reason",
+      "explain": "Use 'because' to tell the reason why something happened. The 'because' part explains the first part.",
+      "why_bad": "'Because I was hungry' is a reason, but it needs a main idea to explain it.",
+      "grade_level": 3,
+      "topic_name": "BECAUSE CLAUSES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:49.430Z"
+    },
+    "G03_SENT_COMPLEX_WHEN": {
+      "kid_title": "Tell When With When",
+      "formula": "When + idea, main idea",
+      "explain": "Start with 'When' to tell the time something happened. Put a comma after the 'When' part.",
+      "why_bad": "'When I arrived' needs a comma and a main idea to tell what happened next.",
+      "grade_level": 3,
+      "topic_name": "WHEN CLAUSES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:49.430Z"
+    },
+    "G03_SENT_FRAGMENT_FIX": {
+      "kid_title": "Make Sentences Whole",
+      "formula": "Who + Action",
+      "explain": "A sentence needs a person or thing doing something. Make sure your sentence has both.",
+      "why_bad": "'After the game' tells when, but not who did what.",
+      "grade_level": 3,
+      "topic_name": "FRAGMENTS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:49.430Z"
+    },
+    "G03_POS_SUFFIX_ER_EST": {
+      "kid_title": "Compare With Er And Est",
+      "formula": "Adj-er · the Adj-est",
+      "explain": "Use '-er' to compare two things. Use '-est' to compare more than two things.",
+      "why_bad": "'more taller' is wrong because 'taller' already means more tall.",
+      "grade_level": 3,
+      "topic_name": "COMPARATIVES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:49.430Z"
+    },
+    "G03_POS_NOUN_VERB_SWITCH": {
+      "kid_title": "Word Jobs Change",
+      "formula": "Context picks POS",
+      "explain": "Some words can be nouns or verbs. The words around them tell you which job the word is doing.",
+      "why_bad": "'book' is used as a verb, but here it needs to be a noun.",
+      "grade_level": 3,
+      "topic_name": "WORD JOBS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:49.430Z"
+    },
+    "G03_POS_PREP_PHRASE": {
+      "kid_title": "Prep + Noun Chunk",
+      "formula": "[ Prep ] + [ Noun phrase ]",
+      "explain": "Prepositions like 'on' or 'in' connect to a noun. They make a small phrase that adds detail.",
+      "why_bad": "'the bench' needs a preposition like 'on' to connect it to the action.",
+      "grade_level": 3,
+      "topic_name": "PREP PHRASES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:49.430Z"
+    },
+    "G03_POS_DET_MANY_MUCH": {
+      "kid_title": "Many Or Much",
+      "formula": "many + count · much + noncount",
+      "explain": "Use 'many' for things you can count. Use 'much' for things you cannot count.",
+      "why_bad": "'apples' can be counted, so you need 'many', not 'much'.",
+      "grade_level": 3,
+      "topic_name": "MANY / MUCH",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:49.430Z"
+    },
+    "G03_NOUN_INDEFINITE_SOMEONE": {
+      "kid_title": "Everyone Is One",
+      "formula": "Everyone + singular verb",
+      "explain": "When you say 'everyone,' you mean each person. So, use a singular verb like 'is' or 'has'.",
+      "why_bad": "'Everyone are' is wrong because 'everyone' is one person, not many.",
+      "grade_level": 3,
+      "topic_name": "INDEFINITE PRONOUNS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:52.679Z"
+    },
+    "G03_NOUN_REFLEXIVE_SELF": {
+      "kid_title": "Reflexive Pronouns",
+      "formula": "Verb + myself/yourself...",
+      "explain": "Use words like 'himself' or 'herself' when the action goes back to the doer. Make sure the ending is right!",
+      "why_bad": "'Hisself' is not a real word. Use 'himself' instead.",
+      "grade_level": 3,
+      "topic_name": "REFLEXIVES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:52.679Z"
+    },
+    "G03_NOUN_SUBJECT_OBJECT_REVIEW": {
+      "kid_title": "Who Did It?",
+      "formula": "Subject pronouns (I, he) + verb",
+      "explain": "Use 'I' or 'he' when they do the action. Use 'me' or 'him' when they get the action.",
+      "why_bad": "'Her and I' is wrong. Use 'She and I' when they do the action.",
+      "grade_level": 3,
+      "topic_name": "CASE REVIEW",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:52.679Z"
+    },
+    "G03_NOUN_AGREEMENT_BASIC": {
+      "kid_title": "Match The Number",
+      "formula": "Singular noun → singular they",
+      "explain": "If you start with one thing, keep talking about one thing. Use 'his' or 'her' for one person.",
+      "why_bad": "'Each student must bring their pencil' is wrong. 'Each' is one, so use 'a pencil'.",
+      "grade_level": 3,
+      "topic_name": "PRONOUN AGREEMENT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:52.679Z"
+    },
+    "G03_VERB_PRESENT_PERFECT_LIGHT": {
+      "kid_title": "Have You Done It?",
+      "formula": "Have/has + past participle",
+      "explain": "Use 'have' or 'has' with the past form of a verb to talk about experiences you've had.",
+      "why_bad": "'I visited Paris twice' is okay, but 'I have visited' shows experience better.",
+      "grade_level": 3,
+      "topic_name": "PRESENT PERFECT INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:52.679Z"
+    },
+    "G03_VERB_PRESENT_PERFECT_YET": {
+      "kid_title": "Yet and Already",
+      "formula": "Already (+) · Yet (?/-)",
+      "explain": "Use 'already' for things that happened. Use 'yet' for questions or things that haven't happened.",
+      "why_bad": "'I have yet finished' is wrong. Use 'already' for things you have done.",
+      "grade_level": 3,
+      "topic_name": "YET / ALREADY",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:52.679Z"
+    },
+    "G03_VERB_SINCE_FOR": {
+      "kid_title": "Since or For?",
+      "formula": "Since + point · For + length",
+      "explain": "Use 'since' with a starting time. Use 'for' with an amount of time.",
+      "why_bad": "'Since three years' is wrong. Use 'for' when you have a length of time.",
+      "grade_level": 3,
+      "topic_name": "SINCE / FOR",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:52.679Z"
+    },
+    "G03_VERB_PASSIVE_LIGHT": {
+      "kid_title": "Who Did It?",
+      "formula": "Be + past participle",
+      "explain": "Use 'be' (like is, am, are, was, were) plus the past form of a verb to show what happened to something.",
+      "why_bad": "'The cake ate by Sam' is wrong. The cake did not eat; it was eaten.",
+      "grade_level": 3,
+      "topic_name": "PASSIVE INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:52.679Z"
+    },
+    "G03_VERB_MODAL_SHOULD": {
+      "kid_title": "Should For Advice",
+      "formula": "should + verb",
+      "explain": "Use 'should' before a verb to give advice. It means what is a good idea to do.",
+      "why_bad": "'to rest' is not the verb after 'should'. Just use the verb.",
+      "grade_level": 3,
+      "topic_name": "SHOULD",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:55.450Z"
+    },
+    "G03_VBL_INFINITIVE_PURPOSE": {
+      "kid_title": "To Show Why",
+      "formula": "to + verb = why",
+      "explain": "Use 'to' and a verb to tell why you did something. It answers the question 'Why?'",
+      "why_bad": "Missing 'to buy' to explain why you went to the store.",
+      "grade_level": 3,
+      "topic_name": "INFINITIVE PURPOSE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:55.450Z"
+    },
+    "G03_VBL_GERUND_SUBJECT": {
+      "kid_title": "Doing Is Fun",
+      "formula": "Verb-ing + verb",
+      "explain": "When an action is the subject, use the '-ing' form of the verb. It's like a noun.",
+      "why_bad": "'Swim' is a verb, but we need the '-ing' form to be the subject.",
+      "grade_level": 3,
+      "topic_name": "GERUND SUBJECT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:55.450Z"
+    },
+    "G03_VBL_STOP_TO_VS_ING": {
+      "kid_title": "Stop To Or Stop -ing",
+      "formula": "stop + -ing (quit) · stop + to (purpose)",
+      "explain": "Say 'stop -ing' when you quit an action. Say 'stop to do' when you stop for a reason.",
+      "why_bad": "'to smoking' mixes stopping an action with a reason.",
+      "grade_level": 3,
+      "topic_name": "STOP TO / -ING",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:55.450Z"
+    },
+    "G03_REL_THAT_WHO_WHICH": {
+      "kid_title": "Who, Which, That",
+      "formula": "who people · which things · that both",
+      "explain": "Use 'who' for people, 'which' for things. 'That' can be used for both people and things.",
+      "why_bad": "'which' is for things, but 'teacher' is a person. Use 'who'.",
+      "grade_level": 3,
+      "topic_name": "RELATIVE CHOICE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:55.450Z"
+    },
+    "G03_REL_OMIT_OBJECT_REL": {
+      "kid_title": "Skip That Object",
+      "formula": "The book (that) I read...",
+      "explain": "When 'that' or 'who' is the object, you can often leave it out. It's like a secret word!",
+      "why_bad": "We already have 'that I read'. Adding 'it' makes it sound like two sentences.",
+      "grade_level": 3,
+      "topic_name": "OBJECT RELATIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:55.450Z"
+    },
+    "G03_COND_FIRST_REVIEW": {
+      "kid_title": "If, Then Will",
+      "formula": "If + present, will",
+      "explain": "If something happens now, then something else will happen later. Use 'will' for the later part.",
+      "why_bad": "We need 'comes' (present) after 'If', and 'will start' for the result.",
+      "grade_level": 3,
+      "topic_name": "FIRST CONDITIONAL",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:55.450Z"
+    },
+    "G03_COND_UNLESS": {
+      "kid_title": "Unless Means If Not",
+      "formula": "unless + present",
+      "explain": "Use 'unless' to mean 'if not'. The first part is usually in the present tense.",
+      "why_bad": "'will hurry' is not the present tense needed after 'Unless'.",
+      "grade_level": 3,
+      "topic_name": "UNLESS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:55.450Z"
+    },
+    "G03_ADV_COMMA_INTRO": {
+      "kid_title": "Comma After Opener",
+      "formula": "Opener, main part",
+      "explain": "When you start with a phrase, put a comma after it. Then write the main part of your sentence.",
+      "why_bad": "'After lunch' is the opener, but it needs a comma.",
+      "grade_level": 3,
+      "topic_name": "INTRO COMMA",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:59.561Z"
+    },
+    "G03_ADV_COMMA_SERIES": {
+      "kid_title": "Commas in a List",
+      "formula": "A, B, and C",
+      "explain": "Use commas to separate three or more things in a list. Put 'and' before the last thing.",
+      "why_bad": "The list 'socks shoes and hats' needs commas to be clear.",
+      "grade_level": 3,
+      "topic_name": "SERIES COMMA",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:59.562Z"
+    },
+    "G03_ADV_SUBJECT_VERB_NEAR": {
+      "kid_title": "Verb Matches Nearer Noun",
+      "formula": "Who near verb -> match",
+      "explain": "The verb (like 'is' or 'are') must match the noun closest to it.",
+      "why_bad": "'toys are' is wrong because 'box' is closer and is singular.",
+      "grade_level": 3,
+      "topic_name": "NEAR AGREEMENT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:59.562Z"
+    },
+    "G03_SENT_SIMPLE_VS_COMPOUND": {
+      "kid_title": "One Idea vs Two Ideas",
+      "formula": "1 idea = simple. 2 ideas + and/or/but = compound.",
+      "explain": "A simple sentence has one idea. A compound sentence joins two ideas with words like 'and' or 'but'.",
+      "why_bad": "'I smiled and waved' joins two ideas, so it's compound, not simple.",
+      "grade_level": 3,
+      "topic_name": "SIMPLE VS COMPOUND",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:59.562Z"
+    },
+    "G03_POS_ARTICLE_THE_UNIQUE": {
+      "kid_title": "The for One of a Kind",
+      "formula": "the + unique thing",
+      "explain": "Use 'the' when there's only one of something, like the sun or the moon.",
+      "why_bad": "'A sun' is wrong because there's only one sun, so we need 'the'.",
+      "grade_level": 3,
+      "topic_name": "THE UNIQUE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:59.562Z"
+    },
+    "G03_NOUN_DEMONSTRATIVES": {
+      "kid_title": "This/That/These/Those",
+      "formula": "this/that + 1 thing. these/those + many things.",
+      "explain": "Use 'this' or 'that' for one thing. Use 'these' or 'those' for more than one thing.",
+      "why_bad": "'These pencil' is wrong because 'pencil' is one thing, not many.",
+      "grade_level": 3,
+      "topic_name": "DEMONSTRATIVES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:59.562Z"
+    },
+    "G03_VERB_USED_TO_LIGHT": {
+      "kid_title": "Used To Do Something",
+      "formula": "used to + Verb",
+      "explain": "When talking about something you did often in the past, use 'used to' followed by the base verb.",
+      "why_bad": "'used to playing' is wrong because it needs the base verb 'play'.",
+      "grade_level": 3,
+      "topic_name": "USED TO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:59.562Z"
+    },
+    "G03_VBL_NEED_TO": {
+      "kid_title": "Need To Do Something",
+      "formula": "need + to + Verb",
+      "explain": "When you need to do something, use 'need to' followed by the base verb.",
+      "why_bad": "'need finish' is wrong because it needs 'to' before the verb 'finish'.",
+      "grade_level": 3,
+      "topic_name": "NEED TO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:19:59.562Z"
+    },
+    "G04_SENT_COMPLEX_ALTHOUGH": {
+      "kid_title": "Although Starts a Sentence",
+      "formula": "Although + sentence, sentence.",
+      "explain": "Use 'although' to start a sentence when you want to show a contrast. The first part must be a complete sentence.",
+      "why_bad": "'Although tired' is not a complete sentence.",
+      "grade_level": 4,
+      "topic_name": "ALTHOUGH",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:03.577Z"
+    },
+    "G04_SENT_COMPOUND_COMPLEX_LIGHT": {
+      "kid_title": "Connect Two Sentences",
+      "formula": "Sentence + FANBOYS + sentence.",
+      "explain": "Use FANBOYS (for, and, nor, but, or, yet, so) to connect two complete sentences. Make sure both parts are full sentences.",
+      "why_bad": "'bus gone' is not a complete sentence.",
+      "grade_level": 4,
+      "topic_name": "COMPOUND-COMPLEX INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:03.577Z"
+    },
+    "G04_SENT_RELATIVE_EMBED": {
+      "kid_title": "Who or That Clause",
+      "formula": "Noun + who/that + clause",
+      "explain": "Use 'who' or 'that' to add extra information about a noun. The words after 'who' or 'that' must make a complete sentence.",
+      "why_bad": "'who' is at the end and the sentence is broken.",
+      "grade_level": 4,
+      "topic_name": "EMBEDDED RELATIVES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:03.577Z"
+    },
+    "G04_SENT_CLAUSE_TYPES": {
+      "kid_title": "Complete Thoughts",
+      "formula": "Independent clause stands alone.",
+      "explain": "A complete thought is a sentence that can stand by itself. A dependent thought needs more words to make sense.",
+      "why_bad": "'Because she studied' is not a complete thought.",
+      "grade_level": 4,
+      "topic_name": "CLAUSE TYPES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:03.578Z"
+    },
+    "G04_POS_SUFFIX_ION_MENT": {
+      "kid_title": "Make Words into Nouns",
+      "formula": "Verb + -ion or -ment → Noun",
+      "explain": "Add '-ion' or '-ment' to the end of a verb to make it a noun, which is a person, place, or thing.",
+      "why_bad": "'decide' is a verb, but we need a noun.",
+      "grade_level": 4,
+      "topic_name": "SUFFIX SHIFTS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:03.578Z"
+    },
+    "G04_POS_ADJ_ADV_TRAP": {
+      "kid_title": "Adjective or Adverb",
+      "formula": "good → noun; well → verb",
+      "explain": "Use 'good' to describe a noun (a thing). Use 'well' to describe a verb (an action).",
+      "why_bad": "'good' describes the verb 'sings', it needs 'well'.",
+      "grade_level": 4,
+      "topic_name": "ADJ/ADV TRAPS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:03.578Z"
+    },
+    "G04_POS_PREP_COLLLOCATION": {
+      "kid_title": "Fixed Preposition Pairs",
+      "formula": "Adj/Verb + fixed prep",
+      "explain": "Some adjectives and verbs always go with a specific preposition. You just have to learn which ones go together.",
+      "why_bad": "'interested' goes with 'in', not 'on'.",
+      "grade_level": 4,
+      "topic_name": "PREP COLLOCATIONS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:03.582Z"
+    },
+    "G04_POS_DETERMINERS_EACH": {
+      "kid_title": "Each and Every",
+      "formula": "each/every + singular noun",
+      "explain": "When you use 'each' or 'every', the noun that follows must be singular, and the verb must also be singular.",
+      "why_bad": "'Each' is singular, so 'are' should be 'is'.",
+      "grade_level": 4,
+      "topic_name": "EACH / EVERY",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:03.582Z"
+    },
+    "G04_NOUN_INDEFINITE_NONE": {
+      "kid_title": "None Or All Agreement",
+      "formula": "none of + noun/pronoun + verb",
+      "explain": "When you say 'none of' or 'all of', look at the noun or pronoun after it. Use a singular verb if it's singular, and plural if it's plural.",
+      "why_bad": "'milk' is singular, so 'are' is wrong.",
+      "grade_level": 4,
+      "topic_name": "NONE / ALL",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:06.838Z"
+    },
+    "G04_NOUN_ANTECEDENT_BASIC": {
+      "kid_title": "Pronoun Needs A Name",
+      "formula": "pronoun → clear noun",
+      "explain": "Make sure your pronoun, like 'he' or 'she', clearly points to one person or thing. Don't let it be confusing.",
+      "why_bad": "'he' could be Sam or Leo. Who smiled?",
+      "grade_level": 4,
+      "topic_name": "ANTECEDENT MATCH",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:06.838Z"
+    },
+    "G04_NOUN_WHO_WHOM_LIGHT": {
+      "kid_title": "Who Does The Action",
+      "formula": "who = subject · whom = object",
+      "explain": "Use 'who' when the word is doing the action (the subject). Use 'whom' when the word is receiving the action (the object).",
+      "why_bad": "'Whom' is the object, but the word called is the subject.",
+      "grade_level": 4,
+      "topic_name": "WHO / WHOM INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:06.838Z"
+    },
+    "G04_NOUN_SVA_COMPOUND": {
+      "kid_title": "Two Things Are Plural",
+      "formula": "A and B + plural verb",
+      "explain": "When two things are joined by 'and', they become plural. Use a plural verb like 'are' or 'were'.",
+      "why_bad": "'Peanut butter and jelly' are two things, so 'is' is wrong.",
+      "grade_level": 4,
+      "topic_name": "COMPOUND SUBJECTS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:06.838Z"
+    },
+    "G04_VERB_PRESENT_PERFECT_INTRO": {
+      "kid_title": "Have You Ever Done It?",
+      "formula": "have/has + past participle",
+      "explain": "Use 'have' or 'has' plus the past participle to talk about experiences or actions that finished recently.",
+      "why_bad": "This is a simple past tense. It doesn't show experience.",
+      "grade_level": 4,
+      "topic_name": "PRESENT PERFECT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:06.838Z"
+    },
+    "G04_VERB_PAST_PERFECT_LIGHT": {
+      "kid_title": "Action Before Another",
+      "formula": "had + past participle",
+      "explain": "Use 'had' plus the past participle to show an action that happened before another past action.",
+      "why_bad": "This doesn't show which action happened first.",
+      "grade_level": 4,
+      "topic_name": "PAST PERFECT INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:06.838Z"
+    },
+    "G04_VERB_PASSIVE_BY": {
+      "kid_title": "Action Done To Someone",
+      "formula": "be + past participle (+ by agent)",
+      "explain": "Use 'be' plus the past participle to show what happened to someone or something. You can add 'by' to say who did it.",
+      "why_bad": "The letter did not write. It was written.",
+      "grade_level": 4,
+      "topic_name": "PASSIVE WITH BY",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:06.838Z"
+    },
+    "G04_VERB_FUTURE_PERFECT_LIGHT": {
+      "kid_title": "Will Have Done By Then",
+      "formula": "will have + past participle + by",
+      "explain": "Use 'will have' plus the past participle to talk about an action that will be finished before a certain time in the future.",
+      "why_bad": "This is simple future. It doesn't show completion by Friday.",
+      "grade_level": 4,
+      "topic_name": "FUTURE PERFECT INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:06.838Z"
+    },
+    "G04_VERB_SEQUENCE_LIGHT": {
+      "kid_title": "Match Time Logic",
+      "formula": "Past event -> past verb",
+      "explain": "If something happened in the past, use a past tense verb. This keeps your story's time clear.",
+      "why_bad": "'is' is present tense, but 'yesterday' is past time.",
+      "grade_level": 4,
+      "topic_name": "TENSE SEQUENCE INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:10.175Z"
+    },
+    "G04_VBL_INFINITIVE_3_USES": {
+      "kid_title": "To-Verb Uses",
+      "formula": "to-Verb as noun/adj/adv",
+      "explain": "Use 'to' plus a verb to act like a noun, adjective, or adverb. It tells what you want or need.",
+      "why_bad": "'to swim' is not a noun here; 'like' needs a noun or infinitive.",
+      "grade_level": 4,
+      "topic_name": "INFINITIVES 3 USES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:10.175Z"
+    },
+    "G04_VBL_GERUND_VS_INF": {
+      "kid_title": "Verb Lists For Verbs",
+      "formula": "enjoy + -ing · decide + to",
+      "explain": "Some verbs are followed by '-ing' words, others by 'to' plus a verb. Learn which verb goes with which.",
+      "why_bad": "'decided' needs 'to go', not 'going'. They are different verb patterns.",
+      "grade_level": 4,
+      "topic_name": "GERUND VS INFINITIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:10.175Z"
+    },
+    "G04_VBL_PARTICIPLE_ADJ": {
+      "kid_title": "Feeling vs Causing",
+      "formula": "-ed = feeling · -ing = causing",
+      "explain": "Use '-ed' for how someone feels. Use '-ing' for what causes that feeling.",
+      "why_bad": "'boring' means causing boredom, not feeling it.",
+      "grade_level": 4,
+      "topic_name": "PARTICIPLE ADJECTIVES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:10.175Z"
+    },
+    "G04_REL_RELATIVE_ADVERB": {
+      "kid_title": "When Where Why Words",
+      "formula": "place where · time when · reason why",
+      "explain": "Use 'where' for places, 'when' for times, and 'why' for reasons. These connect ideas smoothly.",
+      "why_bad": "'which' is for things, but 'day' is a time, so 'when' is better.",
+      "grade_level": 4,
+      "topic_name": "RELATIVE ADVERBS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:10.175Z"
+    },
+    "G04_REL_WHAT_NOMINAL": {
+      "kid_title": "What Means The Thing",
+      "formula": "what + clause = noun",
+      "explain": "'What' can mean 'the thing that'. Use it to start a noun phrase that acts as a single idea.",
+      "why_bad": "'what he said' is already a noun phrase; 'it' is extra.",
+      "grade_level": 4,
+      "topic_name": "NOMINAL WHAT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:10.175Z"
+    },
+    "G04_REL_PREP_WHOM_LIGHT": {
+      "kid_title": "Prep + Whom/Which",
+      "formula": "prep + whom/which",
+      "explain": "When a preposition comes before a relative pronoun, use 'whom' for people and 'which' for things.",
+      "why_bad": "'which' is for things, but 'friend' is a person; 'to whom' is correct.",
+      "grade_level": 4,
+      "topic_name": "PREP + WHOM",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:10.175Z"
+    },
+    "G04_COND_SECOND_COND": {
+      "kid_title": "If Past Would",
+      "formula": "If + past, would + Verb",
+      "explain": "For unreal or unlikely situations, start with 'If' and a past tense verb. Then use 'would' plus a verb.",
+      "why_bad": "'am' is present tense. For 'if' clauses about imagination, use the past tense 'were'.",
+      "grade_level": 4,
+      "topic_name": "SECOND CONDITIONAL",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:10.175Z"
+    },
+    "G04_COND_WISH_PAST": {
+      "kid_title": "Wish For Now",
+      "formula": "wish + past tense",
+      "explain": "When you wish for something that is not real right now, use the past tense after 'wish'.",
+      "why_bad": "'have' is present tense, but we need past tense after 'wish'.",
+      "grade_level": 4,
+      "topic_name": "WISH",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:13.625Z"
+    },
+    "G04_ADV_SEMICOLON_INTRO": {
+      "kid_title": "Two Sentences Link",
+      "formula": "Sentence ; Sentence",
+      "explain": "Use a semicolon to join two complete sentences that are closely related. They could almost be separate sentences.",
+      "why_bad": "A comma can't join two complete sentences; use a semicolon or period.",
+      "grade_level": 4,
+      "topic_name": "SEMICOLON INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:13.625Z"
+    },
+    "G04_ADV_COLON_LIST": {
+      "kid_title": "Colon Introduces List",
+      "formula": "Sentence: list",
+      "explain": "Use a colon after a complete sentence to introduce a list of items. Make sure the first part is a full sentence.",
+      "why_bad": "The part before the colon is not a complete sentence.",
+      "grade_level": 4,
+      "topic_name": "COLON LISTS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:13.625Z"
+    },
+    "G04_ADV_SVA_DISTANCE": {
+      "kid_title": "Ignore Middle Words",
+      "formula": "Subject + (middle words) + verb",
+      "explain": "When words are between the subject and verb, ignore them. The verb must still agree with the subject.",
+      "why_bad": "'along with the students' is extra; 'teacher' needs 'is', not 'are'.",
+      "grade_level": 4,
+      "topic_name": "SVA ACROSS PHRASES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:13.625Z"
+    },
+    "G04_ADV_PARALLEL_BASIC": {
+      "kid_title": "List Items Match",
+      "formula": "X, Y, and Z same form",
+      "explain": "When you list things, make sure they are all in the same form. Use the same ending or structure for each item.",
+      "why_bad": "'hiking' and 'swim' don't match; all list items should be -ing words.",
+      "grade_level": 4,
+      "topic_name": "PARALLEL LISTS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:13.625Z"
+    },
+    "G04_VERB_PRESENT_PERFECT_CONT": {
+      "kid_title": "Have Been Doing",
+      "formula": "have/has been + Verb-ing",
+      "explain": "To talk about an action that started in the past and is still happening, use 'have' or 'has' plus 'been' plus the -ing form of the verb.",
+      "why_bad": "The verb needs '-ing' after 'have been'.",
+      "grade_level": 4,
+      "topic_name": "PRESENT PERFECT CONTINUOUS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:13.625Z"
+    },
+    "G04_VBL_TOO_ADJ_TO": {
+      "kid_title": "Too Much To Do",
+      "formula": "too + Adj + to + Verb",
+      "explain": "Use 'too' with an adjective and 'to' plus a verb to show something is so much that it prevents an action.",
+      "why_bad": "The word 'lift' needs 'to' before it to show the action is prevented.",
+      "grade_level": 4,
+      "topic_name": "TOO…TO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:13.625Z"
+    },
+    "G04_REL_NONRESTRICTIVE_COMMA": {
+      "kid_title": "Extra Info Commas",
+      "formula": ", which …,",
+      "explain": "Use commas around extra information that starts with 'which'. This information is not essential to understand the sentence.",
+      "why_bad": "The phrase 'which is red' is extra info and needs commas.",
+      "grade_level": 4,
+      "topic_name": "NONRESTRICTIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:13.625Z"
+    },
+    "G05_SENT_COMPLEX_ALTHOUGH_G5": {
+      "kid_title": "Although Starts a Clause",
+      "formula": "Although + subject + verb",
+      "explain": "Use 'although' to start a sentence when you want to show a contrast. It must be followed by a subject and a verb.",
+      "why_bad": "'Although tired' is missing a subject and verb.",
+      "grade_level": 5,
+      "topic_name": "ALTHOUGH",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:17.354Z"
+    },
+    "G05_SENT_COMPOUND_COMPLEX_LIGHT_G5": {
+      "kid_title": "Connect Clauses Correctly",
+      "formula": "Clause + FANBOYS + clause",
+      "explain": "When joining two complete sentences with FANBOYS (for, and, nor, but, or, yet, so), make sure both parts are full sentences.",
+      "why_bad": "'bus gone' is not a complete sentence after 'and'.",
+      "grade_level": 5,
+      "topic_name": "COMPOUND-COMPLEX INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:17.354Z"
+    },
+    "G05_SENT_RELATIVE_EMBED_G5": {
+      "kid_title": "Who/That Connects Nouns",
+      "formula": "Noun + who/that + verb",
+      "explain": "Use 'who' or 'that' to add more information about a noun. The words after 'who' or 'that' must make a complete thought.",
+      "why_bad": "'lives here who' is in the wrong order and missing the noun.",
+      "grade_level": 5,
+      "topic_name": "EMBEDDED RELATIVES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:17.354Z"
+    },
+    "G05_SENT_CLAUSE_TYPES_G5": {
+      "kid_title": "Sentences Need Subjects",
+      "formula": "Independent clause = subject + verb",
+      "explain": "A complete sentence, or independent clause, must have a subject and a verb. It can stand alone.",
+      "why_bad": "'Because she studied' is missing a main idea and cannot stand alone.",
+      "grade_level": 5,
+      "topic_name": "CLAUSE TYPES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:17.354Z"
+    },
+    "G05_POS_SUFFIX_ION_MENT_G5": {
+      "kid_title": "Verb to Noun Suffixes",
+      "formula": "Verb + -ion/-ment → Noun",
+      "explain": "Add suffixes like '-ion' or '-ment' to verbs to turn them into nouns, which are things or ideas.",
+      "why_bad": "'decide' is a verb, but the sentence needs a noun like 'decision'.",
+      "grade_level": 5,
+      "topic_name": "SUFFIX SHIFTS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:17.354Z"
+    },
+    "G05_POS_ADJ_ADV_TRAP_G5": {
+      "kid_title": "Good vs Well",
+      "formula": "good → noun, well → verb",
+      "explain": "Use 'good' to describe a noun. Use 'well' to describe a verb, telling how an action is done.",
+      "why_bad": "'sings good' is wrong because 'good' describes a noun, not the verb 'sings'.",
+      "grade_level": 5,
+      "topic_name": "ADJ/ADV TRAPS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:17.354Z"
+    },
+    "G05_POS_PREP_COLLLOCATION_G5": {
+      "kid_title": "Fixed Preposition Pairs",
+      "formula": "Adj/Verb + fixed prep",
+      "explain": "Some words always go with specific prepositions. 'Interested' always pairs with 'in'.",
+      "why_bad": "'interested on' is incorrect; 'interested' needs the preposition 'in'.",
+      "grade_level": 5,
+      "topic_name": "PREP COLLOCATIONS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:17.354Z"
+    },
+    "G05_POS_DETERMINERS_EACH_G5": {
+      "kid_title": "Each/Every is Singular",
+      "formula": "each/every + singular verb",
+      "explain": "When you use 'each' or 'every', the verb that follows must be singular, even if you are talking about many things.",
+      "why_bad": "'Each of the students are' is wrong because 'each' needs a singular verb 'is'.",
+      "grade_level": 5,
+      "topic_name": "EACH / EVERY",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:17.354Z"
+    },
+    "G05_NOUN_INDEFINITE_NONE_G5": {
+      "kid_title": "None Or All Agreement",
+      "formula": "none of + plural noun + verb",
+      "explain": "When using 'none of' or 'all of', check the noun after 'of'. Use a singular verb if the noun is singular, and a plural verb if it's plural.",
+      "why_bad": "'milk' is singular, but 'are' is plural.",
+      "grade_level": 5,
+      "topic_name": "NONE / ALL",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:20.791Z"
+    },
+    "G05_NOUN_ANTECEDENT_BASIC_G5": {
+      "kid_title": "Pronoun Needs Clear Noun",
+      "formula": "Pronoun needs clear noun",
+      "explain": "Make sure a pronoun like 'he', 'she', or 'it' clearly refers to only one person or thing. If not, use the noun instead.",
+      "why_bad": "'he' could be Sam or Leo. Use the name.",
+      "grade_level": 5,
+      "topic_name": "ANTECEDENT MATCH",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:20.791Z"
+    },
+    "G05_NOUN_WHO_WHOM_LIGHT_G5": {
+      "kid_title": "Who Or Whom",
+      "formula": "who=subject · whom=object",
+      "explain": "Use 'who' when it's the subject doing the action. Use 'whom' when it's the object receiving the action.",
+      "why_bad": "'Whom' is the object, but the verb 'called' needs a subject.",
+      "grade_level": 5,
+      "topic_name": "WHO / WHOM INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:20.791Z"
+    },
+    "G05_NOUN_SVA_COMPOUND_G5": {
+      "kid_title": "And Connects Plural",
+      "formula": "A and B + plural verb",
+      "explain": "When two nouns are joined by 'and', they usually form a plural subject. Use a plural verb to match.",
+      "why_bad": "'Peanut butter and jelly' are two things, so use 'are'.",
+      "grade_level": 5,
+      "topic_name": "COMPOUND SUBJECTS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:20.791Z"
+    },
+    "G05_VERB_PRESENT_PERFECT_INTRO_G5": {
+      "kid_title": "Have Or Has Now",
+      "formula": "[ have/has ] + p.p.",
+      "explain": "Use 'have' or 'has' plus the past participle to talk about an action that happened in the past but still affects the present.",
+      "why_bad": "This sounds like the keys are still lost now.",
+      "grade_level": 5,
+      "topic_name": "PRESENT PERFECT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:20.791Z"
+    },
+    "G05_VERB_PAST_PERFECT_LIGHT_G5": {
+      "kid_title": "Had Earlier Past",
+      "formula": "[ had ] + p.p.",
+      "explain": "Use 'had' plus the past participle to show an action that happened before another past action.",
+      "why_bad": "It's unclear which action happened first.",
+      "grade_level": 5,
+      "topic_name": "PAST PERFECT INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:20.791Z"
+    },
+    "G05_VERB_PASSIVE_BY_G5": {
+      "kid_title": "Passive With By",
+      "formula": "be + p.p. (+ by agent)",
+      "explain": "Use 'be' plus the past participle to focus on the receiver of the action. Add 'by' to show who did it.",
+      "why_bad": "The letter did not write itself; it was written.",
+      "grade_level": 5,
+      "topic_name": "PASSIVE WITH BY",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:20.791Z"
+    },
+    "G05_VERB_FUTURE_PERFECT_LIGHT_G5": {
+      "kid_title": "Will Have By Future",
+      "formula": "will have + p.p. + by…",
+      "explain": "Use 'will have' plus the past participle to talk about an action that will be finished before a specific time in the future.",
+      "why_bad": "The action must be finished by Friday, not just starting.",
+      "grade_level": 5,
+      "topic_name": "FUTURE PERFECT INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:20.791Z"
+    },
+    "G05_VERB_SEQUENCE_LIGHT_G5": {
+      "kid_title": "Keep Time Logic",
+      "formula": "Past + Past. Present + Present.",
+      "explain": "Match your verb tenses. If something happened in the past, use past tense verbs. If it's happening now, use present tense.",
+      "why_bad": "'is' is present, but 'yesterday' is past.",
+      "grade_level": 5,
+      "topic_name": "TENSE SEQUENCE INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:24.426Z"
+    },
+    "G05_VBL_INFINITIVE_3_USES_G5": {
+      "kid_title": "To-Verb Uses",
+      "formula": "to-Verb as noun/adj/adv",
+      "explain": "Use 'to' plus a verb to act like a noun, adjective, or adverb. It answers 'what?', 'which one?', or 'how?'.",
+      "why_bad": "'to swim' is a verb, not a noun to follow 'like'.",
+      "grade_level": 5,
+      "topic_name": "INFINITIVES 3 USES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:24.426Z"
+    },
+    "G05_VBL_GERUND_VS_INF_G5": {
+      "kid_title": "Verb + -ing or to-Verb",
+      "formula": "enjoy + -ing · decide + to",
+      "explain": "Some verbs are followed by a verb ending in -ing. Other verbs need 'to' plus a verb.",
+      "why_bad": "'decided' needs 'to go', not 'going'.",
+      "grade_level": 5,
+      "topic_name": "GERUND VS INFINITIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:24.426Z"
+    },
+    "G05_VBL_PARTICIPLE_ADJ_G5": {
+      "kid_title": "Feeling or Causing?",
+      "formula": "-ed = feeling · -ing = causing",
+      "explain": "Use -ed adjectives for feelings (bored). Use -ing adjectives for what causes the feeling (boring).",
+      "why_bad": "'boring' means causing boredom, not feeling it.",
+      "grade_level": 5,
+      "topic_name": "PARTICIPLE ADJECTIVES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:24.426Z"
+    },
+    "G05_REL_RELATIVE_ADVERB_G5": {
+      "kid_title": "Where, When, Why",
+      "formula": "place where · time when · reason why",
+      "explain": "Use 'where' for places, 'when' for times, and 'why' for reasons. These connect ideas about time, place, or reason.",
+      "why_bad": "'which' is for things, not the time we met.",
+      "grade_level": 5,
+      "topic_name": "RELATIVE ADVERBS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:24.426Z"
+    },
+    "G05_REL_WHAT_NOMINAL_G5": {
+      "kid_title": "What Means 'The Thing That'",
+      "formula": "what + clause = noun",
+      "explain": "'What' can mean 'the thing that'. It acts as a noun phrase, like 'the answer' or 'the idea'.",
+      "why_bad": "You don't need 'it' after 'what he said'.",
+      "grade_level": 5,
+      "topic_name": "NOMINAL WHAT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:24.426Z"
+    },
+    "G05_REL_PREP_WHOM_LIGHT_G5": {
+      "kid_title": "Preposition + Whom/Which",
+      "formula": "prep + whom/which",
+      "explain": "When a preposition comes before 'who' or 'which', use 'whom' for people and 'which' for things.",
+      "why_bad": "'which' is for things, but 'friend' is a person.",
+      "grade_level": 5,
+      "topic_name": "PREP + WHOM",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:24.426Z"
+    },
+    "G05_COND_SECOND_COND_G5": {
+      "kid_title": "If + Past, Would",
+      "formula": "If + past, would + Verb",
+      "explain": "Use this for imaginary situations. Start with 'If' and a past tense verb, then use 'would' plus a verb.",
+      "why_bad": "'am' is present, but this is an imaginary situation.",
+      "grade_level": 5,
+      "topic_name": "SECOND CONDITIONAL",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:24.426Z"
+    },
+    "G05_COND_WISH_PAST_G5": {
+      "kid_title": "Wish For Now",
+      "formula": "wish + past tense",
+      "explain": "When you wish for something that isn't true now, use the past tense after 'wish'. It shows it's not real.",
+      "why_bad": "'have' is present tense, but we need past tense after 'wish'.",
+      "grade_level": 5,
+      "topic_name": "WISH",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:27.770Z"
+    },
+    "G05_ADV_SEMICOLON_INTRO_G5": {
+      "kid_title": "Two Sentences Join",
+      "formula": "Sentence ; Sentence",
+      "explain": "Use a semicolon to join two complete sentences that are closely related. It's stronger than a comma.",
+      "why_bad": "A comma can't join two complete sentences. Use a semicolon or separate sentences.",
+      "grade_level": 5,
+      "topic_name": "SEMICOLON INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:27.771Z"
+    },
+    "G05_ADV_COLON_LIST_G5": {
+      "kid_title": "Colon Introduces List",
+      "formula": "Sentence : list",
+      "explain": "Use a colon after a complete sentence to introduce a list of items. It tells the reader what's coming.",
+      "why_bad": "The part before the colon isn't a complete sentence. It needs more words.",
+      "grade_level": 5,
+      "topic_name": "COLON LISTS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:27.771Z"
+    },
+    "G05_ADV_SVA_DISTANCE_G5": {
+      "kid_title": "Subject Verb Match",
+      "formula": "Subject ↔ verb",
+      "explain": "Make sure your verb matches the main subject. Ignore words in between that are not part of the subject.",
+      "why_bad": "'are' does not match the singular subject 'teacher'. Ignore 'along with students'.",
+      "grade_level": 5,
+      "topic_name": "SVA ACROSS PHRASES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:27.771Z"
+    },
+    "G05_ADV_PARALLEL_BASIC_G5": {
+      "kid_title": "List Items Match",
+      "formula": "X, Y, and Z same form",
+      "explain": "When you list things, make them all the same type of word or phrase. Use the same ending or form.",
+      "why_bad": "'hiking', 'to swim', and 'bikes' are not the same form. Use all -ing words.",
+      "grade_level": 5,
+      "topic_name": "PARALLEL LISTS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:27.771Z"
+    },
+    "G05_VERB_PRESENT_PERFECT_CONT_G5": {
+      "kid_title": "Have Been Doing",
+      "formula": "have/has been + Verb-ing",
+      "explain": "Use 'have been' or 'has been' plus a verb ending in -ing to talk about an action that started in the past and continues.",
+      "why_bad": "The verb needs '-ing' after 'have been'. 'wait' should be 'waiting'.",
+      "grade_level": 5,
+      "topic_name": "PRESENT PERFECT CONTINUOUS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:27.771Z"
+    },
+    "G05_VBL_TOO_ADJ_TO_G5": {
+      "kid_title": "Too Much To Do",
+      "formula": "too + Adj + to + Verb",
+      "explain": "Use 'too' with an adjective and 'to' plus a verb to show something is so much that it prevents an action.",
+      "why_bad": "The word 'lift' needs 'to' before it. 'heavy to lift' shows the problem.",
+      "grade_level": 5,
+      "topic_name": "TOO…TO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:27.771Z"
+    },
+    "G05_REL_NONRESTRICTIVE_COMMA_G5": {
+      "kid_title": "Extra Info Commas",
+      "formula": ", which …,",
+      "explain": "Use commas around extra information that starts with 'which'. This info is not needed to understand the main idea.",
+      "why_bad": "The phrase 'which is red' adds extra info. It needs commas around it.",
+      "grade_level": 5,
+      "topic_name": "NONRESTRICTIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:27.771Z"
+    },
+    "G06_SENT_COMPLEX_ALTHOUGH_G6": {
+      "kid_title": "Use Although Correctly",
+      "formula": "Although + sentence, sentence",
+      "explain": "Start a sentence with 'Although' to show a contrast. Make sure both parts are complete sentences.",
+      "why_bad": "'Although tired' is not a complete sentence.",
+      "grade_level": 6,
+      "topic_name": "ALTHOUGH",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:30.448Z"
+    },
+    "G06_SENT_COMPOUND_COMPLEX_LIGHT_G6": {
+      "kid_title": "Join Sentences Wisely",
+      "formula": "Sentence + FANBOYS + sentence",
+      "explain": "Use FANBOYS (for, and, nor, but, or, yet, so) to join two complete sentences. Add a comma before FANBOYS.",
+      "why_bad": "Missing comma before 'and' and the second sentence is not complete.",
+      "grade_level": 6,
+      "topic_name": "COMPOUND-COMPLEX INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:30.448Z"
+    },
+    "G06_SENT_RELATIVE_EMBED_G6": {
+      "kid_title": "Add Who or That",
+      "formula": "Noun + who/that + sentence",
+      "explain": "Use 'who' or 'that' to add extra information about a noun. This creates a longer sentence.",
+      "why_bad": "'who' is missing, and the sentence structure is broken.",
+      "grade_level": 6,
+      "topic_name": "EMBEDDED RELATIVES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:30.448Z"
+    },
+    "G06_SENT_CLAUSE_TYPES_G6": {
+      "kid_title": "Complete Sentences",
+      "formula": "Independent clause = full sentence",
+      "explain": "A complete sentence, or independent clause, can stand alone. A dependent clause cannot.",
+      "why_bad": "'Because she studied' is a dependent clause and cannot stand alone.",
+      "grade_level": 6,
+      "topic_name": "CLAUSE TYPES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:30.448Z"
+    },
+    "G06_POS_SUFFIX_ION_MENT_G6": {
+      "kid_title": "Add Endings to Words",
+      "formula": "Verb + -ion/-ment → Noun",
+      "explain": "Add endings like '-ion' or '-ment' to verbs to make them nouns. This changes the word's job.",
+      "why_bad": "'decide' is a verb, but a noun is needed here.",
+      "grade_level": 6,
+      "topic_name": "SUFFIX SHIFTS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:30.448Z"
+    },
+    "G06_POS_ADJ_ADV_TRAP_G6": {
+      "kid_title": "Good or Well",
+      "formula": "good → noun; well → verb",
+      "explain": "Use 'good' to describe a noun. Use 'well' to describe a verb, like how you do something.",
+      "why_bad": "'good' describes how she sings (a verb), so 'well' is needed.",
+      "grade_level": 6,
+      "topic_name": "ADJ/ADV TRAPS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:30.448Z"
+    },
+    "G06_POS_PREP_COLLLOCATION_G6": {
+      "kid_title": "Right Preposition",
+      "formula": "Adj/Verb + fixed prep",
+      "explain": "Some words always go with specific prepositions. Learn these pairs, like 'interested in'.",
+      "why_bad": "'interested' needs the preposition 'in', not 'on'.",
+      "grade_level": 6,
+      "topic_name": "PREP COLLOCATIONS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:30.448Z"
+    },
+    "G06_POS_DETERMINERS_EACH_G6": {
+      "kid_title": "Each and Every",
+      "formula": "each/every + singular noun",
+      "explain": "Use 'each' or 'every' with singular nouns. The verb must also be singular.",
+      "why_bad": "'Each' is singular, so the verb should be 'is', not 'are'.",
+      "grade_level": 6,
+      "topic_name": "EACH / EVERY",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:30.448Z"
+    },
+    "G06_NOUN_INDEFINITE_NONE_G6": {
+      "kid_title": "None Of Agreement",
+      "formula": "none of + noun + verb",
+      "explain": "When you say 'none of' something, the verb usually matches the noun that comes after 'of'. If it's a singular noun, use a singular verb.",
+      "why_bad": "'milk' is singular, so the verb should be singular ('is').",
+      "grade_level": 6,
+      "topic_name": "NONE / ALL",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:33.121Z"
+    },
+    "G06_NOUN_ANTECEDENT_BASIC_G6": {
+      "kid_title": "Clear Pronoun Match",
+      "formula": "pronoun → clear noun",
+      "explain": "Make sure your pronoun, like 'he' or 'she,' clearly points to only one person or thing. If not, use the noun instead.",
+      "why_bad": "It's unclear if 'he' refers to Sam or Leo.",
+      "grade_level": 6,
+      "topic_name": "ANTECEDENT MATCH",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:33.121Z"
+    },
+    "G06_NOUN_WHO_WHOM_LIGHT_G6": {
+      "kid_title": "Who Or Whom",
+      "formula": "who=subject · whom=object",
+      "explain": "Use 'who' when it's the subject doing the action. Use 'whom' when it's the object receiving the action.",
+      "why_bad": "'Whom' is used for objects, but here it's the subject doing the calling.",
+      "grade_level": 6,
+      "topic_name": "WHO / WHOM INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:33.121Z"
+    },
+    "G06_NOUN_SVA_COMPOUND_G6": {
+      "kid_title": "And Subjects Are Plural",
+      "formula": "A and B + plural verb",
+      "explain": "When two or more subjects are joined by 'and,' they become plural. Use a plural verb to match them.",
+      "why_bad": "'Peanut butter and jelly' are two things, so they need a plural verb ('are').",
+      "grade_level": 6,
+      "topic_name": "COMPOUND SUBJECTS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:33.121Z"
+    },
+    "G06_VERB_PRESENT_PERFECT_INTRO_G6": {
+      "kid_title": "Have Or Has Plus Past",
+      "formula": "[ have / has ] + [ Past Participle ]",
+      "explain": "Use 'have' or 'has' followed by the past participle form of a verb to talk about experiences or actions completed in the past.",
+      "why_bad": "This sentence doesn't use 'have' or 'has' to show past experience.",
+      "grade_level": 6,
+      "topic_name": "PRESENT PERFECT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:33.121Z"
+    },
+    "G06_VERB_PAST_PERFECT_LIGHT_G6": {
+      "kid_title": "Had Plus Past",
+      "formula": "[ had ] + p.p.",
+      "explain": "Use 'had' plus the past participle to show an action that happened before another past action.",
+      "why_bad": "The order of events is unclear without 'had forgotten'.",
+      "grade_level": 6,
+      "topic_name": "PAST PERFECT INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:33.121Z"
+    },
+    "G06_VERB_PASSIVE_BY_G6": {
+      "kid_title": "Passive Voice",
+      "formula": "be + p.p.",
+      "explain": "Use the passive voice when the doer of the action is unknown or not important. The object becomes the subject.",
+      "why_bad": "This is active voice; the passive voice focuses on the bike being stolen.",
+      "grade_level": 6,
+      "topic_name": "PASSIVE VOICE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:33.121Z"
+    },
+    "G06_VERB_FUTURE_PERFECT_LIGHT_G6": {
+      "kid_title": "Will Have Plus Past",
+      "formula": "will have + p.p. + by…",
+      "explain": "Use 'will have' plus the past participle to talk about an action that will be finished before a specific time in the future.",
+      "why_bad": "This sentence doesn't show an action completed before 'by Friday'.",
+      "grade_level": 6,
+      "topic_name": "FUTURE PERFECT INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:33.121Z"
+    },
+    "G06_VERB_SEQUENCE_LIGHT_G6": {
+      "kid_title": "Keep Time Logic",
+      "formula": "Past action -> past verb",
+      "explain": "If something happened in the past, use a past tense verb. This keeps the story's time clear.",
+      "why_bad": "'is' is present tense, but the event was 'yesterday'.",
+      "grade_level": 6,
+      "topic_name": "TENSE SEQUENCE INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:35.978Z"
+    },
+    "G06_VBL_INFINITIVE_3_USES_G6": {
+      "kid_title": "To-Verb Uses",
+      "formula": "to-Verb = noun, adj, or adv",
+      "explain": "Use 'to' plus a verb to act like a noun (a thing), an adjective (describes a noun), or an adverb (describes a verb).",
+      "why_bad": "'to swim' is not a noun, adjective, or adverb here.",
+      "grade_level": 6,
+      "topic_name": "INFINITIVES 3 USES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:35.978Z"
+    },
+    "G06_VBL_GERUND_VS_INF_G6": {
+      "kid_title": "Verb + Infinitive",
+      "formula": "decide + to-Verb",
+      "explain": "Some verbs, like 'decide', need 'to' plus another verb after them. This is called an infinitive.",
+      "why_bad": "'decided' needs 'to go', not 'going'.",
+      "grade_level": 6,
+      "topic_name": "GERUND VS INFINITIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:35.978Z"
+    },
+    "G06_VBL_PARTICIPLE_ADJ_G6": {
+      "kid_title": "Feeling vs Causing",
+      "formula": "-ed = feeling, -ing = causing",
+      "explain": "Use '-ed' verbs to say how someone feels. Use '-ing' verbs to say what is causing that feeling.",
+      "why_bad": "'boring' means causing boredom, not feeling it.",
+      "grade_level": 6,
+      "topic_name": "PARTICIPLE ADJECTIVES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:35.978Z"
+    },
+    "G06_REL_RELATIVE_ADVERB_G6": {
+      "kid_title": "When, Where, Why",
+      "formula": "time when, place where, reason why",
+      "explain": "Use 'when' for time, 'where' for places, and 'why' for reasons to connect ideas smoothly.",
+      "why_bad": "'which' is for things, not the time we met.",
+      "grade_level": 6,
+      "topic_name": "RELATIVE ADVERBS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:35.978Z"
+    },
+    "G06_REL_WHAT_NOMINAL_G6": {
+      "kid_title": "What Means The Thing",
+      "formula": "what = the thing that",
+      "explain": "'What' can mean 'the thing that'. It acts like a noun phrase, so you don't need another noun.",
+      "why_bad": "You have 'what he said' and 'it', which is too many subjects.",
+      "grade_level": 6,
+      "topic_name": "NOMINAL WHAT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:35.978Z"
+    },
+    "G06_REL_PREP_WHOM_LIGHT_G6": {
+      "kid_title": "Prep + Whom/Which",
+      "formula": "prep + whom/which",
+      "explain": "When a preposition like 'to' or 'with' comes before 'whom' or 'which', use that form.",
+      "why_bad": "'which' is for things. 'to whom' fits the preposition 'to'.",
+      "grade_level": 6,
+      "topic_name": "PREP + WHOM",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:35.978Z"
+    },
+    "G06_COND_SECOND_COND_G6": {
+      "kid_title": "If Past, Would Verb",
+      "formula": "If + past, would + Verb",
+      "explain": "For imaginary situations, start with 'If' and a past tense verb. Then say what 'would' happen.",
+      "why_bad": "'am' is present tense. Use 'were' for this imaginary situation.",
+      "grade_level": 6,
+      "topic_name": "SECOND CONDITIONAL",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:35.978Z"
+    },
+    "G06_COND_WISH_PAST_G6": {
+      "kid_title": "Wish For Now",
+      "formula": "wish + past tense",
+      "explain": "When you wish for something that isn't true now, use the past tense after 'wish'. It shows it's not real.",
+      "why_bad": "'have' is present tense, but we need past tense for a wish.",
+      "grade_level": 6,
+      "topic_name": "WISH",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:39.417Z"
+    },
+    "G06_ADV_SEMICOLON_INTRO_G6": {
+      "kid_title": "Two Sentences Joined",
+      "formula": "Sentence ; Sentence",
+      "explain": "Use a semicolon to join two complete sentences that are closely related. They could be separate sentences.",
+      "why_bad": "A comma can't join two full sentences. Use a semicolon or period.",
+      "grade_level": 6,
+      "topic_name": "SEMICOLON INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:39.417Z"
+    },
+    "G06_ADV_COLON_LIST_G6": {
+      "kid_title": "Colon Introduces List",
+      "formula": "Sentence : list",
+      "explain": "Use a colon after a complete sentence to introduce a list of items. This tells the reader what's coming.",
+      "why_bad": "The part before the colon isn't a complete sentence. It needs more words.",
+      "grade_level": 6,
+      "topic_name": "COLON LISTS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:39.417Z"
+    },
+    "G06_ADV_SVA_DISTANCE_G6": {
+      "kid_title": "Ignore Middle Words",
+      "formula": "Subject (ignore middle) Verb",
+      "explain": "When words are between the subject and verb, ignore them. The verb must agree with the main subject.",
+      "why_bad": "'along with the students' is extra. The verb must match 'teacher'.",
+      "grade_level": 6,
+      "topic_name": "SVA ACROSS PHRASES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:39.417Z"
+    },
+    "G06_ADV_PARALLEL_BASIC_G6": {
+      "kid_title": "List Items Match",
+      "formula": "X, Y, Z same form",
+      "explain": "When you list things, make sure they are all the same type of word. Use '-ing' words or nouns, not a mix.",
+      "why_bad": "'hiking' and 'swimming' are '-ing' words, but 'bikes' is a noun.",
+      "grade_level": 6,
+      "topic_name": "PARALLEL LISTS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:39.417Z"
+    },
+    "G06_VERB_PRESENT_PERFECT_CONT_G6": {
+      "kid_title": "Have Been Doing",
+      "formula": "have/has been + Verb-ing",
+      "explain": "To show an action started in the past and is still happening, use 'have' or 'has been' plus the '-ing' form of the verb.",
+      "why_bad": "We need the '-ing' form of the verb after 'have been'.",
+      "grade_level": 6,
+      "topic_name": "PRESENT PERFECT CONTINUOUS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:39.417Z"
+    },
+    "G06_VBL_TOO_ADJ_TO_G6": {
+      "kid_title": "Too Much To Do",
+      "formula": "too + Adj + to + Verb",
+      "explain": "Use 'too' with an adjective and 'to' plus a verb to show something is so much that it stops an action.",
+      "why_bad": "The word 'lift' is a verb, but it's missing the word 'to' before it.",
+      "grade_level": 6,
+      "topic_name": "TOO…TO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:39.417Z"
+    },
+    "G06_REL_NONRESTRICTIVE_COMMA_G6": {
+      "kid_title": "Extra Info Commas",
+      "formula": ", which ...,",
+      "explain": "Use commas around extra information that starts with 'which'. This info isn't needed to understand the main idea.",
+      "why_bad": "The phrase 'which is red' is extra info and needs commas around it.",
+      "grade_level": 6,
+      "topic_name": "NONRESTRICTIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:39.417Z"
+    },
+    "G07_NOUN_AMB_PRONOUN": {
+      "kid_title": "Clear Pronoun Use",
+      "formula": "Pronoun → one clear noun",
+      "explain": "Make sure a pronoun like 'he' or 'she' clearly refers to only one person. Avoid confusion.",
+      "why_bad": "'she' could be Jenna or Sara. Be specific.",
+      "grade_level": 7,
+      "topic_name": "AMBIGUOUS PRONOUNS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:46.686Z"
+    },
+    "G07_NOUN_SVA_OR_NOR": {
+      "kid_title": "Or/Nor Verb Match",
+      "formula": "A or B → verb matches B",
+      "explain": "When using 'or' or 'nor', make the verb agree with the noun closest to it. This keeps it clear.",
+      "why_bad": "'is' doesn't match 'students'. Match the closer noun.",
+      "grade_level": 7,
+      "topic_name": "OR / NOR AGREEMENT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:46.686Z"
+    },
+    "G07_NOUN_INDEFINITE_SING": {
+      "kid_title": "Singular 'Everybody'",
+      "formula": "everybody + singular",
+      "explain": "Words like 'everybody' and 'everyone' are always singular. Use a singular verb with them.",
+      "why_bad": "'have' is plural. Use a singular verb with 'Everybody'.",
+      "grade_level": 7,
+      "topic_name": "INDEFINITE SINGULAR",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:46.686Z"
+    },
+    "G07_NOUN_WHO_WHOM_OBJ": {
+      "kid_title": "Who or Whom?",
+      "formula": "to/for/with + whom",
+      "explain": "Use 'whom' when it's the object of a preposition (like 'to', 'for', 'with') or a verb. Use 'who' for the subject.",
+      "why_bad": "'who' is the subject. Use 'whom' after a preposition.",
+      "grade_level": 7,
+      "topic_name": "WHOM OBJECT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:46.686Z"
+    },
+    "G07_VERB_MIXED_PERFECT": {
+      "kid_title": "Perfect Tense Choice",
+      "formula": "have/had/will have + p.p.",
+      "explain": "Choose the correct perfect tense (present, past, or future) to show when an action was completed relative to another time.",
+      "why_bad": "'has graduated' is present perfect. Use past perfect for a past point.",
+      "grade_level": 7,
+      "topic_name": "PERFECT REVIEW",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:46.686Z"
+    },
+    "G07_VERB_PASSIVE_PERFECT": {
+      "kid_title": "Passive Perfect",
+      "formula": "have/has been + p.p.",
+      "explain": "Use the passive perfect tense (like 'has been done') when the subject receives the action, not performs it.",
+      "why_bad": "'have sent' is active. Use passive to show files were sent.",
+      "grade_level": 7,
+      "topic_name": "PERFECT PASSIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:46.686Z"
+    },
+    "G07_VERB_FUTURE_PERFECT": {
+      "kid_title": "Future Perfect Time",
+      "formula": "will have + p.p. + by",
+      "explain": "Use future perfect ('will have finished') to talk about an action that will be completed before a specific time in the future.",
+      "why_bad": "'finish' is simple future. Use future perfect for a future completed action.",
+      "grade_level": 7,
+      "topic_name": "FUTURE PERFECT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:46.686Z"
+    },
+    "G07_VERB_SEQUENCE_REPORTED": {
+      "kid_title": "Reported Speech Tense",
+      "formula": "say + past → backshift",
+      "explain": "When reporting speech, if the reporting verb is past tense, often shift the original verb's tense one step back.",
+      "why_bad": "'is' is present. Backshift to 'was' when reporting past speech.",
+      "grade_level": 7,
+      "topic_name": "REPORTED SPEECH TENSES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:46.686Z"
+    },
+    "G07_VERB_SUBJUNCTIVE_LIGHT": {
+      "kid_title": "Use Base Verb",
+      "formula": "demand/insist that + base verb",
+      "explain": "After words like 'demand' or 'insist,' use the base form of the verb, not the 's' or 'ed' form.",
+      "why_bad": "'is' is not the base form of the verb 'be'.",
+      "grade_level": 7,
+      "topic_name": "SUBJUNCTIVE INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:49.931Z"
+    },
+    "G07_VBL_DANGLING_INTRO": {
+      "kid_title": "Opener Matches Subject",
+      "formula": "Opener phrase + comma + main subject",
+      "explain": "The subject of the opening phrase must be the same as the subject of the main sentence.",
+      "why_bad": "'the rain' did not start 'running for the bus'.",
+      "grade_level": 7,
+      "topic_name": "DANGLING MODIFIERS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:49.931Z"
+    },
+    "G07_VBL_REDUCED_RELATIVE": {
+      "kid_title": "Shorten Relative Clause",
+      "formula": "Noun + past participle phrase",
+      "explain": "You can often shorten a 'who is' or 'which is' clause by removing those words and the verb.",
+      "why_bad": "'who is standing' is a full clause; 'standing' is shorter.",
+      "grade_level": 7,
+      "topic_name": "REDUCED RELATIVES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:49.931Z"
+    },
+    "G07_VBL_GERUND_PERFECT": {
+      "kid_title": "Perfect Gerund Form",
+      "formula": "having + past participle",
+      "explain": "Use 'having' plus the past participle form of the verb to talk about an action completed before another.",
+      "why_bad": "'finish' is not the past participle; it should be 'finished'.",
+      "grade_level": 7,
+      "topic_name": "PERFECT GERUND",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:49.931Z"
+    },
+    "G07_REL_WHAT_VS_WHICH": {
+      "kid_title": "What vs. Which",
+      "formula": "which + noun; what + verb",
+      "explain": "Use 'which' when a noun comes right before it. Use 'what' when a verb follows directly.",
+      "why_bad": "'what' should not follow a noun like 'movie'.",
+      "grade_level": 7,
+      "topic_name": "WHAT VS WHICH",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:49.931Z"
+    },
+    "G07_REL_PREP_STRANDING_FORMAL": {
+      "kid_title": "Formal Preposition",
+      "formula": "formal: prep + which/whom",
+      "explain": "In formal writing, place the preposition before 'which' or 'whom' to connect clauses.",
+      "why_bad": "The preposition 'about' should come before 'which', not at the end.",
+      "grade_level": 7,
+      "topic_name": "PREP PLACEMENT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:49.931Z"
+    },
+    "G07_REL_NONRESTRICTIVE_WHO": {
+      "kid_title": "Extra Info with Who",
+      "formula": ", who …,",
+      "explain": "Use commas around 'who' clauses that add extra, non-essential information about a person.",
+      "why_bad": "Commas are needed to show 'who lives in Seoul' is extra info.",
+      "grade_level": 7,
+      "topic_name": "NONRESTRICTIVE WHO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:49.931Z"
+    },
+    "G07_COND_THIRD_COND": {
+      "kid_title": "Third Conditional",
+      "formula": "If + had p.p., would have p.p.",
+      "explain": "Use this for unreal past situations: 'If I had done X,' then 'I would have done Y.'",
+      "why_bad": "The 'if' clause needs 'had studied,' not just 'studied'.",
+      "grade_level": 7,
+      "topic_name": "THIRD CONDITIONAL",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:49.931Z"
+    },
+    "G07_COND_MIXED_COND": {
+      "kid_title": "Past Cause, Present Result",
+      "formula": "If + had p.p., would + Verb",
+      "explain": "Use this for a past action that affects the present. If the past action didn't happen, the present result is different.",
+      "why_bad": "'would be tired now' is a present result, but 'had slept' is past.",
+      "grade_level": 7,
+      "topic_name": "MIXED CONDITIONALS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:53.001Z"
+    },
+    "G07_COND_INVERSION_COND": {
+      "kid_title": "Inverted If Clause",
+      "formula": "Had + subject + p.p., ...",
+      "explain": "Start a past conditional sentence with 'Had' instead of 'If' to sound more formal. It means 'If I had known'.",
+      "why_bad": "'If I had known' uses 'If', not the inverted form 'Had I known'.",
+      "grade_level": 7,
+      "topic_name": "IF OMISSION",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:53.001Z"
+    },
+    "G07_ADV_CORRELATIVE": {
+      "kid_title": "Matching Pairs Rule",
+      "formula": "both X and Y (same form)",
+      "explain": "When using pairs like 'both...and', make sure the words or phrases that follow them have the same grammatical form.",
+      "why_bad": "'running' is a gerund, but 'to swim' is an infinitive. They must match.",
+      "grade_level": 7,
+      "topic_name": "CORRELATIVE PARALLELISM",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:53.001Z"
+    },
+    "G07_ADV_COLON_EXPLANATION": {
+      "kid_title": "Colon for Lists",
+      "formula": "Claim: explanation",
+      "explain": "Use a colon after a complete sentence to introduce a list, an explanation, or a quote that clarifies the first part.",
+      "why_bad": "'He failed for one reason' is not a complete sentence before the colon.",
+      "grade_level": 7,
+      "topic_name": "COLON EXPLAIN",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:53.001Z"
+    },
+    "G07_ADV_SVA_QUANT": {
+      "kid_title": "A Number vs The Number",
+      "formula": "a number of + plural · the number of + singular",
+      "explain": "Use 'a number of' with a plural verb for many. Use 'the number of' with a singular verb for a specific count.",
+      "why_bad": "'The number of students' is a specific count, so it needs a singular verb 'is'.",
+      "grade_level": 7,
+      "topic_name": "QUANTIFIER SVA",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:53.001Z"
+    },
+    "G07_ADV_COMMA_SPLICE_FIX": {
+      "kid_title": "Comma Splice Fix",
+      "formula": ". ; FANBOYS — not bare comma",
+      "explain": "Do not join two complete sentences with only a comma. Use a period, semicolon, or a comma with a conjunction.",
+      "why_bad": "A comma alone cannot join two independent sentences like 'The data were clear' and 'the claim failed'.",
+      "grade_level": 7,
+      "topic_name": "COMMA SPLICES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:53.001Z"
+    },
+    "G07_VBL_INFINITIVE_PERFECT": {
+      "kid_title": "Perfect Infinitive",
+      "formula": "to have + p.p.",
+      "explain": "Use 'to have' plus a past participle (like 'finished') to talk about an action that happened before the main verb.",
+      "why_bad": "'to finished' is the wrong form. Use 'to have finished' for a past action.",
+      "grade_level": 7,
+      "topic_name": "PERFECT INFINITIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:53.001Z"
+    },
+    "G07_VERB_SAT_TENSE_SHIFT": {
+      "kid_title": "Keep Tenses Matched",
+      "formula": "Keep tense consistent",
+      "explain": "When listing actions happening at the same time, use the same verb tense for all of them. Don't switch without a reason.",
+      "why_bad": "'walks' is present tense, but 'sat' is past tense. They should match.",
+      "grade_level": 7,
+      "topic_name": "UNWARRANTED TENSE SHIFT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:53.001Z"
+    },
+    "G08_SENT_INVERSION_NEG_G8": {
+      "kid_title": "Negative Start Inversion",
+      "formula": "Never/Rarely + aux + subject",
+      "explain": "When starting a sentence with 'Never' or 'Rarely', flip the subject and the helping verb.",
+      "why_bad": "'Never I have seen' is wrong because the subject 'I' comes before the helping verb 'have'.",
+      "grade_level": 8,
+      "topic_name": "NEGATIVE INVERSION",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:56.441Z"
+    },
+    "G08_SENT_PARTICIPLE_CLAUSE_G8": {
+      "kid_title": "Participle Clause Action",
+      "formula": "Verb-ing ..., subject + verb",
+      "explain": "Start with a verb ending in -ing. The subject of the main part must be doing that action.",
+      "why_bad": "'the rain started' is wrong because rain cannot walk to school.",
+      "grade_level": 8,
+      "topic_name": "PARTICIPLE CLAUSES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:56.441Z"
+    },
+    "G08_SENT_ABSOLUTE_LIGHT_G8": {
+      "kid_title": "Absolute Phrase Aside",
+      "formula": "Noun + -ing/-ed, main clause",
+      "explain": "Use a noun followed by a participle (-ing or -ed) to add extra detail before the main sentence.",
+      "why_bad": "'The weather was cold' is a full sentence, not a descriptive phrase.",
+      "grade_level": 8,
+      "topic_name": "ABSOLUTE PHRASE INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:56.441Z"
+    },
+    "G08_SENT_SAT_FRAGMENT_G8": {
+      "kid_title": "Dependent Clause Needs More",
+      "formula": "Dependent clause needs main",
+      "explain": "A dependent clause, like one starting with 'Although', cannot stand alone. It needs a main clause.",
+      "why_bad": "'Although the data were clear' is a dependent clause and needs a main clause to complete it.",
+      "grade_level": 8,
+      "topic_name": "ACADEMIC FRAGMENTS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:56.441Z"
+    },
+    "G08_POS_CONTEXT_POS_SHIFT_G8": {
+      "kid_title": "Word Role Changes",
+      "formula": "Context decides POS",
+      "explain": "The same word can be different parts of speech. Look at how it's used to know its role.",
+      "why_bad": "'present' is used as a noun, but the sentence needs a verb here.",
+      "grade_level": 8,
+      "topic_name": "CONTEXTUAL POS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:56.441Z"
+    },
+    "G08_POS_PARALLEL_POS_G8": {
+      "kid_title": "Keep Word Types Same",
+      "formula": "Adj, Adj, and Adj",
+      "explain": "When listing things, use the same part of speech for each item in the list.",
+      "why_bad": "'kindness' is a noun, but the list needs adjectives like 'smart' and 'brave'.",
+      "grade_level": 8,
+      "topic_name": "PARALLEL POS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:56.441Z"
+    },
+    "G08_POS_DICT_AFFECT_EFFECT_G8": {
+      "kid_title": "Affect or Effect",
+      "formula": "affect=verb · effect=noun",
+      "explain": "Use 'affect' as a verb meaning to influence. Use 'effect' as a noun meaning the result.",
+      "why_bad": "'effected' is a noun, but the sentence needs a verb to show influence.",
+      "grade_level": 8,
+      "topic_name": "AFFECT / EFFECT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:56.441Z"
+    },
+    "G08_POS_PREP_IDIOM_ADV_G8": {
+      "kid_title": "Prep + Noun Rule",
+      "formula": "in spite of / due to + noun",
+      "explain": "Phrases like 'in spite of' or 'due to' must be followed by a noun or noun phrase, not a whole sentence.",
+      "why_bad": "'he was tired' is a sentence, but we need a noun after 'in spite of'.",
+      "grade_level": 8,
+      "topic_name": "ADVANCED PREPS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:20:56.441Z"
+    },
+    "G08_NOUN_AMB_PRONOUN_G8": {
+      "kid_title": "Clear Pronoun Use",
+      "formula": "Pronoun → one clear noun",
+      "explain": "Make sure your pronoun, like 'he' or 'she,' clearly refers to only one person or thing. Avoid confusion.",
+      "why_bad": "'she' could be Jenna or Sara. The pronoun needs a clear owner.",
+      "grade_level": 8,
+      "topic_name": "AMBIGUOUS PRONOUNS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:01.789Z"
+    },
+    "G08_NOUN_SVA_OR_NOR_G8": {
+      "kid_title": "Or/Nor Verb Match",
+      "formula": "A or B → verb matches B",
+      "explain": "When using 'or' or 'nor,' make the verb agree with the noun closest to it. This keeps sentences clear.",
+      "why_bad": "'is' does not match 'students.' The verb must match the nearer noun.",
+      "grade_level": 8,
+      "topic_name": "OR / NOR AGREEMENT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:01.789Z"
+    },
+    "G08_NOUN_INDEFINITE_SING_G8": {
+      "kid_title": "Singular Everybody",
+      "formula": "everybody + singular",
+      "explain": "Words like 'everybody' and 'each' are always singular. Use singular verbs with them.",
+      "why_bad": "'have' is plural. 'Everybody' is always singular, so use 'has.'",
+      "grade_level": 8,
+      "topic_name": "INDEFINITE SINGULAR",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:01.789Z"
+    },
+    "G08_NOUN_WHO_WHOM_OBJ_G8": {
+      "kid_title": "Whom for Objects",
+      "formula": "to/for/with + whom",
+      "explain": "Use 'whom' after prepositions like 'to,' 'for,' or 'with.' It acts as an object.",
+      "why_bad": "'who' is for subjects. Use 'whom' after a preposition like 'to.'",
+      "grade_level": 8,
+      "topic_name": "WHOM OBJECT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:01.789Z"
+    },
+    "G08_VERB_MIXED_PERFECT_G8": {
+      "kid_title": "Perfect Tense Use",
+      "formula": "have/had/will have + pp",
+      "explain": "Use perfect tenses to show actions completed before a specific time. Choose present, past, or future perfect.",
+      "why_bad": "'has graduated' is present perfect. 'By 2010' needs past perfect ('had graduated').",
+      "grade_level": 8,
+      "topic_name": "PERFECT REVIEW",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:01.789Z"
+    },
+    "G08_VERB_PASSIVE_PERFECT_G8": {
+      "kid_title": "Perfect Passive Voice",
+      "formula": "have/has been + pp",
+      "explain": "Use the perfect passive to show an action done to the subject. Include 'been' after 'have' or 'has.'",
+      "why_bad": "'have sent' is active. Passive needs 'have been sent' to show files were acted upon.",
+      "grade_level": 8,
+      "topic_name": "PERFECT PASSIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:01.789Z"
+    },
+    "G08_VERB_FUTURE_PERFECT_G8": {
+      "kid_title": "Future Perfect Time",
+      "formula": "will have + pp + by",
+      "explain": "Use future perfect with 'by' and a future time to show an action will be finished then. It's 'will have + past participle.'",
+      "why_bad": "'finish' is simple present. Future perfect needs 'will have finished' for a future completion.",
+      "grade_level": 8,
+      "topic_name": "FUTURE PERFECT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:01.789Z"
+    },
+    "G08_VERB_SEQUENCE_REPORTED_G8": {
+      "kid_title": "Reported Speech Tense",
+      "formula": "say + past → backshift",
+      "explain": "When reporting speech, if the reporting verb is past tense (like 'said'), often shift the original verb back one tense.",
+      "why_bad": "'is' is present. After 'said,' the tense shifts back to past: 'was.'",
+      "grade_level": 8,
+      "topic_name": "REPORTED SPEECH TENSES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:01.789Z"
+    },
+    "G08_VERB_SUBJUNCTIVE_LIGHT_G8": {
+      "kid_title": "Subjunctive Mood Rule",
+      "formula": "demand/insist that + base verb",
+      "explain": "When you demand or insist, use the base form of the verb, not the present tense. This shows a wish or command.",
+      "why_bad": "'he is' is present tense, but we need the base form 'be'.",
+      "grade_level": 8,
+      "topic_name": "SUBJUNCTIVE INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:05.906Z"
+    },
+    "G08_VBL_DANGLING_INTRO_G8": {
+      "kid_title": "Opener Matches Subject",
+      "formula": "Modifier subject = clause subject",
+      "explain": "If a sentence starts with a describing phrase, the subject of that phrase must be the same as the main subject. Make sure it makes sense.",
+      "why_bad": "'the rain' is the subject, but it wasn't running for the bus.",
+      "grade_level": 8,
+      "topic_name": "DANGLING MODIFIERS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:05.906Z"
+    },
+    "G08_VBL_REDUCED_RELATIVE_G8": {
+      "kid_title": "Shorten Relative Clauses",
+      "formula": "Noun + p.p. phrase",
+      "explain": "You can often remove 'who is' or 'which was' before a past participle verb. This makes sentences shorter and more direct.",
+      "why_bad": "'who is standing' is too long; use the shorter 'standing'.",
+      "grade_level": 8,
+      "topic_name": "REDUCED RELATIVES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:05.906Z"
+    },
+    "G08_VBL_GERUND_PERFECT_G8": {
+      "kid_title": "Perfect Gerund Timing",
+      "formula": "having + p.p.",
+      "explain": "Use 'having' plus the past participle (like 'finished') when the action happened before the main action of the sentence.",
+      "why_bad": "'Having finish' is missing the past participle 'ed' needed for the perfect gerund.",
+      "grade_level": 8,
+      "topic_name": "PERFECT GERUND",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:05.906Z"
+    },
+    "G08_REL_WHAT_VS_WHICH_G8": {
+      "kid_title": "What or Which",
+      "formula": "what ≠ which after noun",
+      "explain": "Use 'which' after a noun to choose from options. Use 'what' when you mean 'the thing that' and there's no noun before it.",
+      "why_bad": "'movie' is a noun, so use 'which', not 'what', to refer to it.",
+      "grade_level": 8,
+      "topic_name": "WHAT VS WHICH",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:05.906Z"
+    },
+    "G08_REL_PREP_STRANDING_FORMAL_G8": {
+      "kid_title": "Preposition Placement",
+      "formula": "formal: prep + which",
+      "explain": "In formal writing, put the preposition before 'which' or 'whom'. In informal speech, it's okay to put it at the end.",
+      "why_bad": "'about which' is formal; the example puts the preposition at the end.",
+      "grade_level": 8,
+      "topic_name": "PREP PLACEMENT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:05.906Z"
+    },
+    "G08_REL_NONRESTRICTIVE_WHO_G8": {
+      "kid_title": "Extra Info with Who",
+      "formula": ", who …,",
+      "explain": "Use commas around 'who' clauses when they add extra, non-essential information about someone. It means there's only one person.",
+      "why_bad": "Missing commas means the clause seems essential, implying there's more than one sister.",
+      "grade_level": 8,
+      "topic_name": "NONRESTRICTIVE WHO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:05.906Z"
+    },
+    "G08_COND_THIRD_COND_G8": {
+      "kid_title": "Third Conditional Rule",
+      "formula": "If + had p.p., would have p.p.",
+      "explain": "Use this for past 'what ifs'. If something had happened differently in the past, then something else would have happened.",
+      "why_bad": "'If I studied' is past simple; it needs 'had studied' for the third conditional.",
+      "grade_level": 8,
+      "topic_name": "THIRD CONDITIONAL",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:05.906Z"
+    },
+    "G08_COND_MIXED_COND_G8": {
+      "kid_title": "Past Cause, Present Result",
+      "formula": "If + had p.p., would + Verb",
+      "explain": "Use this for a past action that affects the present. If the past action didn't happen, the present result is different.",
+      "why_bad": "'would be tired now' is the wrong result for 'If I had slept'.",
+      "grade_level": 8,
+      "topic_name": "MIXED CONDITIONALS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:09.824Z"
+    },
+    "G08_COND_INVERSION_COND_G8": {
+      "kid_title": "Inversion If Clauses",
+      "formula": "Had + subject + p.p., ...",
+      "explain": "Start conditional sentences with 'Had' or 'Were' instead of 'If' for a more formal tone. The rest of the sentence follows normal conditional rules.",
+      "why_bad": "'If I had known' is not inverted. Use 'Had I known' instead.",
+      "grade_level": 8,
+      "topic_name": "IF OMISSION",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:09.824Z"
+    },
+    "G08_ADV_CORRELATIVE_G8": {
+      "kid_title": "Parallel Parts",
+      "formula": "both X and Y (same form)",
+      "explain": "When using 'both...and,' 'either...or,' or 'not only...but also,' make sure the words or phrases that follow are the same type.",
+      "why_bad": "'running' is a gerund, but 'to swim' is an infinitive. They must match.",
+      "grade_level": 8,
+      "topic_name": "CORRELATIVE PARALLELISM",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:09.824Z"
+    },
+    "G08_ADV_COLON_EXPLANATION_G8": {
+      "kid_title": "Colon for Explanation",
+      "formula": "Claim: explanation",
+      "explain": "Use a colon after a complete sentence to introduce a list, an explanation, or a quote that clarifies the first part.",
+      "why_bad": "'He failed one reason' is not a complete sentence before the colon.",
+      "grade_level": 8,
+      "topic_name": "COLON EXPLAIN",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:09.824Z"
+    },
+    "G08_ADV_SVA_QUANT_G8": {
+      "kid_title": "A Number vs The Number",
+      "formula": "a number of + plural · the number of + singular",
+      "explain": "'A number of' means 'many' and takes a plural verb. 'The number of' refers to a specific count and takes a singular verb.",
+      "why_bad": "'The number of students' is singular, so it needs 'is,' not 'are.'",
+      "grade_level": 8,
+      "topic_name": "QUANTIFIER SVA",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:09.824Z"
+    },
+    "G08_ADV_COMMA_SPLICE_FIX_G8": {
+      "kid_title": "No Comma Splices",
+      "formula": ". ; FANBOYS — not bare comma",
+      "explain": "Do not join two complete sentences with only a comma. Use a period, semicolon, or a comma with a conjunction (like 'and' or 'but').",
+      "why_bad": "A comma alone cannot join two independent clauses like 'The data were clear' and 'the claim failed.'",
+      "grade_level": 8,
+      "topic_name": "COMMA SPLICES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:09.824Z"
+    },
+    "G08_VBL_INFINITIVE_PERFECT_G8": {
+      "kid_title": "Perfect Infinitive",
+      "formula": "to have + p.p.",
+      "explain": "Use the perfect infinitive ('to have' + past participle) to talk about an action that happened before the main verb.",
+      "why_bad": "'to finished' is incorrect. Use 'to have finished' to show the action happened earlier.",
+      "grade_level": 8,
+      "topic_name": "PERFECT INFINITIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:09.824Z"
+    },
+    "G08_VERB_SAT_TENSE_SHIFT_G8": {
+      "kid_title": "Keep Tenses Matched",
+      "formula": "Keep tense consistent",
+      "explain": "When describing a sequence of events in the past, use the same past tense for all verbs unless there's a clear reason to change it.",
+      "why_bad": "'walks' is present tense, but 'sat' is past tense. They should match.",
+      "grade_level": 8,
+      "topic_name": "UNWARRANTED TENSE SHIFT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:09.824Z"
+    },
+    "G09_SENT_INVERSION_NEG_G9": {
+      "kid_title": "Negative Start Inversion",
+      "formula": "Never/Rarely + aux + subject",
+      "explain": "When starting a sentence with 'Never' or 'Rarely', flip the subject and the helping verb.",
+      "why_bad": "'Never I have seen' puts the subject before the helping verb.",
+      "grade_level": 9,
+      "topic_name": "NEGATIVE INVERSION",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:13.655Z"
+    },
+    "G09_SENT_PARTICIPLE_CLAUSE_G9": {
+      "kid_title": "Participle Clause Subject",
+      "formula": "Verb-ing ..., subject + verb",
+      "explain": "The subject of the main clause must be doing the action in the '-ing' phrase.",
+      "why_bad": "'the rain started' is not the one walking. The subject must match the action.",
+      "grade_level": 9,
+      "topic_name": "PARTICIPLE CLAUSES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:13.655Z"
+    },
+    "G09_SENT_ABSOLUTE_LIGHT_G9": {
+      "kid_title": "Absolute Phrase Rule",
+      "formula": "Noun + -ing/-ed, main clause",
+      "explain": "Add a noun and an '-ing' or '-ed' word to describe the situation before the main sentence.",
+      "why_bad": "'The weather was cold' is a full sentence, not a descriptive phrase.",
+      "grade_level": 9,
+      "topic_name": "ABSOLUTE PHRASE INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:13.655Z"
+    },
+    "G09_SENT_SAT_FRAGMENT_G9": {
+      "kid_title": "Complete Sentence Needed",
+      "formula": "Dependent clause needs main clause",
+      "explain": "A dependent clause, like one starting with 'Although', cannot stand alone as a sentence.",
+      "why_bad": "'Although the data were clear' is a dependent clause and needs a main clause to complete it.",
+      "grade_level": 9,
+      "topic_name": "ACADEMIC FRAGMENTS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:13.655Z"
+    },
+    "G09_POS_CONTEXT_POS_SHIFT_G9": {
+      "kid_title": "Word Role Changes",
+      "formula": "Context decides word role",
+      "explain": "The same word can be different parts of speech, like a noun or verb, depending on how it's used.",
+      "why_bad": "'present' is used as a noun, but the sentence needs a verb here.",
+      "grade_level": 9,
+      "topic_name": "CONTEXTUAL POS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:13.655Z"
+    },
+    "G09_POS_PARALLEL_POS_G9": {
+      "kid_title": "Parallel Word Types",
+      "formula": "Adj, Adj, and Adj",
+      "explain": "When listing things, use the same type of word, like all adjectives or all nouns.",
+      "why_bad": "'kindness' is a noun, but the list needs adjectives like 'smart' and 'brave'.",
+      "grade_level": 9,
+      "topic_name": "PARALLEL POS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:13.655Z"
+    },
+    "G09_POS_DICT_AFFECT_EFFECT_G9": {
+      "kid_title": "Affect vs. Effect",
+      "formula": "affect=verb · effect=noun",
+      "explain": "Use 'affect' as a verb meaning 'to influence' and 'effect' as a noun meaning 'a result'.",
+      "why_bad": "'effected' is a noun, but the sentence needs a verb to show influence.",
+      "grade_level": 9,
+      "topic_name": "AFFECT / EFFECT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:13.655Z"
+    },
+    "G09_POS_PREP_IDIOM_ADV_G9": {
+      "kid_title": "Prepositional Phrases",
+      "formula": "in spite of + noun (not sentence)",
+      "explain": "Phrases like 'in spite of' must be followed by a noun or noun phrase, not a full sentence.",
+      "why_bad": "'he was tired' is a sentence, but 'in spite of' needs a noun phrase.",
+      "grade_level": 9,
+      "topic_name": "ADVANCED PREPS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:13.655Z"
+    },
+    "G09_NOUN_AMB_PRONOUN_G9": {
+      "kid_title": "Clear Pronoun Use",
+      "formula": "Pronoun refers to ONE noun",
+      "explain": "Make sure your pronoun, like 'he' or 'she', clearly points to only one person or thing. Avoid confusion.",
+      "why_bad": "'she' could be Jenna or Sara. The pronoun is unclear.",
+      "grade_level": 9,
+      "topic_name": "AMBIGUOUS PRONOUNS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:16.902Z"
+    },
+    "G09_NOUN_SVA_OR_NOR_G9": {
+      "kid_title": "Or/Nor Verb Match",
+      "formula": "A or B → verb matches B",
+      "explain": "When using 'or' or 'nor', make the verb agree with the noun closest to it. This keeps sentences clear.",
+      "why_bad": "'students' is plural, but 'is' is singular. The verb must match 'students'.",
+      "grade_level": 9,
+      "topic_name": "OR / NOR AGREEMENT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:16.902Z"
+    },
+    "G09_NOUN_INDEFINITE_SING_G9": {
+      "kid_title": "Singular 'Everybody'",
+      "formula": "everybody/each + singular",
+      "explain": "Words like 'everybody,' 'everyone,' and 'each' are always singular. Use singular verbs with them.",
+      "why_bad": "'Everybody' is singular, but 'have' is plural. Use 'has' instead.",
+      "grade_level": 9,
+      "topic_name": "INDEFINITE SINGULAR",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:16.902Z"
+    },
+    "G09_NOUN_WHO_WHOM_OBJ_G9": {
+      "kid_title": "Whom for Objects",
+      "formula": "Prep + whom",
+      "explain": "Use 'whom' after a preposition (like 'to,' 'for,' 'with') or when it's the object of the verb. It's like 'him' or 'her'.",
+      "why_bad": "'who' is for subjects. 'To' needs an object pronoun, so use 'whom'.",
+      "grade_level": 9,
+      "topic_name": "WHOM OBJECT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:16.902Z"
+    },
+    "G09_VERB_MIXED_PERFECT_G9": {
+      "kid_title": "Perfect Tense Choice",
+      "formula": "have/had/will have + p.p.",
+      "explain": "Use the correct perfect tense: present ('have done') for actions continuing to now, past ('had done') for completed past actions.",
+      "why_bad": "'By 2010' is a past point. Use past perfect ('had graduated'), not present perfect ('has graduated').",
+      "grade_level": 9,
+      "topic_name": "PERFECT REVIEW",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:16.902Z"
+    },
+    "G09_VERB_PASSIVE_PERFECT_G9": {
+      "kid_title": "Perfect Passive Voice",
+      "formula": "have/has been + p.p.",
+      "explain": "Use 'has been' or 'have been' plus the past participle to show the subject received the action in the perfect tenses.",
+      "why_bad": "The files didn't send themselves. They received the action, so use passive 'have been sent'.",
+      "grade_level": 9,
+      "topic_name": "PERFECT PASSIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:16.902Z"
+    },
+    "G09_VERB_FUTURE_PERFECT_G9": {
+      "kid_title": "Future Perfect Time",
+      "formula": "will have + p.p. + by",
+      "explain": "Use 'will have' plus the past participle to talk about an action that will be finished before a specific time in the future.",
+      "why_bad": "The action needs to be finished 'by next year'. Use future perfect 'will have finished'.",
+      "grade_level": 9,
+      "topic_name": "FUTURE PERFECT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:16.902Z"
+    },
+    "G09_VERB_SEQUENCE_REPORTED_G9": {
+      "kid_title": "Reported Speech Tenses",
+      "formula": "say + past → backshift",
+      "explain": "When reporting speech, if the reporting verb is past tense ('said'), shift the original verb's tense one step back (e.g., 'is' becomes 'was').",
+      "why_bad": "The reporting verb 'said' is past. The original tense 'is' must shift back to 'was'.",
+      "grade_level": 9,
+      "topic_name": "REPORTED SPEECH TENSES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:16.902Z"
+    },
+    "G09_VERB_SUBJUNCTIVE_LIGHT_G9": {
+      "kid_title": "Subjunctive Mood Rule",
+      "formula": "demand/insist that + base verb",
+      "explain": "After verbs like 'demand' or 'insist,' use the base form of the verb, not the 's' form.",
+      "why_bad": "'he is' is not the base verb form required.",
+      "grade_level": 9,
+      "topic_name": "SUBJUNCTIVE INTRO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:20.724Z"
+    },
+    "G09_VBL_DANGLING_INTRO_G9": {
+      "kid_title": "Opener Must Match Subject",
+      "formula": "Opener subject = clause subject",
+      "explain": "If a sentence starts with a phrase, the subject of that phrase must be the same as the main subject.",
+      "why_bad": "'the rain' is the subject, but it wasn't running for the bus.",
+      "grade_level": 9,
+      "topic_name": "DANGLING MODIFIERS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:20.724Z"
+    },
+    "G09_VBL_REDUCED_RELATIVE_G9": {
+      "kid_title": "Shorten Relative Clauses",
+      "formula": "Noun + past participle phrase",
+      "explain": "You can often remove 'who is' or 'which was' to make a sentence shorter and more direct.",
+      "why_bad": "'who is standing' can be shortened to 'standing'.",
+      "grade_level": 9,
+      "topic_name": "REDUCED RELATIVES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:20.724Z"
+    },
+    "G09_VBL_GERUND_PERFECT_G9": {
+      "kid_title": "Perfect Gerund Form",
+      "formula": "having + past participle",
+      "explain": "Use 'having' plus the past participle of a verb to show an action completed before another.",
+      "why_bad": "'Having finish' is missing the past participle 'ed'.",
+      "grade_level": 9,
+      "topic_name": "PERFECT GERUND",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:20.724Z"
+    },
+    "G09_REL_WHAT_VS_WHICH_G9": {
+      "kid_title": "What vs. Which",
+      "formula": "what ≠ which after noun",
+      "explain": "Use 'which' after a noun to specify. Use 'what' when the noun is not directly before it.",
+      "why_bad": "'what' is used incorrectly after the noun 'movie'.",
+      "grade_level": 9,
+      "topic_name": "WHAT VS WHICH",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:20.724Z"
+    },
+    "G09_REL_PREP_STRANDING_FORMAL_G9": {
+      "kid_title": "Preposition Placement",
+      "formula": "formal: prep + which",
+      "explain": "In formal writing, place the preposition before 'which' or 'whom'. Informally, it can go at the end.",
+      "why_bad": "The preposition 'about' is stranded at the end informally.",
+      "grade_level": 9,
+      "topic_name": "PREP PLACEMENT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:20.724Z"
+    },
+    "G09_REL_NONRESTRICTIVE_WHO_G9": {
+      "kid_title": "Nonrestrictive Who Clause",
+      "formula": ", who …,",
+      "explain": "Use commas around 'who' clauses that add extra, non-essential information about a person.",
+      "why_bad": "Missing commas make the 'who' clause seem essential, not extra.",
+      "grade_level": 9,
+      "topic_name": "NONRESTRICTIVE WHO",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:20.724Z"
+    },
+    "G09_COND_THIRD_COND_G9": {
+      "kid_title": "Third Conditional Rule",
+      "formula": "If + had p.p., would have p.p.",
+      "explain": "Talk about unreal past situations and their results using 'If + had + past participle,' and 'would have + past participle.'",
+      "why_bad": "The 'if' clause should use 'had studied,' not 'studied'.",
+      "grade_level": 9,
+      "topic_name": "THIRD CONDITIONAL",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:20.724Z"
+    },
+    "G09_COND_MIXED_COND_G9": {
+      "kid_title": "Past Cause, Present Result",
+      "formula": "If + had p.p., would + Verb",
+      "explain": "Use this for a past action that affects the present. The 'if' clause is past, but the result is now.",
+      "why_bad": "'would be tired now' is a present result, but 'If I had slept' is past.",
+      "grade_level": 9,
+      "topic_name": "MIXED CONDITIONALS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:25.029Z"
+    },
+    "G09_COND_INVERSION_COND_G9": {
+      "kid_title": "Inverted If Clauses",
+      "formula": "Had + subject + p.p., ...",
+      "explain": "Start with 'Had' or 'Were' instead of 'If' for a more formal tone. It makes your writing sound more advanced.",
+      "why_bad": "'If I had known' is not inverted. Start with 'Had I known'.",
+      "grade_level": 9,
+      "topic_name": "IF OMISSION",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:25.029Z"
+    },
+    "G09_ADV_CORRELATIVE_G9": {
+      "kid_title": "Parallel Structure Rule",
+      "formula": "both X and Y (same form)",
+      "explain": "When using pairs like 'both...and', make sure the words or phrases that follow are the same type, like two nouns or two verbs.",
+      "why_bad": "'running' is a gerund, but 'to swim' is an infinitive. They must match.",
+      "grade_level": 9,
+      "topic_name": "CORRELATIVE PARALLELISM",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:25.029Z"
+    },
+    "G09_ADV_COLON_EXPLANATION_G9": {
+      "kid_title": "Colon for Explanation",
+      "formula": "Independent: explanation",
+      "explain": "Use a colon after a complete sentence to introduce a list, explanation, or quote. It signals that more information is coming.",
+      "why_bad": "'poor planning' is not a complete sentence. It needs a clause before the colon.",
+      "grade_level": 9,
+      "topic_name": "COLON EXPLAIN",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:25.029Z"
+    },
+    "G09_ADV_SVA_QUANT_G9": {
+      "kid_title": "A Number vs The Number",
+      "formula": "a number of + plural · the number of + singular",
+      "explain": "'A number of' means 'many' and takes a plural verb. 'The number of' refers to a specific count and takes a singular verb.",
+      "why_bad": "'The number of students' is singular, so it needs 'is', not 'are'.",
+      "grade_level": 9,
+      "topic_name": "QUANTIFIER SVA",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:25.029Z"
+    },
+    "G09_ADV_COMMA_SPLICE_FIX_G9": {
+      "kid_title": "Fixing Comma Splices",
+      "formula": ". ; FANBOYS — not bare comma",
+      "explain": "Do not join two complete sentences with only a comma. Use a period, semicolon, or a comma with a conjunction (like 'and' or 'but').",
+      "why_bad": "A comma alone cannot join two independent clauses like 'The data were clear' and 'the claim failed'.",
+      "grade_level": 9,
+      "topic_name": "COMMA SPLICES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:25.029Z"
+    },
+    "G09_VBL_INFINITIVE_PERFECT_G9": {
+      "kid_title": "Perfect Infinitive",
+      "formula": "to have + p.p.",
+      "explain": "Use 'to have' plus the past participle when talking about an action that happened before the main verb. It shows an earlier completion.",
+      "why_bad": "'to finished' is incorrect. Use 'to have finished' to show the action happened before 'seems'.",
+      "grade_level": 9,
+      "topic_name": "PERFECT INFINITIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:25.029Z"
+    },
+    "G09_VERB_SAT_TENSE_SHIFT_G9": {
+      "kid_title": "Consistent Verb Tense",
+      "formula": "Keep tense consistent",
+      "explain": "When describing a series of actions that happened in the past, use the same past tense for all verbs. Don't switch unnecessarily.",
+      "why_bad": "'walks' is present tense, but 'sat' is past tense. Both should be past tense.",
+      "grade_level": 9,
+      "topic_name": "UNWARRANTED TENSE SHIFT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:25.029Z"
+    },
+    "G10_SENT_SAT_INVERSION": {
+      "kid_title": "Inversion After 'Only Then'",
+      "formula": "Only then + aux + subject + verb",
+      "explain": "When 'Only then' starts a sentence, invert the subject and auxiliary verb. This creates a formal, emphatic structure.",
+      "why_bad": "'Only then I understood' lacks the required auxiliary verb 'did' after 'then'.",
+      "grade_level": 10,
+      "topic_name": "SAT INVERSION",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:28.568Z"
+    },
+    "G10_SENT_SAT_FRAGMENT_TRAP": {
+      "kid_title": "Relative Clause Needs Host",
+      "formula": "Which/That clause needs noun+main",
+      "explain": "A 'which' or 'that' clause cannot stand alone as a sentence. It must connect to a main clause with a noun.",
+      "why_bad": "'Which explains the anomaly' is a fragment; it needs a main clause to attach to.",
+      "grade_level": 10,
+      "topic_name": "SAT FRAGMENTS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:28.568Z"
+    },
+    "G10_SENT_SAT_RUNON": {
+      "kid_title": "Separate Complete Thoughts",
+      "formula": "Sentence | Sentence needs ;/./FANBOYS",
+      "explain": "Two complete sentences cannot be joined by just a space. Use a semicolon, period, or conjunction.",
+      "why_bad": "'The hypothesis was bold it lacked evidence' incorrectly fuses two sentences without punctuation.",
+      "grade_level": 10,
+      "topic_name": "SAT RUN-ONS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:28.568Z"
+    },
+    "G10_SENT_MODIFIER_PLACE": {
+      "kid_title": "Modifier Next to Target",
+      "formula": "Modifier next to target",
+      "explain": "Place descriptive phrases as close as possible to the word they modify. This avoids confusion about what is being described.",
+      "why_bad": "'with stomach pain' is too far from 'patient', implying the doctor has pain.",
+      "grade_level": 10,
+      "topic_name": "MODIFIER PLACEMENT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:28.568Z"
+    },
+    "G10_POS_SAT_DICTION": {
+      "kid_title": "Precise Word Choice",
+      "formula": "choose precise diction",
+      "explain": "Select the most accurate and specific word for your meaning. Avoid vague or incorrect terms in academic writing.",
+      "why_bad": "'disinterested' means impartial, not lacking interest. The data wasn't impartial.",
+      "grade_level": 10,
+      "topic_name": "SAT DICTION",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:28.568Z"
+    },
+    "G10_POS_SAT_ADJ_ADV": {
+      "kid_title": "Adjective or Adverb?",
+      "formula": "Adj≠Adv",
+      "explain": "Use adjectives to describe nouns and adverbs to describe verbs, adjectives, or other adverbs. 'Good' is an adjective; 'well' is an adverb.",
+      "why_bad": "'real' is an adjective; it should be the adverb 'really' to modify 'good'.",
+      "grade_level": 10,
+      "topic_name": "SAT ADJ/ADV",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:28.568Z"
+    },
+    "G10_POS_SAT_PARALLEL_LIST": {
+      "kid_title": "Parallel Lists and Comparisons",
+      "formula": "X and Y -> same form",
+      "explain": "When listing items or making comparisons, use the same grammatical form for each element. This creates balance and clarity.",
+      "why_bad": "'dancing' (gerund) and 'to sing' (infinitive) are not parallel forms in this comparison.",
+      "grade_level": 10,
+      "topic_name": "SAT PARALLELISM",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:28.568Z"
+    },
+    "G10_POS_IDIOM_PREP_SAT": {
+      "kid_title": "Correct Preposition Idioms",
+      "formula": "different from · prefer X to Y",
+      "explain": "Memorize common prepositional phrases. Use 'different from' when comparing things, not 'different than'.",
+      "why_bad": "'different than' is non-standard; the correct idiom is 'different from'.",
+      "grade_level": 10,
+      "topic_name": "SAT IDIOMS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:28.568Z"
+    },
+    "G10_NOUN_SAT_PRONOUN_REF": {
+      "kid_title": "Clear Pronoun Links",
+      "formula": "pronoun + clear noun",
+      "explain": "Make sure each pronoun like 'it' or 'this' clearly refers to one specific noun. Avoid vague references.",
+      "why_bad": "'which angered voters' is a clause, not a specific noun for 'it' to refer to.",
+      "grade_level": 10,
+      "topic_name": "SAT PRONOUN REFERENCE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:32.404Z"
+    },
+    "G10_NOUN_SAT_SVA_MODIFIERS": {
+      "kid_title": "Ignore Middle Phrases",
+      "formula": "subject + ignore + verb",
+      "explain": "When a subject and verb are separated by a phrase, ignore the phrase to check agreement. The verb must match the subject.",
+      "why_bad": "The verb 'surprise' should match 'results' (plural), not 'cluster' (singular).",
+      "grade_level": 10,
+      "topic_name": "SAT SVA",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:32.404Z"
+    },
+    "G10_NOUN_SAT_WHO_WHOM": {
+      "kid_title": "Who or Whom?",
+      "formula": "who = subject, whom = object",
+      "explain": "Use 'who' for the subject of a verb. Use 'whom' for the object of a verb or preposition.",
+      "why_bad": "'whom' is the object of 'consulted', so 'who' is incorrect here.",
+      "grade_level": 10,
+      "topic_name": "SAT WHO/WHOM",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:32.404Z"
+    },
+    "G10_NOUN_SAT_COUNT_AGREE": {
+      "kid_title": "One of Many",
+      "formula": "one of the Xs who + plural verb",
+      "explain": "When using 'one of the [plural noun] who,' the verb should agree with the plural noun, not 'one'.",
+      "why_bad": "The verb 'studies' should agree with 'students' (plural), not 'one' (singular).",
+      "grade_level": 10,
+      "topic_name": "SAT COUNT AGREEMENT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:32.404Z"
+    },
+    "G10_VERB_SAT_TENSE_SEQ": {
+      "kid_title": "Match Time Flow",
+      "formula": "past + past, present + future",
+      "explain": "Keep verb tenses logical. Past actions should use past tense. Present or future actions should use present or future tense.",
+      "why_bad": "'discovered' is past tense, but 'next year' refers to the future.",
+      "grade_level": 10,
+      "topic_name": "SAT TENSE SEQUENCE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:32.404Z"
+    },
+    "G10_VERB_SAT_PASSIVE_FOCUS": {
+      "kid_title": "Active is Better",
+      "formula": "active voice preferred",
+      "explain": "Use the active voice when possible to show who is performing the action. Passive voice can be vague.",
+      "why_bad": "'Mistakes were made' is passive and doesn't say who made the mistakes.",
+      "grade_level": 10,
+      "topic_name": "SAT PASSIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:32.404Z"
+    },
+    "G10_VERB_SAT_PERFECT_TRAP": {
+      "kid_title": "Simple Past is Enough",
+      "formula": "simple past for finished past",
+      "explain": "Use the simple past tense for actions completed at a specific time in the past. Avoid the perfect tense then.",
+      "why_bad": "'have finished' is present perfect, but 'Yesterday' requires simple past tense.",
+      "grade_level": 10,
+      "topic_name": "SAT PERFECT TRAPS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:32.404Z"
+    },
+    "G10_VERB_SAT_MOOD": {
+      "kid_title": "Subjunctive Mood",
+      "formula": "demand + that + base verb",
+      "explain": "After verbs like 'demand' or 'recommend,' use the base form of the verb (e.g., 'be,' 'go'), not the conjugated form.",
+      "why_bad": "'is promoted' is conjugated; the subjunctive requires the base form 'be promoted'.",
+      "grade_level": 10,
+      "topic_name": "SAT SUBJUNCTIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:32.404Z"
+    },
+    "G10_VBL_SAT_DANGLING": {
+      "kid_title": "Opener Matches Subject",
+      "formula": "Opener phrase + subject = main subject",
+      "explain": "The subject of the opening phrase must be the same as the main subject of the sentence. Make sure they match.",
+      "why_bad": "'practice is necessary' is the main subject, not the opener's subject.",
+      "grade_level": 10,
+      "topic_name": "SAT DANGLING MODIFIERS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:36.426Z"
+    },
+    "G10_VBL_SAT_GERUND_INF": {
+      "kid_title": "Verb + Gerund or Infinitive",
+      "formula": "admit + -ing · refuse + to",
+      "explain": "Some verbs are followed by gerunds (-ing words), while others take infinitives (to + verb). Learn which verb takes which form.",
+      "why_bad": "'to cheat' is an infinitive, but 'admitted' needs a gerund (-ing form).",
+      "grade_level": 10,
+      "topic_name": "SAT GERUND/INF",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:36.426Z"
+    },
+    "G10_VBL_SAT_PARTICIPLE": {
+      "kid_title": "Participle Phrase Match",
+      "formula": "Past participle phrase + noun",
+      "explain": "A past participle phrase at the beginning of a sentence must directly describe the noun that follows it. Keep them close.",
+      "why_bad": "'Written in 1900' describes the novel, not the readers who are mentioned later.",
+      "grade_level": 10,
+      "topic_name": "SAT PARTICIPLES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:36.426Z"
+    },
+    "G10_REL_SAT_FAULT_MOD": {
+      "kid_title": "Which/That Attachment",
+      "formula": "which → nearest suitable noun",
+      "explain": "The relative pronoun 'which' or 'that' should refer to the closest logical noun. Check what it's modifying.",
+      "why_bad": "'that was messy' could refer to the desk or the paper, creating confusion.",
+      "grade_level": 10,
+      "topic_name": "SAT FAULTY MODIFIERS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:36.426Z"
+    },
+    "G10_REL_SAT_WHAT_CLAUSE": {
+      "kid_title": "What Clause Agreement",
+      "formula": "what-clause subject/object",
+      "explain": "A clause starting with 'what' acts as a singular noun. Ensure your verb agrees with this singular subject.",
+      "why_bad": "'What the data show' is a single idea, so it takes a singular verb ('is').",
+      "grade_level": 10,
+      "topic_name": "SAT NOMINAL CLAUSES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:36.426Z"
+    },
+    "G10_REL_SAT_PREP_REL": {
+      "kid_title": "Preposition + Relative",
+      "formula": "noun + prep + which",
+      "explain": "When using a relative pronoun like 'which' after a preposition, place the preposition directly before the pronoun.",
+      "why_bad": "'which we depend' is missing the preposition 'on' that belongs before 'which'.",
+      "grade_level": 10,
+      "topic_name": "SAT PREP+RELATIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:36.426Z"
+    },
+    "G10_COND_SAT_MIXED": {
+      "kid_title": "Mixed Conditional Tenses",
+      "formula": "past perfect cause → present would",
+      "explain": "Mix past and present conditions. Use past perfect for the 'if' clause (past cause) and 'would' for the result (present effect).",
+      "why_bad": "'was larger' is past tense, but the result 'would have shrunk' is past perfect.",
+      "grade_level": 10,
+      "topic_name": "SAT MIXED CONDITIONALS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:36.426Z"
+    },
+    "G10_COND_SAT_INVERSION_COND": {
+      "kid_title": "Inverted Conditional Start",
+      "formula": "Had/Were/Should + S + ...",
+      "explain": "For formal conditionals, you can invert the subject and verb. Start with 'Had,' 'Were,' or 'Should' instead of 'If.'",
+      "why_bad": "'If the team had known' is standard, but inversion requires starting with 'Had.'",
+      "grade_level": 10,
+      "topic_name": "SAT COND INVERSION",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:36.426Z"
+    },
+    "G10_COND_SAT_SUBJ_DEMAND": {
+      "kid_title": "Demand Verb Mood",
+      "formula": "require/ask/insist that + base verb",
+      "explain": "After verbs like 'require' or 'ask', use the base form of the verb, not a conjugated form, to show a demand or suggestion.",
+      "why_bad": "'submits' is conjugated; we need the base verb 'submit' after 'require that'.",
+      "grade_level": 10,
+      "topic_name": "SAT DEMAND CLAUSES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:40.356Z"
+    },
+    "G10_ADV_SAT_SEMI_COLON": {
+      "kid_title": "Colon or Semicolon",
+      "formula": "; links equals · : introduces",
+      "explain": "Use a semicolon to join two complete sentences that are closely related. Use a colon to introduce a list, explanation, or quote.",
+      "why_bad": "The second part explains the first; it needs a colon, not a semicolon.",
+      "grade_level": 10,
+      "topic_name": "SAT SEMICOLON/COLON",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:40.356Z"
+    },
+    "G10_ADV_SAT_CORRELATIVE": {
+      "kid_title": "Parallel Correlatives",
+      "formula": "not only X but also Y (same form)",
+      "explain": "When using 'not only...but also', make sure the words or phrases that follow each part have the same grammatical form.",
+      "why_bad": "'failed' (verb) and 'was costly' (verb phrase) are not parallel; 'cost too much' is better.",
+      "grade_level": 10,
+      "topic_name": "SAT CORRELATIVES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:40.356Z"
+    },
+    "G10_ADV_SAT_COMMA_ESSENTIAL": {
+      "kid_title": "Essential Clause Commas",
+      "formula": "no commas if essential",
+      "explain": "Do not use commas around a clause if it is essential to the meaning of the sentence. It identifies a specific noun.",
+      "why_bad": "Commas around 'who train daily' suggest it's extra info, but it identifies specific athletes.",
+      "grade_level": 10,
+      "topic_name": "SAT ESSENTIAL COMMAS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:40.356Z"
+    },
+    "G10_ADV_SAT_SVA_COMPLEX": {
+      "kid_title": "Phrases Don't Change Number",
+      "formula": "with-phrases don't change number",
+      "explain": "Phrases like 'along with' or 'as well as' do not affect the subject's number. The verb agrees with the main subject.",
+      "why_bad": "'The director' is singular, so the verb should be 'was', not 'were', despite the plural actors.",
+      "grade_level": 10,
+      "topic_name": "SAT COMPLEX SVA",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:40.356Z"
+    },
+    "G10_ADV_SAT_CONCISION": {
+      "kid_title": "Cut Redundant Words",
+      "formula": "drop doubled meaning",
+      "explain": "Avoid saying the same thing twice. For example, 'the reason is because' is redundant; use 'the reason is that' or simply 'because'.",
+      "why_bad": "'The reason is because' is redundant; 'because' already explains the reason.",
+      "grade_level": 10,
+      "topic_name": "SAT CONCISION",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:40.356Z"
+    },
+    "G10_VBL_SAT_TOO_ADJ": {
+      "kid_title": "Too Adjective To Verb",
+      "formula": "too Adj to verb",
+      "explain": "Use 'too' followed by an adjective and then the infinitive form of a verb (to + verb) to show a negative result.",
+      "why_bad": "'too small for yielding' is wordy; use the infinitive 'to yield' after 'too small'.",
+      "grade_level": 10,
+      "topic_name": "SAT INFINITIVE PATTERNS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:40.356Z"
+    },
+    "G10_VERB_SAT_VOICE_SHIFT": {
+      "kid_title": "Keep Voice Consistent",
+      "formula": "don't flip voice mid-list",
+      "explain": "Maintain the same voice (active or passive) throughout a list or series of actions performed by the same subject.",
+      "why_bad": "The first verb 'designed' is active, but 'were analyzed' is passive, creating an awkward shift.",
+      "grade_level": 10,
+      "topic_name": "SAT VOICE CONSISTENCY",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:40.356Z"
+    },
+    "G11_SENT_SAT_INVERSION_G11": {
+      "kid_title": "Inversion After Negative",
+      "formula": "Negative + aux + subject + verb",
+      "explain": "When a negative phrase starts a sentence, invert the subject and auxiliary verb. This creates a formal, emphatic tone.",
+      "why_bad": "'Only then I understood' lacks the inverted auxiliary verb 'did'.",
+      "grade_level": 11,
+      "topic_name": "SAT INVERSION",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:43.315Z"
+    },
+    "G11_SENT_SAT_FRAGMENT_TRAP_G11": {
+      "kid_title": "Relative Clauses Need Hosts",
+      "formula": "Relative clause needs noun+main verb",
+      "explain": "A relative clause (like 'which' or 'that') must connect to a noun and be part of a complete sentence. It cannot stand alone.",
+      "why_bad": "'Which explains the anomaly' is a fragment; it needs a main clause to attach to.",
+      "grade_level": 11,
+      "topic_name": "SAT FRAGMENTS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:43.315Z"
+    },
+    "G11_SENT_SAT_RUNON_G11": {
+      "kid_title": "Join Independent Sentences",
+      "formula": "Independent | Independent needs ;/./FANBOYS",
+      "explain": "Two complete sentences (independent clauses) must be joined correctly. Use a semicolon, period, or a comma with a conjunction (FANBOYS).",
+      "why_bad": "'The hypothesis was bold it lacked evidence' incorrectly fuses two sentences without punctuation.",
+      "grade_level": 11,
+      "topic_name": "SAT RUN-ONS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:43.315Z"
+    },
+    "G11_SENT_MODIFIER_PLACE_G11": {
+      "kid_title": "Modifier Near Target",
+      "formula": "Modifier next to target",
+      "explain": "Place descriptive phrases as close as possible to the word they modify. This avoids confusion about what is being described.",
+      "why_bad": "'with stomach pain' modifies 'doctor', not 'patient', creating an absurd meaning.",
+      "grade_level": 11,
+      "topic_name": "MODIFIER PLACEMENT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:43.315Z"
+    },
+    "G11_POS_SAT_DICTION_G11": {
+      "kid_title": "Precise Word Choice",
+      "formula": "choose precise diction",
+      "explain": "Select the most accurate and specific word for your meaning. Avoid vague or incorrect terms, especially in academic writing.",
+      "why_bad": "'disinterested' means impartial, not 'not interested' or 'inconclusive'.",
+      "grade_level": 11,
+      "topic_name": "SAT DICTION",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:43.315Z"
+    },
+    "G11_POS_SAT_ADJ_ADV_G11": {
+      "kid_title": "Adjective or Adverb",
+      "formula": "Adj≠Adv",
+      "explain": "Use adjectives to modify nouns and adverbs to modify verbs, adjectives, or other adverbs. Ensure the word type fits its function.",
+      "why_bad": "'real' is an adjective; it cannot modify the adverb 'good'.",
+      "grade_level": 11,
+      "topic_name": "SAT ADJ/ADV",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:43.315Z"
+    },
+    "G11_POS_SAT_PARALLEL_LIST_G11": {
+      "kid_title": "Parallel Lists",
+      "formula": "X and Y -> same form",
+      "explain": "Items in a list or comparison must have the same grammatical form. This ensures clarity and balance in the sentence.",
+      "why_bad": "'dancing' (gerund) and 'to sing' (infinitive) are not parallel forms.",
+      "grade_level": 11,
+      "topic_name": "SAT PARALLELISM",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:43.315Z"
+    },
+    "G11_POS_IDIOM_PREP_SAT_G11": {
+      "kid_title": "Correct Preposition Idioms",
+      "formula": "different from · prefer X to Y",
+      "explain": "Certain phrases require specific prepositions. Learn these fixed expressions to avoid common errors in formal English.",
+      "why_bad": "The idiom is 'different from', not 'different than'.",
+      "grade_level": 11,
+      "topic_name": "SAT IDIOMS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:43.315Z"
+    },
+    "G11_NOUN_SAT_PRONOUN_REF_G11": {
+      "kid_title": "Clear Pronoun Links",
+      "formula": "pronoun -> clear noun",
+      "explain": "Make sure each pronoun clearly refers to one specific noun. Avoid using 'this' or 'it' vaguely.",
+      "why_bad": "'it' has no clear noun to refer to, making the meaning unclear.",
+      "grade_level": 11,
+      "topic_name": "SAT PRONOUN REFERENCE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:47.333Z"
+    },
+    "G11_NOUN_SAT_SVA_MODIFIERS_G11": {
+      "kid_title": "Subject-Verb Agreement",
+      "formula": "subject -> verb (ignore middle)",
+      "explain": "Find the main subject and verb. Ignore any phrases between them when checking agreement.",
+      "why_bad": "'cluster' is singular, but 'are' is plural. The modifier 'that surprise analysts' is ignored.",
+      "grade_level": 11,
+      "topic_name": "SAT SVA",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:47.333Z"
+    },
+    "G11_NOUN_SAT_WHO_WHOM_G11": {
+      "kid_title": "Who or Whom",
+      "formula": "who=subject, whom=object",
+      "explain": "Use 'who' for the subject of a verb. Use 'whom' for the object of a verb or preposition.",
+      "why_bad": "'whom' is the object of 'consulted', so 'who' is incorrect.",
+      "grade_level": 11,
+      "topic_name": "SAT WHO/WHOM",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:47.333Z"
+    },
+    "G11_NOUN_SAT_COUNT_AGREE_G11": {
+      "kid_title": "One of the Plurals",
+      "formula": "one of the Xs who + plural verb",
+      "explain": "When 'one of the [plural noun] who' is the subject, the verb should be plural.",
+      "why_bad": "'students' is plural, so the relative pronoun 'who' needs a plural verb ('study').",
+      "grade_level": 11,
+      "topic_name": "SAT COUNT AGREEMENT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:47.333Z"
+    },
+    "G11_VERB_SAT_TENSE_SEQ_G11": {
+      "kid_title": "Logical Tense Flow",
+      "formula": "match narrative time",
+      "explain": "Ensure verb tenses logically follow the timeline of events. Keep past events in the past.",
+      "why_bad": "'discovered' is past, but 'next year' is future. Tenses don't match the timeline.",
+      "grade_level": 11,
+      "topic_name": "SAT TENSE SEQUENCE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:47.333Z"
+    },
+    "G11_VERB_SAT_PASSIVE_FOCUS_G11": {
+      "kid_title": "Active Voice Preferred",
+      "formula": "prefer active voice",
+      "explain": "Use the active voice unless the passive voice is needed to emphasize the receiver or hide the actor.",
+      "why_bad": "'Mistakes were made' is passive and vague. Active voice clearly states who made them.",
+      "grade_level": 11,
+      "topic_name": "SAT PASSIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:47.333Z"
+    },
+    "G11_VERB_SAT_PERFECT_TRAP_G11": {
+      "kid_title": "Simple Past vs. Perfect",
+      "formula": "past time -> simple past",
+      "explain": "Use the simple past tense for completed actions at a specific past time. Avoid perfect tenses then.",
+      "why_bad": "'Yesterday' is a specific past time, so simple past ('finished') is needed, not present perfect ('have finished').",
+      "grade_level": 11,
+      "topic_name": "SAT PERFECT TRAPS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:47.333Z"
+    },
+    "G11_VERB_SAT_MOOD_G11": {
+      "kid_title": "Subjunctive Mood",
+      "formula": "demand/recommend + base verb",
+      "explain": "After verbs like 'demand' or 'recommend,' use the base form of the verb (e.g., 'be,' 'go').",
+      "why_bad": "'recommended that he is promoted' uses 'is,' but the subjunctive requires the base form 'be'.",
+      "grade_level": 11,
+      "topic_name": "SAT SUBJUNCTIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:47.333Z"
+    },
+    "G11_VBL_SAT_DANGLING_G11": {
+      "kid_title": "Opener Matches Subject",
+      "formula": "Opener phrase subject = main subject",
+      "explain": "When a phrase starts a sentence, its subject must be the same as the main subject. Check this first.",
+      "why_bad": "'practice' is the subject, but the opener 'To improve scores' needs a subject.",
+      "grade_level": 11,
+      "topic_name": "SAT DANGLING MODIFIERS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:51.442Z"
+    },
+    "G11_VBL_SAT_GERUND_INF_G11": {
+      "kid_title": "Verb + -ing or to",
+      "formula": "admit + -ing · refuse + to",
+      "explain": "Some verbs are followed by a gerund (-ing form), while others take an infinitive (to + verb). Learn which is which.",
+      "why_bad": "'to cheat' is an infinitive, but 'admitted' needs a gerund, so 'cheating' is correct.",
+      "grade_level": 11,
+      "topic_name": "SAT GERUND/INF",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:51.442Z"
+    },
+    "G11_VBL_SAT_PARTICIPLE_G11": {
+      "kid_title": "Participle Phrase Rule",
+      "formula": "p.p. phrase next to noun",
+      "explain": "A past participle phrase at the start of a sentence must describe the noun that immediately follows it. Keep them close.",
+      "why_bad": "'Written in 1900' modifies 'readers', but the novel was written, not the readers.",
+      "grade_level": 11,
+      "topic_name": "SAT PARTICIPLES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:51.442Z"
+    },
+    "G11_REL_SAT_FAULT_MOD_G11": {
+      "kid_title": "Which/That Attachment",
+      "formula": "which → nearest suitable noun",
+      "explain": "Make sure 'which' or 'that' clearly refers to the noun right before it. Avoid ambiguity.",
+      "why_bad": "'that was messy' could refer to the desk or the paper, making the meaning unclear.",
+      "grade_level": 11,
+      "topic_name": "SAT FAULTY MODIFIERS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:51.442Z"
+    },
+    "G11_REL_SAT_WHAT_CLAUSE_G11": {
+      "kid_title": "What Clause Agreement",
+      "formula": "what-clause subject/object",
+      "explain": "A 'what' clause acting as a subject is singular. Ensure your verb agrees with this single unit.",
+      "why_bad": "'What the data show' is one subject, so it needs a singular verb: 'is'.",
+      "grade_level": 11,
+      "topic_name": "SAT NOMINAL CLAUSES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:51.442Z"
+    },
+    "G11_REL_SAT_PREP_REL_G11": {
+      "kid_title": "Prep + Relative Precision",
+      "formula": "noun + prep + which",
+      "explain": "For formal writing, use a preposition before 'which' or 'whom' when it's part of a dependent clause.",
+      "why_bad": "'which we depend' is informal; 'on which we depend' correctly links the preposition.",
+      "grade_level": 11,
+      "topic_name": "SAT PREP+RELATIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:51.442Z"
+    },
+    "G11_COND_SAT_MIXED_G11": {
+      "kid_title": "Mixed Conditional Logic",
+      "formula": "past perfect cause → present would",
+      "explain": "Mix past conditions with present results. Use past perfect for the 'if' part and 'would' for the result.",
+      "why_bad": "The past perfect 'had been larger' needs a present result 'would be smaller', not past 'would have shrunk'.",
+      "grade_level": 11,
+      "topic_name": "SAT MIXED CONDITIONALS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:51.442Z"
+    },
+    "G11_COND_SAT_INVERSION_COND_G11": {
+      "kid_title": "Inverted Conditional Start",
+      "formula": "Had + S + p.p., …",
+      "explain": "Start conditional sentences with 'Had,' 'Were,' or 'Should' for formal inversion. Omit 'if'.",
+      "why_bad": "'If the team had known' should be inverted to 'Had the team known' for formality.",
+      "grade_level": 11,
+      "topic_name": "SAT COND INVERSION",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:51.442Z"
+    },
+    "G11_COND_SAT_SUBJ_DEMAND_G11": {
+      "kid_title": "Demand Verb Mood",
+      "formula": "demand that + subject + base verb",
+      "explain": "When verbs like 'demand' or 'require' are used, use the base form of the verb after 'that'. This is called the subjunctive mood.",
+      "why_bad": "'submits' is conjugated; we need the base verb 'submit' after 'that'.",
+      "grade_level": 11,
+      "topic_name": "SAT DEMAND CLAUSES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:55.286Z"
+    },
+    "G11_ADV_SAT_SEMI_COLON_G11": {
+      "kid_title": "Semicolon or Colon",
+      "formula": "; links equals · : introduces",
+      "explain": "Use a semicolon to join two complete sentences that are closely related. Use a colon to introduce a list or explanation.",
+      "why_bad": "A semicolon cannot join a clause to a dependent clause like 'evidence is weak'.",
+      "grade_level": 11,
+      "topic_name": "SAT SEMICOLON/COLON",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:55.287Z"
+    },
+    "G11_ADV_SAT_CORRELATIVE_G11": {
+      "kid_title": "Correlative Parallelism",
+      "formula": "not only X but also Y -> same form",
+      "explain": "When using 'not only...but also,' make sure the words or phrases that follow each part have the same grammatical structure.",
+      "why_bad": "'failed' (verb) and 'was costly' (verb phrase) are not parallel structures.",
+      "grade_level": 11,
+      "topic_name": "SAT CORRELATIVES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:55.287Z"
+    },
+    "G11_ADV_SAT_COMMA_ESSENTIAL_G11": {
+      "kid_title": "Essential Clause Commas",
+      "formula": "no commas if essential",
+      "explain": "Do not use commas around a clause if it is essential to the meaning of the sentence. It identifies which noun you mean.",
+      "why_bad": "Commas wrongly suggest 'who train daily' is extra info, not essential to identify athletes.",
+      "grade_level": 11,
+      "topic_name": "SAT ESSENTIAL COMMAS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:55.287Z"
+    },
+    "G11_ADV_SAT_SVA_COMPLEX_G11": {
+      "kid_title": "Phrases Don't Change Number",
+      "formula": "with-phrases don't change number",
+      "explain": "Phrases like 'along with' or 'as well as' do not affect the subject's number. The verb should agree with the main subject.",
+      "why_bad": "'as well as the actors' is a phrase; the verb agrees with 'director', not 'actors'.",
+      "grade_level": 11,
+      "topic_name": "SAT COMPLEX SVA",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:55.287Z"
+    },
+    "G11_ADV_SAT_CONCISION_G11": {
+      "kid_title": "Cut Redundant Words",
+      "formula": "drop doubled meaning",
+      "explain": "Avoid using extra words that repeat the same meaning. Be direct and concise in your writing.",
+      "why_bad": "'The reason is because' is redundant; 'because' already explains the reason.",
+      "grade_level": 11,
+      "topic_name": "SAT CONCISION",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:55.287Z"
+    },
+    "G11_VBL_SAT_TOO_ADJ_G11": {
+      "kid_title": "Too Adjective To Verb",
+      "formula": "too Adj to Verb",
+      "explain": "Use the structure 'too + adjective + to + base verb' to show that something is excessively a certain way to do something.",
+      "why_bad": "'too small for yielding' is wordy; use the simpler 'too small to yield' structure.",
+      "grade_level": 11,
+      "topic_name": "SAT INFINITIVE PATTERNS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:55.287Z"
+    },
+    "G11_VERB_SAT_VOICE_SHIFT_G11": {
+      "kid_title": "Consistent Verb Voice",
+      "formula": "don't flip voice mid-list",
+      "explain": "Maintain the same voice (active or passive) for verbs connected by 'and' or similar conjunctions. Keep it consistent.",
+      "why_bad": "Switches from active 'designed' to passive 'were analyzed', breaking consistency.",
+      "grade_level": 11,
+      "topic_name": "SAT VOICE CONSISTENCY",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:55.287Z"
+    },
+    "G12_SENT_SAT_INVERSION_G12": {
+      "kid_title": "Invert After 'Only Then'",
+      "formula": "Only then + aux + subject",
+      "explain": "When a sentence starts with 'Only then,' flip the subject and the helping verb. This creates a formal, inverted structure.",
+      "why_bad": "'Only then I understood' lacks the inverted helping verb 'did'.",
+      "grade_level": 12,
+      "topic_name": "SAT INVERSION",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:58.998Z"
+    },
+    "G12_SENT_SAT_FRAGMENT_TRAP_G12": {
+      "kid_title": "Relative Clauses Need Hosts",
+      "formula": "Relative clause needs host noun",
+      "explain": "A clause starting with 'which' or 'that' is not a full sentence. It must connect to a main noun or idea.",
+      "why_bad": "'Which explains the anomaly' is a fragment; it needs a main clause to attach to.",
+      "grade_level": 12,
+      "topic_name": "SAT FRAGMENTS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:58.998Z"
+    },
+    "G12_SENT_SAT_RUNON_G12": {
+      "kid_title": "Join Sentences Correctly",
+      "formula": "Independent | Independent needs ;/./FANBOYS",
+      "explain": "Two complete sentences (independent clauses) cannot be joined by just a comma. Use a semicolon, period, or a comma with a conjunction.",
+      "why_bad": "'The hypothesis was bold it lacked evidence' is a run-on; it needs a semicolon or period.",
+      "grade_level": 12,
+      "topic_name": "SAT RUN-ONS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:58.998Z"
+    },
+    "G12_SENT_MODIFIER_PLACE_G12": {
+      "kid_title": "Modifier Next to Target",
+      "formula": "Modifier next to target",
+      "explain": "Place descriptive phrases right next to the word they describe. This avoids confusion about what is being modified.",
+      "why_bad": "'with stomach pain' is misplaced, wrongly describing the doctor, not the patient.",
+      "grade_level": 12,
+      "topic_name": "MODIFIER PLACEMENT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:58.998Z"
+    },
+    "G12_POS_SAT_DICTION_G12": {
+      "kid_title": "Precise Word Choice",
+      "formula": "Choose exact academic diction",
+      "explain": "Select the most precise word for the context. Words like 'imply' and 'infer' have distinct meanings; use them correctly.",
+      "why_bad": "'inferred' is wrong; the author implies meaning, the reader infers it.",
+      "grade_level": 12,
+      "topic_name": "SAT DICTION MASTERY",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:58.999Z"
+    },
+    "G12_POS_SAT_ADJ_ADV_G12": {
+      "kid_title": "Adjectives or Adverbs?",
+      "formula": "Adj≠Adv",
+      "explain": "Use adjectives to describe nouns and adverbs to describe verbs, adjectives, or other adverbs. 'Good' is an adjective; 'well' is an adverb.",
+      "why_bad": "'real good' is incorrect; 'real' is an adjective, but here an adverb ('really') is needed.",
+      "grade_level": 12,
+      "topic_name": "SAT ADJ/ADV",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:58.999Z"
+    },
+    "G12_POS_SAT_PARALLEL_LIST_G12": {
+      "kid_title": "Parallel Lists and Comparisons",
+      "formula": "X and Y -> same form",
+      "explain": "When listing items or making comparisons, ensure all parts have the same grammatical form. Use consistent structures.",
+      "why_bad": "'dancing more than to sing' is not parallel; use gerunds ('dancing' and 'singing').",
+      "grade_level": 12,
+      "topic_name": "SAT PARALLELISM",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:58.999Z"
+    },
+    "G12_POS_IDIOM_PREP_SAT_G12": {
+      "kid_title": "Correct Preposition Idioms",
+      "formula": "different from · prefer X to Y",
+      "explain": "Certain phrases require specific prepositions. For example, use 'different from,' not 'different than,' and 'prefer X to Y.'",
+      "why_bad": "'different than' is non-standard; the correct idiom is 'different from'.",
+      "grade_level": 12,
+      "topic_name": "SAT IDIOMS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:21:58.999Z"
+    },
+    "G12_NOUN_SAT_PRONOUN_REF_G12": {
+      "kid_title": "Clear Pronoun Links",
+      "formula": "pronoun + clear noun",
+      "explain": "Make sure 'this,' 'it,' or 'which' clearly refer to a specific noun. Avoid vague references.",
+      "why_bad": "'which angered voters' and 'it was messy' are unclear references.",
+      "grade_level": 12,
+      "topic_name": "SAT PRONOUN REFERENCE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:02.640Z"
+    },
+    "G12_NOUN_SAT_SVA_MODIFIERS_G12": {
+      "kid_title": "Ignore Middle Parts",
+      "formula": "subject + verb (ignore middle)",
+      "explain": "When checking subject-verb agreement, ignore phrases between the subject and verb. Focus on the main subject and verb.",
+      "why_bad": "The plural 'analysts' incorrectly matches the singular 'cluster'.",
+      "grade_level": 12,
+      "topic_name": "SAT SVA",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:02.640Z"
+    },
+    "G12_NOUN_SAT_WHO_WHOM_G12": {
+      "kid_title": "Who or Whom?",
+      "formula": "who=subject, whom=object",
+      "explain": "Use 'who' for the subject of a verb. Use 'whom' for the object of a verb or preposition.",
+      "why_bad": "'who' is used as the object of 'consulted,' but 'whom' is required.",
+      "grade_level": 12,
+      "topic_name": "SAT WHO/WHOM",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:02.640Z"
+    },
+    "G12_NOUN_SAT_COUNT_AGREE_G12": {
+      "kid_title": "One of Many",
+      "formula": "one of the Xs who + plural verb",
+      "explain": "When 'one of the [plural noun]' is the subject, the relative clause uses a plural verb.",
+      "why_bad": "'one of the students' is plural, so the verb should be 'study,' not 'studies.'",
+      "grade_level": 12,
+      "topic_name": "SAT COUNT AGREEMENT",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:02.640Z"
+    },
+    "G12_VERB_SAT_TENSE_SEQ_G12": {
+      "kid_title": "Match Time",
+      "formula": "past + past, present + future",
+      "explain": "Ensure verb tenses logically reflect the time of the action. Past actions should use past tense.",
+      "why_bad": "'claim' (present) and 'discovered' (past) create a time paradox.",
+      "grade_level": 12,
+      "topic_name": "SAT TENSE SEQUENCE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:02.640Z"
+    },
+    "G12_VERB_SAT_PASSIVE_FOCUS_G12": {
+      "kid_title": "Active is Better",
+      "formula": "prefer active voice",
+      "explain": "Use the active voice unless you need to emphasize the receiver of the action or hide the doer.",
+      "why_bad": "'Mistakes were made' is passive and hides who made the mistakes.",
+      "grade_level": 12,
+      "topic_name": "SAT PASSIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:02.640Z"
+    },
+    "G12_VERB_SAT_PERFECT_TRAP_G12": {
+      "kid_title": "Simple Past is Best",
+      "formula": "specific time + simple past",
+      "explain": "Use the simple past tense for actions that happened at a specific past time. Avoid the perfect tense then.",
+      "why_bad": "'Yesterday' is a specific past time, so use simple past, not present perfect.",
+      "grade_level": 12,
+      "topic_name": "SAT PERFECT TRAPS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:02.640Z"
+    },
+    "G12_VERB_SAT_MOOD_G12": {
+      "kid_title": "Subjunctive Mood",
+      "formula": "demand/suggest + that + base verb",
+      "explain": "For verbs like 'recommend' or 'demand,' use the base form of the verb after 'that,' not a conjugated form.",
+      "why_bad": "'is promoted' is incorrect; the subjunctive 'be promoted' is needed after 'recommended.'",
+      "grade_level": 12,
+      "topic_name": "SAT SUBJUNCTIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:02.640Z"
+    },
+    "G12_VBL_SAT_DANGLING_G12": {
+      "kid_title": "Modifier Matches Subject",
+      "formula": "Intro phrase subject = main subject",
+      "explain": "Make sure the subject of the introductory phrase is the same as the main subject of the sentence. This avoids confusion.",
+      "why_bad": "'practice is necessary' is the main subject, not the subject of 'To improve scores'.",
+      "grade_level": 12,
+      "topic_name": "SAT DANGLING MODIFIERS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:06.563Z"
+    },
+    "G12_VBL_SAT_GERUND_INF_G12": {
+      "kid_title": "Verb + Gerund or Infinitive",
+      "formula": "admit + -ing · refuse + to",
+      "explain": "Some verbs are followed by gerunds (-ing words), while others take infinitives (to + verb). Learn which verb takes which form.",
+      "why_bad": "'admitted to cheat' uses an infinitive after 'admitted', but it needs a gerund (-ing).",
+      "grade_level": 12,
+      "topic_name": "SAT GERUND/INF",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:06.563Z"
+    },
+    "G12_VBL_SAT_PARTICIPLE_G12": {
+      "kid_title": "Participle Phrase Rule",
+      "formula": "Participial phrase next to noun",
+      "explain": "A participial phrase (starting with a verb form) must be placed right next to the noun it describes. This prevents dangling modifiers.",
+      "why_bad": "'Written in 1900' modifies 'readers', but it should modify 'the novel'.",
+      "grade_level": 12,
+      "topic_name": "SAT PARTICIPLES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:06.563Z"
+    },
+    "G12_REL_SAT_FAULT_MOD_G12": {
+      "kid_title": "Which/That Attachment",
+      "formula": "which → nearest suitable noun",
+      "explain": "The relative pronoun 'which' should refer to the noun immediately before it. Ensure clarity by placing it correctly.",
+      "why_bad": "'that was messy' could refer to 'desk' or 'paper', making the meaning unclear.",
+      "grade_level": 12,
+      "topic_name": "SAT FAULTY MODIFIERS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:06.563Z"
+    },
+    "G12_REL_SAT_WHAT_CLAUSE_G12": {
+      "kid_title": "What Clause Agreement",
+      "formula": "what-clause = singular verb",
+      "explain": "A clause starting with 'what' acts as a singular noun. Therefore, it always takes a singular verb.",
+      "why_bad": "'What the data show' is treated as plural, but it should be singular ('is').",
+      "grade_level": 12,
+      "topic_name": "SAT NOMINAL CLAUSES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:06.563Z"
+    },
+    "G12_REL_SAT_PREP_REL_G12": {
+      "kid_title": "Preposition + Relative",
+      "formula": "noun + prep + which",
+      "explain": "When using a preposition with a relative pronoun like 'which', place the preposition directly before 'which' for formal writing.",
+      "why_bad": "'the theory which we depend' is missing the preposition 'on' before 'which'.",
+      "grade_level": 12,
+      "topic_name": "SAT PREP+RELATIVE",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:06.563Z"
+    },
+    "G12_COND_SAT_MIXED_G12": {
+      "kid_title": "Mixed Conditional Logic",
+      "formula": "past perfect cause → present would",
+      "explain": "Mix conditional tenses logically. A past cause (past perfect) affects a present result (would + verb).",
+      "why_bad": "'error would have shrunk' is past, but the cause 'If the sample was larger' is present/past.",
+      "grade_level": 12,
+      "topic_name": "SAT MIXED CONDITIONALS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:06.563Z"
+    },
+    "G12_COND_SAT_INVERSION_COND_G12": {
+      "kid_title": "Inverted Conditional",
+      "formula": "Had/Were/Should + S + ...",
+      "explain": "For formal conditionals, invert the subject and verb, starting with 'Had', 'Were', or 'Should'. This omits 'if'.",
+      "why_bad": "'If the team had known' is a standard conditional; it should be inverted to 'Had the team known'.",
+      "grade_level": 12,
+      "topic_name": "SAT COND INVERSION",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:06.563Z"
+    },
+    "G12_COND_SAT_SUBJ_DEMAND_G12": {
+      "kid_title": "Demand Verb Mood",
+      "formula": "demand that + base verb",
+      "explain": "After verbs like 'demand' or 'require,' use the base form of the verb, not the conjugated form, to show a command or necessity.",
+      "why_bad": "'submits' is conjugated; use the base verb 'submit' after 'require that'.",
+      "grade_level": 12,
+      "topic_name": "SAT DEMAND CLAUSES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:10.486Z"
+    },
+    "G12_ADV_SAT_SEMI_COLON_G12": {
+      "kid_title": "Colon or Semicolon",
+      "formula": "; links equals · : introduces",
+      "explain": "Use a semicolon to join two complete sentences that are closely related. Use a colon to introduce a list, explanation, or quote.",
+      "why_bad": "A colon is needed to introduce the explanation 'evidence is weak'.",
+      "grade_level": 12,
+      "topic_name": "SAT SEMICOLON/COLON",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:10.486Z"
+    },
+    "G12_ADV_SAT_CORRELATIVE_G12": {
+      "kid_title": "Correlative Parallelism",
+      "formula": "not only X but also Y -> same form",
+      "explain": "When using 'not only...but also,' ensure that the words or phrases following each part have the same grammatical structure.",
+      "why_bad": "'failed' (verb) and 'was costly' (verb phrase) are not parallel. Use two verbs.",
+      "grade_level": 12,
+      "topic_name": "SAT CORRELATIVES",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:10.486Z"
+    },
+    "G12_ADV_SAT_COMMA_ESSENTIAL_G12": {
+      "kid_title": "Essential Clause Commas",
+      "formula": "no commas if essential",
+      "explain": "Do not use commas around a clause if it is essential to the meaning of the sentence. It identifies a specific noun.",
+      "why_bad": "Commas incorrectly suggest 'who train daily' is extra info, not essential to identify athletes.",
+      "grade_level": 12,
+      "topic_name": "SAT ESSENTIAL COMMAS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:10.486Z"
+    },
+    "G12_ADV_SAT_SVA_COMPLEX_G12": {
+      "kid_title": "Subject-Verb Agreement",
+      "formula": "with-phrases don't change number",
+      "explain": "Phrases like 'as well as' or 'along with' do not affect the subject's number. The verb agrees with the main subject.",
+      "why_bad": "'were' is plural; the verb should be singular to match the subject 'director'.",
+      "grade_level": 12,
+      "topic_name": "SAT COMPLEX SVA",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:10.486Z"
+    },
+    "G12_ADV_SAT_CONCISION_G12": {
+      "kid_title": "Cut Redundancy",
+      "formula": "drop doubled meaning",
+      "explain": "Avoid repeating the same idea. Choose the most concise way to express your thought and eliminate unnecessary words.",
+      "why_bad": "'The reason is because' is redundant. Use either 'The reason is that' or simply 'Because'.",
+      "grade_level": 12,
+      "topic_name": "SAT CONCISION",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:10.486Z"
+    },
+    "G12_VBL_SAT_TOO_ADJ_G12": {
+      "kid_title": "Too Adjective To",
+      "formula": "too Adj to + base verb",
+      "explain": "Use 'too' followed by an adjective and then the base form of a verb to show something is excessively a certain way.",
+      "why_bad": "'for yielding' is not the base verb form. Use 'to yield' after 'too small'.",
+      "grade_level": 12,
+      "topic_name": "SAT INFINITIVE PATTERNS",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:10.486Z"
+    },
+    "G12_VERB_SAT_VOICE_SHIFT_G12": {
+      "kid_title": "Consistent Verb Voice",
+      "formula": "don't flip voice mid-list",
+      "explain": "Maintain the same voice (active or passive) for all verbs in a series or compound sentence to avoid confusion.",
+      "why_bad": "The sentence shifts from active ('designed') to passive ('were analyzed'), creating an awkward mix.",
+      "grade_level": 12,
+      "topic_name": "SAT VOICE CONSISTENCY",
+      "source": "gemini",
+      "updated_at": "2026-08-17T04:22:10.486Z"
+    }
+  }
+}

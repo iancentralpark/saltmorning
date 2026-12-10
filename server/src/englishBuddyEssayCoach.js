@@ -16,7 +16,18 @@ const SHORT_LAZY_RE =
   /^(i\s*don'?t\s*know|i\s*dont\s*know|idk|dunno|yes|no|yep|nope|yeah|nah+|bruh+|meh|idc|nvm|whatever|[123]|[.!?…]+)$/i;
 
 const STEP_ADVANCE_NUDGE =
-  'Student wants next Salt Academy essay step. Accept in one short line and help at THAT step (Hook→Bridge→Thesis→PEEL body→Conclusion). No redo. No ghostwriting. Body paragraphs: aim ~6–7 sentences via PEEL, gradually.';
+  'Student wants next Salt Academy essay step. Accept in one short line and help at THAT step (Hook→Bridge→Thesis→PEEL body→Conclusion). No redo. No ghostwriting. Body: full PEEL (Point→Evidence→Explain→Link), aim 4–6 sentences — never finish after 2–3.';
+
+const CHUNK_DUMP_REFUSAL =
+  'Nice try — you write it! Fill this frame: `[Your idea] because [reason].`';
+
+const HARD_VOCAB_RES =
+  /\b(prioritiz\w+|justifiable|justified|erode\w*|internal\s+conflict|dilemma|align\w*|intention\w*|consequence\w*|compromise\w*|integrity\w*|ethical\w*|priorit\w+|outcome\s+over)\b/i;
+
+/** Soft reply-dump detector DISABLED — never used to override Claude coaching. */
+function looksLikeChunkDumpReply() {
+  return false;
+}
 
 function msgText(m) {
   return String((m && (m.text != null ? m.text : m.content)) || '').trim();
@@ -123,8 +134,74 @@ function isIdkMessage(text) {
   if (/\b(i\s+have\s+)?no\s*idea\b/i.test(lower) && lower.length <= 48) return true;
   if (/^(i\s+)?dunno\b/i.test(lower) && lower.length <= 40) return true;
   if (/^(idk|dunno)([,.!]?\s+.*)?$/i.test(lower) && lower.length <= 40) return true;
+  if (/^(too\s+hard|so\s+hard|this\s+is\s+hard|way\s+too\s+hard)([.!?\s]*)$/i.test(lower)) return true;
+  if (/\b(too|so|really|way)\s+hard\b/i.test(lower) && lower.length <= 48) return true;
   if (/\byou\s+choose\b/i.test(lower) && lower.length <= 40) return true;
   if (/^(help(\s+me)?|help\s+me\s+please)([.!?\s~]*)$/i.test(lower)) return true;
+  return false;
+}
+
+function isTooHardMessage(text) {
+  const lower = normalizeBuddyText(text).toLowerCase();
+  if (!lower) return false;
+  if (/^(too\s+hard|so\s+hard|this\s+is\s+hard|way\s+too\s+hard)([.!?\s]*)$/i.test(lower)) return true;
+  return /\b(too|so|really|way)\s+hard\b/i.test(lower) && lower.length <= 56;
+}
+
+function isEssayTopicHelpRequest(text) {
+  const lower = normalizeBuddyText(text).toLowerCase();
+  if (!lower) return false;
+  // "help me write an essay about X" is topic coaching — NOT a chunk dump.
+  if (/\b(help|want|need)\s+(me\s+)?(to\s+)?(write|writing|draft)\b/i.test(lower) &&
+      /\b(essay|about|topic)\b/i.test(lower)) {
+    return true;
+  }
+  if (/\b(essay|write)\s+about\b/i.test(lower)) return true;
+  return false;
+}
+
+function isChunkDumpRequest(text) {
+  const lower = normalizeBuddyText(text).toLowerCase();
+  if (!lower) return false;
+  // Starting / continuing an essay topic is never a dump request.
+  if (isEssayTopicHelpRequest(lower)) return false;
+  // Fancy-word / brainstorm asks are never dump requests.
+  if (/\b(fancy\s*words?|give\s+(me\s+)?(the\s+)?words?)\b/i.test(lower)) return false;
+
+  if (
+    /\b(connect|combine|put|join)\s+(it\s+all|them\s+all|everything)\s*(together)?\b/i.test(lower) ||
+    /\b(write|type|give|show)\s+(me\s+)?(the\s+)?(first|second|third|1st|2nd|3rd|opening)\s+paragraph\b/i.test(lower) ||
+    /\b(write|type|give)\s+(me\s+)?body\s*[123]\b/i.test(lower) ||
+    /\bgive\s+me\s+(body|paragraph)\s*[123]\b/i.test(lower) ||
+    /\bjust\s+(write|type)\s+(it|the\s+paragraph|body)\s*(for\s+me)?\b/i.test(lower) ||
+    /\b(full|complete|whole|entire)\s+(paragraph|essay\s+draft)\s+(for\s+me)?\b/i.test(lower)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function buildChunkDumpRefusalReply() {
+  return CHUNK_DUMP_REFUSAL;
+}
+
+function lastAssistantUsedHardVocab(history) {
+  return HARD_VOCAB_RES.test(String(lastAssistantText(history) || ''));
+}
+
+function isFancyWordsContext(history) {
+  const lastAsst = String(lastAssistantText(history) || '');
+  if (/\bfancy\s*words?\b/i.test(lastAsst)) return true;
+  const blob = (Array.isArray(history) ? history : [])
+    .slice(-8)
+    .map(msgText)
+    .join(' ');
+  if (!/\bfancy\s*words?\b/i.test(blob)) return false;
+  if (/(^|\n)\s*[1-5][\.\)]\s+[A-Za-z].*(means|definition|—|-\s)/im.test(lastAsst)) return true;
+  if (/\b(pick|choose|which)\s+(one\s+)?(word|fancy)/i.test(lastAsst)) return true;
+  if (HARD_VOCAB_RES.test(lastAsst) && !/\b(hook|bridge|thesis|body\s*paragraph|peel|conclusion)\b/i.test(lastAsst)) {
+    return true;
+  }
   return false;
 }
 
@@ -334,6 +411,10 @@ function historyLooksLikeEssayCoaching(history) {
 function lastAssistantOfferedNumberedReadySentences(asst) {
   const t = String(asst || '');
   if (!t) return false;
+  // Fancy-word glosses ("1. Conserve — save carefully") are coaching, not ghostwriting.
+  if (/\bfancy\s*words?\b/i.test(t) && /[—–\-:]/.test(t) && !/\b(hook|bridge|thesis|body\s*[123]|conclusion)\b/i.test(t)) {
+    return false;
+  }
   const lines = t.split(/\n+/);
   let finished = 0;
   for (let i = 0; i < lines.length; i++) {
@@ -344,6 +425,9 @@ function lastAssistantOfferedNumberedReadySentences(asst) {
       .replace(/^\*{1,2}|\*{1,2}$/g, '')
       .trim();
     if (/\[[^\]]+\]/.test(body)) continue;
+    // Vocab gloss line: "Word — meaning" / "Word: meaning" / "Word means ..."
+    if (/^[A-Za-z][A-Za-z\-']{1,24}\s*[—–\-:]\s+\S/.test(body)) continue;
+    if (/^[A-Za-z][A-Za-z\-']{1,24}\s+means?\b/i.test(body)) continue;
     const words = body.split(/\s+/).filter(Boolean);
     if (words.length >= 6 && /[.!?]"?$/.test(body)) finished += 1;
   }
@@ -488,29 +572,67 @@ function buildEssayCoachNudge(kind) {
   if (kind === 'STEP_ADVANCE') {
     return STEP_ADVANCE_NUDGE;
   }
+  if (kind === 'CHUNK_DUMP_REQUEST') {
+    return (
+      'Student asked you to dump a finished paragraph ("write body 1", "connect it all"). ' +
+      'ONE witty snapback + incomplete [ ] frame. Do NOT apologize. ' +
+      'Never refuse topic help, body ideas, or fancy-word lists.'
+    );
+  }
+  if (kind === 'FANCY_WORDS_REQUEST') {
+    return (
+      'REQUIRED: Give exactly 5 fancy words with short kid-friendly meanings (numbered list). ' +
+      'This is coaching, NOT ghostwriting — never refuse. Then ask which words they want to use.'
+    );
+  }
+  if (kind === 'VOCAB_TOO_HARD') {
+    return (
+      'They said TOO HARD about a sentence FRAME (Hook/Bridge/Thesis/Body) — not fancy words. ' +
+      'One short cheer. Help Ladder L1: 2–3 VERY simple kid words only. ' +
+      'L3 frame must use 3rd-grade English — no SAT words in [brackets]. No apology loop.'
+    );
+  }
+  if (kind === 'FANCY_WORD_ENCOURAGE') {
+    return (
+      'FANCY WORDS step: They said "too hard" about a challenging fancy word. ' +
+      'Do NOT replace it with an easier word — fancy words SHOULD be hard! ' +
+      'Cheer them: "You can do it!" Give (1) simple kid-friendly meaning, (2) ONE short example of how to use the word, ' +
+      '(3) "Try it in one sentence for YOUR essay!" Warm, short, encouraging — like a coach, not a textbook.'
+    );
+  }
+  if (kind === 'ESSAY_COMPLETED') {
+    return (
+      'ESSAY COMPLETED: The student finished the Conclusion. ' +
+      'DO NOT dump the full essay. Reply with ONLY the short completion line (like "Boom! ..."). ' +
+      'No extra paragraphs/sentences.'
+    );
+  }
   if (kind === 'ACCEPT_CORRECTION') {
     return 'They accepted a grammar fix of THEIR idea. Say "Locked in!" and move on. No "your own words" loop.';
   }
   if (kind === 'OVERHELP_PROTEST') {
-    return 'They say you over-helped. Admit briefly, ask one tiny question, move on. No Warning text.';
+    return (
+      'They tease/troll that you over-helped. ONE witty teacher snapback — do NOT apologize repeatedly. ' +
+      'Pivot to work with a [ ] frame. No Warning text.'
+    );
   }
   if (kind === 'COPYING' || kind === 'ECHO') {
     return (
-      'They keep copying YOUR ideas/sentences. Firm Mr. Park: make THEM type their own with a [bracket] frame. ' +
-      'NEVER write a finished ready-to-copy sentence. No ghostwriting. No Warning text.'
+      'They keep copying YOUR ideas/sentences. Firm witty snapback (no apology). ' +
+      'Make THEM type with a [bracket] frame. No finished ready-to-copy sentence. No Warning text.'
     );
   }
   if (kind === 'COPYING_WARN') {
     return (
-      'Copying / "I\'ll take yours" attitude — warm but firm: invent their OWN words with a [bracket] frame. ' +
-      'No finished sentence from you. No Warning text.'
+      'Copying / "I\'ll take yours" attitude — firm witty snapback (no apology loop). ' +
+      'Invent their OWN words with a [bracket] frame. No finished sentence from you. No Warning text.'
     );
   }
   if (kind === 'GHOSTWRITE_ACCEPT') {
     return (
-      'CRITICAL: You offered finished ready-to-copy sentence(s) (or a numbered list of full sentences) and they picked/accepted one. ' +
-      'Do NOT lock it in or ask them to retype YOUR sentence. Apologize briefly, give keywords or an EMPTY [bracket] frame only, ' +
-      'and make THEM invent their own line. No ghostwriting. No Warning text.'
+      'CRITICAL: You offered finished ready-to-copy sentence(s) and they accepted. ' +
+      'Do NOT apologize or say you almost ruined their essay. ONE witty snapback, then empty [ ] frame only. ' +
+      'Make THEM invent their own line. No Warning text.'
     );
   }
   if (kind === 'NUMBER_ONLY') {
@@ -534,7 +656,8 @@ function buildEssayCoachNudge(kind) {
   }
   if (kind === 'IDK_L3') {
     return (
-      'HELP LADDER LEVEL 3. Bracket frame with EMPTY blanks only, e.g. `Global warming is a [big/serious] problem that [does what?].` ' +
+      'HELP LADDER LEVEL 3. Bracket frame with QUESTION HINTS only — never slash options or finished phrases. ' +
+      'e.g. `Global warming is a [how big?] problem that [does what?].` ' +
       'Tell them to TYPE it. NEVER fill in the blanks yourself. No Warning text in chat.'
     );
   }
@@ -558,15 +681,77 @@ function buildEssayCoachNudge(kind) {
   }
   if (kind === 'BODY_LENGTH') {
     return (
-      'Guide PEEL so this body paragraph builds toward about 6–7 sentences. One PEEL piece at a time. ' +
-      'Never dump a finished paragraph. No Warning text.'
+      'FULL PEEL required: Point → Evidence → Explain → Link (aim 4–6 sentences). ' +
+      'NEVER call a 2–3 sentence draft finished. Walk the next missing PEEL step now. No Warning text.'
     );
   }
   return '';
 }
 
+function isFancyWordsRequest(text, history) {
+  const lower = normalizeBuddyText(text).toLowerCase();
+  if (!lower) return false;
+  if (/\b(fancy\s*words?|give\s+(me\s+)?(the\s+)?words?|you\s+give\s+(me\s+)?(the\s+)?words?)\b/i.test(lower)) {
+    return true;
+  }
+  const lastAsst = String(lastAssistantText(history) || '');
+  return /\bfancy\s*words?\b/i.test(lastAsst) &&
+    /\b(you|give|words?|please|ok|okay|yes|sure|go)\b/i.test(lower) &&
+    lower.length < 80;
+}
+
 function getEssayCoachHint(history, userText) {
+  if (isChunkDumpRequest(userText)) {
+    return {
+      stepAdvance: false,
+      coachingNudge: buildEssayCoachNudge('CHUNK_DUMP_REQUEST'),
+      kind: 'CHUNK_DUMP_REQUEST'
+    };
+  }
+
+  if (isFancyWordsRequest(userText, history)) {
+    return {
+      stepAdvance: false,
+      coachingNudge: buildEssayCoachNudge('FANCY_WORDS_REQUEST'),
+      kind: 'FANCY_WORDS_REQUEST'
+    };
+  }
+
+  if (isTooHardMessage(userText)) {
+    if (isFancyWordsContext(history)) {
+      return {
+        stepAdvance: false,
+        coachingNudge: buildEssayCoachNudge('FANCY_WORD_ENCOURAGE'),
+        kind: 'FANCY_WORD_ENCOURAGE'
+      };
+    }
+    if (lastAssistantUsedHardVocab(history)) {
+      return {
+        stepAdvance: false,
+        coachingNudge: buildEssayCoachNudge('VOCAB_TOO_HARD'),
+        kind: 'VOCAB_TOO_HARD'
+      };
+    }
+  }
+
   if (isStepAdvanceRequest(userText)) {
+    const t = String(userText || '').trim();
+    const lower = t.toLowerCase();
+    const lastAsst = lastAssistantText(history);
+    const lastAsstLower = String(lastAsst || '').toLowerCase();
+
+    // After the assistant asks for Conclusion, if the student says they are done,
+    // force a completion-only response. Prevent full essay dump.
+    const isConclusionDoneIntent = /\b(i('?m|\s+am)\s+done|already\s+wrote|finished|that'?s\s+enough)\b/i.test(lower);
+    const mentionsConclusion = /\bconclusion\b/i.test(lastAsstLower);
+    if (isConclusionDoneIntent && mentionsConclusion) {
+      return {
+        stepAdvance: false,
+        coachingNudge: buildEssayCoachNudge('ESSAY_COMPLETED'),
+        kind: 'ESSAY_COMPLETED'
+      };
+    }
+
     return {
       stepAdvance: true,
       coachingNudge: buildEssayCoachNudge('STEP_ADVANCE'),
@@ -601,5 +786,8 @@ function getEssayCoachHint(history, userText) {
 
 module.exports = {
   isStepAdvanceRequest,
-  getEssayCoachHint
+  getEssayCoachHint,
+  isChunkDumpRequest,
+  looksLikeChunkDumpReply,
+  buildChunkDumpRefusalReply
 };

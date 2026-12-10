@@ -5,12 +5,54 @@ const TIMEZONE = process.env.TIMEZONE || 'Asia/Seoul';
 const PORT = Number(process.env.PORT) || 8787;
 
 const TEACHER_GATE_PASSWORD = process.env.TEACHER_GATE_PASSWORD || '';
+/** Teacher portal login ID (unified Mr.Park Portal). Comma-separated aliases ok. */
+const TEACHER_LOGIN_ID = String(process.env.TEACHER_LOGIN_ID || 'mrpark').trim() || 'mrpark';
+
+function getTeacherLoginIds() {
+  const fromEnv = String(process.env.TEACHER_LOGIN_ID || TEACHER_LOGIN_ID || 'mrpark');
+  const ids = fromEnv.split(',').map(function (s) { return s.trim().toLowerCase(); }).filter(Boolean);
+  // Always accept these aliases so old muscle-memory still works.
+  ['mrpark', 'teacher', 'park'].forEach(function (alias) {
+    if (ids.indexOf(alias) < 0) ids.push(alias);
+  });
+  return ids;
+}
+
+function isTeacherLoginId(loginId) {
+  const id = String(loginId || '').trim().toLowerCase();
+  if (!id) return false;
+  return getTeacherLoginIds().indexOf(id) >= 0;
+}
+
+/** Ms. Brooks shares MWF (C003) and 5D (C002) with Mr. Park. */
+const BROOKS_LOGIN_ID = 'brooks';
+const BROOKS_PASSWORD = String(process.env.BROOKS_PASSWORD || 'brooks123');
+const BROOKS_CLASS_ID = 'C003';
+const BROOKS_CLASS_IDS = ['C003', 'C002'];
+const BROOKS_HOME = '/brooks';
+const BROOKS_DISPLAY_NAME = 'Ms. Brooks';
+const BROOKS_PAGE_TITLE = "Ms. Brooks's Class";
+
+function isBrooksLogin(loginId) {
+  return String(loginId || '').trim().toLowerCase() === BROOKS_LOGIN_ID;
+}
 
 module.exports = {
   SPREADSHEET_ID,
   TIMEZONE,
   PORT,
   TEACHER_GATE_PASSWORD,
+  TEACHER_LOGIN_ID,
+  getTeacherLoginIds,
+  isTeacherLoginId,
+  BROOKS_LOGIN_ID,
+  BROOKS_PASSWORD,
+  BROOKS_CLASS_ID,
+  BROOKS_CLASS_IDS,
+  BROOKS_HOME,
+  BROOKS_DISPLAY_NAME,
+  BROOKS_PAGE_TITLE,
+  isBrooksLogin,
   DOLLAR_SHEETS: { BALANCES: 'Dollar_Balances', TRANSACTIONS: 'Dollar_Transactions' },
   TEXTBOOK_SHEETS: {
     BOOKS: 'Class_Textbooks',
