@@ -131,7 +131,7 @@
     <div class="layout">
       <aside class="side">
         <h2>새 프로필 만들기</h2>
-        <p class="hint">원서 텍스트 또는 PDF를 넣으면 AI가 인터뷰·채점용 <strong>Book Debrief Profile</strong>을 만듭니다. 만드는 동안만 본문을 보관하고, 끝나면 짧은 발췌만 남깁니다.</p>
+        <p class="hint">원서 텍스트, PDF, 또는 EPUB을 넣으면 AI가 인터뷰·채점용 <strong>Book Debrief Profile</strong>을 만듭니다. 만드는 동안만 본문을 보관하고, 끝나면 짧은 발췌만 남깁니다.</p>
         <label>제목 <input type="text" id="titleInput" placeholder="예: Charlotte's Web"></label>
         <label>저자 <input type="text" id="authorInput" placeholder="예: E. B. White"></label>
         <label>학년대
@@ -142,11 +142,11 @@
           </select>
         </label>
         <label>본문 붙여넣기
-          <textarea id="textInput" placeholder="책 텍스트를 붙여넣으세요 (최소 약 200자). PDF를 쓸 경우 비워도 됩니다."></textarea>
+          <textarea id="textInput" placeholder="책 텍스트를 붙여넣으세요 (최소 약 200자). PDF나 EPUB을 쓸 경우 비워도 됩니다."></textarea>
         </label>
-        <label>또는 PDF 업로드
-          <input type="file" id="pdfInput" accept=".pdf,application/pdf">
-          <span class="hint">그림이 포함된 PDF도 100MB까지 올릴 수 있습니다.</span>
+        <label>또는 PDF · EPUB 업로드
+          <input type="file" id="pdfInput" accept=".pdf,.epub,application/pdf,application/epub+zip">
+          <span class="hint">PDF와 DRM 없는 EPUB을 100MB까지 올릴 수 있습니다.</span>
         </label>
         <div class="actions">
           <button type="button" class="btn btn-primary" id="btnGenerate">프로필 만들기</button>
@@ -827,9 +827,9 @@
     var file = $('pdfInput').files && $('pdfInput').files[0];
     var maxPdf = 100 * 1024 * 1024;
     if (!title) { setStatus('제목을 입력하세요.', 'error'); return; }
-    if (!text && !file) { setStatus('본문 텍스트 또는 PDF가 필요합니다.', 'error'); return; }
+    if (!text && !file) { setStatus('본문 텍스트, PDF, EPUB 중 하나가 필요합니다.', 'error'); return; }
     if (file && file.size > maxPdf) {
-      setStatus('PDF는 100MB 이하로 올려 주세요. 지금 파일은 약 ' + Math.ceil(file.size / (1024 * 1024)) + 'MB입니다.', 'error');
+      setStatus('파일은 100MB 이하로 올려 주세요. 지금 파일은 약 ' + Math.ceil(file.size / (1024 * 1024)) + 'MB입니다.', 'error');
       return;
     }
 

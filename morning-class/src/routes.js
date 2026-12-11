@@ -5252,8 +5252,9 @@ const debriefPdfUpload = multer({
   fileFilter: (req, file, cb) => {
     const mime = String(file.mimetype || '').toLowerCase();
     const name = String(file.originalname || '').toLowerCase();
-    const ok = mime === 'application/pdf' || name.endsWith('.pdf');
-    cb(ok ? null : new Error('Only PDF files are accepted.'), ok);
+    const ok = mime === 'application/pdf' || name.endsWith('.pdf')
+      || mime === 'application/epub+zip' || name.endsWith('.epub');
+    cb(ok ? null : new Error('PDF 또는 EPUB 파일만 올릴 수 있습니다.'), ok);
   }
 });
 
@@ -5354,8 +5355,8 @@ router.post(
         const tooBig = err.code === 'LIMIT_FILE_SIZE';
         const maxMb = Math.round(debriefBooks.MAX_PDF_BYTES / (1024 * 1024));
         const message = tooBig
-          ? ('PDF는 ' + maxMb + 'MB 이하로 올려 주세요.')
-          : (err.message || 'Invalid PDF upload.');
+          ? ('파일은 ' + maxMb + 'MB 이하로 올려 주세요.')
+          : (err.message || 'PDF 또는 EPUB만 올릴 수 있습니다.');
         return res.status(400).json({ error: message });
       }
       try {
@@ -5369,7 +5370,7 @@ router.post(
         }, debriefTeacherId(req), req.file);
         res.status(202).json(started);
       } catch (e) {
-        res.status(e.statusCode || 500).json({ error: e.message || 'Could not start PDF profile.' });
+        res.status(e.statusCode || 500).json({ error: e.message || 'Could not start book profile.' });
       }
     });
   }
