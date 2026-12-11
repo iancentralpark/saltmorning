@@ -19,7 +19,7 @@
  "concepts": [
   {
    "subtitle": "1. 현재완료의 기본 공식과 시제 개념",
-   "explanation": "단순 과거시제는 과거의 한 시점에서 동작이 끝난 것을 나타내지만, {{hl:현재완료}}는 {{hl:과거에 일어난 일이 현재까지 영향을 미치거나 연결될 때}} 사용한다. 형태는 주어의 인칭과 수에 따라 {{blank:have / has + 과거분사(p.p.)}}로 쓰며, 부정문은 have/has 뒤에 {{blank:not}}을 붙이고, 의문문은 {{blank:Have / Has}}를 주어 앞으로 보낸다. {{symbol:star}}",
+   "explanation": "{{blank:단순 과거시제}}는 과거의 한 시점에서 동작이 끝난 것을 나타내지만, {{blank:현재완료}}는 {{blank:과거에 일어난 일이 현재까지 연결될 때}} 사용한다. 형태는 주어의 인칭과 수에 따라 {{blank:have / has + 과거분사(p.p.)}}로 쓰며, 부정문은 have/has 뒤에 {{blank:not}}을 붙이고, 의문문은 {{blank:Have / Has}}를 주어 앞으로 보낸다. {{symbol:star}}",
    "teacher_cue": "① '현재완료', '과거에 일어난 일이 현재까지 영향을 미치거나 연결될 때' 노란색 형광펜 지시 → ② 공식 빈칸(have/has + p.p.) 채우고 우측에 별표(★) 표기 지시",
    "examples": [
     {
@@ -42,7 +42,7 @@
   {
    "subtitle": "2. 현재완료의 용법 ① — 경험 (~한 적이 있다)",
    "explanation": "과거부터 현재까지 어떤 일을 해 본 {{hl:경험}}을 나타낼 때는 {{blank:ever}}, {{blank:never}}, {{blank:before}}, {{blank:once}}, twice 등의 부사와 자주 함께 쓰인다. 특히 '~에 가본 적이 있다'는 {{hl:have/has been to + 장소}}로 표현하며, '{{hl:have/has gone to}}'(가버려서 지금 여기 없다)와 혼동하지 않도록 주의한다. {{symbol:trap}}",
-   "teacher_cue": "① '경험', 'have/has been to + 장소' 노란 형광펜 → ② 빈칸(ever, never, before, once) 채우기 → ③ have gone to 옆에 함정 기호(⚡) 표시 지시",
+   "teacher_cue": "① '경험', 'have/has been to + 장소' 노란 형광펜 → ② 빈칸(ever, never, before, once) 채우기 → ③ have gone to 옆에 함정 기호(△) 표시 지시",
    "examples": [
     {
      "type": "printed",
@@ -63,8 +63,8 @@
   },
   {
    "subtitle": "3. 현재완료의 용법 ② — 계속 (~해 오고 있다)",
-   "explanation": "과거에 시작된 동작이나 상태가 현재까지 {{hl:계속}} 이어질 때 사용한다. 기간의 길이를 나타낼 때는 {{blank:for}} 뒤에 숫자·시간의 길이를 쓰고, 동작이 시작된 시점을 나타낼 때는 {{blank:since}} 뒤에 과거 연도·요일 또는 [주어 + 과거동사] 절을 쓴다. {{symbol:trap}} 기간을 물을 때는 의문사 {{blank:How long}}을 문장 맨 앞에 쓴다. {{symbol:star}}",
-   "teacher_cue": "① '계속' 노란 형광펜 → ② for + 기간 / since + 시작 시점 빈칸 채운 뒤 함정 기호(⚡) → ③ How long 빈칸 후 별표(★) 지시",
+   "explanation": "과거에 시작된 동작이나 상태가 현재까지 {{blank:계속}} 이어질 때 사용한다. 기간의 길이를 나타낼 때는 {{blank:for}} 뒤에 숫자·시간의 길이를 쓰고, 동작이 시작된 시점을 나타낼 때는 {{blank:since}} 뒤에 과거 연도·요일 또는 [주어 + 과거동사] 절을 쓴다. {{symbol:trap}} 기간을 물을 때는 의문사 {{blank:How long}}을 문장 맨 앞에 쓴다. {{symbol:star}}",
+   "teacher_cue": "① '계속' 노란 형광펜 → ② for + 기간 / since + 시작 시점 빈칸 채운 뒤 함정 기호(△) → ③ How long 빈칸 후 별표(★) 지시",
    "examples": [
     {
      "type": "printed",
@@ -90,8 +90,8 @@
   },
   {
    "subtitle": "4. 주의해야 할 시제 함정 — 명백한 과거 시점 부사구",
-   "explanation": "현재완료는 과거와 현재를 연결하는 시제이므로, 현재와 단절된 {{hl:명백한 과거 시점을 나타내는 부사(구)}}와는 함께 쓸 수 없다. 문장 속에 {{blank:yesterday, ago, last ~, in + 과거 연도, When}} 등이 있을 때는 반드시 {{hl:단순 과거시제}}를 써야 한다. {{symbol:trap}}",
-   "teacher_cue": "① '명백한 과거 시점을 나타내는 부사(구)', '단순 과거시제' 노란 형광펜 → ② 빈칸(yesterday, ago, last ~, in + 과거 연도, When) 채우고 함정 기호(⚡) 표기 지시",
+   "explanation": "{{blank:현재완료}}는 과거와 현재를 연결하는 시제이므로, 현재와 단절된 {{blank:명백한 과거 시점}}의 부사와는 함께 쓸 수 없다. 문장 속에 {{blank:yesterday, ago, last, When}} 등이 있을 때는 반드시 {{blank:단순 과거시제}}를 써야 한다. {{symbol:trap}}",
+   "teacher_cue": "① '명백한 과거 시점을 나타내는 부사(구)', '단순 과거시제' 노란 형광펜 → ② 빈칸(yesterday, ago, last ~, in + 과거 연도, When) 채우고 함정 기호(△) 표기 지시",
    "examples": [
     {
      "type": "printed",
@@ -115,6 +115,23 @@
   ],
   "grading_criteria": "① 주어에 따른 have/has 수일치 및 불규칙 과거분사(p.p.) 정확성 ② 경험(ever/never/before) 및 계속(for+기간 / since+시점) 부사구 호응 ③ 3번 문장에서 명백한 과거 부사와 단순 과거시제 결합 여부 확인"
  },
+ "worked_examples": [
+  {
+   "level": "쉬움",
+   "question": "빈칸에 알맞은 말을 쓰시오.\nShe _______ in Incheon since 2020.",
+   "solution": "since 2020은 시작한 {{blank:시점}}이다. 그때부터 지금까지 이어지므로 {{blank:현재완료}}를 쓴다. 주어 She는 3인칭 단수이므로 {{blank:has lived}}가 알맞다."
+  },
+  {
+   "level": "보통",
+   "question": "괄호 안에서 알맞은 것을 쓰시오.\nWe have waited for the bus ( for / since ) twenty minutes.",
+   "solution": "twenty minutes는 시간의 {{blank:길이}}다. 길이는 {{blank:for}}와 함께 쓴다. {{blank:since}}는 시작한 시점 앞에 온다."
+  },
+  {
+   "level": "어려움",
+   "question": "틀린 부분을 찾아 고치시오.\nEmma has gone to New York three times.",
+   "solution": "three times는 {{blank:경험}}의 횟수다. 가 버리고 없다는 뜻은 {{blank:has gone to}}이다. 가 본 적은 {{blank:has been to}}로 고친다."
+  }
+ ],
  "problems": {
   "concept_check": [
    {
@@ -364,7 +381,7 @@
   ],
   "csat_preview": {
    "id": "csat_1",
-   "source_note": "고1 전국연합학력평가 어법 기출 변형 (시제 호응 유형)",
+   "source_note": "예시 문장. 생성한 단원은 연도·시험·문항 번호가 있는 기출 원문",
    "passage": "In the center of our school garden stands an old oak tree. Students love the cool shade under its wide branches during hot summer days. Our science teacher planted this tree in 2015, and it (A) [grew / has grown] steadily since that spring. Every year, new students take photos in front of the tree on their first day of school.",
    "question": "다음 글의 괄호 (A) 안에서 어법상 알맞은 것을 고르고, 문장 속 단서를 찾아 그 이유를 쓰시오.",
    "answer": "• 정답: has grown\n• 근거: 문장 뒤의 'since that spring(그해 봄 이래로)'이 과거의 시작 시점을 나타내며, 2015년에 심은 나무가 지금까지 계속 자라오고 있다는 의미이므로 현재완료(has grown)를 써야 한다.",
