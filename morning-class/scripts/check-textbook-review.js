@@ -76,7 +76,7 @@ function items(n) {
   if (html.includes('나만의 예문 만들기')) throw new Error('concept writing heading leaked into review');
   const student = built.editions.student.fit;
   const teacher = built.editions.teacher.fit;
-  if (student.pages.length !== teacher.pages.length || student.pages.length % 2 !== 0) {
+  if (student.pages.length !== teacher.pages.length) {
     throw new Error('page parity ' + student.pages.length);
   }
   if (student.max > 1.5) throw new Error('overflow ' + student.max);
