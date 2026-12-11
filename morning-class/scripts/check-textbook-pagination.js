@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * Phase 1 check: unit 021 student and teacher share an even page count,
- * and no sheet body overflows the A4 frame.
+ * Unit 021 student and teacher share a page count, no sheet overflows,
+ * and no page except the last is left mostly blank.
  */
 const path = require('path');
 const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTextbook', 'service'));
@@ -38,13 +38,16 @@ const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTe
   if (html.includes('오답노트')) throw new Error('clinic page was inserted into the unit');
   if (!html.includes('class="target"') || !html.includes('blank-line')) throw new Error('tokens were not rendered');
   if (!html.includes('수능 맛보기') || !html.includes('기출 변형')) throw new Error('csat source missing');
-  service.extractSheets(html).forEach((sheet) => {
-    const steps = ['STEP 1', 'STEP 2', 'STEP 3', 'STEP 4', 'STEP 5'].filter((label) => sheet.includes(label));
-    if (steps.length > 1) throw new Error('steps share a page: ' + steps.join(', '));
-  });
+  function sparse(fit, label) {
+    fit.pages.forEach((page, index) => {
+      const last = index === fit.pages.length - 1;
+      if (page.fill < 0.2) throw new Error(label + ' page ' + page.page + ' is blank');
+      if (!last && page.fill < 0.62) throw new Error(label + ' page ' + page.page + ' is only ' + page.fill);
+    });
+  }
+  sparse(student, 'student');
+  sparse(teacher, 'teacher');
   const bad = student.pages.length !== teacher.pages.length
-    || student.pages.length % 2 !== 0
-    || answer.pages.length % 2 !== 0
     || student.max > 1.5
     || teacher.max > 1.5
     || answer.max > 1.5;
