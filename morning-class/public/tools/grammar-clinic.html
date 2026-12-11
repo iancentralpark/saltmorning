@@ -1261,6 +1261,102 @@
     }
   }
 
+  function showTbBar(pct) {
+    $('progress').classList.remove('hidden');
+    $('progressBar').style.width = Math.max(8, Math.min(100, Number(pct) || 8)) + '%';
+  }
+
+  function hideTbBar() {
+    $('progress').classList.add('hidden');
+    $('progressBar').style.width = '0%';
+  }
+
+  function lockTb() {
+    $('btnGenerate').disabled = true;
+    $('btnGenerate2').disabled = true;
+    if ($('btnTbGenerate')) $('btnTbGenerate').disabled = true;
+    if ($('btnTbSave')) $('btnTbSave').disabled = true;
+    if ($('btnTbBook')) $('btnTbBook').disabled = true;
+    if ($('btnTbMonth')) $('btnTbMonth').disabled = true;
+  }
+
+  function rememberTbJob(jobId, kind) {
+    try {
+      sessionStorage.setItem('tbJobId', jobId);
+      sessionStorage.setItem('tbJobKind', kind);
+    } catch (e) { /* private mode */ }
+  }
+
+  function forgetTbJob() {
+    try {
+      sessionStorage.removeItem('tbJobId');
+      sessionStorage.removeItem('tbJobKind');
+    } catch (e) { /* private mode */ }
+  }
+
+  function watchTbJob(jobId, kind) {
+    stopTbPoll();
+    rememberTbJob(jobId, kind);
+    lockTb();
+    showTbBar(8);
+    var fails = 0;
+    tbPoll = setInterval(function () {
+      var query = kind === 'unit' ? ('?edition=' + encodeURIComponent(tbEdition)) : '';
+      toolFetch('/api/grammar-clinic/textbook/jobs/' + jobId + query)
+        .then(function (job) {
+          fails = 0;
+          var p = job.progress || {};
+          showTbBar(p.pct);
+          if (p.message) setStatus(p.message);
+          if (job.status !== 'done' && job.status !== 'error') return;
+          stopTbPoll();
+          forgetTbJob();
+          if (job.status === 'error') {
+            hideTbBar();
+            setStatus(job.error || '생성 실패', 'error');
+            unlockTb();
+            return;
+          }
+          showTbBar(100);
+          if (kind === 'unit') {
+            var n = Number($('tbUnit').value);
+            last = { htmlPreview: job.html };
+            showPreview();
+            var warn = (job.warnings || []).length ? (' · 참고 ' + job.warnings.length) : '';
+            tbCatalog.savedUnits = tbCatalog.savedUnits || [];
+            if (tbCatalog.savedUnits.indexOf(n) < 0) tbCatalog.savedUnits.push(n);
+            tbCatalog.overrides = tbCatalog.overrides || {};
+            tbCatalog.overrides[n] = tbCurriculumBody();
+            setStatus('저장 완료 · ' + (job.pageCount || '') + '쪽' + warn + ' · 새로고침해도 남습니다.', 'ok');
+            fillTbUnits();
+            showTbMeta();
+            rememberTbSelection();
+          } else {
+            markSavedCodes(job.made);
+            var fail = (job.failed || []).map(function (item) {
+              return item.code + ' ' + item.error;
+            }).join(' / ');
+            var msg = (job.progress && job.progress.message) || '권 생성 완료';
+            setStatus(fail ? (msg + ' · ' + fail) : msg, fail ? 'error' : 'ok');
+          }
+          unlockTb();
+          setTimeout(hideTbBar, 800);
+        })
+        .catch(function (err) {
+          fails += 1;
+          if (fails < 4) {
+            setStatus('상태 확인을 다시 시도합니다. ' + (err.message || ''));
+            return;
+          }
+          stopTbPoll();
+          forgetTbJob();
+          hideTbBar();
+          setStatus(err.message || '생성 상태를 확인하지 못했습니다.', 'error');
+          unlockTb();
+        });
+    }, 2000);
+  }
+
   function unlockTb() {
     $('btnGenerate').disabled = false;
     $('btnGenerate2').disabled = false;
@@ -1276,46 +1372,16 @@
     var n = Number($('tbUnit').value);
     if (!n) return;
     stopTbPoll();
+    lockTb();
+    showTbBar(8);
     setStatus(n + '강 생성을 시작합니다. 개념, 문제, 검수, 조판 순서입니다.');
-    $('btnGenerate').disabled = true;
-    $('btnGenerate2').disabled = true;
-    $('btnTbGenerate').disabled = true;
-    if ($('btnTbSave')) $('btnTbSave').disabled = true;
     toolFetch('/api/grammar-clinic/textbook/units/' + n + '/generate', { method: 'POST', body: tbCurriculumBody() })
       .then(function (data) {
         if (!data.jobId) throw new Error('생성 작업을 시작하지 못했습니다.');
-        tbPoll = setInterval(function () {
-          toolFetch('/api/grammar-clinic/textbook/jobs/' + data.jobId + '?edition=' + encodeURIComponent(tbEdition))
-            .then(function (job) {
-              if (job.progress && job.progress.message) setStatus(job.progress.message);
-              if (job.status === 'done') {
-                stopTbPoll();
-                last = { htmlPreview: job.html };
-                showPreview();
-                var warn = (job.warnings || []).length ? (' · 참고 ' + job.warnings.length) : '';
-                tbCatalog.savedUnits = tbCatalog.savedUnits || [];
-                if (tbCatalog.savedUnits.indexOf(n) < 0) tbCatalog.savedUnits.push(n);
-                tbCatalog.overrides = tbCatalog.overrides || {};
-                tbCatalog.overrides[n] = tbCurriculumBody();
-                setStatus('저장 완료 · ' + (job.pageCount || '') + '쪽' + warn + ' · 새로고침해도 남습니다.', 'ok');
-                unlockTb();
-                fillTbUnits();
-                showTbMeta();
-                rememberTbSelection();
-              } else if (job.status === 'error') {
-                stopTbPoll();
-                setStatus(job.error || '생성 실패', 'error');
-                unlockTb();
-              }
-            })
-            .catch(function (err) {
-              stopTbPoll();
-              setStatus(err.message || '생성 상태를 확인하지 못했습니다.', 'error');
-              unlockTb();
-            });
-        }, 2000);
+        watchTbJob(data.jobId, 'unit');
       })
       .catch(function (err) {
+        hideTbBar();
         setStatus(err.message || '생성을 시작하지 못했습니다.', 'error');
         unlockTb();
       });
@@ -1367,8 +1433,17 @@
       fillTbEditors();
       showTbMeta();
       rememberTbSelection();
+      var jobId = '';
+      var jobKind = 'unit';
+      try {
+        jobId = sessionStorage.getItem('tbJobId') || '';
+        jobKind = sessionStorage.getItem('tbJobKind') || 'unit';
+      } catch (e) { /* private mode */ }
       var n = Number($('tbUnit').value);
-      if ((data.savedUnits || []).indexOf(n) >= 0) {
+      if (jobId && (jobKind === 'unit' || jobKind === 'volume')) {
+        setStatus('진행 중인 교재 작업에 다시 붙입니다.');
+        watchTbJob(jobId, jobKind);
+      } else if ((data.savedUnits || []).indexOf(n) >= 0) {
         setStatus(n + '강 저장된 본문을 다시 엽니다.');
         renderTextbook();
       }
@@ -1391,40 +1466,16 @@
     var vol = Number($('tbVolume').value);
     if (!vol) return;
     stopTbPoll();
+    lockTb();
+    showTbBar(8);
     setStatus(vol + '권에서 없는 단원을 찾기 시작합니다.');
-    $('btnTbMonth').disabled = true;
-    $('btnTbBook').disabled = true;
-    $('btnTbGenerate').disabled = true;
     toolFetch('/api/grammar-clinic/textbook/volumes/' + vol + '/generate', { method: 'POST', body: {} })
       .then(function (data) {
         if (!data.jobId) throw new Error('권 작업을 시작하지 못했습니다.');
-        tbPoll = setInterval(function () {
-          toolFetch('/api/grammar-clinic/textbook/jobs/' + data.jobId)
-            .then(function (job) {
-              if (job.progress && job.progress.message) setStatus(job.progress.message);
-              if (job.status === 'done') {
-                stopTbPoll();
-                markSavedCodes(job.made);
-                var fail = (job.failed || []).map(function (item) {
-                  return item.code + ' ' + item.error;
-                }).join(' / ');
-                var msg = (job.progress && job.progress.message) || '권 생성 완료';
-                setStatus(fail ? (msg + ' · ' + fail) : msg, fail ? 'error' : 'ok');
-                unlockTb();
-              } else if (job.status === 'error') {
-                stopTbPoll();
-                setStatus(job.error || '권 생성 실패', 'error');
-                unlockTb();
-              }
-            })
-            .catch(function (err) {
-              stopTbPoll();
-              setStatus(err.message || '권 상태를 확인하지 못했습니다.', 'error');
-              unlockTb();
-            });
-        }, 2000);
+        watchTbJob(data.jobId, 'volume');
       })
       .catch(function (err) {
+        hideTbBar();
         setStatus(err.message || '권 생성을 시작하지 못했습니다.', 'error');
         unlockTb();
       });
@@ -1435,6 +1486,7 @@
     if (!vol) return;
     tbView = 'book';
     setStatus(vol + '권을 책으로 묶는 중…');
+    if (!tbPoll) showTbBar(35);
     if ($('btnTbBook')) $('btnTbBook').disabled = true;
     var clinic = Number($('tbClinic') && $('tbClinic').value) || 0;
     toolFetch('/api/grammar-clinic/textbook/volumes/' + vol + '/book?edition=' + encodeURIComponent(tbEdition) + '&clinic=' + clinic)
@@ -1442,7 +1494,9 @@
         last = { htmlPreview: data.html };
         showPreview();
         var kind = tbEdition === 'teacher' ? '교사용' : (tbEdition === 'answer' ? '정답' : '학생용');
-        var miss = (data.missing || []).length ? (' · 없는 단원 ' + data.missing.join(', ')) : '';
+        var miss = (data.missing || []).length
+          ? (' · 아직 안 만든 단원 ' + data.missing.join(', ') + ' · 없는 단원 만들기로 생성합니다')
+          : '';
         var note = clinic ? (' · 오답노트 ' + clinic + '쪽') : '';
         setStatus(data.volume + '권 ' + kind + ' ' + data.pageCount + '쪽' + note + miss, 'ok');
       })
@@ -1452,6 +1506,8 @@
         setStatus(err.message || '책을 묶지 못했습니다.', 'error');
       })
       .then(function () {
+        if (tbPoll) return;
+        hideTbBar();
         if ($('btnTbBook')) $('btnTbBook').disabled = false;
       });
   }
@@ -1461,6 +1517,7 @@
     var n = Number($('tbUnit').value);
     if (!n) return;
     setStatus(n + '강 조판 중… 쪽 높이를 재고 있습니다.');
+    if (!tbPoll) showTbBar(45);
     $('btnGenerate').disabled = true;
     $('btnGenerate2').disabled = true;
     toolFetch('/api/grammar-clinic/textbook/units/' + n + '/preview?edition=' + encodeURIComponent(tbEdition))
@@ -1478,6 +1535,8 @@
         setStatus(err.message || '조판 실패', 'error');
       })
       .then(function () {
+        if (tbPoll) return;
+        hideTbBar();
         $('btnGenerate').disabled = false;
         $('btnGenerate2').disabled = false;
         $('btnGenerate').textContent = '조판 미리보기';

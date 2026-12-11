@@ -2052,13 +2052,16 @@ async function startGenerateJob(unitNumber, ownerKey, input) {
   return { jobId: job.id, already: false };
 }
 
-async function runGenerateJob(job, record) {
+async function runGenerateJob(job, record, onProgress) {
   const ctx = contextFor(record);
   const run = record.kind === 'review' ? draft.runReviewDraft : draft.runDraft;
-  const drafted = await run(ctx, liveAsk, (progress) => {
+  const report = (progress) => {
     touchJob(job, { progress });
     persistJob(job);
-  });
+    if (typeof onProgress === 'function') onProgress(progress);
+  };
+  const drafted = await run(ctx, liveAsk, report);
+  report({ pct: 98, message: record.code + '강 조판 중…' });
   generatedUnits.set(record.number, drafted.doc);
   const built = await buildUnit(drafted.doc);
   const editions = {};
@@ -2161,9 +2164,22 @@ async function runVolumeJob(job, units) {
         createdAt: Date.now(),
         updatedAt: Date.now()
       };
-      await runGenerateJob(child, record);
+      const cursor = job._cursor || { index: 0, total: units.length, code: unit.code };
+      await runGenerateJob(child, record, (progress) => {
+        const span = 100 / Math.max(1, cursor.total);
+        const inner = Number(progress && progress.pct) || 0;
+        const pct = Math.min(99, Math.round(cursor.index * span + (inner / 100) * span));
+        const detail = progress && progress.message ? progress.message : '생성 중';
+        touchJob(job, {
+          progress: {
+            pct,
+            message: cursor.code + '강 · ' + detail + ' (' + (cursor.index + 1) + '/' + cursor.total + ')'
+          }
+        });
+      });
     },
     onProgress: (info) => {
+      job._cursor = info;
       const pct = Math.max(1, Math.round((info.index / info.total) * 100));
       const message = info.phase === 'skip'
         ? info.code + '강은 이미 있어서 건너뜁니다. (' + (info.index + 1) + '/' + info.total + ')'
