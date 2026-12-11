@@ -70,6 +70,23 @@ async function main() {
   const beAdv = draft.formatPlan(be, 'advanced');
   if (beCheck.indexOf('객관식') < 0 || beCheck.indexOf('빈칸') < 0) throw new Error('unit 1 check plan');
   if (/한 가지만/.test(beCheck + beBasic + beAdv)) throw new Error('plan collapsed to one format');
+  const teachPrompt = draft.teachPrompt(draft.buildContext(be, curriculum.volumes[0]), [], {});
+  if (!teachPrompt.includes('step1_tables') || !teachPrompt.includes('줄글')) throw new Error('teach prompt has no step1 tables');
+  const reviewPrompt = draft.reviewSummaryPrompt(draft.buildContext(curriculum.units.find((u) => u.number === 8), curriculum.volumes[0]));
+  if (!reviewPrompt.includes('step1_tables')) throw new Error('review prompt has no step1 tables');
+  const stored = draft.assembleDoc(draft.buildContext(be, curriculum.volumes[0]), {
+    step1_tables: [{
+      table_title: 'to부정사의 3가지 용법',
+      headers: ['구분', '형태·공식', '의미 및 쓰임', '대표 예문'],
+      rows: [
+        ['명사적 용법', 'to + 동사원형', '~하는 것', 'To study English is fun.'],
+        ['형용사적 용법', '명사 + to + 동사원형', '~할', 'I have a book to read.']
+      ]
+    }]
+  }, {}, {});
+  if (!stored.step1_tables || stored.step1_tables[0].headers.length !== 4 || stored.step1_tables[0].rows.length !== 2) {
+    throw new Error('step1_tables were dropped');
+  }
   if (beBasic.indexOf('배열') < 0 || beBasic.indexOf('문장 전환') < 0) throw new Error('unit 1 basic plan');
   if (beAdv.indexOf('영작') < 0 || beAdv.indexOf('고치기') < 0) throw new Error('unit 1 writing plan');
   const bePrompt = draft.problemsPrompt(draft.buildContext(be, curriculum.volumes[0]), 'concept_check', 8, []);

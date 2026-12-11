@@ -39,8 +39,10 @@ const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTe
   if (html.includes('오답노트')) throw new Error('clinic page was inserted into the unit');
   if (!html.includes('class="target"') || !html.includes('blank-line')) throw new Error('tokens were not rendered');
   const note = html.slice(html.indexOf('class="note-block'), html.indexOf('</section>'));
-  const noteBlanks = (note.match(/class="blank-line"/g) || []).length;
-  if (noteBlanks < 6) throw new Error('important-note blanks ' + noteBlanks);
+  if (!note.includes('class="step-table"') || (note.match(/<tr>/g) || []).length < 4) {
+    throw new Error('step 1 is not a structured table');
+  }
+  if (note.includes('class="note-line"')) throw new Error('step 1 fell back to prose');
   html.split('<article class="concept">').slice(1).forEach((chunk, index) => {
     const desc = chunk.slice(0, chunk.indexOf('</article>'));
     const blanks = (desc.match(/class="blank-line"/g) || []).length;

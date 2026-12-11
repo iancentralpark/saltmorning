@@ -3,6 +3,26 @@
  "part_title": "Part 03. 동사의 시제",
  "title": "현재완료(have/has + p.p.)의 기본 개념과 4가지 용법 ① — 경험 & 계속",
  "prerequisite_rule": "01~20강 범위 내 출제 (8품사, 문장성분, 1~5형식, 단순·진행시제, 시간·조건 부사절만 사용 / 수동태·준동사·관계사·가정법 배제)",
+ "step1_tables": [
+  {
+   "table_title": "현재완료의 형태",
+   "headers": ["구분", "형태·공식", "의미 및 쓰임", "대표 예문"],
+   "rows": [
+    ["긍정", "have/has + p.p.", "과거가 현재까지 연결된다", "I have visited Jeju twice."],
+    ["부정", "have/has + not + p.p.", "경험이나 계속이 없다", "She has not seen snow."],
+    ["의문", "Have/Has + 주어 + p.p.?", "경험이나 계속을 묻는다", "Have you ever eaten it?"]
+   ]
+  },
+  {
+   "table_title": "현재완료의 용법",
+   "headers": ["용법", "형태·공식", "의미 및 쓰임", "대표 예문"],
+   "rows": [
+    ["경험", "ever / never / before / once", "~한 적이 있다", "I have been to London."],
+    ["계속", "for + 기간 / since + 시점", "~해 오고 있다", "Tom has studied English for five years."],
+    ["함정", "yesterday, ago, last, When", "이때는 단순 과거를 쓴다", "I visited Busan last summer."]
+   ]
+  }
+ ],
  "note_example": {
   "summary_title": "021강 모범 구조화 노트 필기 예시 (Ch.0 표준 적용)",
   "lines": [
