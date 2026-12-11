@@ -35,7 +35,9 @@ function items(n) {
   if (draft.reviewCounts({ number: 50 }).total !== 36) throw new Error('unit 50 is no longer a heavy review');
   if (curriculum.units.find((u) => u.number === 50).kind !== 'concept') throw new Error('unit 50 should be a concept');
 
+  const stages = [];
   const drafted = await draft.runReviewDraft(ctx, async (stage, payload) => {
+    stages.push(stage);
     if (stage === 'review-summary') {
       return {
         note_example: {
@@ -81,7 +83,8 @@ function items(n) {
       };
     }
     if (stage === 'types') return { replacements: [] };
-    if (stage === 'fact' || stage === 'lintfix') return { fixes: [] };
+    if (stage === 'fact') throw new Error('full-draft fact pass should not run');
+    if (stage === 'lintfix') return { fixes: [] };
     if (stage === 'blind') {
       return {
         answers: payload.items.map((item, index) => ({
@@ -93,6 +96,8 @@ function items(n) {
     throw new Error('unexpected ' + stage);
   }, () => {});
 
+  if (stages.indexOf('fact') >= 0) throw new Error('full-draft fact pass ran');
+  if (stages.indexOf('blind') < 0) throw new Error('blind solve did not run');
   if (drafted.doc.unit_kind !== 'review') throw new Error('kind not set');
   const built = await service.buildUnit(drafted.doc);
   const html = built.editions.student.html;

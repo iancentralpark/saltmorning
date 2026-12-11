@@ -112,7 +112,8 @@ async function main() {
       }
       return { items: made };
     }
-    if (stage === 'fact' || stage === 'lintfix') return { fixes: [] };
+    if (stage === 'fact') throw new Error('full-draft fact pass should not run');
+    if (stage === 'lintfix') return { fixes: [] };
     if (stage === 'blind') {
       return {
         answers: payload.items.map((item, index) => ({
@@ -138,6 +139,8 @@ async function main() {
     throw new Error('unexpected stage ' + stage);
   }, () => {});
 
+  if (stages.indexOf('fact') >= 0) throw new Error('full-draft fact pass ran');
+  if (stages.indexOf('blind') < 0) throw new Error('blind solve did not run');
   if (stages.indexOf('rewrite') < 0) throw new Error('blind mismatch did not rewrite');
   const sourceNote = drafted.doc.problems.csat_preview && drafted.doc.problems.csat_preview.source_note;
   if (!sourceNote || /유형 연계/.test(sourceNote)) throw new Error('csat source missing');
