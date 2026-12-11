@@ -43,10 +43,10 @@ const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTe
   const sheets = html.split('<section class="a4-sheet"').slice(1);
   sheets.forEach((sheet, index) => {
     const body = (sheet.split('sheet-fit')[1] || '').split('</section>')[0];
-    const tagAt = body.indexOf('class="step-tag"');
+    const tagAt = body.search(/class="step-(?:tag|badge)"/);
     if (tagAt < 0) return;
-    const tag = body.slice(tagAt, tagAt + 90);
-    if (!/STEP [34]/.test(tag)) return;
+    const tag = body.slice(tagAt, tagAt + 120);
+    if (!/STEP\s+0?[34]/.test(tag)) return;
     const before = body.slice(0, tagAt);
     if (/class="q-item"|class="concept"|class="note-line"|class="write-block"|class="csat"/.test(before)) {
       throw new Error('step starts mid-page ' + (index + 1));
