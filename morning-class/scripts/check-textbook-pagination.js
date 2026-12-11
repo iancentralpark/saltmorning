@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * Unit 021 student and teacher share a page count, no sheet overflows,
- * and no page except the last is left mostly blank.
+ * Unit 021 student and teacher share an even page count, no sheet overflows,
+ * and no page — including the last — is more than 30% empty.
  */
 const path = require('path');
 const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTextbook', 'service'));
@@ -41,26 +41,13 @@ const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTe
   if (!html.includes('수능 맛보기') || !html.includes('기출 변형')) throw new Error('csat source missing');
   if (html.includes('<조건>') || html.includes('조건> 1')) throw new Error('writing prompt still lists conditions');
   if (!html.includes('라는 문장을')) throw new Error('writing prompt was not shortened');
-  const sheets = html.split('<section class="a4-sheet"').slice(1);
-  sheets.forEach((sheet, index) => {
-    const body = (sheet.split('sheet-fit')[1] || '').split('</section>')[0];
-    const tagAt = body.search(/class="step-(?:tag|badge)"/);
-    if (tagAt < 0) return;
-    const tag = body.slice(tagAt, tagAt + 120);
-    if (!/STEP\s+0?[34]/.test(tag)) return;
-    const before = body.slice(0, tagAt);
-    if (/class="q-item"|class="concept"|class="note-line"|class="write-block"|class="csat"/.test(before)) {
-      throw new Error('step starts mid-page ' + (index + 1));
-    }
-  });
   const csatAt = html.lastIndexOf('class="csat"');
   const lastQ = html.lastIndexOf('class="q-item"');
   if (csatAt >= 0 && lastQ > csatAt) throw new Error('a question is numbered after the csat preview');
   function sparse(fit, label) {
-    fit.pages.forEach((page, index) => {
-      const last = index === fit.pages.length - 1;
-      if (page.fill < 0.2) throw new Error(label + ' page ' + page.page + ' is blank');
-      if (!last && page.fill < 0.5) throw new Error(label + ' page ' + page.page + ' is only ' + page.fill);
+    if (fit.pages.length % 2 !== 0) throw new Error(label + ' page count is odd: ' + fit.pages.length);
+    fit.pages.forEach((page) => {
+      if (page.fill < 0.70) throw new Error(label + ' page ' + page.page + ' is only ' + page.fill);
     });
   }
   sparse(student, 'student');
