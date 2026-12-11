@@ -17,17 +17,21 @@ node scripts/assert-fresh-deploy.js
 deploy_via_graphql() {
   local token="$1"
   local label="$2"
-  echo "=== Auth: $label (GraphQL serviceInstanceDeploy latestCommit) ==="
+  # Never use latestCommit:true — that tracks GitHub default branch (main),
+  # which often lags the CER/guard build still living on a cursor/* branch.
+  local sha
+  sha="$(git rev-parse HEAD)"
+  echo "=== Auth: $label (GraphQL serviceInstanceDeploy commitSha=$sha) ==="
   local resp
   resp=$(curl -sS -X POST https://backboard.railway.com/graphql/v2 \
     -H "Content-Type: application/json" \
     -H "Authorization: Bearer ${token}" \
-    -d "{\"query\":\"mutation { serviceInstanceDeploy(serviceId: \\\"${SERVICE_ID}\\\", environmentId: \\\"${ENVIRONMENT_ID}\\\", latestCommit: true) }\"}")
+    -d "{\"query\":\"mutation { serviceInstanceDeploy(serviceId: \\\"${SERVICE_ID}\\\", environmentId: \\\"${ENVIRONMENT_ID}\\\", commitSha: \\\"${sha}\\\") }\"}")
   if echo "$resp" | grep -q '"serviceInstanceDeploy": *true'; then
-    echo "  Triggered deploy of mrpark-class-api from GitHub source."
+    echo "  Triggered deploy of mrpark-class-api from GitHub commit ${sha}."
     return 0
   fi
-  echo "GraphQL GitHub-source deploy failed (service may not be GitHub-connected yet):"
+  echo "GraphQL GitHub-source deploy failed (need Railway GitHub App / pushed commit):"
   echo "$resp"
   return 1
 }
