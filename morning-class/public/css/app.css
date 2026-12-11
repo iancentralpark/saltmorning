@@ -3461,7 +3461,26 @@ body.lp-lesson-drawer-open { overflow: hidden; }
 .cr-class-form .btn { align-self: flex-start; }
 .cr-class-form .cr-delete-btn { margin-top: 0.15rem; }
 .cr-class-form label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.85rem; }
-.cr-class-form input { padding: 0.45rem 0.55rem; border: 1px solid var(--border-soft); border-radius: 0.45rem; }
+.cr-class-form input,
+.cr-class-form select,
+.cr-assign-form input,
+.cr-assign-form select { padding: 0.45rem 0.55rem; border: 1px solid var(--border-soft); border-radius: 0.45rem; }
+.cr-assign-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: end;
+  margin-top: 0.75rem;
+}
+.cr-assign-form label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.85rem; min-width: 10rem; }
+.cr-teacher-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--border-soft);
+}
 .cr-form-days {
   display: flex;
   flex-direction: column;

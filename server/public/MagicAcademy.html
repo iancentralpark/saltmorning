@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
+    <title>Magic Academy · Mr. Park</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=3">
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=3">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" media="print" onload="this.media='all'">
+    <link rel="stylesheet" href="/css/magic-academy.css?v=20261204b">
+</head>
+<body>
+<div class="ma-open" id="maOpen">
+    <div class="ma-open-stage">
+        <video id="maOpenVideo" playsinline preload="auto"></video>
+        <div class="ma-open-title">Answer. Cast. Win.</div>
+        <button type="button" class="ma-open-sound" id="maOpenSound">Tap for sound</button>
+        <button type="button" class="ma-open-skip" id="maOpenSkip">Skip</button>
+    </div>
+</div>
+<div class="ma-app" id="maApp">
+    <div class="ma-scene-bg" id="maSceneBg"></div>
+    <section class="ma-scene" id="maPanelRoom"><div class="ma-boot">✨ Opening your room…</div></section>
+    <script>
+    (function () {
+        setTimeout(function () {
+            if (window.__maReady) return;
+            var b = document.querySelector('.ma-boot');
+            if (!b) return;
+            b.innerHTML = 'Still loading… <button type="button" onclick="location.reload()" style="margin-left:.4rem;border:0;border-radius:999px;padding:.3rem .8rem;background:#7c4dff;color:#fff;font-weight:800">Reload</button>';
+        }, 10000);
+        window.addEventListener('pageshow', function (e) { if (e.persisted && !window.__maReady) location.reload(); });
+        if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+            navigator.serviceWorker.getRegistration().then(function (r) { if (r) r.update(); }).catch(function () {});
+        }
+    })();
+    </script>
+
+    <div class="ma-frame" id="maFrame">
+    <header class="ma-hud-top">
+        <a class="ma-hud-btn" id="maDoor" href="/student" aria-label="Back to my page"><i class="fa-solid fa-door-open"></i></a>
+        <div class="ma-chips">
+            <span class="ma-chip ma-chip-dollar ma-student-only" title="Tier Dollars"><i class="fa-solid fa-coins"></i> <b id="maDollars">—</b></span>
+            <span class="ma-chip ma-chip-trophy ma-student-only" title="This week's League (rank · XP)"><i class="fa-solid fa-trophy"></i> <b id="maTrophies">—</b></span>
+            <span class="ma-chip ma-chip-master ma-master-only">👑 <b>MASTER</b></span>
+        </div>
+        <button type="button" class="ma-hud-btn" id="maSoundBtn" aria-label="Sound settings"><i class="fa-solid fa-volume-high"></i></button>
+        <button type="button" class="ma-hud-btn ma-tab" data-tab="hero" aria-label="My hero"><i class="fa-solid fa-hat-wizard"></i></button>
+    </header>
+    <div class="ma-room-banner" id="maRoomBanner"></div>
+    <button type="button" class="ma-today-pill ma-student-only hidden" id="maTodayBtn"></button>
+
+    <nav class="ma-edge ma-edge-left" aria-label="Room menu">
+        <button type="button" class="ma-edge-btn" id="maEdgeDecorate"><i class="fa-solid fa-couch"></i><span>Decorate</span></button>
+        <button type="button" class="ma-edge-btn ma-tab" data-tab="friends"><i class="fa-solid fa-user-group"></i><span>Friends</span></button>
+        <button type="button" class="ma-edge-btn ma-student-only" id="maEdgeRandom"><i class="fa-solid fa-dice"></i><span>Visit</span></button>
+        <button type="button" class="ma-edge-btn ma-edge-plaza" id="maEdgePlaza"><i class="fa-solid fa-landmark"></i><span>Plaza</span></button>
+        <button type="button" class="ma-edge-btn ma-student-only ma-edge-trail" id="maEdgeTrail"><i class="fa-solid fa-map-location-dot"></i><span>Trail</span></button>
+    </nav>
+    <nav class="ma-edge ma-edge-right" aria-label="Game menu">
+        <button type="button" class="ma-edge-btn ma-student-only" id="maEdgeCrossword" title="Vocab crossword"><i class="fa-solid fa-table-cells"></i><span>Crossword</span></button>
+        <button type="button" class="ma-edge-btn ma-tab ma-student-only ma-edge-quests" data-tab="quests"><i class="fa-solid fa-scroll"></i><span>Quests</span></button>
+        <button type="button" class="ma-edge-btn ma-tab ma-student-only" data-tab="duel"><i class="fa-solid fa-wand-sparkles"></i><span>Duel</span></button>
+        <button type="button" class="ma-edge-btn ma-tab" data-tab="pets"><i class="fa-solid fa-paw"></i><span>Pets</span></button>
+        <button type="button" class="ma-edge-btn ma-tab" data-tab="shop"><i class="fa-solid fa-store"></i><span>Shop</span></button>
+        <button type="button" class="ma-edge-btn ma-tab ma-master-only" data-tab="logs"><i class="fa-solid fa-clipboard-list"></i><span>Logs</span></button>
+        <button type="button" class="ma-edge-btn ma-master-only" id="maEdgeGhost"><i class="fa-solid fa-ghost"></i><span>Ghost ON</span></button>
+        <button type="button" class="ma-edge-btn ma-master-only ma-plaza-only" id="maEdgeQuiz"><i class="fa-solid fa-microphone"></i><span>Quiz</span></button>
+    </nav>
+
+    <div class="ma-chat-log" id="maChatLog" aria-live="polite"></div>
+    <div class="ma-emote-tray hidden" id="maEmoteTray"></div>
+    <div class="ma-quiz-show hidden" id="maQuizShow" aria-live="polite"></div>
+    <div class="ma-quiz-show ma-fd hidden" id="maFriendDuel" aria-live="polite"></div>
+    <footer class="ma-chatbar" id="maChatbar">
+        <span class="ma-chat-av" id="maChatWho" title="Friends in this room">💬</span>
+        <button type="button" class="ma-chat-emote" id="maEmoteBtn" aria-label="Emotes" disabled>😊</button>
+        <input type="text" class="ma-chat-input" id="maChatInput" placeholder="Connecting…" disabled maxlength="80" enterkeyhint="send" autocomplete="off">
+        <button type="button" class="ma-chat-send" id="maChatSend" disabled>Send</button>
+    </footer>
+    <div class="ma-edit-dock hidden" id="maEditDock"></div>
+    </div>
+
+    <div class="ma-sheet hidden" id="maSheet" role="dialog" aria-modal="true">
+        <div class="ma-sheet-card">
+            <div class="ma-sheet-head">
+                <h2 id="maSheetTitle"></h2>
+                <button type="button" class="ma-sheet-close" id="maSheetClose" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <main class="ma-sheet-body" id="maSheetBody">
+                <section class="ma-panel" id="maPanelHero"></section>
+                <section class="ma-panel" id="maPanelPets"></section>
+                <section class="ma-panel" id="maPanelShop"></section>
+                <section class="ma-panel" id="maPanelQuests"></section>
+                <section class="ma-panel" id="maPanelDuel"></section>
+                <section class="ma-panel" id="maPanelFriends"></section>
+                <section class="ma-panel" id="maPanelLogs"></section>
+            </main>
+        </div>
+    </div>
+</div>
+
+<div class="ma-modal hidden" id="maModal" role="dialog" aria-modal="true">
+    <div class="ma-modal-backdrop" data-close="1"></div>
+    <div class="ma-modal-card" id="maModalCard"></div>
+</div>
+<div class="ma-toast hidden" id="maToast" role="status" aria-live="polite"></div>
+
+<script src="/socket.io/socket.io.min.js"></script>
+<script>window.MAGIC_RIG_VERSION = '20261023c'; window.MAGIC_ART_VERSION = 'art19';</script>
+<script src="/js/magic-sound.js?v=20261112c"></script>
+<script src="/js/magic-rig.js?v=20261112c"></script>
+<script src="/js/magic-hero.js?v=20261204b"></script>
+<script src="/js/magic-trail.js?v=20261112c"></script>
+<script src="/js/magic-academy.js?v=20261204b"></script>
+</body>
+</html>

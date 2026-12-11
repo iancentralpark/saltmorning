@@ -838,23 +838,10 @@ ${script_js}
 }
 
 async function renderDeckPdf(job) {
-  let chromium;
-  let puppeteer;
-  try {
-    chromium = require('@sparticuz/chromium');
-    puppeteer = require('puppeteer-core');
-  } catch (e) {
-    const err = new Error('PDF engine is not installed on this server. Use 발표 모드 → 인쇄 → PDF로 저장 하세요.');
-    err.statusCode = 503;
-    throw err;
-  }
+  const { launchChromium } = require('./chromiumLaunch');
   const html = renderDeckHtml(job, { forPdf: true });
-  const executablePath = await chromium.executablePath();
-  const browser = await puppeteer.launch({
-    args: chromium.args,
-    defaultViewport: { width: 1600, height: 900 },
-    executablePath,
-    headless: chromium.headless
+  const browser = await launchChromium({
+    defaultViewport: { width: 1600, height: 900 }
   });
   try {
     const page = await browser.newPage();

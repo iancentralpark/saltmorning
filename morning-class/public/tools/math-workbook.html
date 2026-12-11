@@ -38,10 +38,14 @@
     .failed { background: #ffe4e6; color: var(--bad); }
     .q { border-top: 1px solid var(--line); padding: .7rem 0; }
     .q .fig svg { width: 240px; max-width: 100%; height: auto; display: block; margin: .35rem 0; }
+    .q .fig svg[width] { width: auto; max-width: min(100%, 355px); }
+    .q .fig.pie svg { width: 136px; }
     .q header { position: static; border: 0; padding: 0; background: transparent; }
     .hidden { display: none !important; }
     .stats { display: flex; gap: .6rem; flex-wrap: wrap; margin: .4rem 0 .8rem; }
-    .history button { display: block; width: 100%; text-align: left; margin-top: .35rem; }
+    .history-row { display: flex; gap: .35rem; align-items: center; margin-top: .35rem; }
+    .history-row button.open { flex: 1; text-align: left; }
+    .history-row button.danger { width: auto; color: var(--bad); }
     .chapters { max-height: 280px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: .35rem .6rem .6rem; }
     .chapters .unit { display: block; width: 100%; text-align: left; margin: .7rem 0 .2rem; padding: 0; border: 0; background: transparent; font-size: .75rem; color: var(--muted); font-weight: 700; cursor: pointer; }
     .chapters label { display: flex; gap: .45rem; align-items: flex-start; font-weight: 600; margin: .28rem 0; }
@@ -77,12 +81,13 @@
       <input id="title" maxlength="120" placeholder="챕터를 고르면 제목이 채워집니다">
       <label for="theme">교재 스타일</label>
       <select id="theme">
+        <option value="salt" selected>솔트 아카데미</option>
         <option value="classic">클래식 교재</option>
         <option value="playful">어린이 컬러</option>
-        <option value="modern" selected>모던</option>
+        <option value="modern">모던</option>
         <option value="editorial">매거진</option>
       </select>
-      <p class="muted" id="themeNote">여백이 넓은 단정한 흑백입니다.</p>
+      <p class="muted" id="themeNote">남색 머리띠에 로고를 작게 두고, 제목과 단원 그림이 중심인 표지입니다.</p>
       <label for="language">워크북 언어</label>
       <select id="language">
         <option value="en" selected>English</option>
@@ -90,7 +95,7 @@
       </select>
       <label>문항 수</label>
       <div class="grid" id="counts"></div>
-      <p class="muted" id="countNote">기본 46문항이 챕터마다 들어갑니다. 검산에 실패한 문항은 파일에서 빠집니다.</p>
+      <p class="muted" id="countNote">기본 76문항이 챕터마다 들어갑니다. 검산에 실패한 문항은 파일에서 빠집니다.</p>
       <div class="row" style="margin-top:.8rem">
         <button class="primary" id="generate" type="button">워크북 만들기</button>
         <button id="cancel" type="button" class="hidden">취소</button>
@@ -115,7 +120,7 @@
       <div id="layoutBox" class="hidden">
         <label for="layoutNote">페이지 배치</label>
         <p class="muted">문항 문장은 아래에서 고칩니다. 페이지가 어색하면 한 줄만 적습니다. 예: 기본 연습을 예제 뒤에 붙여 줘</p>
-        <textarea id="layoutNote" rows="2" maxlength="400" placeholder="기본 연습을 예제 뒤에 붙여 줘"></textarea>
+        <textarea id="layoutNote" rows="2" maxlength="400" placeholder="비워 두면 한 단원이 이어집니다. 각 섹션을 새 페이지로 하려면 그렇게 적어 주세요."></textarea>
         <p class="muted" id="layoutSummary"></p>
         <button type="button" id="applyLayout">배치 적용</button>
       </div>
@@ -129,12 +134,12 @@
   var job = null;
   var poll = null;
   var COUNTS = [
-    ['guided', '안내', 6],
-    ['basic', '기본', 10],
-    ['intermediate', '중간', 10],
-    ['advanced', '심화', 6],
-    ['word', '문장제', 6],
-    ['mastery', '단원평가', 8]
+    ['guided', '안내', 8],
+    ['basic', '기본', 16],
+    ['intermediate', '중간', 16],
+    ['advanced', '심화', 10],
+    ['word', '문장제', 8],
+    ['mastery', '단원평가', 18]
   ];
   var $ = function (id) { return document.getElementById(id); };
 
@@ -239,7 +244,7 @@
     else $('chapterBlurb').textContent = picked.length + '개 챕터를 순서대로 나눠 만듭니다. ' + picked.map(function (c) { return c.number; }).join(', ');
     var per = 0;
     document.querySelectorAll('[data-count]').forEach(function (input) { per += Number(input.value || 0); });
-    $('countNote').textContent = '챕터마다 약 ' + per + '문항, 이번 선택 ' + picked.length + '개라 약 ' + (per * picked.length) + '문항입니다. 챕터당 60문항까지이고, 요청은 챕터와 문항 묶음으로 나뉩니다.';
+    $('countNote').textContent = '챕터마다 약 ' + per + '문항, 이번 선택 ' + picked.length + '개라 약 ' + (per * picked.length) + '문항입니다. 챕터당 80문항까지이고, 요청은 챕터와 문항 묶음으로 나뉩니다.';
     if ($('title').dataset.edited) return;
     if (picked.length === 1) $('title').value = picked[0].title + ' Workbook';
     else if (picked.length === all.length) $('title').value = level.title + ' Workbook';
@@ -318,7 +323,7 @@
         '<span class="pill ' + st + '">' + st + '</span>' +
         (q.verification && q.verification.computed ? '<span class="muted">계산값 ' + esc(q.verification.computed) + '</span>' : '') +
         '</header><p class="prompt" data-id="' + esc(q.id) + '">' + esc(q.prompt) + '</p>' +
-        (q.figureSvg ? '<div class="fig">' + q.figureSvg + '</div>' : '') +
+        (q.figureSvg ? '<div class="fig' + (q.figure && q.figure.kind === 'pie' ? ' pie' : '') + '">' + q.figureSvg + '</div>' : '') +
         '<p class="muted">답: ' + esc(q.answer) + (q.expression ? ' · 식 ' + esc(q.expression) : '') + '</p>' +
         '<div class="row"><button type="button" data-edit="' + esc(q.id) + '">문장 고치기</button>' +
         '<button type="button" data-drop="' + esc(q.id) + '">빼기</button></div></div>';
@@ -345,8 +350,10 @@
     api('/api/math-workbook/workbooks').then(function (data) {
       var rows = data.workbooks || [];
       $('history').innerHTML = rows.map(function (row) {
-        return '<button type="button" data-open="' + esc(row.id) + '">' + esc(row.title || row.id) +
-          ' · ' + esc(row.status) + '</button>';
+        return '<div class="history-row"><button type="button" class="open" data-open="' + esc(row.id) + '">' +
+          esc(row.title || row.id) + ' · ' + esc(row.status) + '</button>' +
+          '<button type="button" class="danger" data-delete="' + esc(row.id) + '" data-title="' +
+          esc(row.title || '이 워크북') + '">삭제</button></div>';
       }).join('') || '<p class="muted">아직 없습니다.</p>';
     }).catch(function () {});
   }
@@ -400,6 +407,7 @@
     if (!job || job.status !== 'running') $('generate').textContent = '워크북 만들기';
   });
   var THEME_NOTES = {
+    salt: '남색 머리띠에 로고를 작게 두고, 제목과 단원 그림이 중심인 표지입니다.',
     classic: '남색과 크림색의 전통 교재입니다.',
     playful: '둥근 모서리와 밝은 색의 어린이용입니다.',
     modern: '여백이 넓은 단정한 흑백입니다.',
@@ -478,7 +486,33 @@
     api('/api/math-workbook/jobs/' + encodeURIComponent(job.id), { method: 'PATCH', body: body })
       .then(showJob).catch(function (e) { $('error').textContent = e.message; });
   });
+  function clearOpen() {
+    job = null;
+    stopPoll();
+    setBusy(false);
+    $('progressBox').classList.add('hidden');
+    $('layoutBox').classList.add('hidden');
+    $('stats').innerHTML = '';
+    $('warnings').textContent = '';
+    $('error').textContent = '';
+    ['dlStudent', 'dlAnswers', 'dlSolutions', 'dlHtml'].forEach(function (id) { $(id).disabled = true; });
+    $('preview').innerHTML = '<p class="muted">생성이 끝나면 설명과 문항이 여기 표시됩니다. 문항 문장은 고칠 수 있고, 빼 두면 세 파일 모두에서 빠집니다.</p>';
+    $('generate').textContent = '워크북 만들기';
+    $('generate').disabled = false;
+  }
+
   $('history').addEventListener('click', function (ev) {
+    var del = ev.target.getAttribute && ev.target.getAttribute('data-delete');
+    if (del) {
+      var title = ev.target.getAttribute('data-title') || '이 워크북';
+      if (!window.confirm('“' + title + '”을 삭제할까요? 만든 내용이 사라집니다.')) return;
+      api('/api/math-workbook/jobs/' + encodeURIComponent(del), { method: 'DELETE' })
+        .then(function () {
+          if (job && job.id === del) clearOpen();
+          loadHistory();
+        }).catch(function (e) { $('error').textContent = e.message; });
+      return;
+    }
     var id = ev.target.getAttribute && ev.target.getAttribute('data-open');
     if (id) refreshJob(id);
   });

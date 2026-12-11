@@ -27,6 +27,31 @@ const {
 } = require('./config');
 const { formatSheetDate, formatDateInTz, chambitWeekMonday, chambitWeekSunday } = require('./dateUtils');
 
+const SUPABASE_PAGE_SIZE = 1000;
+
+async function fetchAllSupabasePages(fetchPage) {
+  const all = [];
+  let from = 0;
+  for (;;) {
+    const to = from + SUPABASE_PAGE_SIZE - 1;
+    const { data, error } = await fetchPage(from, to);
+    if (error) throw new Error(error.message || String(error));
+    const chunk = data || [];
+    for (let i = 0; i < chunk.length; i++) all.push(chunk[i]);
+    if (chunk.length < SUPABASE_PAGE_SIZE) break;
+    from += SUPABASE_PAGE_SIZE;
+  }
+  return all;
+}
+
+/** Chunk .in() lists so PostgREST URL / row limits stay safe. */
+function chunkIds(ids, size) {
+  const out = [];
+  const n = size || 200;
+  for (let i = 0; i < ids.length; i += n) out.push(ids.slice(i, i + n));
+  return out;
+}
+
 const HEADERS = {
   [CLASS_LIST_SHEET]: ['ClassID', 'Name', 'ScheduleType', 'AllowedDays'],
   [STUDENT_LIST_SHEET]: ['StudentID', 'Name', 'ClassID', 'Status', 'LoginID', 'LoginPassword', 'SortOrder'],
@@ -36,9 +61,9 @@ const HEADERS = {
   [ATTENDANCE_SHEET]: ['Date', 'ClassID', 'StudentID', 'Attendance', 'VocabScore'],
   [DOLLAR_SHEETS.BALANCES]: ['StudentID', 'Balance'],
   [HOMEWORK_SHEETS.MAP]: ['ClassID', 'CourseID', 'CourseName'],
-  [HOMEWORK_SHEETS.LOG]: ['HomeworkID', 'ClassID', 'AssignedDate', 'Title', 'Description', 'ClassroomWorkId', 'PostedAt'],
+  [HOMEWORK_SHEETS.LOG]: ['HomeworkID', 'ClassID', 'AssignedDate', 'Title', 'Description', 'ClassroomWorkId', 'PostedAt', 'TeacherPersona'],
   [HOMEWORK_SHEETS.ITEMS]: ['ItemID', 'HomeworkID', 'SortOrder', 'Title', 'Description', 'TargetStudentIDs'],
-  [HOMEWORK_SHEETS.COMPLETION]: ['ItemID', 'StudentID', 'Completed', 'CompletedAt', 'FixNote'],
+  [HOMEWORK_SHEETS.COMPLETION]: ['ItemID', 'StudentID', 'Completed', 'CompletedAt', 'FixNote', 'CheckOutcome'],
   [TEXTBOOK_SHEETS.BOOKS]: ['TextbookID', 'ClassID', 'Name', 'Type', 'UnitType', 'TotalUnits', 'StartDate', 'Status'],
   [TEXTBOOK_SHEETS.PROGRESS]: ['Date', 'ClassID', 'TextbookID', 'Position'],
   [TEXTBOOK_SHEETS.QUEUE]: ['QueueID', 'ClassID', 'SortOrder', 'Name', 'Type', 'UnitType', 'TotalUnits'],
@@ -98,6 +123,8 @@ async function getRowsFiltered(sheetName, classId, options) {
     if (error) throw new Error(error.message);
     const rows = [header];
     (data || []).forEach(function(r) {
+      // 'SYS' is an internal placeholder class (Vocab Booster bot messages) — never a real teaching class.
+      if (String(r.id || '') === 'SYS') return;
       const days = Array.isArray(r.allowed_days) ? r.allowed_days.join(',') : '';
       rows.push([r.id, r.name, r.schedule_type || '', days]);
     });
@@ -190,7 +217,7 @@ async function getRowsFiltered(sheetName, classId, options) {
   if (sheetName === HOMEWORK_SHEETS.LOG) {
     const { data, error } = await db
       .from('homework_log')
-      .select('homework_id, class_id, assigned_date, title, description, classroom_work_id, posted_at')
+      .select('homework_id, class_id, assigned_date, title, description, classroom_work_id, posted_at, teacher_persona')
       .eq('class_id', classId)
       .order('assigned_date', { ascending: false });
     if (error) throw new Error(error.message);
@@ -203,7 +230,8 @@ async function getRowsFiltered(sheetName, classId, options) {
         r.title || '',
         r.description || '',
         r.classroom_work_id || '',
-        r.posted_at ? String(r.posted_at) : ''
+        r.posted_at ? String(r.posted_at) : '',
+        r.teacher_persona || 'mrpark'
       ]);
     });
     return rows;
@@ -237,27 +265,39 @@ async function getRowsFiltered(sheetName, classId, options) {
     const hwIds = await homeworkIdsForClass(db, classId, cache);
     const rows = [header];
     if (!hwIds.length) return rows;
-    const { data: items, error: itemErr } = await db
-      .from('homework_items')
-      .select('item_id')
-      .in('homework_id', hwIds);
-    if (itemErr) throw new Error(itemErr.message);
-    const itemIds = (items || []).map(function(r) { return String(r.item_id); });
-    if (!itemIds.length) return rows;
-    const { data, error } = await db
-      .from('homework_completion')
-      .select('item_id, student_id, completed, completed_at, fix_note')
-      .in('item_id', itemIds);
-    if (error) throw new Error(error.message);
-    (data || []).forEach(function(r) {
-      rows.push([
-        r.item_id,
-        r.student_id,
-        r.completed ? 'TRUE' : 'FALSE',
-        r.completed_at ? String(r.completed_at) : '',
-        r.fix_note || ''
-      ]);
+    const itemRows = await fetchAllSupabasePages(function(from, to) {
+      return db
+        .from('homework_items')
+        .select('item_id')
+        .in('homework_id', hwIds)
+        .order('item_id')
+        .range(from, to);
     });
+    const itemIds = itemRows.map(function(r) { return String(r.item_id); });
+    if (!itemIds.length) return rows;
+    const chunks = chunkIds(itemIds, 200);
+    for (let c = 0; c < chunks.length; c++) {
+      const chunk = chunks[c];
+      const data = await fetchAllSupabasePages(function(from, to) {
+        return db
+          .from('homework_completion')
+          .select('item_id, student_id, completed, completed_at, fix_note, check_outcome')
+          .in('item_id', chunk)
+          .order('item_id')
+          .order('student_id')
+          .range(from, to);
+      });
+      data.forEach(function(r) {
+        rows.push([
+          r.item_id,
+          r.student_id,
+          r.completed ? 'TRUE' : 'FALSE',
+          r.completed_at ? String(r.completed_at) : '',
+          r.fix_note || '',
+          r.check_outcome || ''
+        ]);
+      });
+    }
     return rows;
   }
 
@@ -370,13 +410,23 @@ async function getRowsFiltered(sheetName, classId, options) {
   }
 
   if (sheetName === LUCKY_DRAW_SHEET) {
-    const { data, error } = await db
-      .from('lucky_draw_tickets')
-      .select('ticket_id, class_id, student_id, tier, prize_text, drawn_at')
-      .eq('class_id', classId);
-    if (error) throw new Error(error.message);
+    const pageSize = 1000;
+    const data = [];
+    for (let from = 0; ; from += pageSize) {
+      const { data: chunk, error } = await db
+        .from('lucky_draw_tickets')
+        .select('ticket_id, class_id, student_id, tier, prize_text, drawn_at')
+        .eq('class_id', classId)
+        .order('drawn_at', { ascending: true })
+        .order('ticket_id', { ascending: true })
+        .range(from, from + pageSize - 1);
+      if (error) throw new Error(error.message);
+      const page = chunk || [];
+      data.push.apply(data, page);
+      if (page.length < pageSize) break;
+    }
     const rows = [header];
-    (data || []).forEach(function(r) {
+    data.forEach(function(r) {
       rows.push([
         String(r.ticket_id || ''),
         String(r.class_id || ''),

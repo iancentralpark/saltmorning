@@ -1,0 +1,36 @@
+{
+  "_readme": [
+    "Season 2 region template. Copy to e.g. 09_glacier.json (files starting with _ are ignored), fill it in, restart the server.",
+    "Image fields (map, scene, npc.img, boss.img, boss.scene) are bare file names inside server/public/img/magic/explore/.",
+    "Node types: find npc match spell cloze sound scroll treasure boss sentence synant odd sort speed ghost evidence sequence deep.",
+    "x/y are percentages on the 9:16 map (0..100). Main-path nodes are played in array order; put the boss last with steps 2.",
+    "unlock.region must be an existing earlier region; starsPct is the share of that region's stars needed; mastered = total mastered words needed.",
+    "Optional: egg (catalog item id granted on first boss clear), scroll nodes may set qtype (MAIN_IDEA, DETAIL, INFERENCE, SEQUENCE, VOCAB_IN_CONTEXT, AUTHOR_PURPOSE, CHARACTER, TEXT_STRUCTURE).",
+    "Validation errors are printed at boot as [trail] season region ... skipped."
+  ],
+  "id": "glacier",
+  "name": "Glacier Gardens",
+  "icon": "🧊",
+  "blurb": "Frozen pages glitter in the ice. Melt them with the right words.",
+  "map": "map_glacier.webp",
+  "theme": "#5fb3d6",
+  "npc": { "name": "Pip", "role": "Librarian fairy", "img": "scene_npc.webp" },
+  "boss": { "name": "Frostbite", "img": "boss_frost.webp", "scene": "scene_boss_glacier.webp", "hearts": 9, "lives": 3 },
+  "unlock": { "region": "tower", "starsPct": 0.7, "mastered": 160 },
+  "egg": null,
+  "intro": [
+    { "who": "Pip", "text": "Past the tower, the trail keeps going — into the Glacier Gardens." }
+  ],
+  "nodes": [
+    { "id": "g01", "type": "npc", "name": "Ice Gate", "x": 50, "y": 95, "scene": "scene_npc.webp",
+      "lines": [ { "who": "Pip", "text": "Careful, it's slippery. Words freeze fast here." } ] },
+    { "id": "g02", "type": "match", "name": "Frost Flowers", "x": 28, "y": 86, "scene": "scene_glacier.webp", "story": "Flowers of ice, each a word and a meaning." },
+    { "id": "g03", "type": "speed", "name": "Ice Slide", "x": 70, "y": 76, "scene": "scene_speed.webp", "story": "Down the slide — answer before you reach the bottom!" },
+    { "id": "g04", "type": "scroll", "qtype": "INFERENCE", "name": "Snow Library", "x": 44, "y": 62, "scene": "scene_library.webp", "story": "A story frozen mid-sentence." },
+    { "id": "g05", "type": "treasure", "name": "Ice Chest", "x": 22, "y": 48, "scene": "scene_chest.webp", "story": "A chest frozen in a block of ice." },
+    { "id": "g06", "type": "boss", "name": "Frostbite", "x": 60, "y": 8, "steps": 2, "scene": "scene_boss_glacier.webp", "story": "Frostbite breathes a cloud of ink-black snow." }
+  ],
+  "hidden": [
+    { "id": "gh1", "type": "find", "name": "Ice Cave", "from": "g03", "x": 90, "y": 70, "scene": "scene_find.webp", "story": "A word carved into the cave wall." }
+  ]
+}

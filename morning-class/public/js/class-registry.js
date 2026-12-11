@@ -14,6 +14,7 @@
   let onClassesChanged = null;
 
   let classes = [];
+  let teachers = [];
   let activeClassId = null;
   let activeClass = null;
   let availableStudents = [];
@@ -51,6 +52,7 @@
         '<button type="button" class="cr-class-item' + active + '" data-id="' + escapeHtml(c.classId) + '">' +
         '<strong>' + escapeHtml(c.name) + '</strong>' +
         '<span class="muted small">' + escapeHtml(c.classId) + ' · ' + c.studentCount + ' students' +
+        (c.homeroomTeacherName ? ' · ' + escapeHtml(c.homeroomTeacherName) : '') +
         (c.portalMode === 'content' ? ' · Content' : '') + '</span>' +
         '</button>'
       );
@@ -58,6 +60,71 @@
 
     list.querySelectorAll('.cr-class-item').forEach((btn) => {
       btn.addEventListener('click', () => openClass(btn.dataset.id));
+    });
+  }
+
+  function teacherOptionsHtml(selectedId) {
+    const selected = String(selectedId || '');
+    const rows = (teachers || []).slice();
+    if (selected && !rows.some((t) => String(t.teacherId) === selected)) {
+      rows.push({ teacherId: selected, name: selected });
+    }
+    rows.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    return '<option value="">No homeroom teacher</option>' + rows.map((t) =>
+      '<option value="' + escapeHtml(t.teacherId) + '"' +
+      (t.teacherId === selected ? ' selected' : '') + '>' +
+      escapeHtml(t.name || t.teacherId) + '</option>'
+    ).join('');
+  }
+
+  function isHomeroomRole(assignment) {
+    return String(assignment.assignmentType || '').toLowerCase() === 'homeroom' &&
+      !String(assignment.subject || '').trim();
+  }
+
+  function subjectTeacherHtml(formClass) {
+    if (!formClass.classId) return '';
+    const rows = (formClass.assignments || []).filter((a) => !isHomeroomRole(a));
+    const list = rows.length
+      ? rows.map((a) =>
+        '<div class="cr-teacher-row">' +
+        '<span>' + escapeHtml(a.teacherName || a.teacherId) +
+        ' <span class="muted small">' + escapeHtml(a.subject || a.assignmentType || 'Subject') + '</span></span>' +
+        '<button type="button" class="btn btn-ghost cr-unassign-btn" data-source="' +
+        escapeHtml(a.source || 'admin') + '" data-row="' + a.rowIndex + '">Remove</button>' +
+        '</div>'
+      ).join('')
+      : '<p class="muted small">No subject teachers yet.</p>';
+    const options = (teachers || []).map((t) =>
+      '<option value="' + escapeHtml(t.teacherId) + '">' + escapeHtml(t.name || t.teacherId) + '</option>'
+    ).join('');
+    return '<div class="cr-form-card" style="margin-top:0.75rem">' +
+      '<h4>Subject teachers</h4>' +
+      '<p class="muted small">Homeroom is set above. Add the teachers who teach a subject in this class.</p>' +
+      list +
+      '<form class="cr-assign-form">' +
+      '<label>Teacher <select class="cr-assign-teacher" required>' +
+      '<option value="">Select teacher</option>' + options + '</select></label>' +
+      '<label>Subject <input class="cr-assign-subject" placeholder="e.g. Math" required></label>' +
+      '<button type="submit" class="btn btn-primary">Add teacher</button>' +
+      '<div class="cr-assign-error error"></div>' +
+      '</form></div>';
+  }
+
+  function captureSettingsForm() {
+    const detail = mountEl && mountEl.querySelector('.cr-detail');
+    if (!detail || !detail.querySelector('.cr-input-name')) return;
+    const flags = {
+      englishBooster: !!(detail.querySelector('.cr-flag-booster') || {}).checked,
+      magicAcademy: !!(detail.querySelector('.cr-flag-magic') || {}).checked
+    };
+    activeClass = Object.assign({}, activeClass || {}, {
+      name: detail.querySelector('.cr-input-name').value,
+      scheduleType: detail.querySelector('.cr-input-schedule').value,
+      allowedDays: collectAllowedDays(),
+      portalMode: (detail.querySelector('.cr-input-portal') || {}).value || 'full',
+      contentFlags: flags,
+      homeroomTeacherId: (detail.querySelector('.cr-input-homeroom') || {}).value || ''
     });
   }
 
@@ -158,6 +225,9 @@
       (flags.magicAcademy === true ? ' checked' : '') + '> Magic Academy</label>' +
       '</div>' +
       '<p class="muted small">Oral Debrief and Online Lessons are in both portal modes. Content-only classes hide attendance, timetable, and grades, and add Salty plus the external links below.</p>' +
+      '<label>Homeroom teacher <select class="cr-input-homeroom">' +
+      teacherOptionsHtml(formClass.homeroomTeacherId) + '</select></label>' +
+      '<p class="muted small">This is the class teacher. Save the class to apply it. Subject teachers are listed below after the class is saved.</p>' +
       '<button type="submit" class="btn btn-primary">Save class</button>' +
       (isNew ? '' :
         '<button type="button" class="btn btn-danger cr-delete-btn">Delete class</button>') +
@@ -174,7 +244,7 @@
     detail.innerHTML =
       tabsHtml +
       '<div class="cr-detail-grid">' +
-      (showRoster ? rosterCard : settingsHtml) +
+      (showRoster ? rosterCard : settingsHtml + subjectTeacherHtml(formClass)) +
       '</div>';
 
     detail.querySelectorAll('.cr-detail-tab').forEach((btn) => {
@@ -209,6 +279,16 @@
           }, role);
           activeClass = data.class;
           activeClassId = activeClass.classId;
+          const homeroomEl = detail.querySelector('.cr-input-homeroom');
+          const nextHomeroom = homeroomEl ? homeroomEl.value : '';
+          const prevHomeroom = String((data.class && data.class.homeroomTeacherId) || '');
+          if (nextHomeroom !== prevHomeroom) {
+            const set = await api('/api/admin/classes/' + encodeURIComponent(activeClassId) + '/homeroom', {
+              method: 'POST',
+              body: { teacherId: nextHomeroom }
+            }, role);
+            activeClass = set.class || activeClass;
+          }
           if (wasNew) detailTab = 'roster';
           await refreshAll();
           renderDetail();
@@ -232,6 +312,49 @@
       btn.addEventListener('click', () => importStudent(btn.dataset.student));
     });
 
+    const assignForm = detail.querySelector('.cr-assign-form');
+    if (assignForm) {
+      assignForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const errEl = assignForm.querySelector('.cr-assign-error');
+        errEl.textContent = '';
+        try {
+          captureSettingsForm();
+          const data = await api('/api/admin/classes/' + encodeURIComponent(activeClassId) + '/assignments', {
+            method: 'POST',
+            body: {
+              teacherId: assignForm.querySelector('.cr-assign-teacher').value,
+              assignmentType: 'Subject',
+              subject: assignForm.querySelector('.cr-assign-subject').value.trim()
+            }
+          }, role);
+          activeClass = Object.assign({}, activeClass || {}, data.class || {});
+          await refreshAll();
+          renderDetail();
+        } catch (err) {
+          errEl.textContent = err.message;
+        }
+      });
+    }
+
+    detail.querySelectorAll('.cr-unassign-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('Remove this teacher from the class?')) return;
+        try {
+          captureSettingsForm();
+          const data = await api('/api/admin/classes/' + encodeURIComponent(activeClassId) + '/assignments', {
+            method: 'DELETE',
+            body: { source: btn.dataset.source, rowIndex: Number(btn.dataset.row) }
+          }, role);
+          activeClass = Object.assign({}, activeClass || {}, data.class || {});
+          await refreshAll();
+          renderDetail();
+        } catch (err) {
+          alert(err.message);
+        }
+      });
+    });
+
     const search = detail.querySelector('.cr-import-search');
     if (search) {
       search.addEventListener('input', (e) => {
@@ -245,6 +368,11 @@
     const data = await api('/api/admin/classes?detailed=1', {}, role);
     classes = data.classes || [];
     renderList();
+  }
+
+  async function loadTeachers() {
+    const data = await api('/api/admin/classes/teacher-options', {}, role);
+    teachers = data.teachers || [];
   }
 
   async function loadAvailable() {
@@ -263,7 +391,10 @@
     detailTab = 'settings';
     const data = await api('/api/admin/classes/' + encodeURIComponent(classId), {}, role);
     activeClass = data.class;
-    await loadAvailable();
+    await Promise.all([
+      loadAvailable(),
+      loadTeachers().catch(() => {})
+    ]);
     renderList();
     renderDetail();
   }
@@ -343,7 +474,7 @@
   }
 
   async function refreshAll() {
-    await loadClasses();
+    await Promise.all([loadClasses(), loadTeachers()]);
     if (onClassesChanged) onClassesChanged(classes);
     if (activeClassId) await loadAvailable();
   }

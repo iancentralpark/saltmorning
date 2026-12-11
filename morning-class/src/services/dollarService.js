@@ -37,7 +37,8 @@ async function ensureDollarSheets() {
 }
 
 async function mirrorToSheets(studentId, classId, amount, newBalance, reason) {
-  if (process.env.DOLLARS_SHEET_MIRROR === 'false') return;
+  // Opt-in only — Postgres is the source of truth when ops DB is enabled.
+  if (String(process.env.DOLLARS_SHEET_MIRROR || '').trim().toLowerCase() !== 'true') return;
   try {
     await ensureDollarSheets();
     const data = await getSheetRows(BALANCES_SHEET, { skipCache: true });

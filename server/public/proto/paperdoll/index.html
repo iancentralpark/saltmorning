@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>대머리 기본 몸</title>
+  <style>
+    :root { color-scheme: light; }
+    body { margin: 0; font: 15px/1.45 "Segoe UI", sans-serif; background: #f4efe6; color: #2b241c; }
+    header { padding: 16px 20px 0; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    p { margin: 0; color: #6d6256; max-width: 760px; }
+    .bar { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 20px 0; align-items: center; }
+    .bar span { font-size: 13px; color: #6d6256; margin-right: 4px; }
+    button { border: 1px solid #d9d0c4; background: #fff; border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+    button.on { background: #2b241c; color: #fff; border-color: #2b241c; }
+    canvas { display: block; margin: 12px auto; background:
+      radial-gradient(circle at 50% 42%, #fffaf3 0, #efe4d4 70%);
+      border-radius: 16px; }
+    .stage { padding: 0 20px 28px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>대머리 몸 위의 동작과 옷</h1>
+    <p>같은 8칸을 걷고, 응원하고, 시전하고, 피격합니다. 머리카락과 옷은 그 칸 위에 겹칩니다. 오른쪽은 좌우 반전입니다.</p>
+  </header>
+  <div class="bar" id="face">
+    <span>방향</span>
+    <button data-k="flip" data-v="0" class="on">왼쪽</button>
+    <button data-k="flip" data-v="1">오른쪽</button>
+  </div>
+  <div class="bar" id="clips">
+    <span>동작</span>
+    <button data-k="clip" data-v="idle" class="on">대기</button>
+    <button data-k="clip" data-v="walk">걷기</button>
+    <button data-k="clip" data-v="happy">응원</button>
+    <button data-k="clip" data-v="cast">시전</button>
+    <button data-k="clip" data-v="hurt">피격</button>
+  </div>
+  <div class="bar" id="hair">
+    <span>머리</span>
+    <button data-k="hair" data-v="none" class="on">대머리</button>
+    <button data-k="hair" data-v="short">짧은 머리</button>
+    <button data-k="hair" data-v="spike">뾰족 머리</button>
+  </div>
+  <div class="bar" id="cloth">
+    <span>옷</span>
+    <button data-k="outfit" data-v="suit" class="on">쫄쫄이</button>
+    <button data-k="outfit" data-v="both">빨간 상의 + 남색 하의</button>
+    <button data-k="outfit" data-v="top">상의만</button>
+    <button data-k="outfit" data-v="bottom">하의만</button>
+    <button data-k="outfit" data-v="mint">민트 원피스</button>
+  </div>
+  <div class="stage"><canvas id="c" width="440" height="520"></canvas></div>
+  <script src="show.js?v=3"></script>
+</body>
+</html>

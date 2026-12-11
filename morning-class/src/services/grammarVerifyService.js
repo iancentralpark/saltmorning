@@ -90,6 +90,7 @@ async function askProviderJson(provider, system, prompt, opts) {
       maxOutputTokens: opts.maxOutputTokens || 16000,
       timeoutMs: opts.timeoutMs || 120000,
       responseMimeType: 'application/json',
+      jsonThinking: forced === 'claude' ? 'off' : undefined,
       model: forced === 'gemini' ? geminiModel() : claudeModel()
     });
     const text = (result && (result.answer || result.text)) || result;

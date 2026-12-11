@@ -139,10 +139,60 @@
 (function () {
   'use strict';
   var role = 'student';
-  var api = SaltApp.api, getToken = SaltApp.getToken, esc = SaltApp.escapeHtml;
+  var esc = SaltApp.escapeHtml;
   var $ = function (id) { return document.getElementById(id); };
+  var LAUNCH_KEY = 'salt_debrief_launch';
+  // Mr. Park opens this page inside its portal. The launch token stays in
+  // this frame's sessionStorage and is preferred over any Morning login.
+  try {
+    var launchParams = new URLSearchParams(location.search);
+    var incomingLaunch = launchParams.get('launch') || '';
+    if (incomingLaunch) {
+      sessionStorage.setItem(LAUNCH_KEY, incomingLaunch);
+      launchParams.delete('launch');
+      var launchQs = launchParams.toString();
+      history.replaceState(null, '', location.pathname + (launchQs ? '?' + launchQs : '') + location.hash);
+    }
+  } catch (e) { /* sessionStorage can be blocked */ }
+  function getToken(r) {
+    if (!r || r === 'student') {
+      try {
+        var launched = sessionStorage.getItem(LAUNCH_KEY) || '';
+        if (launched) return launched;
+      } catch (e) { /* ignore */ }
+    }
+    return SaltApp.getToken(r || role);
+  }
+  async function api(path, options, roleName) {
+    var opts = Object.assign({ headers: { Accept: 'application/json' } }, options || {});
+    var token = getToken(roleName || role);
+    if (token) opts.headers.Authorization = 'Bearer ' + token;
+    if (opts.body && typeof opts.body === 'object' && !(opts.body instanceof FormData)) {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(opts.body);
+    }
+    var res = await fetch(location.origin + path, opts);
+    var text = await res.text();
+    var data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch (e) { /* ignore */ }
+    if (!res.ok) {
+      if (res.status === 401) {
+        try { sessionStorage.removeItem(LAUNCH_KEY); } catch (e) { /* ignore */ }
+        throw new Error('This Oral Debrief link expired. Close it and open it again from Mr. Park.');
+      }
+      throw new Error(data.error || data.message || ('Request failed (' + res.status + ')'));
+    }
+    return data;
+  }
 
-  if (!getToken(role)) { location.replace('/'); return; }
+  if (!getToken(role)) {
+    var embedded = false;
+    try { embedded = window.self !== window.top; } catch (e) { embedded = true; }
+    if (!embedded) { location.replace('/'); return; }
+    $('chat').innerHTML = '<div class="error-card">Open Oral Debrief from Mr. Park.</div>';
+    $('dock').classList.add('hidden');
+    return;
+  }
 
   var params = new URLSearchParams(location.search);
   var assignmentId = params.get('assignment') || '';

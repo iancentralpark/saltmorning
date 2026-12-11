@@ -1,0 +1,268 @@
+/* Ms. Brooks — jewel academy. Loaded only on /brooks. */
+
+body.teacher-brooks {
+  --app-font: 'Manrope', 'Nunito', 'Segoe UI', sans-serif;
+  --app-heading: 'Sora', 'Manrope', sans-serif;
+  --app-primary: #6d4aff;
+  --app-primary-dark: #4b2fd4;
+  --app-primary-rgb: 109, 74, 255;
+  --app-accent: #e4b15a;
+  --app-accent-2: #c44bff;
+  --app-surface: rgba(255, 252, 255, 0.9);
+  --app-surface-solid: #fffcff;
+  --app-surface-2: #f6f1ff;
+  --app-surface-3: #efe7ff;
+  --app-border: rgba(109, 74, 255, 0.22);
+  --app-border-strong: rgba(228, 177, 90, 0.55);
+  --app-gradient-btn: linear-gradient(135deg, #4b2fd4 0%, #7a4dff 48%, #c44bff 100%);
+  --app-gradient-save: linear-gradient(135deg, #1f9d8a 0%, #2ec9b8 55%, #6d4aff 100%);
+  --app-text: #241b3d;
+  --app-muted: #675c86;
+  --app-shadow: 0 10px 28px rgba(48, 20, 90, 0.08);
+  --app-shadow-lg: 0 22px 50px rgba(36, 16, 72, 0.16);
+  --bs-primary: #6d4aff;
+  --bs-primary-rgb: 109, 74, 255;
+  font-family: var(--app-font);
+  color: var(--app-text);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.02) 28%, rgba(28, 16, 58, 0.08)),
+    url('/img/brooks/backdrop.jpg') center / cover no-repeat fixed,
+    #efe7ff;
+}
+
+body.teacher-brooks::before {
+  opacity: 1;
+  background-image: none;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.28), transparent 42%);
+}
+
+html.teacher-mobile-boot body.teacher-brooks,
+body.teacher-brooks.teacher-mobile {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.04)),
+    url('/img/brooks/backdrop.jpg') center / cover no-repeat fixed,
+    #efe7ff;
+}
+
+body.teacher-brooks .main-container {
+  background:
+    linear-gradient(180deg, rgba(255, 252, 255, 0.94), rgba(246, 241, 255, 0.92)) padding-box,
+    linear-gradient(135deg, #f3d48a, #6d4aff 42%, #2ec9b8) border-box;
+  border: 2px solid transparent;
+  box-shadow: 0 24px 60px rgba(36, 16, 72, 0.16);
+}
+
+body.teacher-brooks .main-container::before {
+  content: '';
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  top: 0;
+  height: 3px;
+  border-radius: 0 0 6px 6px;
+  background: linear-gradient(90deg, transparent, #e4b15a, #c44bff, #2ec9b8, transparent);
+  pointer-events: none;
+}
+
+body.teacher-brooks .app-hero-icon {
+  width: 116px;
+  height: 116px;
+  border-radius: 50%;
+  background: #120c2e url('/img/brooks/crest.jpg') center 46% / 132% no-repeat;
+  box-shadow:
+    0 0 0 3px #f3d48a,
+    0 0 0 8px rgba(109, 74, 255, 0.28),
+    0 18px 36px rgba(36, 16, 72, 0.28);
+}
+
+body.teacher-brooks .app-hero-icon .snail-svg { display: none; }
+
+body.teacher-brooks .snail-float-deco { display: none !important; }
+
+body.teacher-brooks .app-hero h1 {
+  font-family: 'Sora', sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: transparent;
+  background: linear-gradient(100deg, #2a2158 0%, #5b35e8 42%, #b44bff 72%, #c9922e 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  text-shadow: none;
+}
+
+body.teacher-brooks .app-hero .app-subtitle {
+  font-family: 'Sora', sans-serif;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 0.78rem;
+  color: #6d5a93;
+}
+
+body.teacher-brooks .app-hero .app-subtitle::after {
+  content: '';
+  display: block;
+  width: 84px;
+  height: 2px;
+  margin: 0.75rem auto 0;
+  background: linear-gradient(90deg, transparent, #e4b15a, #6d4aff, transparent);
+}
+
+body.teacher-brooks .class-btn {
+  font-family: 'Sora', sans-serif;
+  border: 1px solid rgba(109, 74, 255, 0.28);
+  background: rgba(255, 255, 255, 0.86);
+  color: #3d2d78;
+  box-shadow: 0 8px 18px rgba(48, 20, 90, 0.08);
+}
+
+body.teacher-brooks .class-btn:hover {
+  border-color: #6d4aff;
+  box-shadow: 0 10px 22px rgba(109, 74, 255, 0.18);
+}
+
+body.teacher-brooks .class-btn.is-active {
+  background: linear-gradient(135deg, #3d27b8 0%, #7a4dff 55%, #e4b15a 140%);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 10px 24px rgba(74, 42, 180, 0.35);
+}
+
+body.teacher-brooks .app-table thead th {
+  background: linear-gradient(180deg, #f3ecff 0%, #fff8ea 100%);
+  color: #3d2d78;
+}
+
+body.teacher-brooks .main-container .btn-primary:hover,
+body.teacher-brooks .main-container .btn-primary:focus,
+body.teacher-brooks .app-modal .btn-primary:hover,
+body.teacher-brooks .app-modal .btn-primary:focus,
+body.teacher-brooks .main-container .btn-success:hover,
+body.teacher-brooks .main-container .btn-success:focus {
+  background: linear-gradient(135deg, #3d27b8 0%, #c44bff 100%);
+  box-shadow: 0 8px 20px rgba(109, 74, 255, 0.32);
+}
+
+body.teacher-brooks #toolOverlay .tool-popup-backdrop {
+  background: rgba(24, 14, 48, 0.46);
+}
+
+body.teacher-brooks #toolOverlay .tool-popup-window {
+  border: 1px solid rgba(243, 212, 138, 0.7);
+  box-shadow: 0 24px 64px rgba(24, 10, 48, 0.35);
+}
+
+body.teacher-brooks #toolOverlay .tool-popup-head {
+  background: linear-gradient(135deg, #3d27b8 0%, #7a4dff 58%, #e4b15a 140%);
+}
+
+body.teacher-brooks .sidebar-toggle-btn,
+body.teacher-brooks .sidebar-reset-btn {
+  color: #3d2d78;
+  background: rgba(255, 252, 255, 0.92);
+  border: 1px solid rgba(109, 74, 255, 0.28);
+  box-shadow: 0 8px 18px rgba(48, 20, 90, 0.1);
+}
+
+body.teacher-brooks .sidebar-reset-btn { color: #8a6420; }
+
+body.teacher-brooks .sidebar-toggle-btn:hover,
+body.teacher-brooks .sidebar-reset-btn:hover {
+  background: #f6f1ff;
+}
+
+body.teacher-brooks .theme-toggle-btn,
+body.teacher-brooks .teacher-logout-btn {
+  border-color: rgba(109, 74, 255, 0.28);
+  color: #3d2d78;
+  background: rgba(255, 252, 255, 0.9);
+}
+
+body.teacher-brooks.teacher-mobile .teacher-mobile-header {
+  background: rgba(255, 252, 255, 0.78);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(228, 177, 90, 0.45);
+}
+
+body.teacher-brooks .teacher-mobile-header-title {
+  font-family: 'Sora', sans-serif;
+  color: #3d2d78;
+}
+
+body.teacher-brooks .teacher-mobile-header-title::before {
+  content: '';
+  display: inline-block;
+  width: 28px;
+  height: 28px;
+  margin-right: 0.45rem;
+  border-radius: 50%;
+  vertical-align: -7px;
+  background: #120c2e url('/img/brooks/crest.jpg') center 46% / 140% no-repeat;
+  box-shadow: 0 0 0 2px #f3d48a;
+}
+
+body.teacher-brooks.teacher-mobile .teacher-mobile-nav-btn.active {
+  color: #4b2fd4;
+  background: linear-gradient(135deg, rgba(109, 74, 255, 0.16), rgba(228, 177, 90, 0.2));
+}
+
+body.teacher-brooks.teacher-mobile .teacher-mobile-bottom-nav {
+  background: rgba(255, 252, 255, 0.94);
+  border-top-color: rgba(109, 74, 255, 0.16);
+  box-shadow: 0 -10px 28px rgba(48, 20, 90, 0.08);
+}
+
+html[data-theme="dark"] body.teacher-brooks {
+  --app-text: #f6f1ff;
+  --app-muted: #cbbfe6;
+  --app-surface: rgba(22, 16, 42, 0.9);
+  --app-surface-solid: #1a1430;
+  --app-surface-2: #241b40;
+  --app-surface-3: #2c2150;
+  --app-border: rgba(196, 75, 255, 0.28);
+  background:
+    linear-gradient(180deg, rgba(12, 8, 28, 0.45), rgba(12, 8, 28, 0.25)),
+    url('/img/brooks/backdrop.jpg') center / cover no-repeat fixed,
+    #120c22;
+}
+
+html[data-theme="dark"] body.teacher-brooks .main-container {
+  background:
+    linear-gradient(180deg, rgba(26, 18, 48, 0.92), rgba(18, 12, 36, 0.9)) padding-box,
+    linear-gradient(135deg, #e4b15a, #6d4aff 46%, #2ec9b8) border-box;
+}
+
+html[data-theme="dark"] body.teacher-brooks .app-hero h1 {
+  background: linear-gradient(100deg, #f6f1ff 0%, #c9b6ff 40%, #f3d48a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+html[data-theme="dark"] body.teacher-brooks .app-hero .app-subtitle { color: #d9c8ff; }
+
+html[data-theme="dark"] body.teacher-brooks .class-btn {
+  background: rgba(28, 20, 52, 0.85);
+  color: #f3ecff;
+}
+
+html[data-theme="dark"] body.teacher-brooks .app-table thead th {
+  background: linear-gradient(180deg, #2a2150 0%, #1c1636 100%);
+  color: #f3d48a;
+}
+
+html[data-theme="dark"] body.teacher-brooks.teacher-mobile .teacher-mobile-header {
+  background: rgba(18, 12, 34, 0.82);
+}
+
+html[data-theme="dark"] body.teacher-brooks .teacher-mobile-header-title { color: #f3d48a; }
+
+@media print {
+  body.teacher-brooks,
+  html.teacher-mobile-boot body.teacher-brooks {
+    background: #fff !important;
+  }
+  body.teacher-brooks .app-hero-icon { box-shadow: none; }
+}

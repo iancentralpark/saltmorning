@@ -65,16 +65,21 @@
     .side, .main {
       background: rgba(255,255,255,0.9); border: 1px solid var(--line); border-radius: 16px;
       box-shadow: var(--shadow); padding: 1rem;
+      min-width: 0;
     }
     .side h2, .main h2 {
       font-family: Fraunces, Georgia, serif; margin: 0 0 0.65rem; font-size: 1.25rem; color: var(--accent);
     }
-    .form-grid { display: grid; gap: 0.55rem; margin-bottom: 0.85rem; }
-    label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.75rem; font-weight: 700; color: var(--muted); }
-    input, select {
+    .form-grid { display: grid; gap: 0.55rem; margin-bottom: 0.85rem; min-width: 0; }
+    label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.75rem; font-weight: 700; color: var(--muted); min-width: 0; }
+    input, select, textarea {
+      width: 100%; max-width: 100%; box-sizing: border-box;
       border: 1px solid var(--line); border-radius: 9px; padding: 0.45rem 0.55rem; font: inherit; color: var(--ink);
       background: #fff;
     }
+    #textbookBox { min-width: 0; }
+    #textbookBox .btn { width: 100%; text-align: center; white-space: normal; }
+    textarea { resize: vertical; min-height: 2.6rem; }
     .hint { font-size: 0.8rem; color: var(--muted); margin: 0 0 0.6rem; line-height: 1.4; }
     .grade-tabs { display: flex; gap: 0.35rem; flex-wrap: wrap; margin-bottom: 0.55rem; }
     .grade-tab {
@@ -128,7 +133,7 @@
       display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center;
       justify-content: space-between; margin-bottom: 0.75rem;
     }
-    .tabs { display: flex; gap: 0.35rem; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; min-width: 0; }
     .tab {
       border: 1px solid var(--line); background: #fff; border-radius: 999px;
       padding: 0.35rem 0.8rem; font-weight: 700; cursor: pointer; color: var(--accent); font: inherit;
@@ -147,10 +152,10 @@
       border-top-color: #fff; border-radius: 50%; animation: spin 0.7s linear infinite;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
-    .mode-tabs { display: flex; gap: 0.35rem; margin-bottom: 0.75rem; }
+    .mode-tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.75rem; }
     .mode-tab {
-      flex: 1; border: 1px solid var(--line); background: #fff; border-radius: 10px;
-      padding: 0.42rem 0.35rem; font-weight: 800; font-size: 0.76rem; cursor: pointer; color: var(--muted);
+      flex: 1 1 calc(50% - 0.35rem); white-space: nowrap; border: 1px solid var(--line); background: #fff; border-radius: 10px;
+      padding: 0.42rem 0.55rem; font-weight: 800; font-size: 0.76rem; cursor: pointer; color: var(--muted);
       line-height: 1.25;
     }
     .mode-tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
@@ -191,9 +196,45 @@
             <button type="button" class="mode-tab active" data-mode="exam">문제지 출제</button>
             <button type="button" class="mode-tab" data-mode="lecture">인강 슬라이드</button>
             <button type="button" class="mode-tab" data-mode="worksheet">학습지</button>
+            <button type="button" class="mode-tab" data-mode="textbook">문법 교재</button>
           </div>
           <p class="hint" id="modeHint">문법 포인트를 <strong>하나씩</strong> 고를 수 있습니다. 예: 조동사 should만, 관계대명사 which만. 생성 후 <strong>Claude 자기검증 → Gemini 교차검증</strong>으로 틀린 규칙을 걸러냅니다.</p>
-          <div class="form-grid">
+          <div id="textbookBox" class="textbook-only form-grid hidden">
+            <label>권
+              <select id="tbVolume"></select>
+            </label>
+            <label>단원
+              <select id="tbUnit"></select>
+            </label>
+            <p class="hint" id="tbUnitMeta" style="margin-top:0.35rem"></p>
+            <label>단원명
+              <textarea id="tbTitle" rows="2"></textarea>
+            </label>
+            <label>학습 목표·범위 경계
+              <textarea id="tbPoints" rows="6"></textarea>
+            </label>
+            <label>선행 강의
+              <textarea id="tbPrereq" rows="3"></textarea>
+            </label>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnTbSave">이 내용 저장</button>
+            <div class="tabs" id="tbEdition" style="margin:0.35rem 0 0.55rem">
+              <button type="button" class="tab active" data-edition="student">학생용</button>
+              <button type="button" class="tab" data-edition="teacher">교사용</button>
+              <button type="button" class="tab" data-edition="answer">정답</button>
+            </div>
+            <button type="button" class="btn btn-primary" id="btnTbGenerate">이 단원 생성</button>
+            <button type="button" class="btn btn-ghost" id="btnTbMonth">없는 단원 만들기</button>
+            <label>책 끝 오답노트
+              <select id="tbClinic">
+                <option value="0" selected>넣지 않음</option>
+                <option value="2">2쪽</option>
+                <option value="4">4쪽</option>
+                <option value="6">6쪽</option>
+              </select>
+            </label>
+            <button type="button" class="btn btn-ok" id="btnTbBook">이 달 책 만들기</button>
+          </div>
+          <div class="form-grid catalog-block">
             <label id="titleLabel">시험지 제목
               <input type="text" id="titleInput" placeholder="예: 중2 should / which 문법 클리닉">
             </label>
@@ -237,7 +278,7 @@
             <textarea id="worksheetNotes" rows="2" placeholder="예: 서술형 함정 강조, to부정사 vs 동명사 비교 표 넣기" style="resize:vertical;min-height:3.2rem"></textarea>
           </label>
 
-          <div class="grade-tabs" id="quickGrades">
+          <div class="grade-tabs catalog-block" id="quickGrades">
             <button type="button" class="grade-tab" data-grade="">전체</button>
             <button type="button" class="grade-tab worksheet-grade hidden" data-grade="E6">초6</button>
             <button type="button" class="grade-tab" data-grade="M1">중1</button>
@@ -246,15 +287,15 @@
             <button type="button" class="grade-tab worksheet-grade hidden" data-grade="H1">고1</button>
           </div>
 
-          <div class="filter-row">
+          <div class="filter-row catalog-block">
             <label>문법 검색
               <input type="search" id="searchInput" placeholder="예: should, which, 관계대명사, 사역동사…" autocomplete="off">
             </label>
             <div class="cat-tabs" id="catTabs" aria-label="카테고리 필터"></div>
           </div>
 
-          <div class="selected-bar" id="selectedBar"><span class="hint" style="margin:0">선택된 문법 없음</span></div>
-          <div id="catalogMount"><p class="hint">문법 목록 불러오는 중…</p></div>
+          <div class="selected-bar catalog-block" id="selectedBar"><span class="hint" style="margin:0">선택된 문법 없음</span></div>
+          <div id="catalogMount" class="catalog-block"><p class="hint">문법 목록 불러오는 중…</p></div>
           <div class="actions">
             <button type="button" class="btn btn-ghost btn-sm exam-only" id="btnPickMid2">중2 추천 세트</button>
             <button type="button" class="btn btn-ghost btn-sm exam-only" id="btnSelectVisible">보이는 항목 모두 선택</button>
@@ -278,6 +319,7 @@
               <button type="button" class="btn btn-ghost btn-sm lecture-only hidden" id="btnScript" disabled>대본 다운로드</button>
               <button type="button" class="btn btn-ghost btn-sm lecture-only hidden" id="btnPdf" disabled>PDF 다운로드</button>
               <button type="button" class="btn btn-ok btn-sm exam-only" id="btnPrint" disabled>인쇄 / PDF</button>
+              <button type="button" class="btn btn-ok btn-sm textbook-only hidden" id="btnTbPrint" disabled>인쇄 / PDF</button>
               <button type="button" class="btn btn-ok btn-sm worksheet-only hidden" id="btnWsPrint" disabled>PDF 저장 / 인쇄</button>
               <button type="button" class="btn btn-ghost btn-sm worksheet-only hidden" id="btnWsHtml" disabled>HTML 다운로드</button>
               <button type="button" class="btn btn-ghost btn-sm" id="btnOpenTab" disabled>새 탭에서 열기</button>
@@ -330,14 +372,25 @@
     } catch (e) { return ''; }
   }
 
+  var tbEdition = 'student';
+  var tbView = 'unit';
+  var tbCatalog = null;
+
   function syncModeUi() {
     var lecture = mode === 'lecture';
     var worksheet = mode === 'worksheet';
+    var textbook = mode === 'textbook';
     document.querySelectorAll('.mode-tab').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-mode') === mode);
     });
     document.querySelectorAll('.exam-only').forEach(function (el) {
-      el.classList.toggle('hidden', lecture || worksheet);
+      el.classList.toggle('hidden', lecture || worksheet || textbook);
+    });
+    document.querySelectorAll('.catalog-block').forEach(function (el) {
+      el.classList.toggle('hidden', textbook);
+    });
+    document.querySelectorAll('.textbook-only').forEach(function (el) {
+      el.classList.toggle('hidden', !textbook);
     });
     document.querySelectorAll('.lecture-only').forEach(function (el) {
       // lecture-only shared with worksheet via worksheet-only class — hide unless lecture
@@ -365,13 +418,15 @@
         ? '여러 주제는 줄바꿈·쉼표로 구분. 카탈로그 선택과 합쳐 주제당 1페이지를 만듭니다 (최대 8).'
         : '목록에 없는 개념(개요·총정리 등)은 여기에 적고 슬라이드 만들기. 카탈로그 선택과 함께 써도 됩니다.';
     }
-    $('sideTitle').textContent = lecture ? '인강 슬라이드 설정'
-      : (worksheet ? '학습지 설정' : '출제 설정');
-    $('modeHint').innerHTML = lecture
+    $('sideTitle').textContent = textbook ? '문법 교재'
+      : (lecture ? '인강 슬라이드 설정' : (worksheet ? '학습지 설정' : '출제 설정'));
+    $('modeHint').innerHTML = textbook
+      ? '없는 단원만 순서대로 만들고, 하나 실패해도 다음 단원은 계속합니다. 이미 있는 단원은 건너뜁니다. <strong>이 달 책 만들기</strong>는 저장된 단원을 한 권으로 묶습니다.'
+      : (lecture
       ? '카탈로그 <strong>최대 2개</strong> 또는 <strong>직접 주제</strong>. 교육과정·참고서 <strong>기준표</strong>를 먼저 만들고, 그 표로 슬라이드를 쓴 뒤 <strong>내용·빠짐·구성(중복 예문)</strong>을 검수합니다. 탈락하면 고치고 다시 검수합니다.'
       : (worksheet
         ? '초6~고1 · 주제당 A4 <strong>핵심 영문법 마스터 노트</strong>(STEP·예문·내신포인트+필기란). <strong>Claude→Gemini 이중검증</strong> 후 클릭 수정·인쇄.'
-        : '문법 포인트를 <strong>하나씩</strong> 고른 뒤 Generate. 생성 후 <strong>Claude 자기검증 → Gemini 교차검증</strong>으로 사실 오류를 수정합니다.');
+        : '문법 포인트를 <strong>하나씩</strong> 고른 뒤 Generate. 생성 후 <strong>Claude 자기검증 → Gemini 교차검증</strong>으로 사실 오류를 수정합니다.'));
     $('titleLabel').childNodes[0].textContent = lecture ? '강의 제목'
       : (worksheet ? '학습지 제목' : '시험지 제목');
     $('titleInput').placeholder = lecture
@@ -379,17 +434,22 @@
       : (worksheet
         ? '예: 중2 관계사·조동사 학습지'
         : '예: 중2 should / which 문법 클리닉');
-    $('emptyTitle').textContent = lecture ? '인강 슬라이드 미리보기'
-      : (worksheet ? '학습지 미리보기' : '시험지 미리보기');
-    $('emptyBody').innerHTML = lecture
+    $('emptyTitle').textContent = textbook ? '문법 교재 미리보기'
+      : (lecture ? '인강 슬라이드 미리보기' : (worksheet ? '학습지 미리보기' : '시험지 미리보기'));
+    $('emptyBody').innerHTML = textbook
+      ? '권을 고르고 단원을 만든 뒤 학생용·교사용·정답 쪽이 여기에 나옵니다.<br>예전 커리큘럼으로 저장된 단원은 다시 만들어야 새 강의가 들어갑니다.'
+      : (lecture
       ? '카탈로그 문법 1~2개를 고르거나, 직접 주제를 입력한 뒤<br>슬라이드 만들기를 누르세요. 칠판은 차분하게, 대본만 일타강사 톤입니다.'
       : (worksheet
         ? '학년·문법 주제를 넣고 학습지 만들기를 누르면<br>주제당 1장 A4 마스터 노트(개념 STEP + 예문 + 내신 포인트 + 필기란)가 미리보기로 나타납니다.'
-        : '왼쪽에서 문법을 선택하고 Generate를 누르면<br>세로 2단 내신 시험지와 정답·해설지가 여기에 표시됩니다.');
-    var genLabel = lecture ? '슬라이드 만들기' : (worksheet ? '학습지 만들기' : 'Generate');
+        : '왼쪽에서 문법을 선택하고 Generate를 누르면<br>세로 2단 내신 시험지와 정답·해설지가 여기에 표시됩니다.'));
+    var genLabel = textbook ? '조판 미리보기' : (lecture ? '슬라이드 만들기' : (worksheet ? '학습지 만들기' : 'Generate'));
     $('btnGenerate').textContent = genLabel;
     $('btnGenerate2').textContent = genLabel;
-    if (lecture) {
+    if (textbook) {
+      view = 'textbook';
+      loadTextbook();
+    } else if (lecture) {
       view = 'lecture';
       var ids = selectedIds();
       if (ids.length > 2) {
@@ -612,7 +672,7 @@
       html = view === 'script'
         ? (last && (last.scriptHtml || null))
         : (last && last.htmlPreview);
-    } else if (mode === 'worksheet') {
+    } else if (mode === 'worksheet' || mode === 'textbook') {
       html = last && last.htmlPreview;
     } else {
       html = last && (view === 'answers' ? last.htmlAnswers : last.htmlQuestions);
@@ -628,6 +688,7 @@
       if ($('btnPptx')) $('btnPptx').disabled = true;
       if ($('btnWsPrint')) $('btnWsPrint').disabled = true;
       if ($('btnWsHtml')) $('btnWsHtml').disabled = true;
+      if ($('btnTbPrint')) $('btnTbPrint').disabled = true;
       return;
     }
     empty.classList.add('hidden');
@@ -644,6 +705,7 @@
     if ($('btnPptx')) $('btnPptx').disabled = !(lectureReady && (last.pptxUrl || last.deck));
     if ($('btnWsPrint')) $('btnWsPrint').disabled = !wsReady;
     if ($('btnWsHtml')) $('btnWsHtml').disabled = !wsReady;
+    if ($('btnTbPrint')) $('btnTbPrint').disabled = !(mode === 'textbook' && last && last.htmlPreview);
     syncPatchUi();
   }
 
@@ -668,7 +730,10 @@
     showPreview();
     var soft = (data.warnings || []).filter(function (w) { return w.soft; }).length;
     var hard = (data.warnings || []).filter(function (w) { return !w.soft; }).length;
-    var msg = '생성 완료 — ' + ((data.paper && data.paper.totalQuestions) || 0) + '문항';
+    var got = (data.paper && data.paper.totalQuestions) || 0;
+    var asked = Number($('countSelect') && $('countSelect').value) || got;
+    var msg = '생성 완료 — ' + got + '문항';
+    if (data.paper && asked && got !== asked) msg += ' (요청 ' + asked + '문항)';
     if (hard) msg += ' (일부 문항 검증 경고 ' + hard + ')';
     else if (soft) msg += ' (경미한 경고 ' + soft + ')';
     setStatus(msg, 'ok');
@@ -1112,7 +1177,319 @@
     fetchLectureFile(last && last.pptxUrl, lectureBaseName() + '.pptx', 'PPT(캡처)', 'pptx');
   }
 
+  function fillTbUnits() {
+    if (!tbCatalog) return;
+    var vol = Number($('tbVolume').value) || 1;
+    var units = (tbCatalog.units || []).filter(function (u) { return u.volume === vol; });
+    var prev = Number($('tbUnit').value);
+    $('tbUnit').innerHTML = units.map(function (u) {
+      var saved = (tbCatalog.savedUnits || []).indexOf(u.number) >= 0;
+      var mark = saved ? ' · 저장됨' : '';
+      return '<option value="' + u.number + '">' + u.code + ' ' + u.title + mark + '</option>';
+    }).join('');
+    if (units.some(function (u) { return u.number === prev; })) $('tbUnit').value = String(prev);
+  }
+
+  function tbUnitRecord() {
+    if (!tbCatalog) return null;
+    var n = Number($('tbUnit').value);
+    return (tbCatalog.units || []).filter(function (x) { return x.number === n; })[0] || null;
+  }
+
+  function fillTbEditors() {
+    var u = tbUnitRecord();
+    if (!u) return;
+    var over = (tbCatalog.overrides && tbCatalog.overrides[u.number]) || {};
+    $('tbTitle').value = over.title || u.title || '';
+    $('tbPoints').value = over.points || u.points || '';
+    $('tbPrereq').value = over.prerequisite || u.prerequisite || '';
+  }
+
+  function showTbMeta() {
+    var u = tbUnitRecord();
+    if (!u) return;
+    var saved = (tbCatalog.savedUnits || []).indexOf(u.number) >= 0;
+    var stale = (tbCatalog.staleUnits || []).indexOf(u.number) >= 0;
+    var ready = (tbCatalog.sampleUnits || []).indexOf(u.number) >= 0;
+    var stage = stale
+      ? '이전 교육과정으로 저장된 단원 · 다시 만들면 새 커리큘럼이 적용됩니다'
+      : (u.preview
+        ? (saved ? '미리보기 · 저장됨' : '미리보기 · 형태만 보여주고 채점하지 않습니다')
+        : (u.kind === 'review'
+          ? (saved ? '누적복습 · 저장됨' : '누적복습 · 성취 기준 표본 진단')
+          : (saved ? '저장됨 · 다시 만들 수 있음' : (ready ? '예시 조판 있음' : '아직 생성 전'))));
+    $('tbUnitMeta').textContent = stage;
+    if ($('btnTbGenerate')) {
+      $('btnTbGenerate').textContent = stale
+        ? '새 커리큘럼으로 다시 만들기'
+        : (saved
+          ? '다시 만들기'
+          : (u.preview ? '미리보기 만들기' : (u.kind === 'review' ? '누적복습 만들기' : '이 단원 생성')));
+      $('btnTbGenerate').disabled = false;
+    }
+  }
+
+  function tbCurriculumBody() {
+    return {
+      title: $('tbTitle').value,
+      points: $('tbPoints').value,
+      prerequisite: $('tbPrereq').value
+    };
+  }
+
+  function saveTbCurriculum() {
+    var n = Number($('tbUnit').value);
+    if (!n) return Promise.resolve();
+    setStatus(n + '강 커리큘럼 저장 중…');
+    return toolFetch('/api/grammar-clinic/textbook/units/' + n + '/curriculum', {
+      method: 'PUT',
+      body: tbCurriculumBody()
+    }).then(function (data) {
+      tbCatalog.overrides = tbCatalog.overrides || {};
+      tbCatalog.overrides[n] = data.curriculum;
+      showTbMeta();
+      setStatus(n + '강 커리큘럼을 저장했습니다.', 'ok');
+    });
+  }
+
+  var tbPoll = null;
+
+  function stopTbPoll() {
+    if (tbPoll) {
+      clearInterval(tbPoll);
+      tbPoll = null;
+    }
+  }
+
+  function unlockTb() {
+    $('btnGenerate').disabled = false;
+    $('btnGenerate2').disabled = false;
+    if ($('btnTbGenerate')) $('btnTbGenerate').disabled = false;
+    if ($('btnTbSave')) $('btnTbSave').disabled = false;
+    if ($('btnTbBook')) $('btnTbBook').disabled = false;
+    if ($('btnTbMonth')) $('btnTbMonth').disabled = false;
+    $('btnGenerate').textContent = '조판 미리보기';
+    $('btnGenerate2').textContent = '조판 미리보기';
+  }
+
+  function startTbGenerate() {
+    var n = Number($('tbUnit').value);
+    if (!n) return;
+    stopTbPoll();
+    setStatus(n + '강 생성을 시작합니다. 개념, 문제, 검수, 조판 순서입니다.');
+    $('btnGenerate').disabled = true;
+    $('btnGenerate2').disabled = true;
+    $('btnTbGenerate').disabled = true;
+    if ($('btnTbSave')) $('btnTbSave').disabled = true;
+    toolFetch('/api/grammar-clinic/textbook/units/' + n + '/generate', { method: 'POST', body: tbCurriculumBody() })
+      .then(function (data) {
+        if (!data.jobId) throw new Error('생성 작업을 시작하지 못했습니다.');
+        tbPoll = setInterval(function () {
+          toolFetch('/api/grammar-clinic/textbook/jobs/' + data.jobId + '?edition=' + encodeURIComponent(tbEdition))
+            .then(function (job) {
+              if (job.progress && job.progress.message) setStatus(job.progress.message);
+              if (job.status === 'done') {
+                stopTbPoll();
+                last = { htmlPreview: job.html };
+                showPreview();
+                var warn = (job.warnings || []).length ? (' · 참고 ' + job.warnings.length) : '';
+                tbCatalog.savedUnits = tbCatalog.savedUnits || [];
+                if (tbCatalog.savedUnits.indexOf(n) < 0) tbCatalog.savedUnits.push(n);
+                tbCatalog.overrides = tbCatalog.overrides || {};
+                tbCatalog.overrides[n] = tbCurriculumBody();
+                setStatus('저장 완료 · ' + (job.pageCount || '') + '쪽' + warn + ' · 새로고침해도 남습니다.', 'ok');
+                unlockTb();
+                fillTbUnits();
+                showTbMeta();
+                rememberTbSelection();
+              } else if (job.status === 'error') {
+                stopTbPoll();
+                setStatus(job.error || '생성 실패', 'error');
+                unlockTb();
+              }
+            })
+            .catch(function (err) {
+              stopTbPoll();
+              setStatus(err.message || '생성 상태를 확인하지 못했습니다.', 'error');
+              unlockTb();
+            });
+        }, 2000);
+      })
+      .catch(function (err) {
+        setStatus(err.message || '생성을 시작하지 못했습니다.', 'error');
+        unlockTb();
+      });
+  }
+
+  function rememberTbSelection() {
+    try {
+      localStorage.setItem('tbVolume', $('tbVolume').value);
+      localStorage.setItem('tbUnit', $('tbUnit').value);
+      localStorage.setItem('tbEdition', tbEdition);
+    } catch (e) { /* private mode */ }
+  }
+
+  function applyTbEdition(edition) {
+    var allowed = { student: 1, teacher: 1, answer: 1 };
+    tbEdition = allowed[edition] ? edition : 'student';
+    document.querySelectorAll('#tbEdition .tab').forEach(function (el) {
+      el.classList.toggle('active', el.getAttribute('data-edition') === tbEdition);
+    });
+  }
+
+  function loadTextbook() {
+    if (tbCatalog) return;
+    toolFetch('/api/grammar-clinic/textbook').then(function (data) {
+      tbCatalog = data;
+      $('tbVolume').innerHTML = (data.volumes || []).map(function (v) {
+        return '<option value="' + v.volume + '">' + v.volume + '권 · ' + v.title + '</option>';
+      }).join('');
+      var savedVol = '';
+      var savedUnit = '';
+      var savedEdition = '';
+      try {
+        savedVol = localStorage.getItem('tbVolume') || '';
+        savedUnit = localStorage.getItem('tbUnit') || '';
+        savedEdition = localStorage.getItem('tbEdition') || '';
+      } catch (e) { /* ignore */ }
+      if ([].some.call($('tbVolume').options, function (o) { return o.value === savedVol; })) {
+        $('tbVolume').value = savedVol;
+      } else {
+        $('tbVolume').value = '3';
+      }
+      applyTbEdition(savedEdition);
+      fillTbUnits();
+      if (savedUnit && [].some.call($('tbUnit').options, function (o) { return o.value === savedUnit; })) {
+        $('tbUnit').value = savedUnit;
+      } else if ([].some.call($('tbUnit').options, function (o) { return o.value === '21'; })) {
+        $('tbUnit').value = '21';
+      }
+      fillTbEditors();
+      showTbMeta();
+      rememberTbSelection();
+      var n = Number($('tbUnit').value);
+      if ((data.savedUnits || []).indexOf(n) >= 0) {
+        setStatus(n + '강 저장된 본문을 다시 엽니다.');
+        renderTextbook();
+      }
+    }).catch(function (err) {
+      setStatus(err.message || '교재 목록을 불러오지 못했습니다.', 'error');
+    });
+  }
+
+  function markSavedCodes(codes) {
+    tbCatalog.savedUnits = tbCatalog.savedUnits || [];
+    (codes || []).forEach(function (code) {
+      var unit = (tbCatalog.units || []).filter(function (item) { return item.code === code; })[0];
+      if (unit && tbCatalog.savedUnits.indexOf(unit.number) < 0) tbCatalog.savedUnits.push(unit.number);
+    });
+    fillTbUnits();
+    showTbMeta();
+  }
+
+  function startTbMonth() {
+    var vol = Number($('tbVolume').value);
+    if (!vol) return;
+    stopTbPoll();
+    setStatus(vol + '권에서 없는 단원을 찾기 시작합니다.');
+    $('btnTbMonth').disabled = true;
+    $('btnTbBook').disabled = true;
+    $('btnTbGenerate').disabled = true;
+    toolFetch('/api/grammar-clinic/textbook/volumes/' + vol + '/generate', { method: 'POST', body: {} })
+      .then(function (data) {
+        if (!data.jobId) throw new Error('권 작업을 시작하지 못했습니다.');
+        tbPoll = setInterval(function () {
+          toolFetch('/api/grammar-clinic/textbook/jobs/' + data.jobId)
+            .then(function (job) {
+              if (job.progress && job.progress.message) setStatus(job.progress.message);
+              if (job.status === 'done') {
+                stopTbPoll();
+                markSavedCodes(job.made);
+                var fail = (job.failed || []).map(function (item) {
+                  return item.code + ' ' + item.error;
+                }).join(' / ');
+                var msg = (job.progress && job.progress.message) || '권 생성 완료';
+                setStatus(fail ? (msg + ' · ' + fail) : msg, fail ? 'error' : 'ok');
+                unlockTb();
+              } else if (job.status === 'error') {
+                stopTbPoll();
+                setStatus(job.error || '권 생성 실패', 'error');
+                unlockTb();
+              }
+            })
+            .catch(function (err) {
+              stopTbPoll();
+              setStatus(err.message || '권 상태를 확인하지 못했습니다.', 'error');
+              unlockTb();
+            });
+        }, 2000);
+      })
+      .catch(function (err) {
+        setStatus(err.message || '권 생성을 시작하지 못했습니다.', 'error');
+        unlockTb();
+      });
+  }
+
+  function renderBook() {
+    var vol = Number($('tbVolume').value);
+    if (!vol) return;
+    tbView = 'book';
+    setStatus(vol + '권을 책으로 묶는 중…');
+    if ($('btnTbBook')) $('btnTbBook').disabled = true;
+    var clinic = Number($('tbClinic') && $('tbClinic').value) || 0;
+    toolFetch('/api/grammar-clinic/textbook/volumes/' + vol + '/book?edition=' + encodeURIComponent(tbEdition) + '&clinic=' + clinic)
+      .then(function (data) {
+        last = { htmlPreview: data.html };
+        showPreview();
+        var kind = tbEdition === 'teacher' ? '교사용' : (tbEdition === 'answer' ? '정답' : '학생용');
+        var miss = (data.missing || []).length ? (' · 없는 단원 ' + data.missing.join(', ')) : '';
+        var note = clinic ? (' · 오답노트 ' + clinic + '쪽') : '';
+        setStatus(data.volume + '권 ' + kind + ' ' + data.pageCount + '쪽' + note + miss, 'ok');
+      })
+      .catch(function (err) {
+        last = null;
+        showPreview();
+        setStatus(err.message || '책을 묶지 못했습니다.', 'error');
+      })
+      .then(function () {
+        if ($('btnTbBook')) $('btnTbBook').disabled = false;
+      });
+  }
+
+  function renderTextbook() {
+    tbView = 'unit';
+    var n = Number($('tbUnit').value);
+    if (!n) return;
+    setStatus(n + '강 조판 중… 쪽 높이를 재고 있습니다.');
+    $('btnGenerate').disabled = true;
+    $('btnGenerate2').disabled = true;
+    toolFetch('/api/grammar-clinic/textbook/units/' + n + '/preview?edition=' + encodeURIComponent(tbEdition))
+      .then(function (data) {
+        last = { htmlPreview: data.html };
+        showPreview();
+        var kind = tbEdition === 'teacher' ? '교사용' : (tbEdition === 'answer' ? '정답' : '학생용');
+        setStatus((data.unit && data.unit.code ? data.unit.code : n) + '강 ' + kind + ' '
+          + data.pageCount + '쪽 · 학생/교사/정답 '
+          + data.pages.student + '/' + data.pages.teacher + '/' + data.pages.answer, 'ok');
+      })
+      .catch(function (err) {
+        last = null;
+        showPreview();
+        setStatus(err.message || '조판 실패', 'error');
+      })
+      .then(function () {
+        $('btnGenerate').disabled = false;
+        $('btnGenerate2').disabled = false;
+        $('btnGenerate').textContent = '조판 미리보기';
+        $('btnGenerate2').textContent = '조판 미리보기';
+      });
+  }
+
   function generate() {
+    if (mode === 'textbook') {
+      renderTextbook();
+      return;
+    }
     if (mode === 'lecture') {
       generateLecture();
       return;
@@ -1172,7 +1549,7 @@
       printWorksheet();
       return;
     }
-    var html = mode === 'lecture'
+    var html = (mode === 'lecture' || mode === 'worksheet' || mode === 'textbook')
       ? last.htmlPreview
       : (view === 'answers' ? last.htmlAnswers : last.htmlQuestions);
     if (!html) return;
@@ -1191,9 +1568,9 @@
 
   function openTab() {
     if (!last) return;
-    var html = mode === 'lecture'
+    var html = (mode === 'lecture')
       ? (view === 'script' ? last.scriptHtml : last.htmlPreview)
-      : (mode === 'worksheet'
+      : ((mode === 'worksheet' || mode === 'textbook')
         ? last.htmlPreview
         : (view === 'answers' ? last.htmlAnswers : last.htmlQuestions));
     if (!html) return;
@@ -1208,10 +1585,44 @@
     btn.addEventListener('click', function () {
       mode = btn.getAttribute('data-mode') || 'exam';
       last = null;
+      stopTbPoll();
       lectureJobId = null;
       worksheetJobId = null;
       syncModeUi();
       setStatus('');
+    });
+  });
+
+  $('tbVolume').addEventListener('change', function () {
+    fillTbUnits();
+    fillTbEditors();
+    showTbMeta();
+    rememberTbSelection();
+    var n = Number($('tbUnit').value);
+    if (tbCatalog && (tbCatalog.savedUnits || []).indexOf(n) >= 0) renderTextbook();
+  });
+  $('tbUnit').addEventListener('change', function () {
+    fillTbEditors();
+    showTbMeta();
+    rememberTbSelection();
+    var n = Number($('tbUnit').value);
+    if (tbCatalog && (tbCatalog.savedUnits || []).indexOf(n) >= 0) renderTextbook();
+  });
+  document.querySelectorAll('#tbEdition .tab').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      applyTbEdition(btn.getAttribute('data-edition') || 'student');
+      rememberTbSelection();
+      if (tbView === 'book') renderBook();
+      else if (last && last.htmlPreview) renderTextbook();
+    });
+  });
+  $('btnTbPrint').addEventListener('click', printCurrent);
+  $('btnTbGenerate').addEventListener('click', startTbGenerate);
+  $('btnTbBook').addEventListener('click', renderBook);
+  $('btnTbMonth').addEventListener('click', startTbMonth);
+  $('btnTbSave').addEventListener('click', function () {
+    saveTbCurriculum().catch(function (err) {
+      setStatus(err.message || '저장하지 못했습니다.', 'error');
     });
   });
 

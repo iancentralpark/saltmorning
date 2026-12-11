@@ -6,31 +6,47 @@
         (function() {
             var h = (location.hostname || '').toLowerCase();
             if (h.indexOf('googleusercontent.com') === -1 && h !== 'script.google.com') return;
-            location.replace('https://mrpark.online/student');
+            location.replace('https://mrpark.online/');
         })();
     </script>
     <script>
         (function() {
-            var PORTAL_BUILD = '2026-07-09.16';
+            var PORTAL_BUILD = '2026-12-11.1';
             window.PORTAL_BUILD = PORTAL_BUILD;
             var KEY = 'mrpark_portal_build';
+            var DAY_KEY = 'mrpark_portal_day_seoul';
             try {
                 var seen = localStorage.getItem(KEY);
-                if (seen === PORTAL_BUILD) return;
                 var justReloaded = sessionStorage.getItem('mrpark_portal_reloaded') === PORTAL_BUILD;
                 localStorage.setItem(KEY, PORTAL_BUILD);
-                if (seen && !justReloaded) {
+                if (seen && seen !== PORTAL_BUILD && !justReloaded) {
                     sessionStorage.setItem('mrpark_portal_reloaded', PORTAL_BUILD);
                     var url = new URL(location.href);
                     url.searchParams.set('_v', Date.now().toString(36));
                     location.replace(url.toString());
+                    return;
                 }
+                // Once per Seoul calendar day, hard-reload so new homework/features show up
+                // without students having to remember to refresh.
+                var today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' });
+                var seenDay = localStorage.getItem(DAY_KEY);
+                var dayReload = sessionStorage.getItem('mrpark_portal_day_reloaded') === today;
+                if (seenDay && seenDay !== today && !dayReload) {
+                    localStorage.setItem(DAY_KEY, today);
+                    sessionStorage.setItem('mrpark_portal_day_reloaded', today);
+                    var dayUrl = new URL(location.href);
+                    dayUrl.searchParams.set('_d', today);
+                    location.replace(dayUrl.toString());
+                    return;
+                }
+                if (!seenDay) localStorage.setItem(DAY_KEY, today);
             } catch (e) {}
         })();
     </script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
     <meta name="theme-color" content="#3b9edd">
+    <meta name="color-scheme" content="light">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <title>Mr.Park Student Portal</title>
@@ -41,7 +57,7 @@
     <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png?v=3">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,560;9..144,650&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="stylesheet" href="/css/messenger-ui.css">
@@ -50,7 +66,153 @@
     <script src="https://cdn.jsdelivr.net/npm/autosize@6.0.1/dist/autosize.min.js" defer></script>
     <script src="/js/messenger-realtime.js" defer></script>
     <script src="/js/messenger-ui.js" defer></script>
-    <?!= include('SnailSprite'); ?>
+    <style>
+    .mrpark-snail-sprite { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
+    .snail-svg { display: inline-block; vertical-align: middle; flex-shrink: 0; }
+    .snail-mascot-xl { width: 120px; height: 120px; opacity: 0.92; }
+    .snail-mascot-lg { width: 88px; height: 88px; opacity: 0.9; }
+    .snail-mascot-md { width: 64px; height: 64px; opacity: 0.85; }
+    .snail-mascot-sm { width: 48px; height: 48px; opacity: 0.82; }
+    .snail-mascot-xs { width: 32px; height: 32px; opacity: 0.8; }
+    .snail-wiggle { animation: snail-wiggle 5s ease-in-out infinite; }
+    .snail-bounce { animation: snail-bounce 4s ease-in-out infinite; }
+    @keyframes snail-wiggle {
+        0%, 100% { transform: rotate(-2deg) translateY(0); }
+        50% { transform: rotate(2deg) translateY(-4px); }
+    }
+    @keyframes snail-bounce {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-3px); }
+    }
+    .snail-float-deco {
+        position: fixed;
+        pointer-events: none;
+        user-select: none;
+        z-index: 0;
+        line-height: 0;
+        opacity: 0.38;
+    }
+    .snail-float-deco .snail-svg { filter: none; }
+    .snail-deco-tl { top: 2%; left: 1.5%; animation: snail-drift-a 6s ease-in-out infinite; }
+    .snail-deco-br { bottom: 3%; right: 1.5%; animation: snail-drift-d 6.5s ease-in-out infinite 0.8s; }
+    .snail-deco-br .snail-svg { transform: scaleX(-1); }
+    @keyframes snail-drift-a {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-6px); }
+    }
+    @keyframes snail-drift-d {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-5px); }
+    }
+    .snail-hero-wrap {
+        width: 76px;
+        height: 76px;
+        margin: 0 auto 1rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.65);
+        border: 2px solid rgba(59, 158, 221, 0.22);
+        box-shadow: 0 4px 16px rgba(59, 158, 221, 0.1);
+    }
+    .snail-hero-wrap .snail-svg { width: 58px; height: 58px; opacity: 0.95; }
+    .class-welcome-panel {
+        text-align: center;
+        margin: 1.25rem 0 0.5rem;
+        padding: 1.5rem 1.25rem 1.65rem;
+        border-radius: 22px;
+        background: rgba(255, 255, 255, 0.55);
+        border: 1px solid rgba(59, 158, 221, 0.2);
+        box-shadow: 0 4px 18px rgba(59, 158, 221, 0.08);
+    }
+    .class-welcome-snail { margin-bottom: 0.65rem; }
+    .class-welcome-title {
+        font-family: 'Fredoka', 'Nunito', sans-serif;
+        font-size: 1.45rem;
+        font-weight: 700;
+        color: #2a8fc9;
+        margin: 0 0 0.4rem;
+    }
+    .class-welcome-text {
+        font-size: 0.98rem;
+        font-weight: 600;
+        color: #636e72;
+        margin: 0 0 0.85rem;
+        max-width: 26rem;
+        margin-left: auto;
+        margin-right: auto;
+        line-height: 1.5;
+    }
+    .class-welcome-hint {
+        display: inline-block;
+        padding: 0.45rem 1rem;
+        border-radius: 999px;
+        background: rgba(59, 158, 221, 0.1);
+        color: #2a8fc9;
+        font-family: 'Fredoka', sans-serif;
+        font-weight: 600;
+        font-size: 0.88rem;
+        border: 1px solid rgba(59, 158, 221, 0.18);
+    }
+    .portal-brand-snail { margin-bottom: 0.25rem; opacity: 0.92; }
+    .portal-card-cute {
+        border: 1px solid rgba(59, 158, 221, 0.18) !important;
+        box-shadow: 0 4px 14px rgba(59, 158, 221, 0.08) !important;
+    }
+    .popup-snail-mark {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 0.35rem;
+        opacity: 0.88;
+    }
+    [data-theme="dark"] .class-welcome-panel {
+        background: rgba(30, 38, 48, 0.65);
+        border-color: rgba(100, 140, 180, 0.25);
+    }
+    [data-theme="dark"] .class-welcome-title { color: #7ec8f0; }
+    [data-theme="dark"] .class-welcome-text { color: #a8b8c8; }
+    [data-theme="dark"] .class-welcome-hint {
+        background: rgba(59, 158, 221, 0.12);
+        color: #9ed0f5;
+        border-color: rgba(100, 160, 210, 0.2);
+    }
+    [data-theme="dark"] .snail-hero-wrap {
+        background: rgba(36, 48, 64, 0.7);
+        border-color: rgba(100, 140, 180, 0.25);
+    }
+    [data-theme="dark"] .snail-float-deco { opacity: 0.28; }
+    @media (max-width: 600px) {
+        .snail-mascot-xl { width: 100px; height: 100px; }
+        .class-welcome-title { font-size: 1.3rem; }
+    }
+</style>
+<svg class="mrpark-snail-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="mrpark-snail" viewBox="0 0 200 200">
+        <ellipse cx="100" cy="178" rx="58" ry="11" fill="#000" opacity="0.1"/>
+        <circle cx="118" cy="98" r="54" fill="#FFB347"/>
+        <circle cx="118" cy="98" r="44" fill="#FF9F43"/>
+        <path d="M118 56 C94 56 82 78 94 98 C82 118 94 140 118 140 C142 140 154 118 142 98 C154 78 142 56 118 56 Z" fill="none" stroke="#E67E22" stroke-width="5" stroke-linecap="round"/>
+        <path d="M118 70 C104 70 96 84 104 98 C96 112 104 126 118 126 C132 126 140 112 132 98 C140 84 132 70 118 70 Z" fill="none" stroke="#D35400" stroke-width="4" stroke-linecap="round"/>
+        <ellipse cx="72" cy="128" rx="48" ry="32" fill="#7DCEA0"/>
+        <ellipse cx="48" cy="102" rx="28" ry="24" fill="#58D68D"/>
+        <ellipse cx="34" cy="92" rx="12" ry="14" fill="#fff" stroke="#2d3436" stroke-width="1.5"/>
+        <ellipse cx="60" cy="90" rx="12" ry="14" fill="#fff" stroke="#2d3436" stroke-width="1.5"/>
+        <circle cx="36" cy="94" r="6" fill="#2d3436"/>
+        <circle cx="62" cy="92" r="6" fill="#2d3436"/>
+        <circle cx="38" cy="91" r="2.2" fill="#fff"/>
+        <circle cx="64" cy="89" r="2.2" fill="#fff"/>
+        <ellipse cx="26" cy="104" rx="6" ry="3.5" fill="#FF6B9D" opacity="0.35"/>
+        <ellipse cx="72" cy="102" rx="6" ry="3.5" fill="#FF6B9D" opacity="0.35"/>
+        <path d="M40 110 Q50 122 66 112" fill="none" stroke="#27AE60" stroke-width="3.5" stroke-linecap="round"/>
+        <path d="M30 84 Q24 64 22 48" stroke="#58D68D" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+        <path d="M56 82 Q64 60 68 44" stroke="#58D68D" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+        <circle cx="22" cy="46" r="7" fill="#FF6B9D"/>
+        <circle cx="68" cy="42" r="7" fill="#3B9EDD"/>
+    </symbol>
+</svg>
+
     <style>
         :root {
             --primary: #3b9edd;
@@ -63,7 +225,9 @@
             --surface: rgba(255, 255, 255, 0.94);
             --radius: 20px;
             --shadow: 0 6px 0 rgba(59, 158, 221, 0.08), 0 12px 28px rgba(59, 158, 221, 0.12);
+            color-scheme: light;
         }
+        html { color-scheme: light; }
         * { box-sizing: border-box; }
         /* iOS auto-zoom guard: editable controls must compute to >= 16px on touch
            devices, otherwise iOS zooms the page on focus and can get stuck. */
@@ -173,6 +337,16 @@
             margin-bottom: 0.85rem;
         }
         .hidden { display: none !important; }
+        .magic-entry-card {
+            display: flex; align-items: center; gap: 0.8rem; text-decoration: none; color: #fff;
+            background: linear-gradient(120deg, #6d3fc8, #9b5de5 60%, #f5b82e 140%);
+            box-shadow: 0 4px 0 #4b2596;
+        }
+        .magic-entry-card:active { transform: translateY(2px); box-shadow: 0 2px 0 #4b2596; }
+        .magic-entry-art { width: 3.4rem; height: 3.4rem; object-fit: contain; filter: drop-shadow(0 3px 2px rgba(0,0,0,0.25)); }
+        .magic-entry-text { flex: 1; display: flex; flex-direction: column; gap: 0.1rem; }
+        .magic-entry-text strong { font-family: 'Fredoka', sans-serif; font-size: 1.15rem; }
+        .magic-entry-text span { font-size: 0.88rem; opacity: 0.92; }
         .stats {
             display: grid;
             grid-template-columns: repeat(2, 1fr);
@@ -198,6 +372,18 @@
         .hw-item-title { font-weight: 800; font-size: 0.95rem; }
         .hw-item-meta { font-size: 0.78rem; color: var(--muted); margin-top: 0.2rem; }
         .hw-item-desc { font-size: 0.85rem; margin-top: 0.35rem; white-space: pre-wrap; }
+        .hw-teacher-kicker {
+            font-family: 'Fredoka', sans-serif;
+            font-weight: 700;
+            font-size: 0.82rem;
+            color: var(--primary-dark);
+            margin: 0.1rem 0 0.4rem;
+        }
+        .hw-teacher-divider {
+            border: 0;
+            border-top: 2px solid #e2e8f0;
+            margin: 0.75rem 0 0.65rem;
+        }
         .lucky-item {
             border-left: 4px solid #f4d03f;
             background: linear-gradient(135deg, #fffef5, #fff);
@@ -216,14 +402,166 @@
             background: linear-gradient(135deg, #fff6e8, #fff);
         }
         .lucky-item.selected::after { display: none; }
-        .lucky-item.tier-weird { border-left-color: #7f8c8d; }
-        .lucky-item.tier-common { border-left-color: #95a5a6; }
-        .lucky-item.tier-rare { border-left-color: #3498db; }
-        .lucky-item.tier-unique { border-left-color: #9b59b6; }
-        .lucky-item.tier-legendary { border-left-color: #e67e22; }
-        .lucky-item.tier-mythical { border-left-color: #e84393; }
-        .lucky-item.tier-celestial { border-left-color: #00cec9; }
-        .lucky-item.tier-godlike { border-left-color: #c0392b; }
+        .lucky-item.tier-useless { border-left-color: #6b5846; background: linear-gradient(135deg, #f3eee8, #fff); }
+        .lucky-item.tier-weird { border-left-color: #7c8a3e; background: linear-gradient(135deg, #f3f5e6, #fff); }
+        .lucky-item.tier-common { border-left-color: #8795a3; background: linear-gradient(135deg, #f1f4f7, #fff); }
+        .lucky-item.tier-rare { border-left-color: #1e88e5; background: linear-gradient(135deg, #e6f2ff, #fff); }
+        .lucky-item.tier-unique { border-left-color: #8e24aa; background: linear-gradient(135deg, #f5e8ff, #fff); }
+        .lucky-item.tier-legendary { border-left-color: #fb8c00; background: linear-gradient(135deg, #fff1dc, #fff); }
+        .lucky-item.tier-mythical { border-left-color: #d81b60; background: linear-gradient(135deg, #ffe3ef, #fff); }
+        .lucky-item.tier-celestial {
+            border-left: 6px solid #22d3ee;
+            background:
+                radial-gradient(circle at 88% 22%, rgba(255,255,255,0.9) 0 1.5px, transparent 2px),
+                radial-gradient(circle at 70% 70%, rgba(255,255,255,0.7) 0 1px, transparent 1.6px),
+                radial-gradient(circle at 94% 60%, rgba(255,255,255,0.8) 0 1px, transparent 1.6px),
+                linear-gradient(135deg, #0b1a4a 0%, #1e3a8a 60%, #0e7490 100%);
+            color: #e0f7ff;
+            box-shadow: 0 0 14px rgba(34, 211, 238, 0.35);
+        }
+        .lucky-item.tier-celestial .lucky-prize { color: #fff; }
+        .lucky-item.tier-celestial .lucky-meta { color: rgba(224, 247, 255, 0.75); }
+        .lucky-item.tier-godlike, .lucky-item.tier-god-like {
+            border-left: 6px solid #ffd700;
+            background: linear-gradient(135deg, #fff8d6, #ffe9f3 35%, #e3f8ff 65%, #f3e5ff);
+            box-shadow: 0 0 0 2px #ffd700, 0 0 16px rgba(255, 215, 0, 0.45);
+        }
+        .lucky-item[class*="tier-"] .lucky-tier {
+            display: inline-block;
+            color: #fff;
+            padding: 0.1rem 0.55rem;
+            border-radius: 999px;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+        }
+        .lucky-item.tier-useless .lucky-tier { background: linear-gradient(135deg, #7a6552, #3e342a); }
+        .lucky-item.tier-weird .lucky-tier { background: linear-gradient(135deg, #a4b06b, #5f6b2e); }
+        .lucky-item.tier-common .lucky-tier { background: linear-gradient(135deg, #b8c2cc, #6f7e8c); }
+        .lucky-item.tier-rare .lucky-tier { background: linear-gradient(135deg, #4aa3ff, #1565c0); }
+        .lucky-item.tier-unique .lucky-tier { background: linear-gradient(135deg, #b86bff, #6a1b9a); }
+        .lucky-item.tier-legendary .lucky-tier { background: linear-gradient(135deg, #ffb300, #e65100); }
+        .lucky-item.tier-mythical .lucky-tier { background: linear-gradient(135deg, #ff5fa2, #ad1457); }
+        .lucky-item.tier-celestial .lucky-tier { background: linear-gradient(135deg, #22d3ee, #1e3a8a); box-shadow: 0 0 8px rgba(34, 211, 238, 0.7); }
+        .lucky-item.tier-godlike .lucky-tier, .lucky-item.tier-god-like .lucky-tier {
+            background: linear-gradient(120deg, #ff1744, #ff9100, #ffea00, #00e676, #00b0ff, #d500f9, #ff1744);
+            background-size: 300% 300%;
+            animation: tier-holo 3s linear infinite;
+            box-shadow: 0 0 0 1.5px #ffd700, 0 0 10px rgba(255, 215, 0, 0.7);
+            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+        }
+        @keyframes tier-holo { from { background-position: 0% 50%; } to { background-position: 300% 50%; } }
+        .lucky-item.selected[class*="tier-"] {
+            box-shadow: 0 0 0 3px rgba(230, 126, 34, 0.85), 0 8px 22px rgba(230, 126, 34, 0.3);
+            transform: translateY(-1px);
+        }
+        .lucky-item.is-thief {
+            border-left-color: #1a1a2e;
+            background: linear-gradient(135deg, #1a1a2e 0%, #2d1b4e 45%, #3d1f1f 100%);
+            color: #f8f0ff;
+            box-shadow: 0 8px 24px rgba(26, 10, 40, 0.35);
+        }
+        .lucky-item.is-thief .lucky-tier { color: #f0c14b; }
+        .lucky-item.is-thief .lucky-prize { color: #fff; }
+        .lucky-item.is-thief .lucky-meta { color: rgba(255,255,255,0.72); }
+        .btn-thief-use {
+            border: none;
+            border-radius: 999px;
+            padding: 0.4rem 0.9rem;
+            font-weight: 800;
+            font-size: 0.85rem;
+            color: #1a1a2e;
+            background: linear-gradient(135deg, #f0c14b, #ff8a5c);
+            box-shadow: 0 4px 14px rgba(240, 193, 75, 0.4);
+            cursor: pointer;
+        }
+        .btn-thief-use:active { transform: scale(0.97); }
+        .thief-overlay {
+            position: fixed; inset: 0; z-index: 13000;
+            display: flex; align-items: flex-end; justify-content: center;
+            padding: 0.75rem; background: rgba(8, 4, 18, 0.72);
+            backdrop-filter: blur(4px);
+        }
+        .thief-overlay.hidden { display: none !important; }
+        .thief-sheet {
+            width: min(28rem, 100%);
+            max-height: min(82vh, 40rem);
+            overflow: auto;
+            background: #140e24;
+            color: #f8f5ff;
+            border-radius: 18px 18px 14px 14px;
+            border: 1px solid rgba(240, 193, 75, 0.35);
+            box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+            padding: 1rem 1rem 1.15rem;
+        }
+        .thief-sheet h3 { margin: 0 0 0.35rem; font-size: 1.15rem; }
+        .thief-sheet .thief-sub { margin: 0 0 0.85rem; color: rgba(248,245,255,0.75); font-size: 0.9rem; }
+        .thief-row {
+            display: flex; align-items: center; justify-content: space-between; gap: 0.6rem;
+            width: 100%; text-align: left;
+            border: 1px solid rgba(255,255,255,0.1);
+            background: rgba(255,255,255,0.04);
+            color: inherit; border-radius: 12px;
+            padding: 0.7rem 0.8rem; margin-bottom: 0.45rem;
+            cursor: pointer;
+        }
+        .thief-row:disabled { opacity: 0.45; cursor: not-allowed; }
+        .thief-row:not(:disabled):active { transform: scale(0.99); }
+        .thief-row strong { display: block; font-size: 0.98rem; }
+        .thief-row span { font-size: 0.78rem; color: rgba(248,245,255,0.7); }
+        .thief-ticket-pick {
+            border-left: 4px solid #e84393;
+            background: rgba(255,255,255,0.06);
+            border-radius: 12px;
+            padding: 0.65rem 0.75rem;
+            margin-bottom: 0.45rem;
+            cursor: pointer;
+        }
+        .thief-ticket-pick .tier { font-size: 0.72rem; font-weight: 800; text-transform: uppercase; color: #f0c14b; }
+        .thief-ticket-pick .prize { font-weight: 700; margin-top: 0.15rem; color: #f8f5ff; }
+        .thief-actions { display: flex; gap: 0.45rem; justify-content: flex-end; margin-top: 0.85rem; flex-wrap: wrap; }
+        .thief-actions .btn-ghost {
+            border: 1px solid rgba(255,255,255,0.2);
+            background: transparent; color: #f8f5ff;
+            border-radius: 999px; padding: 0.4rem 0.85rem; font-weight: 700;
+        }
+        .thief-actions .btn-steal {
+            border: none; border-radius: 999px; padding: 0.45rem 0.95rem;
+            font-weight: 800; color: #1a1a2e;
+            background: linear-gradient(135deg, #f0c14b, #ff6b6b);
+        }
+        .lucky-thief-notice {
+            border-left: 4px solid #c0392b;
+            background: linear-gradient(135deg, #2b1220, #1a1a2e 55%, #241018);
+            color: #fff5f5;
+            border-radius: 12px;
+            padding: 0.85rem 0.9rem;
+            margin-bottom: 0.55rem;
+            box-shadow: 0 8px 22px rgba(192, 57, 43, 0.28);
+        }
+        .lucky-thief-notice .thief-notice-kicker {
+            font-size: 0.72rem;
+            font-weight: 800;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: #f0c14b;
+            margin: 0 0 0.35rem;
+        }
+        .lucky-thief-notice .thief-notice-msg {
+            font-family: 'Fredoka', sans-serif;
+            font-size: 1rem;
+            font-weight: 600;
+            margin: 0 0 0.75rem;
+            line-height: 1.35;
+            color: #ffffff;
+        }
+        .lucky-thief-notice .btn-thief-ok {
+            border: none;
+            border-radius: 999px;
+            padding: 0.4rem 0.95rem;
+            font-weight: 800;
+            color: #1a1a2e;
+            background: linear-gradient(135deg, #f0c14b, #ff8a5c);
+            cursor: pointer;
+        }
         .lucky-tier {
             font-size: 0.72rem;
             font-weight: 800;
@@ -397,9 +735,25 @@
             cursor: not-allowed;
             box-shadow: none;
         }
+        .lucky-fuse-bar .btn-sell {
+            background: linear-gradient(135deg, #27ae60, #1e8449);
+            color: #fff;
+            box-shadow: 0 0 14px rgba(39, 174, 96, 0.35);
+        }
+        .lucky-fuse-bar .btn-sell:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+            box-shadow: none;
+        }
         .lucky-fuse-bar .btn-clear {
             background: rgba(255,255,255,0.12);
             color: #fff;
+        }
+        .lucky-sell-price {
+            font-size: 0.72rem;
+            font-weight: 800;
+            color: #1e8449;
+            margin-top: 0.2rem;
         }
         .lucky-fuse-overlay {
             position: fixed;
@@ -514,14 +868,27 @@
             border-bottom: 1px solid rgba(0,0,0,0.25);
             background: linear-gradient(135deg, #5d6d7e, #34495e);
         }
-        .lucky-spin-item.tier-weird { background: linear-gradient(135deg, #95a5a6, #7f8c8d); }
-        .lucky-spin-item.tier-common { background: linear-gradient(135deg, #bdc3c7, #7f8c8d); }
-        .lucky-spin-item.tier-rare { background: linear-gradient(135deg, #5dade2, #2980b9); }
-        .lucky-spin-item.tier-unique { background: linear-gradient(135deg, #af7ac5, #8e44ad); }
-        .lucky-spin-item.tier-legendary { background: linear-gradient(135deg, #f5b041, #e67e22); }
-        .lucky-spin-item.tier-mythical { background: linear-gradient(135deg, #f1948a, #e84393); }
-        .lucky-spin-item.tier-celestial { background: linear-gradient(135deg, #48dbfb, #00cec9); }
-        .lucky-spin-item.tier-godlike { background: linear-gradient(135deg, #e74c3c, #c0392b); }
+        .lucky-spin-item.tier-useless { background: linear-gradient(135deg, #7a6552, #3e342a); }
+        .lucky-spin-item.tier-weird { background: linear-gradient(135deg, #a4b06b, #5f6b2e); }
+        .lucky-spin-item.tier-common { background: linear-gradient(135deg, #b8c2cc, #6f7e8c); }
+        .lucky-spin-item.tier-rare { background: linear-gradient(135deg, #4aa3ff, #1565c0); }
+        .lucky-spin-item.tier-unique { background: linear-gradient(135deg, #b86bff, #6a1b9a); }
+        .lucky-spin-item.tier-legendary { background: linear-gradient(135deg, #ffb300, #e65100); }
+        .lucky-spin-item.tier-mythical { background: linear-gradient(135deg, #ff5fa2, #ad1457); }
+        .lucky-spin-item.tier-celestial {
+            background:
+                radial-gradient(circle at 18% 28%, rgba(255,255,255,0.95) 0 1.5px, transparent 2px),
+                radial-gradient(circle at 72% 62%, rgba(255,255,255,0.85) 0 1px, transparent 1.6px),
+                radial-gradient(circle at 86% 24%, rgba(255,255,255,0.8) 0 1.2px, transparent 1.8px),
+                linear-gradient(135deg, #0b1a4a 0%, #1e3a8a 50%, #22d3ee 100%);
+        }
+        .lucky-spin-item.tier-godlike, .lucky-spin-item.tier-god-like {
+            background: linear-gradient(120deg, #ff1744, #ff9100, #ffea00, #00e676, #00b0ff, #d500f9, #ff1744);
+            background-size: 300% 300%;
+            animation: tier-holo 3s linear infinite;
+            box-shadow: inset 0 0 0 3px #ffd700;
+            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
+        }
         .lucky-spin-item.tier-idle {
             background: linear-gradient(135deg, #2c3e50, #34495e);
             font-style: italic;
@@ -787,6 +1154,345 @@
             gap: 0.45rem;
             flex-shrink: 0;
         }
+
+        /* Chambit e-library floating CTA (desktop) */
+        .chambit-elib-float {
+            position: fixed;
+            right: 1.15rem;
+            top: 42%;
+            transform: translateY(-50%);
+            z-index: 880;
+            display: none;
+            flex-direction: column;
+            align-items: stretch;
+            gap: 0.55rem;
+            width: min(17.5rem, calc(100vw - 2rem));
+            padding: 1rem 1.1rem 0.85rem 0.95rem;
+            color: #fff;
+            border: none;
+            border-radius: 1.55rem;
+            background:
+                radial-gradient(circle at 12% 18%, rgba(255, 255, 255, 0.35), transparent 42%),
+                linear-gradient(145deg, #56c8f0 0%, #3b9edd 48%, #ff9f7a 100%);
+            box-shadow:
+                0 10px 0 rgba(42, 143, 201, 0.28),
+                0 18px 36px rgba(59, 158, 221, 0.28);
+            animation: chambit-elib-bob 3.2s ease-in-out infinite;
+            transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+        }
+        body:not(.portal-mobile) #dashboardScreen:not(.hidden) > .chambit-elib-float:not(.is-hidden-today) {
+            display: none;
+        }
+        @media (min-width: 1400px) {
+            body:not(.portal-mobile) #dashboardScreen:not(.hidden) > .chambit-elib-float:not(.is-hidden-today) {
+                display: flex;
+            }
+        }
+        .chambit-elib-float.is-hidden-today {
+            display: none !important;
+        }
+        .chambit-elib-main {
+            display: flex;
+            align-items: center;
+            gap: 0.85rem;
+            text-decoration: none;
+            color: inherit;
+            cursor: pointer;
+            border-radius: 1rem;
+            min-width: 0;
+        }
+        .chambit-elib-float:hover {
+            filter: brightness(1.04);
+            box-shadow:
+                0 12px 0 rgba(42, 143, 201, 0.3),
+                0 22px 40px rgba(59, 158, 221, 0.34);
+            transform: translateY(calc(-50% - 3px));
+            animation-play-state: paused;
+        }
+        .chambit-elib-float:active {
+            transform: translateY(calc(-50% + 2px));
+            box-shadow:
+                0 4px 0 rgba(42, 143, 201, 0.28),
+                0 10px 20px rgba(59, 158, 221, 0.22);
+        }
+        .chambit-elib-icon {
+            flex-shrink: 0;
+            width: 3.35rem;
+            height: 3.35rem;
+            border-radius: 1.15rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(255, 255, 255, 0.92);
+            color: #e67e22;
+            font-size: 1.55rem;
+            box-shadow: inset 0 -3px 0 rgba(230, 126, 34, 0.12);
+        }
+        .chambit-elib-copy {
+            display: flex;
+            flex-direction: column;
+            gap: 0.18rem;
+            text-align: left;
+            min-width: 0;
+        }
+        .chambit-elib-kicker {
+            font-family: 'Nunito', sans-serif;
+            font-size: 0.72rem;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            opacity: 0.9;
+        }
+        .chambit-elib-title {
+            font-family: 'Fredoka', sans-serif;
+            font-size: 1.12rem;
+            font-weight: 600;
+            line-height: 1.25;
+            text-wrap: balance;
+        }
+        .chambit-elib-go {
+            margin-top: 0.15rem;
+            font-size: 0.78rem;
+            font-weight: 800;
+            opacity: 0.95;
+        }
+        .chambit-elib-dismiss {
+            display: flex;
+            align-items: center;
+            gap: 0.45rem;
+            margin: 0;
+            padding: 0.35rem 0.2rem 0.1rem;
+            border-top: 1px solid rgba(255, 255, 255, 0.28);
+            font-family: 'Nunito', sans-serif;
+            font-size: 0.72rem;
+            font-weight: 800;
+            line-height: 1.2;
+            color: rgba(255, 255, 255, 0.95);
+            cursor: pointer;
+            user-select: none;
+        }
+        .chambit-elib-dismiss input {
+            width: 0.95rem;
+            height: 0.95rem;
+            margin: 0;
+            accent-color: #fff7e8;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+        @keyframes chambit-elib-bob {
+            0%, 100% { transform: translateY(-50%); }
+            50% { transform: translateY(calc(-50% - 8px)); }
+        }
+        .chambit-elib-mobile {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            gap: 0.3rem;
+            padding: 0.5rem 0.7rem;
+            min-height: 40px;
+            border-radius: 999px;
+            border: 2px solid rgba(255, 159, 67, 0.45);
+            background: linear-gradient(135deg, #fff8e7, #ffe8cc);
+            color: #c05621;
+            font-family: 'Fredoka', sans-serif;
+            font-size: 0.82rem;
+            font-weight: 600;
+            text-decoration: none;
+            box-shadow: 0 3px 0 rgba(230, 126, 34, 0.18);
+            white-space: nowrap;
+        }
+        .chambit-elib-mobile i { font-size: 0.9rem; }
+
+        .hw-last-float {
+            position: fixed;
+            left: 1.05rem;
+            top: 42%;
+            transform: translateY(-50%);
+            z-index: 880;
+            display: none;
+            flex-direction: column;
+            align-items: stretch;
+            gap: 0.45rem;
+            width: min(18.5rem, calc(100vw - 2rem));
+            max-height: min(70vh, 34rem);
+            padding: 0.95rem 0.95rem 0.75rem;
+            color: #3b2410;
+            border: none;
+            border-radius: 1.55rem;
+            background:
+                radial-gradient(circle at 88% 12%, rgba(255, 255, 255, 0.45), transparent 42%),
+                linear-gradient(155deg, #ffe8c4 0%, #ffd18a 42%, #ff9f43 100%);
+            box-shadow:
+                0 10px 0 rgba(201, 128, 42, 0.28),
+                0 18px 36px rgba(230, 126, 34, 0.26);
+            animation: hw-last-bob 3.4s ease-in-out infinite;
+        }
+        body:not(.portal-mobile) #dashboardScreen:not(.hidden) > .hw-last-float:not(.is-hidden-today):not(.is-empty) {
+            display: none;
+        }
+        @media (min-width: 1400px) {
+            body:not(.portal-mobile) #dashboardScreen:not(.hidden) > .hw-last-float:not(.is-hidden-today):not(.is-empty) {
+                display: flex;
+            }
+        }
+        .hw-last-float.is-hidden-today,
+        .hw-last-float.is-empty {
+            display: none !important;
+        }
+        .hw-last-float-head {
+            display: flex;
+            flex-direction: column;
+            gap: 0.12rem;
+            min-width: 0;
+        }
+        .hw-last-kicker {
+            font-family: 'Nunito', sans-serif;
+            font-size: 0.7rem;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            color: #9a4b12;
+        }
+        .hw-last-title {
+            font-family: 'Fredoka', sans-serif;
+            font-size: 1.08rem;
+            font-weight: 600;
+            line-height: 1.25;
+            color: #7a3410;
+        }
+        .hw-last-date {
+            font-size: 0.78rem;
+            font-weight: 800;
+            color: rgba(122, 52, 16, 0.75);
+        }
+        .hw-last-list {
+            overflow: auto;
+            min-height: 0;
+            padding-right: 0.1rem;
+        }
+        .hw-last-float .hw-item,
+        .hw-last-home-card .hw-item {
+            background: rgba(255, 255, 255, 0.88);
+            margin-bottom: 0.4rem;
+        }
+        .hw-last-float .hw-item:last-child,
+        .hw-last-home-card .hw-item:last-child { margin-bottom: 0; }
+        .hw-item-row {
+            display: flex;
+            align-items: flex-start;
+            gap: 0.45rem;
+        }
+        .hw-item-check {
+            flex: 0 0 auto;
+            display: flex;
+            align-items: flex-start;
+            margin-top: 0.12rem;
+            cursor: pointer;
+        }
+        .hw-item-done-cb {
+            width: 1rem;
+            height: 1rem;
+            margin: 0;
+            accent-color: #e67e22;
+            cursor: pointer;
+        }
+        .hw-item-body {
+            flex: 1;
+            min-width: 0;
+        }
+        .hw-item-title-line {
+            display: flex;
+            align-items: baseline;
+            gap: 0.35rem;
+        }
+        .hw-item-num {
+            flex: 0 0 auto;
+            font-family: 'Fredoka', sans-serif;
+            font-weight: 700;
+            color: #c0560c;
+        }
+        .hw-item.is-done .hw-item-title {
+            text-decoration: line-through;
+            opacity: 0.62;
+        }
+        .hw-item.is-done .hw-item-desc {
+            opacity: 0.55;
+        }
+        .hw-last-empty {
+            margin: 0;
+            font-size: 0.82rem;
+            font-weight: 700;
+            color: rgba(122, 52, 16, 0.8);
+        }
+        .hw-last-dismiss {
+            display: flex;
+            align-items: center;
+            gap: 0.45rem;
+            margin: 0;
+            padding: 0.4rem 0.1rem 0.05rem;
+            border-top: 1px solid rgba(255, 255, 255, 0.4);
+            font-family: 'Nunito', sans-serif;
+            font-size: 0.72rem;
+            font-weight: 800;
+            line-height: 1.2;
+            color: #7a3410;
+            cursor: pointer;
+            user-select: none;
+        }
+        .hw-last-dismiss input {
+            width: 0.95rem;
+            height: 0.95rem;
+            margin: 0;
+            accent-color: #e67e22;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+        @keyframes hw-last-bob {
+            0%, 100% { transform: translateY(-50%); }
+            50% { transform: translateY(calc(-50% - 8px)); }
+        }
+        @media (min-width: 1400px) {
+            body:not(.portal-mobile) .hw-last-home-card { display: none !important; }
+        }
+
+        /* Below 1400px the side floats sit on top of Vocab Booster.
+           Keep homework in the Home column (compact) and Chambit in the top bar. */
+        .chambit-elib-desktop {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            gap: 0.35rem;
+            padding: 0.48rem 0.8rem;
+            min-height: 40px;
+            border-radius: 999px;
+            border: none;
+            background: linear-gradient(145deg, #56c8f0 0%, #3b9edd 52%, #ff9f7a 100%);
+            color: #fff;
+            font-family: 'Fredoka', sans-serif;
+            font-size: 0.86rem;
+            font-weight: 600;
+            text-decoration: none;
+            box-shadow: 0 3px 0 rgba(42, 143, 201, 0.28);
+            white-space: nowrap;
+        }
+        .chambit-elib-desktop i { font-size: 0.92rem; }
+        @media (max-width: 1399px) {
+            body:not(.portal-mobile) #dashboardScreen:not(.hidden) > .chambit-elib-float,
+            body:not(.portal-mobile) #dashboardScreen:not(.hidden) > .hw-last-float {
+                display: none !important;
+            }
+            body:not(.portal-mobile) .chambit-elib-desktop {
+                display: inline-flex;
+            }
+            body:not(.portal-mobile) .hw-last-home-card:not(.hidden) {
+                display: block;
+            }
+        }
+        .hw-last-home-card #hwLastHomeList {
+            max-height: min(28vh, 13rem);
+            overflow: auto;
+        }
+
         .portal-modal {
             position: fixed;
             inset: 0;
@@ -951,6 +1657,26 @@
             font-size: 0.875rem;
             padding: 1.5rem 0.5rem;
         }
+        .msg-teacher-switch {
+            display: flex; align-items: center; gap: 0.4rem;
+            padding: 0.5rem 0.75rem; background: #f4fbff;
+            border-bottom: 1px solid rgba(59, 158, 221, 0.16); flex-shrink: 0;
+        }
+        .msg-teacher-switch[hidden] { display: none !important; }
+        .msg-teacher-label { font-size: 0.75rem; font-weight: 800; color: #636e72; flex-shrink: 0; }
+        .msg-teacher-btn {
+            flex: 1; text-align: center;
+            border: 1px solid #b7d7ee; background: #fff; color: #3d5568;
+            border-radius: 999px; padding: 0.42rem 0.55rem; font-size: 0.88rem; font-weight: 800;
+            cursor: pointer;
+        }
+        .msg-teacher-btn.is-on { background: #3b9edd; color: #fff; border-color: #3b9edd; }
+        .msg-teacher-btn.has-mail { position: relative; }
+        .msg-teacher-btn.has-mail::after {
+            content: ''; position: absolute; top: 0.18rem; right: 0.55rem;
+            width: 0.45rem; height: 0.45rem; border-radius: 50%;
+            background: #e74c3c; box-shadow: 0 0 0 2px #fff;
+        }
         .msg-chat-thread { display: flex; flex-direction: column; gap: 0.45rem; }
         .msg-row { display: flex; align-items: flex-end; gap: 0.35rem; max-width: 100%; animation: msg-row-in 0.22s ease-out; }
         @keyframes msg-row-in {
@@ -1019,8 +1745,17 @@
             font-family: inherit;
             font-size: 16px !important;
             margin-bottom: 0;
-            background: #f4f7fa;
+            color: #1a2330;
+            caret-color: #1a2330;
+            -webkit-text-fill-color: #1a2330;
+            background-color: #f4f7fa;
+            color-scheme: light;
             touch-action: manipulation;
+        }
+        .msg-input::placeholder {
+            color: #8a97a6;
+            -webkit-text-fill-color: #8a97a6;
+            opacity: 1;
         }
         .msg-input:focus { outline: none; border-color: var(--primary); }
         .msg-send-btn {
@@ -1180,6 +1915,8 @@
         body:not(.portal-mobile) #msgFloat.panel-collapsed .float-head-title,
         body:not(.portal-mobile) #buddyFloat.panel-collapsed .float-head-title,
         body:not(.portal-mobile) #buddyFloat.panel-collapsed .buddy-remaining,
+        body:not(.portal-mobile) #buddyFloat.panel-collapsed .buddy-warn-badge,
+        body:not(.portal-mobile) #buddyFloat.panel-collapsed .buddy-reset-btn,
         body:not(.portal-mobile) #msgFloat.panel-collapsed .float-panel-toggle,
         body:not(.portal-mobile) #buddyFloat.panel-collapsed .float-panel-toggle {
             display: none !important;
@@ -1216,7 +1953,51 @@
             flex: 1;
             min-height: 0;
             padding: 0.55rem 0.65rem 0.65rem;
+            position: relative;
         }
+        .msg-push-banner {
+            display: flex;
+            align-items: center;
+            gap: 0.55rem;
+            margin: 0 0 0.45rem;
+            padding: 0.5rem 0.65rem;
+            border-radius: 12px;
+            background: linear-gradient(135deg, rgba(59, 158, 221, 0.12), rgba(255, 159, 67, 0.12));
+            border: 1px solid rgba(59, 158, 221, 0.28);
+            flex: 0 0 auto;
+        }
+        .msg-push-banner.is-on {
+            background: rgba(46, 204, 113, 0.12);
+            border-color: rgba(46, 204, 113, 0.35);
+        }
+        .msg-push-banner.is-hidden { display: none !important; }
+        .msg-push-copy {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 0.08rem;
+            font-size: 0.74rem;
+            line-height: 1.3;
+            color: #64748b;
+        }
+        .msg-push-copy strong {
+            font-size: 0.82rem;
+            color: #1e293b;
+        }
+        .msg-push-btn {
+            flex: 0 0 auto;
+            border: none;
+            border-radius: 999px;
+            padding: 0.35rem 0.75rem;
+            font-size: 0.78rem;
+            font-weight: 800;
+            color: #fff;
+            background: linear-gradient(135deg, #3b9edd, #2a8fc9);
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .msg-push-btn:disabled { opacity: 0.55; cursor: default; }
         @media (max-width: 600px) {
             .msg-float {
                 left: 8px;
@@ -1380,6 +2161,31 @@
             pointer-events: auto;
         }
         .buddy-float.is-locked .buddy-lock-overlay { display: flex; }
+        .msg-float.is-locked .msg-form {
+            pointer-events: none;
+            opacity: 0.35;
+        }
+        .msg-float.is-locked .msg-chat-wrap {
+            filter: grayscale(0.15);
+        }
+        .msg-lock-overlay {
+            display: none;
+            position: absolute;
+            inset: 0;
+            z-index: 5;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 1.25rem;
+            background: rgba(8, 18, 28, 0.72);
+            color: #eaf6ff;
+            font-family: 'Fredoka', sans-serif;
+            font-weight: 600;
+            font-size: 0.95rem;
+            line-height: 1.45;
+            border-radius: inherit;
+        }
+        .msg-float.is-locked .msg-lock-overlay { display: flex; }
         .buddy-float-body { position: relative; }
         .buddy-quick-btn {
             flex: 1 1 0;
@@ -1463,8 +2269,17 @@
             margin: 0;
             min-height: 40px;
             max-height: 5rem;
-            background: #fdfcfe;
+            color: #1a2330;
+            caret-color: #1a2330;
+            -webkit-text-fill-color: #1a2330;
+            background-color: #fdfcfe;
+            color-scheme: light;
             touch-action: manipulation;
+        }
+        .buddy-input::placeholder {
+            color: #9a8aa8;
+            -webkit-text-fill-color: #9a8aa8;
+            opacity: 1;
         }
         .buddy-input:focus { outline: none; border-color: #9b59b6; }
         .buddy-send-btn {
@@ -1656,6 +2471,9 @@
                 font-size: 0.8rem;
                 min-height: 40px;
             }
+            .chambit-elib-float { display: none !important; }
+            .hw-last-float { display: none !important; }
+            .chambit-elib-mobile { display: inline-flex; }
             .top-bar.desktop-only { display: none !important; }
             body:not(.portal-mobile) .mobile-bottom-nav { display: none !important; }
             .dashboard-panels { display: block; }
@@ -1715,6 +2533,9 @@
                 display: none !important;
             }
             body.portal-mobile .buddy-panel-card .buddy-lock-overlay {
+                z-index: 80;
+            }
+            body.portal-mobile .msg-panel-card .msg-lock-overlay {
                 z-index: 80;
             }
             body.portal-mobile .msg-input,
@@ -1786,6 +2607,14 @@
                 cursor: pointer;
             }
         .mobile-nav-btn i { font-size: 1.25rem; }
+        .mobile-nav-label-2line {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            line-height: 1.05;
+            font-size: 0.58rem;
+            letter-spacing: -0.01em;
+        }
         .mobile-nav-btn.active {
             color: var(--primary-dark);
             background: linear-gradient(135deg, rgba(59, 158, 221, 0.12), rgba(255, 159, 67, 0.1));
@@ -2125,28 +2954,15 @@
             .stamp-mark { width: 54px; height: 54px; margin-left: -27px; margin-top: -27px; }
         }
     </style>
+<link rel="stylesheet" href="/css/vocab-learn.css?v=2026-11-26.1">
+<script src="/js/vocab-mock-data.js?v=2026-11-26.1" defer></script>
+<script src="/js/vocab-learn.js?v=2026-11-26.1" defer></script>
 </head>
 <body>
 <div class="wrap">
-    <div class="brand">
-        <div class="portal-brand-snail">
-            <svg class="snail-svg snail-mascot-md" role="img" aria-label="Snail mascot"><use href="#mrpark-snail"/></svg>
-        </div>
-        <h1><span class="brand-name">Mr.Park</span> Student Portal</h1>
-        <p>Check your attendance, homework, dollars &amp; Chambit</p>
-    </div>
-
-    <div id="loginScreen" class="card portal-card-cute login-card">
-        <form id="loginForm" novalidate autocomplete="on">
-            <div class="card-title"><i class="fa-solid fa-right-to-bracket"></i> Login</div>
-            <p class="empty" style="margin-top:0">Use the Login ID and Password from your teacher.</p>
-            <div id="loginError" class="error hidden"></div>
-            <label for="loginId">Login ID</label>
-            <input type="text" id="loginId" name="loginId" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="text" placeholder="e.g. kaigreen">
-            <label for="loginPassword">Password</label>
-            <input type="password" id="loginPassword" name="password" autocomplete="current-password" placeholder="Your password">
-            <button type="submit" class="btn" id="loginBtn"><i class="fa-solid fa-door-open"></i> Enter</button>
-        </form>
+    <div id="loadingScreen" class="loading">
+        <i class="fa-solid fa-spinner fa-spin fa-2x"></i>
+        <p>Loading…</p>
     </div>
 
     <div id="dashboardScreen" class="hidden">
@@ -2156,6 +2972,9 @@
                 <div class="welcome-sub" id="welcomeClassMobile">Class</div>
             </div>
             <div class="top-bar-actions">
+                <a class="chambit-elib-mobile" href="https://new.bookclubs.co.kr/pages/brandnew/login" target="_blank" rel="noopener noreferrer" title="Open Chambit e-library">
+                    <i class="fa-solid fa-book-open" aria-hidden="true"></i> Chambit
+                </a>
                 <button type="button" class="btn btn-outline" id="changePwBtnMobile" aria-label="Change password" title="Change password"><i class="fa-solid fa-key"></i></button>
                 <button type="button" class="btn btn-outline" id="logoutBtnMobile"><i class="fa-solid fa-right-from-bracket"></i> Out</button>
             </div>
@@ -2166,23 +2985,51 @@
                 <div class="welcome-sub" id="welcomeClass">Class</div>
             </div>
             <div class="top-bar-actions">
+                <a class="chambit-elib-desktop" href="https://new.bookclubs.co.kr/pages/brandnew/login" target="_blank" rel="noopener noreferrer" title="Open Chambit e-library">
+                    <i class="fa-solid fa-book-open" aria-hidden="true"></i> Chambit
+                </a>
                 <button type="button" class="btn btn-outline" id="changePwBtn"><i class="fa-solid fa-key"></i> Password</button>
                 <button type="button" class="btn btn-outline" id="logoutBtn"><i class="fa-solid fa-right-from-bracket"></i> Log out</button>
             </div>
         </div>
 
-        <div class="dashboard-panels">
-        <div class="card portal-card-cute dashboard-card" data-panel="home">
-            <div class="card-title"><i class="fa-solid fa-chart-simple"></i> My Stats</div>
-            <div class="stats" id="statsGrid"></div>
+        <div class="chambit-elib-float" id="chambitElibFloat" role="complementary" aria-label="Chambit e-library reminder">
+            <a class="chambit-elib-main" href="https://new.bookclubs.co.kr/pages/brandnew/login" target="_blank" rel="noopener noreferrer" aria-label="Did you read a Chambit today? Open e-library">
+                <span class="chambit-elib-icon" aria-hidden="true"><i class="fa-solid fa-book-open-reader"></i></span>
+                <span class="chambit-elib-copy">
+                    <span class="chambit-elib-kicker">E-library</span>
+                    <span class="chambit-elib-title">Did you read a Chambit today?</span>
+                    <span class="chambit-elib-go">Tap to open <i class="fa-solid fa-arrow-up-right-from-square"></i></span>
+                </span>
+            </a>
+            <label class="chambit-elib-dismiss" id="chambitElibDismissLabel">
+                <input type="checkbox" id="chambitElibHideToday" autocomplete="off">
+                <span>Don't show again today</span>
+            </label>
         </div>
 
+        <aside id="onlineHwBanner" class="online-hw-banner hidden" aria-label="New online homework"></aside>
+
+        <aside class="hw-last-float is-empty" id="hwLastFloat" role="complementary" aria-label="Class homework">
+            <div class="hw-last-float-head">
+                <span class="hw-last-kicker" id="hwLastFloatKicker">Last class</span>
+                <span class="hw-last-title" id="hwLastFloatTitle">Homework</span>
+                <span class="hw-last-date" id="hwLastFloatDate"></span>
+            </div>
+            <div class="hw-last-list" id="hwLastFloatList"></div>
+            <label class="hw-last-dismiss" id="hwLastDismissLabel">
+                <input type="checkbox" id="hwLastHideToday" autocomplete="off">
+                <span>Don't show again today</span>
+            </label>
+        </aside>
+
+        <div class="dashboard-panels">
         <div class="card portal-card-cute dashboard-card vocab-shell" data-panel="home" id="vocabShell">
-            <div class="card-title"><i class="fa-solid fa-layer-group"></i> Words</div>
+            <div class="card-title"><i class="fa-solid fa-rocket"></i> Vocab Booster</div>
 
             <div id="vocabNeedsPlacement">
                 <div class="vocab-hero">
-                    <p class="vocab-kicker">Placement</p>
+                    <p class="vocab-kicker">Vocab Booster</p>
                     <h2>Find your tier first</h2>
                     <p>Take a short placement test once. Then today’s words appear here automatically.</p>
                 </div>
@@ -2216,6 +3063,21 @@
             </div>
         </div>
 
+        <a class="card portal-card-cute dashboard-card magic-entry-card hidden" data-panel="home" id="magicAcademyCard" href="/magic">
+            <img class="magic-entry-art" src="/img/magic/wand_star.webp" alt="" aria-hidden="true">
+            <div class="magic-entry-text">
+                <strong>Magic Academy</strong>
+                <span>Decorate your room &amp; duel your friends!</span>
+            </div>
+            <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+        </a>
+
+        <div class="card portal-card-cute dashboard-card hw-last-home-card" data-panel="home" id="hwLastHomeCard">
+            <div class="card-title"><i class="fa-solid fa-book"></i> Homework</div>
+            <p class="hw-last-date" id="hwLastHomeMeta" style="margin:0 0 0.45rem"></p>
+            <div id="hwLastHomeList"></div>
+        </div>
+
         <div class="card portal-card-cute dashboard-card" data-panel="home">
             <div class="card-title"><i class="fa-solid fa-book-open-reader"></i> Chambit</div>
             <div id="chambitBox"></div>
@@ -2229,12 +3091,13 @@
                 </button>
                 <div class="lucky-spin-meta" id="luckySpinMeta">Loading spin status…</div>
             </div>
-            <p class="lucky-fuse-hint">Use <strong>+</strong> / <strong>−</strong> on a ticket stack to choose how many to upgrade. Same tier only — 3→1 (Weird–Legendary), 2→1 (Mythical &amp; Celestial). You can also transfer 1 ticket to a classmate.</p>
+            <p class="lucky-fuse-hint">Use <strong>+</strong> / <strong>−</strong> to pick tickets. Upgrade same-tier stacks (3→1 Useless–Legendary, 2→1 Mythical &amp; Celestial), <strong>sell</strong> for dollars, or transfer 1 to a classmate. Sell prices: Useless/Weird/Common $0 · Rare $0.5 · Unique $1 · Legendary $2 · Mythical $3 · Celestial $5 · Godlike $7.</p>
             <div class="lucky-fuse-recipes" id="luckyFuseRecipes"></div>
             <div id="luckyTicketsBox"><p class="empty">No tickets yet.</p></div>
             <div id="luckyFuseBar" class="lucky-fuse-bar hidden">
                 <div class="lucky-fuse-status" id="luckyFuseStatus">Select tickets</div>
                 <button type="button" class="btn btn-clear" id="luckyFuseClearBtn">Clear</button>
+                <button type="button" class="btn btn-sell" id="luckySellBtn" disabled>Sell</button>
                 <button type="button" class="btn btn-fuse" id="luckyFuseBtn" disabled>Upgrade!</button>
             </div>
         </div>
@@ -2257,17 +3120,180 @@
             </button>
         </div>
 
+        <div class="card portal-card-cute dashboard-card" data-panel="home" id="oralDebriefCard">
+            <div class="card-title"><i class="fa-solid fa-microphone"></i> Oral Debrief</div>
+            <p class="stamp-board-card-hint">Talk about the book your teacher assigned.</p>
+            <div id="oralDebriefList"><p class="empty">Loading…</p></div>
+        </div>
+        <div id="oralDebriefModal" class="oral-debrief-modal hidden" role="dialog" aria-modal="true" aria-label="Oral Debrief">
+            <div class="oral-debrief-bar">
+                <strong>Oral Debrief</strong>
+                <button type="button" class="btn" id="oralDebriefClose">Close</button>
+            </div>
+            <iframe id="oralDebriefFrame" title="Oral Debrief" allow="microphone; autoplay; fullscreen" referrerpolicy="no-referrer"></iframe>
+        </div>
+        <style>
+            .oral-debrief-item { width:100%; display:flex; flex-direction:column; align-items:flex-start; gap:.15rem; text-align:left; margin:.4rem 0; padding:.75rem .85rem; border-radius:14px; border:1px solid rgba(31,111,191,.2); background:#f7fbff; font-weight:800; color:#1a2330; }
+            .oral-debrief-item span { font-weight:650; color:#4d647c; font-size:.85rem; }
+            .oral-debrief-modal { position:fixed; inset:0; z-index:12050; background:#0e1020; display:flex; flex-direction:column; }
+            .oral-debrief-modal.hidden { display:none !important; }
+            .oral-debrief-bar { display:flex; justify-content:space-between; align-items:center; gap:.6rem; padding:.55rem .8rem; background:#1b2740; color:#fff; }
+            .oral-debrief-bar .btn { background:#fff; color:#1b2740; }
+            .oral-debrief-modal iframe { flex:1; width:100%; border:0; background:#0e1020; }
+        </style>
+
         <div class="card portal-card-cute dashboard-card" data-panel="homework">
             <div class="card-title"><i class="fa-solid fa-list-check"></i> Pending Homework</div>
             <div id="pendingBox"></div>
         </div>
 
-        <div class="card portal-card-cute dashboard-card" data-panel="homework">
-            <div class="card-title"><i class="fa-solid fa-book"></i> Today's Homework</div>
-            <div id="todayBox"></div>
+        <style>
+            .book-hw-item { width:100%; display:flex; flex-direction:column; align-items:flex-start; gap:.15rem; text-align:left; margin:.4rem 0; padding:.7rem .8rem; border-radius:14px; border:1px solid rgba(31,111,191,.2); background:#f7fbff; }
+            .book-hw-score { font-size:.8rem; font-weight:800; color:#1f6fbf; }
+            .book-story { margin: 0.85rem 0 1.05rem; }
+            .book-prompt { margin: 0 0 0.7rem; font-family: 'Fraunces', 'Iowan Old Style', Palatino, serif; font-optical-sizing: auto; font-weight: 560; font-size: 1.16rem; line-height: 1.65; color: #3a2a22; }
+            .book-hw-choice {
+                display: flex;
+                align-items: flex-start;
+                gap: 0.65rem;
+                width: 100%;
+                margin: 0.45rem 0;
+                padding: 0.7rem 0.8rem;
+                border-radius: 14px;
+                border: 2px solid #f6e2b8;
+                background: #fff;
+                font-family: 'Nunito', sans-serif;
+                font-weight: 700;
+                font-size: 1rem;
+                line-height: 1.4;
+                text-align: left;
+                color: #3a2a22;
+            }
+            .book-hw-choice input[type="radio"] {
+                width: 1.15rem;
+                height: 1.15rem;
+                min-width: 1.15rem;
+                margin: 0.15rem 0 0;
+                padding: 0;
+                border: 0;
+                border-radius: 50%;
+                background: transparent;
+                flex: 0 0 auto;
+                accent-color: #ef7a45;
+            }
+            .book-hw-text { display: block; width: 100%; margin: 0.15rem 0 0; border: 2px solid #f6e2b8; border-radius: 14px; padding: 0.7rem 0.75rem; font: 1rem/1.5 'Nunito', sans-serif; background: #fff; color: #3a2a22; }
+            .book-story.is-short .book-hw-text { background: #f4fbff; border-color: #d3ebf8; }
+            .book-story.is-long .book-hw-text { min-height: 8rem; background: #f6fff8; border-color: #cfe8d4; }
+            .book-hw-answer { margin-top: 0.35rem; padding: 0.7rem 0.8rem; border-radius: 14px; background: #fff; font-family: 'Nunito', sans-serif; }
+            .online-hw-banner {
+                position: fixed;
+                top: 5.2rem;
+                right: 0.85rem;
+                z-index: 940;
+                width: min(22rem, calc(100vw - 1.2rem));
+                max-height: min(70vh, 32rem);
+                overflow: auto;
+                display: flex;
+                flex-direction: column;
+                gap: 0.7rem;
+            }
+            .online-hw-banner.hidden { display: none !important; }
+            .online-hw-card {
+                display: flex;
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 0.15rem;
+                width: 100%;
+                text-align: left;
+                padding: 0.9rem 1rem 0.95rem;
+                border: 3px solid #fff6df;
+                border-radius: 1.2rem;
+                background: linear-gradient(145deg, #ffe7a0 0%, #ffb15a 100%);
+                color: #4a2a12;
+                box-shadow: none;
+                filter: drop-shadow(0 10px 12px rgba(176, 98, 32, 0.22));
+                appearance: none;
+                -webkit-appearance: none;
+                cursor: pointer;
+            }
+            .online-hw-kicker {
+                font-family: 'Fredoka', sans-serif;
+                font-size: 0.78rem;
+                font-weight: 600;
+                letter-spacing: 0.04em;
+                color: #9a4e16;
+            }
+            .online-hw-title { font-family: 'Fredoka', sans-serif; font-size: 1.12rem; line-height: 1.25; color: #3d2412; font-weight: 600; }
+            .online-hw-sub { font-family: 'Nunito', sans-serif; font-size: 0.9rem; font-weight: 700; color: #6a3d18; }
+            .online-hw-state { font-family: 'Nunito', sans-serif; font-size: 0.92rem; font-weight: 800; color: #8a3510; }
+            .online-hw-card.is-done {
+                background: linear-gradient(145deg, #d9ffe8 0%, #8eebc0 100%);
+                border-color: #f3fff8;
+                color: #143828;
+                filter: drop-shadow(0 10px 12px rgba(30, 120, 70, 0.18));
+            }
+            .online-hw-card.is-done .online-hw-kicker,
+            .online-hw-card.is-done .online-hw-title,
+            .online-hw-card.is-done .online-hw-sub,
+            .online-hw-card.is-done .online-hw-state { color: #145233; }
+            .cer-modal {
+                position: fixed;
+                inset: 0;
+                z-index: 10080;
+                overflow: auto;
+                background:
+                    radial-gradient(circle at 8% 12%, rgba(255, 214, 120, 0.9) 0 7px, transparent 8px),
+                    radial-gradient(circle at 92% 18%, rgba(255, 176, 196, 0.95) 0 8px, transparent 9px),
+                    radial-gradient(circle at 78% 88%, rgba(156, 214, 255, 0.95) 0 9px, transparent 10px),
+                    radial-gradient(circle at 14% 80%, rgba(168, 224, 170, 0.9) 0 7px, transparent 8px),
+                    linear-gradient(165deg, #fff4d8 0%, #e7f6ff 46%, #fff0e6 100%);
+            }
+            .cer-modal.hidden { display: none !important; }
+            .cer-read { max-width: 760px; margin: 1.1rem auto 2.2rem; padding: 0 0.85rem; color: #3a2a22; }
+            .cer-book {
+                background: #fffdf8;
+                border: 3px solid #f0d7a4;
+                border-radius: 28px;
+                padding: 0 1.2rem 1.4rem;
+                box-shadow: 0 16px 36px rgba(176, 112, 48, 0.14);
+            }
+            .cer-spine { height: 12px; margin: 0 -1.2rem 1rem; border-radius: 24px 24px 0 0; background: linear-gradient(90deg, #ffb45a, #ff8f86, #7ec8f0, #8ed9a4); }
+            .cer-bar { display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; margin-bottom: 0.9rem; }
+            .cer-bar strong { font-family: 'Fredoka', sans-serif; font-size: 1.35rem; font-weight: 600; color: #3a2a22; }
+            .cer-close { border: 2px solid #f0d7a4; background: #fff; border-radius: 999px; padding: 0.35rem 0.85rem; font-family: 'Fredoka', sans-serif; font-weight: 600; color: #8a5a22; }
+            .cer-piece { margin: 0.4rem 0 1.1rem; }
+            .cer-kicker { display: inline-block; margin: 0 0 0.55rem; padding: 0.15rem 0.65rem; border-radius: 999px; background: #ffe0bf; font-family: 'Fredoka', sans-serif; font-size: 0.86rem; color: #9a4e16; font-weight: 600; }
+            .cer-passage { margin: 0 0 0.85rem; padding: 0.95rem 1rem; border-radius: 18px; background: #fff6e4; border: 2px solid #f6e2b8; font-family: 'Fraunces', 'Iowan Old Style', Palatino, serif; font-optical-sizing: auto; font-weight: 560; font-size: 1.22rem; line-height: 1.72; color: #3a2a22; }
+            .cer-question { margin: 0 0 0.85rem; padding: 0.75rem 0.9rem; border-radius: 16px; background: #fff3c4; font-family: 'Fredoka', sans-serif; font-size: 1.08rem; font-weight: 600; line-height: 1.4; color: #3a2a22; }
+            .cer-field { display: block; margin: 0.65rem 0; padding: 0.7rem 0.75rem 0.8rem; border-radius: 18px; font-family: 'Nunito', sans-serif; }
+            .cer-field strong { display: block; margin-bottom: 0.35rem; font-family: 'Fredoka', sans-serif; font-size: 1rem; font-weight: 600; }
+            .cer-field textarea { display: block; width: 100%; min-height: 5.2rem; border: 2px solid #fff; border-radius: 14px; padding: 0.65rem 0.7rem; font: 1rem/1.5 'Nunito', sans-serif; background: #fff; color: #3a2a22; }
+            .cer-claim { background: #ffe4d6; }
+            .cer-claim strong { color: #b24a2a; }
+            .cer-evidence { background: #e3f4ff; }
+            .cer-evidence strong { color: #1d6ea8; }
+            .cer-reasoning { background: #e4f8e6; }
+            .cer-reasoning strong { color: #1d7a45; }
+            .cer-note { margin: 0.35rem 0 0; color: #3d5a40; font-size: 0.92rem; }
+            .cer-total { margin: 0 0 0.7rem; font-family: 'Fredoka', sans-serif; font-size: 1.02rem; color: #3a2a22; }
+            .cer-submit { margin-top: 0.7rem; border: 0; border-radius: 999px; background: #ef7a45; color: #fff; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 1.05rem; padding: 0.7rem 1.25rem; box-shadow: none; filter: drop-shadow(0 6px 8px rgba(190, 80, 40, 0.22)); }
+            .cer-intro { margin: 0 0 0.4rem; padding: 0.2rem 0.15rem 0.4rem; font-family: 'Nunito', sans-serif; }
+            .cer-intro strong { display: block; font-family: 'Fredoka', sans-serif; font-size: 1.45rem; font-weight: 600; margin-bottom: 0.35rem; color: #3a2a22; }
+            .cer-intro p, .cer-intro li { line-height: 1.5; }
+            .cer-intro ul { margin: 0.4rem 0 0.7rem; padding-left: 1.15rem; }
+            body.portal-mobile .online-hw-banner { top: 4.4rem; right: 0.45rem; }
+        </style>
+        <div class="card portal-card-cute dashboard-card hidden" data-panel="homework" id="bookHwCard">
+            <div class="card-title"><i class="fa-solid fa-book-open"></i> Novel</div>
+            <div id="bookHwList"></div>
+        </div>
+        <div class="card portal-card-cute dashboard-card hidden" data-panel="homework" id="cerHwCard">
+            <div class="card-title"><i class="fa-solid fa-pen-nib"></i> CER Homework</div>
+            <p class="stamp-board-card-hint">Read a short passage. Write a claim, evidence from the text, and what you can figure out.</p>
+            <div id="cerHwList"></div>
         </div>
 
-        <div id="msgFloat" class="msg-float dashboard-card msg-panel-card portal-card-cute hidden" data-panel="messages" aria-label="Message to Mr. Park">
+        <div id="msgFloat" class="msg-float dashboard-card msg-panel-card portal-card-cute hidden panel-collapsed" data-panel="messages" aria-label="Message to Mr. Park">
             <div class="msg-float-head" id="msgFloatHead" title="Open messages">
                 <i class="fa-solid fa-comments float-head-icon" aria-hidden="true"></i>
                 <span class="float-head-title">Message to Mr. Park</span>
@@ -2276,11 +3302,24 @@
                 <button type="button" class="float-panel-toggle" id="msgFloatToggle" aria-label="Minimize messages" title="Minimize"><i class="fa-solid fa-minus"></i></button>
             </div>
             <div class="msg-float-body">
+                <div id="msgTeacherSwitch" class="msg-teacher-switch" hidden></div>
+                <div class="msg-lock-overlay" id="msgLockOverlay" aria-hidden="true">
+                    Chat is frozen! 🥶<br>Contact Mr. Park to unlock messaging.
+                </div>
+                <div class="msg-push-banner" id="msgPushBanner">
+                    <div class="msg-push-copy">
+                        <strong>Phone alerts</strong>
+                        <span id="msgPushStatus">Enable so Mr. Park's messages ping this device.</span>
+                    </div>
+                    <button type="button" class="msg-push-btn" id="msgPushBtn">Enable</button>
+                </div>
                 <div class="msg-chat-wrap" id="msgChatWrap" aria-live="polite">
                     <div class="msg-chat-empty" id="msgChatEmpty">Say hi or ask a question — Mr. Park will reply here.</div>
                     <div class="msg-chat-thread" id="msgChatThread"></div>
                 </div>
                 <form class="msg-form" id="msgForm">
+                    <button type="button" class="msg-attach-btn" id="msgAttachBtn" aria-label="Attach file or photo" title="Attach file / photo (max 10MB)"><i class="fa-solid fa-paperclip"></i></button>
+                    <input type="file" id="msgAttachInput" hidden>
                     <textarea class="msg-input" id="msgInput" rows="1" placeholder="메시지 입력" aria-label="Message to Mr. Park"></textarea>
                     <button type="submit" class="btn msg-send-btn" id="msgSendBtn" aria-label="Send"><i class="fa-solid fa-paper-plane"></i><span class="send-label">Send</span></button>
                 </form>
@@ -2288,7 +3327,7 @@
             <div class="msg-resize-grip" id="msgResizeGrip" role="separator" aria-label="Resize message window" title="Drag to resize"></div>
         </div>
 
-        <div id="buddyFloat" class="buddy-float dashboard-card buddy-panel-card portal-card-cute hidden" data-panel="buddy" aria-label="Virtual Mr. Park">
+        <div id="buddyFloat" class="buddy-float dashboard-card buddy-panel-card portal-card-cute hidden panel-collapsed" data-panel="buddy" aria-label="Virtual Mr. Park">
             <div class="buddy-float-head" id="buddyFloatHead" title="Open Virtual Mr. Park">
                 <i class="fa-solid fa-wand-magic-sparkles float-head-icon" aria-hidden="true"></i>
                 <span class="float-head-title">Virtual Mr. Park</span>
@@ -2352,11 +3391,6 @@
         </div>
     </div>
 
-    <div id="loadingScreen" class="loading hidden">
-        <i class="fa-solid fa-spinner fa-spin fa-2x"></i>
-        <p>Loading…</p>
-    </div>
-
     <div id="studentStampBoardOverlay" class="hidden" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Class Stamp Board">
         <div class="stamp-board-backdrop" id="studentStampBoardBackdrop"></div>
         <div class="stamp-board-window">
@@ -2407,13 +3441,14 @@
             <i class="fa-solid fa-comments"></i>
             <span class="mobile-nav-badge hidden" id="msgNavBadge" aria-label="Unread messages">0</span>
         </span>
-        <span>Mr. Park</span>
+        <span id="msgNavLabel">Mr. Park</span>
     </button>
     <button type="button" class="mobile-nav-btn" data-mobile-tab="buddy">
-        <i class="fa-solid fa-wand-magic-sparkles"></i><span>AI Buddy</span>
+        <i class="fa-solid fa-wand-magic-sparkles"></i>
+        <span class="mobile-nav-label-2line"><span>Virtual</span><span>Mr. Park</span></span>
     </button>
     <button type="button" class="mobile-nav-btn" data-mobile-tab="vocab">
-        <i class="fa-solid fa-layer-group"></i><span>Words</span>
+        <i class="fa-solid fa-rocket"></i><span>Booster</span>
     </button>
     <button type="button" class="mobile-nav-btn" data-mobile-tab="more">
         <i class="fa-solid fa-ellipsis"></i><span>More</span>
@@ -2431,9 +3466,16 @@
     })();
     var TOKEN_KEY = 'mrpark_student_token';
     var STUDENT_KEY = 'mrpark_student_profile';
-    // Persist login on the device so students stay signed in after closing the app.
-    // Falls back to sessionStorage only if localStorage is unavailable (private mode).
+    var LEGACY_STUDENT_KEY = 'mrpark_student';
+    // Prefer sessionStorage when Home login used "Stay logged in" off;
+    // otherwise use localStorage. Falls back if one store is unavailable.
     var authStore = (function() {
+        try {
+            if (sessionStorage.getItem(TOKEN_KEY)) return sessionStorage;
+        } catch (e) { /* ignore */ }
+        try {
+            if (localStorage.getItem(TOKEN_KEY)) return localStorage;
+        } catch (e) { /* ignore */ }
         try {
             var t = '__mrpark_test__';
             window.localStorage.setItem(t, '1');
@@ -2443,6 +3485,19 @@
             return window.sessionStorage;
         }
     })();
+    (function migrateLegacyStudentProfile() {
+        try {
+            if (authStore.getItem(STUDENT_KEY)) return;
+            var legacy = authStore.getItem(LEGACY_STUDENT_KEY);
+            if (!legacy) {
+                try { legacy = sessionStorage.getItem(LEGACY_STUDENT_KEY); } catch (e1) { /* ignore */ }
+            }
+            if (!legacy) {
+                try { legacy = localStorage.getItem(LEGACY_STUDENT_KEY); } catch (e2) { /* ignore */ }
+            }
+            if (legacy) authStore.setItem(STUDENT_KEY, legacy);
+        } catch (e) { /* ignore */ }
+    })();
     var msgPollTimer = null;
     var MSG_POLL_MS = 120000;
     var MSG_POLL_FALLBACK_MS = 15000;
@@ -2450,12 +3505,20 @@
     var messengerRealtimeReady = false;
     var studentSocketRetryTimer = null;
     var studentThreadMessages = [];
+    var studentChatTeacher = 'mrpark';
+    var teacherUnreadHint = {};
+    try {
+        var savedChatTeacher = localStorage.getItem('student_chat_teacher');
+        if (savedChatTeacher === 'brooks' || savedChatTeacher === 'mrpark') studentChatTeacher = savedChatTeacher;
+    } catch (e) {}
     var studentKnownIds = {};
     var pendingRealtimeMessages = {};
     var activeStudentThreadKey = '';
     var markReadTimer = null;
     var chatLayoutRaf = 0;
     var studentMessagesLoadSeq = 0;
+    var studentMsgSending = false;
+    var messengerFrozen = false;
     var buddyChatHistory = [];
     var activeBuddySessionKey = '';
     var buddyConfigured = false;
@@ -2568,7 +3631,7 @@
     var dashboardAttendance = [];
     var selectedAttMonth = null;
     var mobileMq = window.matchMedia('(max-width: 767px)');
-    var activeMobilePanel = 'home';
+    var activeMobilePanel = location.hash === '#booster' ? 'vocab' : 'home';
 
     function $(id) { return document.getElementById(id); }
     function show(el) { el.classList.remove('hidden'); }
@@ -2782,6 +3845,7 @@
         if (activeMobilePanel === 'messages' && prevPanel !== 'messages') {
             loadStudentMessages().catch(function() {});
             ensureStudentMessengerRealtime();
+            refreshStudentPushBanner();
             requestAnimationFrame(refreshChatLayoutFull);
         }
         if (activeMobilePanel === 'buddy') {
@@ -2799,11 +3863,10 @@
 
     function updatePortalLayoutMode() {
         var onDash = !$('dashboardScreen').classList.contains('hidden');
-        var onLogin = !$('loginScreen').classList.contains('hidden');
         document.body.classList.toggle('portal-mobile', mobileMq.matches);
         document.documentElement.classList.toggle('portal-mobile-root', mobileMq.matches);
         document.body.classList.toggle('portal-dashboard', mobileMq.matches && onDash);
-        document.body.classList.toggle('portal-login', mobileMq.matches && onLogin);
+        document.body.classList.remove('portal-login');
         var nav = $('mobileBottomNav');
         if (mobileMq.matches && onDash) {
             clearChatPanelInlineLayout();
@@ -2837,23 +3900,41 @@
         else form.setAttribute('inert', '');
     }
 
+    function redirectToPortalLogin() {
+        var next = '/student';
+        try {
+            next = '/student' + (location.search || '') + (location.hash || '');
+            if (next.indexOf('/student') !== 0) next = '/student';
+        } catch (e) { /* ignore */ }
+        location.replace('/?next=' + encodeURIComponent(next));
+    }
+
     function doLogout() {
         stopMessagePolling();
         clearStudentMessengerState();
         activeStudentThreadKey = '';
         activeBuddySessionKey = '';
-        authStore.removeItem(TOKEN_KEY);
-        authStore.removeItem(STUDENT_KEY);
+        try {
+            localStorage.removeItem(TOKEN_KEY);
+            localStorage.removeItem(STUDENT_KEY);
+            localStorage.removeItem(LEGACY_STUDENT_KEY);
+            sessionStorage.removeItem(TOKEN_KEY);
+            sessionStorage.removeItem(STUDENT_KEY);
+            sessionStorage.removeItem(LEGACY_STUDENT_KEY);
+        } catch (e) {
+            authStore.removeItem(TOKEN_KEY);
+            authStore.removeItem(STUDENT_KEY);
+        }
+        if (window.MrParkVocabLearn && typeof window.MrParkVocabLearn.onLogout === 'function') {
+            try { window.MrParkVocabLearn.onLogout(); } catch (e) { /* ignore */ }
+        }
         setMessagingActive(false);
         setBuddyActive(false);
         clearBuddyChat();
         hide($('buddyFloat'));
         updateMsgUnreadBadge(0);
         hide($('msgFloat'));
-        hide($('dashboardScreen'));
-        show($('loginScreen'));
-        $('loginPassword').value = '';
-        updatePortalLayoutMode();
+        redirectToPortalLogin();
     }
 
     function updateMobileKeyboardLayout() {
@@ -2941,7 +4022,7 @@
         var msgForm = $('msgForm');
         if (msgForm) {
             msgForm.addEventListener('click', function(e) {
-                if (e.target.closest('.msg-send-btn')) return;
+                if (e.target.closest('.msg-send-btn, .msg-attach-btn')) return;
                 var inp = $('msgInput');
                 if (inp) inp.focus();
             });
@@ -3023,22 +4104,165 @@
         }
     }
 
-    function showLoginError(msg) {
-        var el = $('loginError');
-        el.textContent = msg;
-        show(el);
+    function showLoginError() { /* legacy no-op — login is on / */ }
+
+    function hwSelfDoneKey(itemId) {
+        var sid = getLoggedInStudentId();
+        return 'mrpark_hw_done_' + String(sid || 'anon') + '_' + String(itemId || '');
     }
 
-    function renderHomeworkItem(item, pending) {
+    function isHwItemDone(itemId) {
+        if (!itemId) return false;
+        try {
+            return localStorage.getItem(hwSelfDoneKey(itemId)) === '1';
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function renderHomeworkItem(item, pending, opts) {
+        opts = opts || {};
         var cls = pending ? 'hw-item pending' : 'hw-item';
-        var html = '<div class="' + cls + '">' +
-            '<div class="hw-item-title">' + escapeHtml(item.title) + '</div>' +
-            '<div class="hw-item-meta">' + escapeHtml(item.bundleTitle || 'Homework') +
-            (item.assignedDate ? ' · ' + escapeHtml(item.assignedDate) : '') + '</div>';
+        if (opts.showCheckbox && item.itemId && isHwItemDone(item.itemId)) cls += ' is-done';
+        var html = '<div class="' + cls + '">';
+        if (opts.showCheckbox && item.itemId) {
+            html += '<div class="hw-item-row">' +
+                '<label class="hw-item-check" title="Mark done">' +
+                '<input type="checkbox" class="hw-item-done-cb" data-item-id="' + escapeHtml(item.itemId) + '"' +
+                (isHwItemDone(item.itemId) ? ' checked' : '') + ' autocomplete="off">' +
+                '</label><div class="hw-item-body">';
+        }
+        html += '<div class="hw-item-title-line">';
+        if (opts.showNumber) {
+            html += '<span class="hw-item-num">' + escapeHtml(String(opts.number || '')) + '.</span>';
+        }
+        html += '<div class="hw-item-title">' + escapeHtml(item.title) + '</div></div>';
+        if (!opts.showCheckbox) {
+            var metaBits = [];
+            if (item.teacherLabel) metaBits.push(item.teacherLabel);
+            metaBits.push(item.bundleTitle || 'Homework');
+            if (item.assignedDate) metaBits.push(item.assignedDate);
+            html += '<div class="hw-item-meta">' + escapeHtml(metaBits.join(' · ')) + '</div>';
+        }
         if (item.description) html += '<div class="hw-item-desc">' + escapeHtml(item.description) + '</div>';
         if (item.fixNote) html += '<div class="fix-note"><i class="fa-solid fa-wrench"></i> Fix: ' + escapeHtml(item.fixNote) + '</div>';
+        if (opts.showCheckbox && item.itemId) html += '</div></div>';
         html += '</div>';
         return html;
+    }
+
+    function resolveCurrentHomework(hw) {
+        hw = hw || {};
+        if (hw.current && (hw.current.title || hw.current.date || (hw.current.items && hw.current.items.length))) {
+            return hw.current;
+        }
+        return {
+            source: 'last',
+            title: hw.lastTitle || '',
+            date: hw.lastDate || '',
+            items: hw.lastItems || []
+        };
+    }
+
+    function currentHomeworkListHtml(current) {
+        current = current || {};
+        var sections = current.sections || [];
+        var hasCommon = sections.some(function(sec) { return sec && sec.persona === 'common'; });
+        if (sections.length > 1 || hasCommon) {
+            return sections.map(function(sec, secIdx) {
+                var html = secIdx > 0 ? '<hr class="hw-teacher-divider">' : '';
+                html += '<div class="hw-teacher-kicker">' + escapeHtml(sec.label || '') + '</div>';
+                html += (sec.items || []).map(function(it, idx) {
+                    return renderHomeworkItem({
+                        itemId: it.itemId || '',
+                        title: it.title,
+                        description: it.description,
+                        bundleTitle: it.bundleTitle || sec.title || 'Homework',
+                        assignedDate: it.assignedDate || current.date || '',
+                        teacherLabel: it.teacherLabel || sec.label || ''
+                    }, false, {
+                        showNumber: true,
+                        showCheckbox: true,
+                        number: idx + 1
+                    });
+                }).join('');
+                return html;
+            }).join('');
+        }
+        var items = current.items || [];
+        if (items.length) {
+            return items.map(function(it, idx) {
+                return renderHomeworkItem({
+                    itemId: it.itemId || '',
+                    title: it.title,
+                    description: it.description,
+                    bundleTitle: it.bundleTitle || current.title || 'Homework',
+                    assignedDate: it.assignedDate || current.date || ''
+                }, false, {
+                    showNumber: true,
+                    showCheckbox: true,
+                    number: idx + 1
+                });
+            }).join('');
+        }
+        if (current.title || current.date) {
+            var label = current.source === 'today' ? 'today\'s class' : 'last class';
+            return '<p class="hw-last-empty">No items assigned to you for ' + label + '.</p>';
+        }
+        return '<p class="hw-last-empty">No homework posted yet.</p>';
+    }
+
+    function bindHwItemChecks(container) {
+        if (!container || container.dataset.hwCheckBound === '1') return;
+        container.dataset.hwCheckBound = '1';
+        container.addEventListener('change', function(ev) {
+            var cb = ev.target;
+            if (!cb || !cb.classList || !cb.classList.contains('hw-item-done-cb')) return;
+            var itemId = cb.getAttribute('data-item-id');
+            if (!itemId) return;
+            try {
+                if (cb.checked) localStorage.setItem(hwSelfDoneKey(itemId), '1');
+                else localStorage.removeItem(hwSelfDoneKey(itemId));
+            } catch (e) { /* ignore */ }
+            var row = cb.closest('.hw-item');
+            if (row) row.classList.toggle('is-done', cb.checked);
+        });
+    }
+
+    function renderLastHomework(hw) {
+        hw = hw || {};
+        var current = resolveCurrentHomework(hw);
+        var hasCurrent = !!(current.title || current.date);
+        var listHtml = currentHomeworkListHtml(current);
+        var title = current.title || 'Homework';
+        var date = current.date || '';
+        var kicker = current.source === 'today' ? 'Today\'s class' : 'Last class';
+
+        var floatEl = $('hwLastFloat');
+        var floatKicker = $('hwLastFloatKicker');
+        var floatTitle = $('hwLastFloatTitle');
+        var floatDate = $('hwLastFloatDate');
+        var floatList = $('hwLastFloatList');
+        if (floatEl) floatEl.classList.toggle('is-empty', !hasCurrent);
+        if (floatKicker) floatKicker.textContent = kicker;
+        if (floatTitle) floatTitle.textContent = title;
+        if (floatDate) floatDate.textContent = date;
+        if (floatList) {
+            floatList.innerHTML = listHtml;
+            bindHwItemChecks(floatList);
+        }
+
+        var homeCard = $('hwLastHomeCard');
+        var homeMeta = $('hwLastHomeMeta');
+        var homeList = $('hwLastHomeList');
+        if (homeCard) homeCard.classList.toggle('hidden', !hasCurrent);
+        if (homeMeta) homeMeta.textContent = hasCurrent ? (kicker + ' · ' + title + (date ? ' · ' + date : '')) : '';
+        if (homeList) {
+            homeList.innerHTML = listHtml;
+            bindHwItemChecks(homeList);
+        }
+
+        initHwLastFloat();
     }
 
     function renderMakeupSection(items) {
@@ -3062,10 +4286,24 @@
     var luckyFuseSelected = [];
     var luckyTicketGroups = [];
     var luckyClassmates = [];
+    var luckyThiefNotices = [];
     var luckySpinStatus = null;
     var luckySpinBusy = false;
     var luckyTransferBusy = false;
+    var luckySellBusy = false;
+    var luckySellPrices = {
+        Useless: 0,
+        Weird: 0,
+        Common: 0,
+        Rare: 0.5,
+        Unique: 1,
+        Legendary: 2,
+        Mythical: 3,
+        Celestial: 5,
+        Godlike: 7
+    };
     var luckyFuseRecipes = [
+        { from: 'Useless', need: 3, to: 'Weird' },
         { from: 'Weird', need: 3, to: 'Common' },
         { from: 'Common', need: 3, to: 'Rare' },
         { from: 'Rare', need: 3, to: 'Unique' },
@@ -3075,6 +4313,49 @@
         { from: 'Celestial', need: 2, to: 'Godlike' }
     ];
     var luckyFuseBusy = false;
+
+    function formatLuckyMoney(n) {
+        var x = Math.round(Number(n) * 100) / 100;
+        if (!Number.isFinite(x)) return '0';
+        return (Math.abs(x % 1) < 1e-9) ? String(x) : x.toFixed(1);
+    }
+
+    function canonicalLuckyTierName(tier) {
+        var key = String(tier || '').trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+        if (key === 'god like') key = 'godlike';
+        var map = {
+            useless: 'Useless', weird: 'Weird', common: 'Common', rare: 'Rare',
+            unique: 'Unique', legendary: 'Legendary', mythical: 'Mythical',
+            celestial: 'Celestial', godlike: 'Godlike'
+        };
+        return map[key] || String(tier || '').trim();
+    }
+
+    function ticketSellPriceForTier(tier) {
+        var key = canonicalLuckyTierName(tier);
+        if (Object.prototype.hasOwnProperty.call(luckySellPrices, key)) {
+            return Number(luckySellPrices[key]) || 0;
+        }
+        return 0;
+    }
+
+    function applyLuckySellPrices(list) {
+        if (!Array.isArray(list) || !list.length) return;
+        var next = {};
+        list.forEach(function(row) {
+            if (!row || !row.tier) return;
+            next[canonicalLuckyTierName(row.tier)] = Number(row.price) || 0;
+        });
+        luckySellPrices = Object.assign({}, luckySellPrices, next);
+    }
+
+    function selectedSellTotal() {
+        var total = 0;
+        for (var i = 0; i < luckyFuseSelected.length; i++) {
+            total += ticketSellPriceForTier(luckyFuseSelected[i].tier);
+        }
+        return Math.round(total * 100) / 100;
+    }
 
     function buildLuckyClassmateOptions() {
         if (!luckyClassmates.length) {
@@ -3105,8 +4386,8 @@
     }
 
     var LUCKY_SPIN_ITEM_H = 72;
-    var LUCKY_SPIN_FAST_MS = 2400;
-    var LUCKY_SPIN_SLOW_MS = 2800;
+    var LUCKY_SPIN_FAST_MS = 1680;
+    var LUCKY_SPIN_SLOW_MS = 1960;
     var LUCKY_SPIN_FILLERS = [
         { tier: 'Weird', prize: 'Weird Sticker' },
         { tier: 'Common', prize: '1 Haribo' },
@@ -3293,7 +4574,7 @@
 
         if (result) result.classList.remove('show');
         if (doneBtn) doneBtn.classList.remove('show');
-        if (title) title.textContent = opts.title || 'Vocab reward!';
+        if (title) title.textContent = opts.title || 'Vocab Booster reward!';
         if (sub) sub.textContent = opts.sub || 'Tap into your Lucky Draw…';
         buildLuckySpinIdleStrip();
         overlay.classList.add('show');
@@ -3508,29 +4789,50 @@
         var bar = $('luckyFuseBar');
         var status = $('luckyFuseStatus');
         var btn = $('luckyFuseBtn');
+        var sellBtn = $('luckySellBtn');
         if (!bar || !status || !btn) return;
         if (!luckyFuseSelected.length) {
             bar.classList.add('hidden');
             btn.disabled = true;
+            if (sellBtn) sellBtn.disabled = true;
             return;
         }
         bar.classList.remove('hidden');
         var tier = luckyFuseSelected[0].tier;
         var recipe = findLuckyRecipe(tier);
         var n = luckyFuseSelected.length;
+        var sellTotal = selectedSellTotal();
+        var sameTier = luckyFuseSelected.every(function(s) {
+            return canonicalLuckyTierName(s.tier) === canonicalLuckyTierName(tier);
+        });
+
+        var sellLabel = 'Sell for $' + formatLuckyMoney(sellTotal);
+        if (sellBtn) {
+            sellBtn.textContent = sellLabel;
+            sellBtn.disabled = luckySellBusy || luckyFuseBusy || n < 1;
+        }
+
+        if (!sameTier) {
+            status.textContent = n + ' tickets selected · sell for $' + formatLuckyMoney(sellTotal);
+            btn.disabled = true;
+            return;
+        }
         if (!recipe) {
-            status.textContent = tier + ' cannot be upgraded further.';
+            status.textContent = n + ' ' + tier + ' · sell for $' + formatLuckyMoney(sellTotal) + ' (max tier)';
             btn.disabled = true;
             return;
         }
         if (n < recipe.need) {
-            status.textContent = 'Selected ' + n + '/' + recipe.need + ' ' + recipe.from + ' → ' + recipe.to;
+            status.textContent = 'Selected ' + n + '/' + recipe.need + ' ' + recipe.from +
+                ' → ' + recipe.to + ' · or sell $' + formatLuckyMoney(sellTotal);
             btn.disabled = true;
         } else if (n === recipe.need) {
-            status.textContent = 'Ready! ' + recipe.need + ' ' + recipe.from + ' → 1 ' + recipe.to;
-            btn.disabled = luckyFuseBusy;
+            status.textContent = 'Ready! ' + recipe.need + ' ' + recipe.from + ' → 1 ' + recipe.to +
+                ' · or sell $' + formatLuckyMoney(sellTotal);
+            btn.disabled = luckyFuseBusy || luckySellBusy;
         } else {
-            status.textContent = 'Too many — pick exactly ' + recipe.need + ' ' + recipe.from;
+            status.textContent = 'Too many for upgrade — pick exactly ' + recipe.need +
+                ' ' + recipe.from + ' · or sell $' + formatLuckyMoney(sellTotal);
             btn.disabled = true;
         }
     }
@@ -3548,27 +4850,20 @@
     }
 
     function setLuckyGroupSelectedCount(group, nextCount) {
-        if (luckyFuseBusy || !group) return;
+        if (luckyFuseBusy || luckySellBusy || !group) return;
         var groupKey = group.groupKey;
         var tier = group.tier;
         var prizeText = group.prizeText || '';
         var ids = group.ticketIds || [];
         var max = ids.length;
-        var recipe = findLuckyRecipe(tier);
         nextCount = Math.max(0, Math.min(max, Number(nextCount) || 0));
 
-        // Keep only selections from other groups of the same tier
+        // Keep selections from other groups (any tier — bulk sell needs mixed picks).
         var kept = [];
         for (var i = 0; i < luckyFuseSelected.length; i++) {
             var s = luckyFuseSelected[i];
             if (s.groupKey === groupKey) continue;
-            if (String(s.tier).toLowerCase() !== String(tier).toLowerCase()) continue;
             kept.push(s);
-        }
-
-        if (recipe) {
-            var room = Math.max(0, recipe.need - kept.length);
-            if (nextCount > room) nextCount = room;
         }
 
         for (var j = 0; j < nextCount; j++) {
@@ -3613,12 +4908,9 @@
                     ? ('Using <strong>' + selected + '</strong> / ' + total)
                     : ('Own ' + total + ' · pick how many');
             }
-            if (minus) minus.disabled = luckyFuseBusy || selected <= 0;
+            if (minus) minus.disabled = luckyFuseBusy || luckySellBusy || selected <= 0;
             if (plus) {
-                var recipe = findLuckyRecipe(el.getAttribute('data-tier'));
-                var other = luckyFuseSelected.length - selected;
-                var room = recipe ? Math.max(0, recipe.need - other) : total;
-                plus.disabled = luckyFuseBusy || selected >= total || selected >= room;
+                plus.disabled = luckyFuseBusy || luckySellBusy || selected >= total;
             }
         });
     }
@@ -3702,6 +4994,44 @@
         return res;
     }
 
+    async function runLuckySell() {
+        if (luckySellBusy || luckyFuseBusy || !luckyFuseSelected.length) return;
+        var n = luckyFuseSelected.length;
+        var total = selectedSellTotal();
+        var msg = 'Sell ' + n + ' ticket' + (n === 1 ? '' : 's') + ' for $' + formatLuckyMoney(total) + '?';
+        if (total <= 0) {
+            msg = 'Sell ' + n + ' ticket' + (n === 1 ? '' : 's') + ' for $0? (Useless / Weird / Common are $0.)';
+        }
+        if (!confirm(msg)) return;
+        luckySellBusy = true;
+        updateLuckyFuseBar();
+        var ticketIds = luckyFuseSelected.map(function(s) { return s.ticketId; });
+        try {
+            var res = await api('/api/student/lucky-draw/sell', {
+                method: 'POST',
+                body: { ticketIds: ticketIds }
+            });
+            luckyFuseSelected = [];
+            if (res && res.sellPrices) applyLuckySellPrices(res.sellPrices);
+            if (res && res.luckyDraw) renderLuckyTicketsSection(res.luckyDraw);
+            if (res && (res.balance != null || res.dollars != null)) {
+                var bal = res.balance != null ? res.balance : res.dollars;
+                var balEl = document.querySelector('.dollar-balance');
+                if (balEl) balEl.textContent = 'Balance: $' + bal;
+                if (luckySpinStatus) {
+                    luckySpinStatus.balance = bal;
+                    updateLuckySpinBar(luckySpinStatus);
+                }
+            }
+            alert((res && res.message) || ('Sold for $' + formatLuckyMoney(total) + '!'));
+        } catch (e) {
+            alert((e && e.message) || 'Sell failed');
+        } finally {
+            luckySellBusy = false;
+            updateLuckyFuseBar();
+        }
+    }
+
     async function runLuckyFuse() {
         if (luckyFuseBusy || !luckyFuseSelected.length) return;
         var recipe = findLuckyRecipe(luckyFuseSelected[0].tier);
@@ -3733,6 +5063,9 @@
     function renderLuckyTicketsSection(luckyDraw) {
         var box = $('luckyTicketsBox');
         var tickets = (luckyDraw && luckyDraw.tickets) || [];
+        var thiefNotices = (luckyDraw && luckyDraw.thiefNotices) || luckyThiefNotices || [];
+        luckyThiefNotices = thiefNotices;
+        if (luckyDraw && luckyDraw.sellPrices) applyLuckySellPrices(luckyDraw.sellPrices);
         if (luckyDraw && luckyDraw.recipes) renderLuckyFuseRecipes(luckyDraw.recipes);
         else renderLuckyFuseRecipes(luckyFuseRecipes);
         if (luckyDraw && Array.isArray(luckyDraw.classmates)) {
@@ -3740,10 +5073,22 @@
         }
         if (luckyDraw && luckyDraw.spin) updateLuckySpinBar(luckyDraw.spin);
 
+        var noticeHtml = (thiefNotices || []).map(function(n) {
+            return '<div class="lucky-thief-notice" data-notice-id="' + escapeHtml(n.noticeId || n.transferId || '') + '">' +
+                '<p class="thief-notice-kicker">🃏 Thief</p>' +
+                '<p class="thief-notice-msg">' + escapeHtml(n.message || ('A Thief stole your card!')) + '</p>' +
+                '<button type="button" class="btn-thief-ok" data-notice-id="' + escapeHtml(n.noticeId || n.transferId || '') + '">Okay</button>' +
+                '</div>';
+        }).join('');
+
         if (!tickets.length) {
             luckyTicketGroups = [];
-            box.innerHTML = '<p class="empty">No Lucky Draw tickets yet. Spin for $3 or win one in class!</p>';
-            clearLuckyFuseSelection();
+            box.innerHTML = noticeHtml +
+                (noticeHtml
+                    ? ''
+                    : '<p class="empty">No Lucky Draw tickets yet. Spin for $3 or win one in class!</p>');
+            if (!noticeHtml) clearLuckyFuseSelection();
+            bindThiefNoticeOk(box);
             return;
         }
 
@@ -3763,7 +5108,8 @@
                 expiresAt: t.expiresAt || '',
                 expiresInDays: t.expiresInDays != null ? t.expiresInDays : null,
                 ticketIds: ids,
-                count: ids.length
+                count: ids.length,
+                isThief: !!(t.isThief || isThiefPrizeText(t.prizeText))
             };
         }).filter(function(g) { return g.ticketIds.length > 0; });
 
@@ -3775,9 +5121,10 @@
         });
 
         var transferOptions = buildLuckyClassmateOptions();
-        box.innerHTML = luckyTicketGroups.map(function(g) {
+        box.innerHTML = noticeHtml + luckyTicketGroups.map(function(g) {
             var selected = selectedCountForGroup(g.groupKey);
             var canUpgrade = !!findLuckyRecipe(g.tier);
+            var unitPrice = ticketSellPriceForTier(g.tier);
             var expiryLabel = g.expiresAt
                 ? ('Expires: ' + g.expiresAt +
                     (g.expiresInDays != null
@@ -3786,40 +5133,45 @@
                             : ' (' + g.expiresInDays + 'd left)')
                         : ''))
                 : '';
-            return '<div class="lucky-item ' + tierStyleClass(g.tier) + (selected > 0 ? ' selected' : '') + '"' +
+            return '<div class="lucky-item ' + tierStyleClass(g.tier) + (g.isThief ? ' is-thief' : '') + (selected > 0 ? ' selected' : '') + '"' +
                 ' data-group-key="' + escapeHtml(g.groupKey) + '"' +
                 ' data-tier="' + escapeHtml(g.tier) + '"' +
-                ' data-total="' + g.count + '">' +
-                '<div class="lucky-tier">' + escapeHtml(g.tier) + '</div>' +
+                ' data-total="' + g.count + '"' +
+                (g.isThief ? ' data-thief="1"' : '') + '>' +
+                '<div class="lucky-tier">' + escapeHtml(g.tier) + (g.isThief ? ' · special' : '') + '</div>' +
                 '<div class="lucky-prize">' + escapeHtml(g.prizeText) +
                     (g.count > 1 ? '<span class="lucky-count">×' + g.count + '</span>' : '') +
                 '</div>' +
+                '<div class="lucky-sell-price">Sell: $' + formatLuckyMoney(unitPrice) + ' each</div>' +
                 '<div class="lucky-meta">Won: ' + escapeHtml(g.drawnAt) +
                     (expiryLabel ? ' · ' + escapeHtml(expiryLabel) : '') +
-                    (canUpgrade ? '' : ' · max tier') +
+                    (g.isThief
+                        ? (canUpgrade ? ' · upgrade or steal' : ' · steal 1 classmate ticket')
+                        : (canUpgrade ? '' : ' · max tier')) +
                 '</div>' +
-                (canUpgrade
-                    ? ('<div class="lucky-pick-row">' +
-                        '<div class="lucky-pick-label">' +
-                            (selected > 0
-                                ? ('Using <strong>' + selected + '</strong> / ' + g.count)
-                                : ('Own ' + g.count + ' · pick how many')) +
-                        '</div>' +
-                        '<div class="lucky-pick-controls">' +
-                            '<button type="button" class="lucky-pick-btn lucky-pick-minus" data-group-key="' + escapeHtml(g.groupKey) + '" aria-label="Use fewer">−</button>' +
-                            '<span class="lucky-pick-num">' + selected + '</span>' +
-                            '<button type="button" class="lucky-pick-btn lucky-pick-plus" data-group-key="' + escapeHtml(g.groupKey) + '" aria-label="Use more">+</button>' +
-                        '</div>' +
-                    '</div>')
-                    : '') +
-                '<div class="lucky-transfer-row">' +
-                    '<select class="lucky-transfer-select" data-group-key="' + escapeHtml(g.groupKey) + '">' +
-                        transferOptions +
-                    '</select>' +
-                    '<button type="button" class="btn-transfer" data-group-key="' + escapeHtml(g.groupKey) + '">' +
-                        '<i class="fa-solid fa-right-left"></i> Give 1' +
-                    '</button>' +
+                '<div class="lucky-pick-row">' +
+                    '<div class="lucky-pick-label">' +
+                        (selected > 0
+                            ? ('Using <strong>' + selected + '</strong> / ' + g.count)
+                            : ('Own ' + g.count + ' · pick how many')) +
+                    '</div>' +
+                    '<div class="lucky-pick-controls">' +
+                        '<button type="button" class="lucky-pick-btn lucky-pick-minus" data-group-key="' + escapeHtml(g.groupKey) + '" aria-label="Use fewer">−</button>' +
+                        '<span class="lucky-pick-num">' + selected + '</span>' +
+                        '<button type="button" class="lucky-pick-btn lucky-pick-plus" data-group-key="' + escapeHtml(g.groupKey) + '" aria-label="Use more">+</button>' +
+                    '</div>' +
                 '</div>' +
+                (g.isThief
+                    ? ('<div class="lucky-transfer-row">' +
+                        '<button type="button" class="btn-thief-use" data-group-key="' + escapeHtml(g.groupKey) + '">' +
+                        '<i class="fa-solid fa-user-secret"></i> Use</button></div>')
+                    : ('<div class="lucky-transfer-row">' +
+                        '<select class="lucky-transfer-select" data-group-key="' + escapeHtml(g.groupKey) + '">' +
+                            transferOptions +
+                        '</select>' +
+                        '<button type="button" class="btn-transfer" data-group-key="' + escapeHtml(g.groupKey) + '">' +
+                            '<i class="fa-solid fa-right-left"></i> Give 1' +
+                        '</button></div>')) +
                 '</div>';
         }).join('');
 
@@ -3853,17 +5205,264 @@
                 runLuckyStudentTransfer(key, toId);
             });
         });
+        box.querySelectorAll('.btn-thief-use').forEach(function(btn) {
+            btn.addEventListener('click', function(e) {
+                e.preventDefault();
+                e.stopPropagation();
+                openThiefStealFlow(btn.getAttribute('data-group-key'));
+            });
+        });
         // Tap card body to +1 (handy on mobile)
         box.querySelectorAll('.lucky-item[data-group-key]').forEach(function(el) {
             el.addEventListener('click', function(e) {
                 if (e.target.closest('.lucky-pick-btn')) return;
                 if (e.target.closest('.lucky-transfer-row')) return;
-                if (!findLuckyRecipe(el.getAttribute('data-tier'))) return;
                 adjustLuckyGroupSelect(el.getAttribute('data-group-key'), 1);
             });
         });
         syncLuckyGroupPickUI();
         updateLuckyFuseBar();
+        bindThiefNoticeOk(box);
+    }
+
+    function bindThiefNoticeOk(box) {
+        if (!box) return;
+        box.querySelectorAll('.btn-thief-ok').forEach(function(btn) {
+            btn.addEventListener('click', function(e) {
+                e.preventDefault();
+                e.stopPropagation();
+                var noticeId = btn.getAttribute('data-notice-id');
+                if (!noticeId) return;
+                btn.disabled = true;
+                api('/api/student/lucky-draw/thief/ack', {
+                    method: 'POST',
+                    body: { noticeId: noticeId }
+                }).then(function(res) {
+                    luckyThiefNotices = (res && res.notices) || [];
+                    var card = btn.closest('.lucky-thief-notice');
+                    if (card && card.parentNode) card.parentNode.removeChild(card);
+                    if (!luckyThiefNotices.length && !luckyTicketGroups.length) {
+                        renderLuckyTicketsSection({
+                            tickets: [],
+                            thiefNotices: [],
+                            classmates: luckyClassmates,
+                            recipes: luckyFuseRecipes
+                        });
+                    }
+                }).catch(function(err) {
+                    btn.disabled = false;
+                    alert(err.message || 'Could not dismiss');
+                });
+            });
+        });
+    }
+
+    function isThiefPrizeText(prizeText) {
+        var prize = String(prizeText || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        return prize === 'the thief';
+    }
+
+    var thiefFlow = { thiefTicketId: '', targetStudentId: '', targetName: '' };
+
+    function ensureThiefOverlay() {
+        var el = $('thiefOverlay');
+        if (el) return el;
+        el = document.createElement('div');
+        el.id = 'thiefOverlay';
+        el.className = 'thief-overlay hidden';
+        el.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(el);
+        return el;
+    }
+
+    function showThiefOverlay(html) {
+        var el = ensureThiefOverlay();
+        el.innerHTML = html;
+        el.classList.remove('hidden');
+        el.setAttribute('aria-hidden', 'false');
+    }
+
+    function hideThiefOverlay() {
+        var el = $('thiefOverlay');
+        if (!el) return;
+        el.classList.add('hidden');
+        el.setAttribute('aria-hidden', 'true');
+        el.innerHTML = '';
+    }
+
+    function openThiefStealFlow(groupKey) {
+        var group = null;
+        for (var i = 0; i < luckyTicketGroups.length; i++) {
+            if (luckyTicketGroups[i].groupKey === groupKey) {
+                group = luckyTicketGroups[i];
+                break;
+            }
+        }
+        if (!group || !group.isThief || !group.ticketIds.length) {
+            alert('The Thief ticket was not found.');
+            return;
+        }
+        thiefFlow.thiefTicketId = String(group.ticketIds[0]);
+        thiefFlow.targetStudentId = '';
+        thiefFlow.targetName = '';
+        showThiefOverlay(
+            '<div class="thief-sheet">' +
+            '<h3>🃏 The Thief</h3>' +
+            '<p class="thief-sub">Pick a classmate… then steal one of their Lucky Draw cards. Using The Thief consumes it.</p>' +
+            '<p class="thief-sub">Loading classmates…</p>' +
+            '<div class="thief-actions"><button type="button" class="btn-ghost" id="thiefCancelBtn">Cancel</button></div>' +
+            '</div>'
+        );
+        var cancel = $('thiefCancelBtn');
+        if (cancel) cancel.addEventListener('click', hideThiefOverlay);
+        api('/api/student/lucky-draw/thief/targets').then(function(res) {
+            renderThiefTargetList((res && res.targets) || []);
+        }).catch(function(err) {
+            alert(err.message || 'Could not load classmates');
+            hideThiefOverlay();
+        });
+    }
+
+    function renderThiefTargetList(targets) {
+        var rows = (targets || []).map(function(t) {
+            var disabled = !t.hasTickets;
+            return '<button type="button" class="thief-row" data-student-id="' + escapeHtml(t.id) + '"' +
+                ' data-student-name="' + escapeHtml(t.name) + '"' +
+                (disabled ? ' disabled' : '') + '>' +
+                '<div><strong>' + escapeHtml(t.name) + '</strong>' +
+                '<span>' + (disabled ? 'No tickets to steal' : (t.ticketCount + ' ticket' + (t.ticketCount === 1 ? '' : 's'))) +
+                '</span></div>' +
+                (disabled ? '' : '<i class="fa-solid fa-chevron-right"></i>') +
+                '</button>';
+        }).join('');
+        showThiefOverlay(
+            '<div class="thief-sheet">' +
+            '<h3>🃏 Pick a target</h3>' +
+            '<p class="thief-sub">Who are you stealing from?</p>' +
+            (rows || '<p class="thief-sub">No classmates found.</p>') +
+            '<div class="thief-actions"><button type="button" class="btn-ghost" id="thiefCancelBtn">Cancel</button></div>' +
+            '</div>'
+        );
+        var cancel = $('thiefCancelBtn');
+        if (cancel) cancel.addEventListener('click', hideThiefOverlay);
+        document.querySelectorAll('#thiefOverlay .thief-row:not(:disabled)').forEach(function(btn) {
+            btn.addEventListener('click', function() {
+                thiefFlow.targetStudentId = btn.getAttribute('data-student-id');
+                thiefFlow.targetName = btn.getAttribute('data-student-name') || 'classmate';
+                loadThiefTargetTickets(thiefFlow.targetStudentId, thiefFlow.targetName);
+            });
+        });
+    }
+
+    function loadThiefTargetTickets(studentId, studentName) {
+        showThiefOverlay(
+            '<div class="thief-sheet">' +
+            '<h3>Peeking…</h3>' +
+            '<p class="thief-sub">Checking ' + escapeHtml(studentName) + '’s tickets</p>' +
+            '</div>'
+        );
+        api('/api/student/lucky-draw/thief/peek?studentId=' + encodeURIComponent(studentId)).then(function(res) {
+            renderThiefTicketPicker(res);
+        }).catch(function(err) {
+            alert(err.message || 'Could not peek tickets');
+            api('/api/student/lucky-draw/thief/targets').then(function(r) {
+                renderThiefTargetList((r && r.targets) || []);
+            }).catch(function() { hideThiefOverlay(); });
+        });
+    }
+
+    function renderThiefTicketPicker(res) {
+        var tickets = (res && res.tickets) || [];
+        var name = (res && res.studentName) || thiefFlow.targetName || 'Classmate';
+        if (!tickets.length) {
+            showThiefOverlay(
+                '<div class="thief-sheet">' +
+                '<h3>Empty pockets</h3>' +
+                '<p class="thief-sub">' + escapeHtml(name) + ' has no tickets right now.</p>' +
+                '<div class="thief-actions">' +
+                '<button type="button" class="btn-ghost" id="thiefBackBtn">Back</button>' +
+                '<button type="button" class="btn-ghost" id="thiefCancelBtn">Cancel</button>' +
+                '</div></div>'
+            );
+            var backEmpty = $('thiefBackBtn');
+            if (backEmpty) backEmpty.addEventListener('click', function() {
+                api('/api/student/lucky-draw/thief/targets').then(function(r) {
+                    renderThiefTargetList((r && r.targets) || []);
+                });
+            });
+            var cancelEmpty = $('thiefCancelBtn');
+            if (cancelEmpty) cancelEmpty.addEventListener('click', hideThiefOverlay);
+            return;
+        }
+        var picks = tickets.map(function(t) {
+            var tid = (t.ticketIds && t.ticketIds[0]) ? String(t.ticketIds[0]) : '';
+            if (!tid) return '';
+            return '<button type="button" class="thief-ticket-pick" data-ticket-id="' + escapeHtml(tid) + '"' +
+                ' data-tier="' + escapeHtml(t.tier || '') + '"' +
+                ' data-prize="' + escapeHtml(t.prizeText || '') + '">' +
+                '<div class="tier">' + escapeHtml(t.tier || 'Ticket') +
+                (t.count > 1 ? ' · ×' + t.count : '') + '</div>' +
+                '<div class="prize">' + escapeHtml(t.prizeText || 'Lucky Draw') + '</div>' +
+                '</button>';
+        }).join('');
+        showThiefOverlay(
+            '<div class="thief-sheet">' +
+            '<h3>Steal from ' + escapeHtml(name) + '</h3>' +
+            '<p class="thief-sub">Tap one card to steal it. The Thief will be used up.</p>' +
+            picks +
+            '<div class="thief-actions">' +
+            '<button type="button" class="btn-ghost" id="thiefBackBtn">Back</button>' +
+            '<button type="button" class="btn-ghost" id="thiefCancelBtn">Cancel</button>' +
+            '</div></div>'
+        );
+        var back = $('thiefBackBtn');
+        if (back) back.addEventListener('click', function() {
+            api('/api/student/lucky-draw/thief/targets').then(function(r) {
+                renderThiefTargetList((r && r.targets) || []);
+            });
+        });
+        var cancel = $('thiefCancelBtn');
+        if (cancel) cancel.addEventListener('click', hideThiefOverlay);
+        document.querySelectorAll('#thiefOverlay .thief-ticket-pick').forEach(function(btn) {
+            btn.addEventListener('click', function() {
+                var tier = btn.getAttribute('data-tier') || '';
+                var prize = btn.getAttribute('data-prize') || '';
+                var tid = btn.getAttribute('data-ticket-id');
+                if (!confirm('Steal ' + tier + ' “' + prize + '” from ' + name + '?\n\nThis uses up The Thief.')) return;
+                commitThiefSteal(tid);
+            });
+        });
+    }
+
+    async function commitThiefSteal(targetTicketId) {
+        showThiefOverlay(
+            '<div class="thief-sheet"><h3>Heist in progress…</h3><p class="thief-sub">Shh.</p></div>'
+        );
+        try {
+            var res = await api('/api/student/lucky-draw/thief/steal', {
+                method: 'POST',
+                body: {
+                    thiefTicketId: thiefFlow.thiefTicketId,
+                    targetTicketId: targetTicketId
+                }
+            });
+            hideThiefOverlay();
+            if (res.luckyDraw) renderLuckyTicketsSection(res.luckyDraw);
+            var stolen = res.stolen || {};
+            alert(res.message || ('Stolen! ' + (stolen.tier || '') + ' “' + (stolen.prizeText || '') + '” is yours.'));
+            try {
+                api('/api/student/messages/unread-count').then(function(data) {
+                    var pill = $('msgUnreadPill');
+                    var num = $('msgUnreadCount');
+                    var n = Number(data && data.count) || 0;
+                    if (num) num.textContent = String(n);
+                    if (pill) pill.classList.toggle('hidden', n <= 0);
+                });
+            } catch (e) {}
+        } catch (err) {
+            hideThiefOverlay();
+            alert(err.message || 'Steal failed');
+        }
     }
 
     function scrollMsgChat() {
@@ -3890,6 +5489,45 @@
     function setStudentMsgLiveDot(on) {
         var dot = $('msgLiveDot');
         if (dot) dot.classList.toggle('hidden', !on);
+    }
+
+    var lastBackgroundLocalPushKey = '';
+    function showBackgroundLocalNotification(opts) {
+        opts = opts || {};
+        try {
+            if (typeof document !== 'undefined' && !document.hidden && document.visibilityState === 'visible') {
+                return;
+            }
+        } catch (e0) { /* ignore */ }
+        if (!('Notification' in window) || Notification.permission !== 'granted') return;
+        var key = String(opts.tag || '') + '|' + String(opts.messageId || opts.body || '');
+        if (key && key === lastBackgroundLocalPushKey) return;
+        lastBackgroundLocalPushKey = key;
+        var title = String(opts.title || 'Mr.Park Class');
+        var options = {
+            body: String(opts.body || 'New message'),
+            icon: '/apple-touch-icon.png',
+            badge: '/favicon-32.png',
+            tag: String(opts.tag || 'mrpark-message'),
+            renotify: true,
+            data: opts.data || {}
+        };
+        function bindClick(n) {
+            if (!n || typeof n.addEventListener !== 'function') return;
+            n.addEventListener('click', function() {
+                try { window.focus(); } catch (e1) { /* ignore */ }
+                try { n.close(); } catch (e2) { /* ignore */ }
+            });
+        }
+        if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+            navigator.serviceWorker.ready.then(function(reg) {
+                return reg.showNotification(title, options);
+            }).catch(function() {
+                try { bindClick(new Notification(title, options)); } catch (e3) { /* ignore */ }
+            });
+            return;
+        }
+        try { bindClick(new Notification(title, options)); } catch (e4) { /* ignore */ }
     }
 
     function normalizeThreadId(tid) {
@@ -4039,7 +5677,7 @@
         if (markReadTimer) clearTimeout(markReadTimer);
         markReadTimer = setTimeout(function() {
             markReadTimer = null;
-            api('/api/student/messages/mark-read', { method: 'POST' }).catch(function() {});
+            api('/api/student/messages/mark-read', { method: 'POST', body: { teacher: studentChatTeacher } }).catch(function() {});
         }, 800);
     }
 
@@ -4047,17 +5685,56 @@
         var tid = normalizeThreadId(payload && payload.threadId);
         var myTid = currentStudentThreadId();
         if (tid && myTid && tid !== myTid) return;
+        var fromTeacher = (payload && payload.teacherPersona) || 'mrpark';
+        if (fromTeacher !== studentChatTeacher) {
+            pollStudentUnread();
+            teacherUnreadHint[fromTeacher] = true;
+            var otherBtn = document.querySelector('#msgTeacherSwitch [data-teacher="' + fromTeacher + '"]');
+            if (otherBtn) otherBtn.classList.add('has-mail');
+            var otherMsg = payload && payload.message;
+            if (otherMsg && (otherMsg.sender === 'teacher' || otherMsg.sender === 'system')) {
+                var otherName = fromTeacher === 'brooks' ? 'Ms. Brooks' : 'Mr. Park';
+                var otherProfile = getStudentProfile() || {};
+                showBackgroundLocalNotification({
+                    title: '📩 ' + otherName,
+                    body: String(otherMsg.body || '').trim().slice(0, 160) || ('New message from ' + otherName),
+                    tag: 'teacher-msg-' + String(otherProfile.classId || '') + '-' + String(otherProfile.studentId || '') + '-' + fromTeacher,
+                    messageId: otherMsg.messageId,
+                    data: {
+                        url: '/student',
+                        classId: String(otherProfile.classId || ''),
+                        studentId: String(otherProfile.studentId || '')
+                    }
+                });
+            }
+            return;
+        }
         var msg = payload && payload.message;
         if (!msg) return;
         if (!appendStudentMessageIfNew(msg)) return;
         scheduleStudentMarkRead();
         if (!isStudentMessagesOpen()) pollStudentUnread();
+        if (msg.sender === 'teacher' || msg.sender === 'system') {
+            var profile = getStudentProfile() || {};
+            showBackgroundLocalNotification({
+                title: '📩 ' + (fromTeacher === 'brooks' ? 'Ms. Brooks' : 'Mr. Park'),
+                body: String(msg.body || '').trim().slice(0, 160) || ('New message from ' + (fromTeacher === 'brooks' ? 'Ms. Brooks' : 'Mr. Park')),
+                tag: 'teacher-msg-' + String(profile.classId || '') + '-' + String(profile.studentId || ''),
+                messageId: msg.messageId,
+                data: {
+                    url: '/student',
+                    classId: String(profile.classId || ''),
+                    studentId: String(profile.studentId || '')
+                }
+            });
+        }
     }
 
     function handleStudentRealtimeRead(payload) {
         var tid = normalizeThreadId(payload && payload.threadId);
         if (tid && tid !== currentStudentThreadId()) return;
         if (!payload || payload.role !== 'teacher') return;
+        if (((payload && payload.teacherPersona) || 'mrpark') !== studentChatTeacher) return;
         studentThreadMessages.forEach(function(m) {
             if (m.sender === 'student') m.read = true;
         });
@@ -4198,14 +5875,88 @@
         }
     }
 
+    function applyMessengerFrozenUi(frozen) {
+        messengerFrozen = !!frozen;
+        var floater = $('msgFloat');
+        if (floater) floater.classList.toggle('is-locked', messengerFrozen);
+        var overlay = $('msgLockOverlay');
+        if (overlay) overlay.setAttribute('aria-hidden', messengerFrozen ? 'false' : 'true');
+        var input = $('msgInput');
+        var btn = $('msgSendBtn');
+        if (input) {
+            input.disabled = messengerFrozen;
+            input.placeholder = messengerFrozen ? 'Chat is frozen' : '메시지 입력';
+        }
+        if (btn) btn.disabled = messengerFrozen;
+        var attachBtn = $('msgAttachBtn');
+        if (attachBtn && !attachBtn.classList.contains('is-uploading')) attachBtn.disabled = messengerFrozen;
+    }
+
+    function applyStudentChatTeacherLabel() {
+        var name = studentChatTeacher === 'brooks' ? 'Ms. Brooks' : 'Mr. Park';
+        var title = document.querySelector('#msgFloat .float-head-title');
+        if (title) title.textContent = 'Message to ' + name;
+        var floater = $('msgFloat');
+        if (floater) floater.setAttribute('aria-label', 'Message to ' + name);
+        var input = $('msgInput');
+        if (input) input.setAttribute('aria-label', 'Message to ' + name);
+        var empty = $('msgChatEmpty');
+        if (empty && !studentThreadMessages.length) {
+            empty.textContent = 'Say hi or ask a question — ' + name + ' will reply here.';
+        }
+        var pushStatus = $('msgPushStatus');
+        if (pushStatus) pushStatus.textContent = 'Enable so ' + name + "'s messages ping this device.";
+        var nav = $('msgNavLabel');
+        if (nav) nav.textContent = $('msgTeacherSwitch') && !$('msgTeacherSwitch').hidden ? 'Messages' : 'Mr. Park';
+    }
+
+    function renderStudentTeacherSwitch(teachers) {
+        var box = $('msgTeacherSwitch');
+        if (!box) return;
+        var list = teachers || [];
+        var allowed = list.some(function(t) { return t.id === studentChatTeacher; });
+        if (!allowed) studentChatTeacher = (list[0] && list[0].id) || 'mrpark';
+        teacherUnreadHint[studentChatTeacher] = false;
+        if (list.length < 2) {
+            box.hidden = true;
+            box.innerHTML = '';
+            applyStudentChatTeacherLabel();
+            return;
+        }
+        box.hidden = false;
+        box.innerHTML = '<span class="msg-teacher-label">Send to</span>' + list.map(function(t) {
+            var mail = teacherUnreadHint[t.id] && t.id !== studentChatTeacher ? ' has-mail' : '';
+            return '<button type="button" class="msg-teacher-btn' + (t.id === studentChatTeacher ? ' is-on' : '') + mail + '" data-teacher="' + t.id + '">' + t.name + '</button>';
+        }).join('');
+        Array.prototype.forEach.call(box.querySelectorAll('button'), function(btn) {
+            btn.addEventListener('click', function(ev) {
+                ev.stopPropagation();
+                var next = btn.getAttribute('data-teacher') || 'mrpark';
+                if (next === studentChatTeacher) return;
+                studentChatTeacher = next;
+                teacherUnreadHint[next] = false;
+                try { localStorage.setItem('student_chat_teacher', next); } catch (e) {}
+                studentThreadMessages = [];
+                var thread = $('msgChatThread');
+                if (thread) { thread.innerHTML = ''; thread.dataset.msgFp = ''; }
+                loadStudentMessages();
+            });
+        });
+        applyStudentChatTeacherLabel();
+    }
+
     function loadStudentMessages() {
         var seq = ++studentMessagesLoadSeq;
-        return api('/api/student/messages', { cache: 'no-store' }).then(function(data) {
+        return api('/api/student/messages?teacher=' + encodeURIComponent(studentChatTeacher), { cache: 'no-store' }).then(function(data) {
             if (seq !== studentMessagesLoadSeq) return;
+            renderStudentTeacherSwitch(data && data.teachers);
             mergeStudentThreadFromServer(data.messages || []);
             renderMessages(studentThreadMessages, true);
             updateMsgUnreadBadge(0);
             scrollMsgChat();
+            if (data && data.messengerFrozen != null) {
+                applyMessengerFrozenUi(!!data.messengerFrozen);
+            }
         });
     }
 
@@ -4214,6 +5965,180 @@
             if (activeMobilePanel === 'messages') return;
             updateMsgUnreadBadge(data.count || 0);
         }).catch(function() {});
+    }
+
+    function urlBase64ToUint8Array(base64String) {
+        var padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+        var base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+        var rawData = atob(base64);
+        var outputArray = new Uint8Array(rawData.length);
+        for (var i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+        return outputArray;
+    }
+
+    function registerStudentServiceWorker() {
+        if (!('serviceWorker' in navigator)) return Promise.resolve(null);
+        return navigator.serviceWorker.register('/sw.js').catch(function(err) {
+            console.warn('SW register', err);
+            return null;
+        });
+    }
+
+    function pushBlockedHelpText() {
+        var ua = navigator.userAgent || '';
+        if (/Android/i.test(ua)) {
+            return '알림이 이 사이트에서 차단되어 있어요.\n\n' +
+                '1) Chrome 주소창 왼쪽 자물쇠/ⓘ → 권한 → 알림 → 허용\n' +
+                '2) 또는 휴대폰 설정 → 앱 → Chrome(또는 Samsung Internet) → 알림 켜기\n' +
+                '3) mrpark.online 다시 연 뒤 Enable\n\n' +
+                '한 번 차단하면 앱 Enable 버튼으로는 다시 켤 수 없고, 위 설정에서만 풀립니다.';
+        }
+        return 'Notifications are blocked for this site.\n\n' +
+            'Open site settings → Notifications → Allow, then reload and tap Enable.\n' +
+            'Once blocked, the app cannot show the permission popup again.';
+    }
+
+    function setStudentPushBanner(state, message) {
+        var banner = $('msgPushBanner');
+        var status = $('msgPushStatus');
+        var btn = $('msgPushBtn');
+        if (!banner || !status || !btn) return;
+        banner.classList.remove('is-hidden', 'is-on');
+        if (state === 'hidden') {
+            banner.classList.add('is-hidden');
+            return;
+        }
+        if (state === 'on') banner.classList.add('is-on');
+        status.textContent = message || '';
+        if (state === 'on') {
+            btn.textContent = 'Test';
+            btn.disabled = false;
+            btn.onclick = function() {
+                api('/api/student/push/test', { method: 'POST', body: {} })
+                    .then(function(res) {
+                        if (!res || !res.sent) {
+                            alert('No push delivered. Try Enable again on this device.');
+                            return;
+                        }
+                        alert('Test notification sent.');
+                    })
+                    .catch(function(err) {
+                        alert((err && err.message) || 'Test failed');
+                    });
+            };
+        } else if (state === 'blocked') {
+            btn.textContent = 'How?';
+            btn.disabled = false;
+            btn.onclick = function() {
+                alert(pushBlockedHelpText());
+            };
+        } else if (state === 'unsupported') {
+            btn.textContent = 'N/A';
+            btn.disabled = true;
+            btn.onclick = null;
+        } else {
+            btn.textContent = 'Enable';
+            btn.disabled = false;
+            btn.onclick = function() {
+                enableStudentWebPush().catch(function(err) {
+                    alert((err && err.message) || 'Could not enable notifications');
+                });
+            };
+        }
+    }
+
+    function refreshStudentPushBanner() {
+        var banner = $('msgPushBanner');
+        if (!banner || !authStore.getItem(TOKEN_KEY)) return;
+        if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+            setStudentPushBanner('unsupported', 'This browser cannot receive web push.');
+            return;
+        }
+        if (Notification.permission === 'denied') {
+            setStudentPushBanner(
+                'blocked',
+                /Android/i.test(navigator.userAgent || '')
+                    ? '알림 차단됨. How?를 눌러 설정에서 허용하세요.'
+                    : 'Notifications are blocked. Allow them in browser settings.'
+            );
+            return;
+        }
+        api('/api/student/push/vapid-public-key')
+            .then(function(res) {
+                if (!res || !res.configured) {
+                    setStudentPushBanner('unsupported', 'Push is not configured yet.');
+                    return;
+                }
+                return registerStudentServiceWorker().then(function(reg) {
+                    if (!reg) {
+                        setStudentPushBanner('off', 'Enable so Mr. Park\'s messages ping this device.');
+                        return;
+                    }
+                    return reg.pushManager.getSubscription().then(function(sub) {
+                        if (sub) {
+                            setStudentPushBanner('on', 'Alerts on for this device.');
+                        } else {
+                            setStudentPushBanner('off', 'Enable so Mr. Park\'s messages ping this device.');
+                        }
+                    });
+                });
+            })
+            .catch(function() {
+                setStudentPushBanner('off', 'Enable so Mr. Park\'s messages ping this device.');
+            });
+    }
+
+    function watchStudentPushPermissionChanges() {
+        if (watchStudentPushPermissionChanges._bound) return;
+        watchStudentPushPermissionChanges._bound = true;
+        function recheck() {
+            try { refreshStudentPushBanner(); } catch (e) { /* ignore */ }
+        }
+        document.addEventListener('visibilitychange', function() {
+            if (document.visibilityState === 'visible') recheck();
+        });
+        window.addEventListener('focus', recheck);
+        if (navigator.permissions && navigator.permissions.query) {
+            try {
+                navigator.permissions.query({ name: 'notifications' }).then(function(status) {
+                    status.onchange = recheck;
+                }).catch(function() {});
+            } catch (e) { /* ignore */ }
+        }
+    }
+
+    function enableStudentWebPush() {
+        if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+            return Promise.reject(new Error('Web Push is not supported on this browser.'));
+        }
+        var isiOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+            (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        var isStandalone = window.matchMedia('(display-mode: standalone)').matches ||
+            window.navigator.standalone === true;
+        if (isiOS && !isStandalone) {
+            return Promise.reject(new Error('On iPhone/iPad: Add mrpark.online to the Home Screen, open that icon, then tap Enable.'));
+        }
+        return api('/api/student/push/vapid-public-key').then(function(cfg) {
+            if (!cfg || !cfg.publicKey) throw new Error('Push is not configured on the server.');
+            return registerStudentServiceWorker().then(function(reg) {
+                if (!reg) throw new Error('Could not register service worker.');
+                return Notification.requestPermission().then(function(permission) {
+                    if (permission !== 'granted') throw new Error('Notification permission was not granted.');
+                    return reg.pushManager.subscribe({
+                        userVisibleOnly: true,
+                        applicationServerKey: urlBase64ToUint8Array(cfg.publicKey)
+                    });
+                });
+            }).then(function(subscription) {
+                return api('/api/student/push/subscribe', {
+                    method: 'POST',
+                    body: { subscription: subscription.toJSON() }
+                }).then(function() {
+                    setStudentPushBanner('on', 'Alerts on for this device.');
+                    return api('/api/student/push/test', { method: 'POST', body: {} });
+                });
+            });
+        });
     }
 
     function isStudentMessagesOpen() {
@@ -4261,34 +6186,152 @@
         }
     }
 
+    function removeStudentOptimisticMessage(tempId) {
+        if (!tempId) return;
+        delete studentKnownIds[tempId];
+        delete pendingRealtimeMessages[tempId];
+        studentThreadMessages = studentThreadMessages.filter(function(m) {
+            return m && m.messageId !== tempId;
+        });
+        var thread = $('msgChatThread');
+        if (!thread) return;
+        var row = thread.querySelector('.msg-row[data-message-id="' + tempId + '"]');
+        if (row && row.parentNode) row.parentNode.removeChild(row);
+        renderMsgEmpty();
+    }
+
     function submitStudentMessage(e) {
         if (e) e.preventDefault();
+        if (studentMsgSending) return;
+        if (messengerFrozen) {
+            alert('Chat is frozen. Contact Mr. Park to unlock messaging.');
+            return;
+        }
         var input = $('msgInput');
         var btn = $('msgSendBtn');
         var body = input ? input.value.trim() : '';
         if (!body) return;
         var profile = {};
         try { profile = JSON.parse(authStore.getItem(STUDENT_KEY) || '{}'); } catch (err) { profile = {}; }
+
+        studentMsgSending = true;
         if (btn) btn.disabled = true;
+        // Clear immediately so a second Enter cannot resend the same text.
+        if (input) {
+            input.value = '';
+            autoGrowStudentMsgInput();
+        }
+
+        var tempId = 'local-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+        var optimistic = {
+            messageId: tempId,
+            sender: 'student',
+            body: body,
+            createdAt: new Date().toISOString(),
+            read: false,
+            studentName: profile.name || ''
+        };
+        appendStudentMessageIfNew(optimistic);
+
         api('/api/student/messages', {
             method: 'POST',
-            body: { body: body, studentName: profile.name || '' }
+            body: { body: body, studentName: profile.name || '', teacher: studentChatTeacher }
         }).then(function(res) {
-            if (input) {
-                input.value = '';
-                autoGrowStudentMsgInput();
-            }
+            removeStudentOptimisticMessage(tempId);
             if (res && res.message) {
                 appendStudentMessageIfNew(res.message);
             } else {
                 return loadStudentMessages();
             }
         }).catch(function(err) {
+            removeStudentOptimisticMessage(tempId);
+            if (input && !input.value.trim()) {
+                input.value = body;
+                autoGrowStudentMsgInput();
+            }
+            if (err && (err.code === 'MESSENGER_FROZEN' || /frozen/i.test(String(err.message || '')))) {
+                applyMessengerFrozenUi(true);
+            }
             alert(err.message || 'Could not send message.');
         }).finally(function() {
-            if (btn) btn.disabled = false;
+            studentMsgSending = false;
+            if (btn) btn.disabled = messengerFrozen;
+            if (input && !messengerFrozen) {
+                try { input.focus(); } catch (focusErr) { /* ignore */ }
+            }
         });
     }
+
+    var studentAttachSending = false;
+
+    function setStudentAttachBusy(busy) {
+        var btn = $('msgAttachBtn');
+        if (!btn) return;
+        btn.disabled = busy || messengerFrozen;
+        btn.classList.toggle('is-uploading', !!busy);
+        btn.innerHTML = busy ? '<i class="fa-solid fa-spinner"></i>' : '<i class="fa-solid fa-paperclip"></i>';
+    }
+
+    function sendStudentAttachment(file) {
+        if (!file || studentAttachSending) return;
+        if (messengerFrozen) {
+            alert('Chat is frozen. Contact Mr. Park to unlock messaging.');
+            return;
+        }
+        if (!window.MrParkMessengerUI || !MrParkMessengerUI.prepareAttachment) {
+            alert('File sharing is still loading. Try again in a moment.');
+            return;
+        }
+        var profile = {};
+        try { profile = JSON.parse(authStore.getItem(STUDENT_KEY) || '{}'); } catch (err) { profile = {}; }
+        studentAttachSending = true;
+        setStudentAttachBusy(true);
+        MrParkMessengerUI.prepareAttachment(file).then(function(prepared) {
+            return api('/api/student/messages/attachment', {
+                method: 'POST',
+                body: {
+                    name: prepared.name,
+                    type: prepared.type,
+                    data: prepared.data,
+                    studentName: profile.name || '',
+                    teacher: studentChatTeacher
+                }
+            });
+        }).then(function(res) {
+            if (res && res.message) {
+                appendStudentMessageIfNew(res.message);
+            } else {
+                return loadStudentMessages();
+            }
+        }).catch(function(err) {
+            if (err && (err.code === 'MESSENGER_FROZEN' || /frozen/i.test(String(err.message || '')))) {
+                applyMessengerFrozenUi(true);
+            }
+            alert((err && err.message) || 'Could not send file.');
+        }).finally(function() {
+            studentAttachSending = false;
+            setStudentAttachBusy(false);
+        });
+    }
+
+    (function() {
+        var btn = $('msgAttachBtn');
+        var input = $('msgAttachInput');
+        if (!btn || !input) return;
+        if (window.MrParkMessengerUI && MrParkMessengerUI.ATTACH_ACCEPT) input.accept = MrParkMessengerUI.ATTACH_ACCEPT;
+        btn.addEventListener('click', function() { input.click(); });
+        input.addEventListener('change', function() {
+            var f = input.files && input.files[0];
+            input.value = '';
+            if (f) sendStudentAttachment(f);
+        });
+        $('msgInput').addEventListener('paste', function(e) {
+            var files = (e.clipboardData && e.clipboardData.files) || [];
+            if (!files.length) return;
+            e.preventDefault();
+            sendStudentAttachment(files[0]);
+        });
+    })();
 
     $('msgForm').addEventListener('submit', submitStudentMessage);
     $('msgInput').addEventListener('input', autoGrowStudentMsgInput);
@@ -4296,6 +6339,7 @@
         if (e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
+            if (studentMsgSending) return;
             submitStudentMessage(e);
         }
     });
@@ -4636,6 +6680,20 @@
         empty.classList.toggle('hidden', thread.children.length > 0);
     }
 
+    function buddyFriendlyErrorMessage(err) {
+        var raw = (err && err.message) ? String(err.message) : String(err || '');
+        var name = buddyGreetingName();
+        var who = name || 'friend';
+        // Keep real lock / freeze messages from abuse guard.
+        if (/frozen|3 misuse|Warning\s*3|brain cooldown|misuse strikes|Contact Real Mr\. Park/i.test(raw)) {
+            return raw;
+        }
+        if (err && err.name === 'AbortError') {
+            return 'Oops, connection hiccup! Try a shorter message one more time, ' + who + '!';
+        }
+        return 'Oops, connection hiccup! Try typing that one more time, ' + who + '!';
+    }
+
     function appendBuddyBubble(role, text, extraClass) {
         var thread = $('buddyChatThread');
         if (!thread) return;
@@ -4804,7 +6862,11 @@
         }).then(function(res) {
             if (!res.ok) {
                 return res.json().catch(function() { return {}; }).then(function(body) {
-                    throw new Error(body.error || res.statusText || 'Virtual Mr. Park failed');
+                    var soft = new Error(
+                        (body && body.error) || res.statusText || 'connection hiccup'
+                    );
+                    soft._buddySoftFail = true;
+                    throw soft;
                 });
             }
             if (!res.body || !res.body.getReader) {
@@ -4927,10 +6989,7 @@
             });
         }).catch(function(err) {
             removeBuddyThinking();
-            var msg = (err && err.message) ? err.message : String(err);
-            if (err && err.name === 'AbortError') {
-                msg = 'Virtual Mr. Park took too long. Please try a shorter message.';
-            }
+            var msg = buddyFriendlyErrorMessage(err);
             lastBuddyAnswer = msg;
             appendBuddyBubble('ai', msg, 'buddy-bubble-thinking');
             if (/frozen|3 misuse|Warning 3|brain cooldown/i.test(msg)) {
@@ -4995,6 +7054,363 @@
         });
     });
 
+    function loadOnlineHwBanner() {
+        var box = $('onlineHwBanner');
+        if (!box) return;
+        Promise.all([
+            api('/api/student/cer-homework').catch(function() { return { assignments: [] }; }),
+            api('/api/student/book-homework').catch(function() { return { assignments: [] }; })
+        ]).then(function(pair) {
+            var items = [];
+            (pair[0].assignments || []).forEach(function(row) {
+                if (row.closed) return;
+                items.push({
+                    kind: 'cer',
+                    id: row.id,
+                    kicker: 'CER',
+                    title: row.title,
+                    status: row.status,
+                    score: row.score,
+                    maxScore: row.maxScore
+                });
+            });
+            (pair[1].assignments || []).forEach(function(row) {
+                if (row.closed) return;
+                items.push({
+                    kind: 'book',
+                    id: row.id,
+                    kicker: 'Novel',
+                    title: row.bookTitle,
+                    subtitle: row.unitTitle,
+                    status: row.status,
+                    score: row.score,
+                    maxScore: row.maxScore
+                });
+            });
+            if (!items.length) {
+                box.classList.add('hidden');
+                box.classList.remove('has-new');
+                box.innerHTML = '';
+                return;
+            }
+            var hasNew = false;
+            box.classList.remove('hidden');
+            box.innerHTML = items.map(function(item) {
+                var done = item.status === 'graded';
+                if (!done) hasNew = true;
+                var state = done
+                    ? ('제출완료 · ' + item.score + '/' + item.maxScore)
+                    : 'New · tap to start';
+                return '<button type="button" class="online-hw-card' + (done ? ' is-done' : ' is-new') + '" data-kind="' +
+                    bookHwEscape(item.kind) + '" data-id="' + bookHwEscape(item.id) + '"><span class="online-hw-kicker">' +
+                    bookHwEscape(item.kicker) + '</span><span class="online-hw-title">' + bookHwEscape(item.title) + '</span>' +
+                    (item.subtitle ? '<span class="online-hw-sub">' + bookHwEscape(item.subtitle) + '</span>' : '') +
+                    '<span class="online-hw-state">' + bookHwEscape(state) + '</span></button>';
+            }).join('');
+            box.classList.toggle('has-new', hasNew);
+            box.querySelectorAll('.online-hw-card').forEach(function(button) {
+                button.addEventListener('click', function() {
+                    var id = button.getAttribute('data-id');
+                    if (button.getAttribute('data-kind') === 'book') openBookHomework(id);
+                    else openCerHomework(id);
+                });
+            });
+        });
+    }
+
+    function loadCerHomework() {
+        var card = $('cerHwCard');
+        var list = $('cerHwList');
+        if (!card || !list) return;
+        api('/api/student/cer-homework').then(function(data) {
+            var rows = data.assignments || [];
+            if (!rows.length) {
+                card.classList.add('hidden');
+                return;
+            }
+            card.classList.remove('hidden');
+            list.innerHTML = rows.map(function(row) {
+                var score = row.status === 'graded'
+                    ? '<span class="book-hw-score">' + row.score + ' / ' + row.maxScore + '</span>'
+                    : '<span class="book-hw-score">To do</span>';
+                return '<button type="button" class="book-hw-item" data-id="' + bookHwEscape(row.id) + '"><strong>' +
+                    bookHwEscape(row.title) + '</strong>' + score + '</button>';
+            }).join('');
+            list.querySelectorAll('.book-hw-item').forEach(function(button) {
+                button.addEventListener('click', function() { openCerHomework(button.getAttribute('data-id')); });
+            });
+        }).catch(function() {
+            card.classList.add('hidden');
+        });
+    }
+
+    function ensureCerHwModal() {
+        var modal = $('cerHwModal');
+        if (modal) return modal;
+        modal = document.createElement('div');
+        modal.id = 'cerHwModal';
+        modal.className = 'cer-modal hidden';
+        modal.innerHTML = '<div class="cer-read"><div class="cer-book"><div class="cer-spine"></div><div class="cer-bar"><strong id="cerHwTitle">CER Homework</strong><button type="button" class="cer-close" id="cerHwClose">Close</button></div><div id="cerHwBody"></div></div></div>';
+        document.body.appendChild(modal);
+        modal.querySelector('#cerHwClose').addEventListener('click', function() { modal.classList.add('hidden'); });
+        return modal;
+    }
+
+    function cerPart(label, name, item, locked) {
+        var response = item.response || {};
+        var scores = item.scores || {};
+        var feedback = item.feedback || {};
+        var note = item.response
+            ? '<p class="cer-note">' + (scores[name] || 0) + '/2 · ' + bookHwEscape(feedback[name] || '') + '</p>'
+            : '';
+        if (locked) {
+            return '<div class="cer-field cer-' + name + '"><strong>' + bookHwEscape(label) + '</strong>' +
+                '<div>' + bookHwEscape(response[name] || '—') + '</div>' + note + '</div>';
+        }
+        return '<label class="cer-field cer-' + name + '"><strong>' + bookHwEscape(label) + '</strong>' +
+            '<textarea data-part="' + name + '" rows="4" placeholder="' + bookHwEscape(label) + '">' +
+            bookHwEscape(response[name] || '') + '</textarea>' + note + '</label>';
+    }
+
+    function cerIntroKey() {
+        var id = '';
+        try {
+            var profile = JSON.parse(authStore.getItem(STUDENT_KEY) || '{}');
+            id = profile.studentId || profile.id || '';
+        } catch (err) { id = ''; }
+        return 'mrpark_cer_intro_' + id;
+    }
+
+    function cerIntroSeen() {
+        try { return localStorage.getItem(cerIntroKey()) === '1'; } catch (err) { return false; }
+    }
+
+    function markCerIntroSeen() {
+        try { localStorage.setItem(cerIntroKey(), '1'); } catch (err) { /* keep going */ }
+    }
+
+    function cerIntroHtml() {
+        return '<div class="cer-intro" id="cerIntro">' +
+            '<strong>How to do this</strong>' +
+            '<p>Read the passage. Then answer the question with CER.</p>' +
+            '<ul><li><b>Claim</b> — the direct answer</li>' +
+            '<li><b>Evidence</b> — a sentence copied from the passage</li>' +
+            '<li><b>Reasoning</b> — what that sentence lets you figure out or predict</li></ul>' +
+            '<p>지문을 읽고, 문제에 맞춰 Claim, Evidence, Reasoning을 써 주세요.</p>' +
+            '<button type="button" class="cer-submit" id="cerIntroStart">Start</button></div>';
+    }
+
+    function renderCerHomework(data) {
+        $('cerHwTitle').textContent = data.title || 'CER Homework';
+        var locked = !!data.closed;
+        var submitted = data.status === 'graded';
+        var showIntro = !locked && !submitted && !cerIntroSeen();
+        var html = (data.items || []).map(function(item, index) {
+            return '<article class="cer-piece" data-item="' + bookHwEscape(item.id) + '"><p class="cer-kicker">Passage ' + (index + 1) + '</p>' +
+                '<p class="cer-passage">' + bookHwEscape(item.passage) + '</p><p class="cer-question">' + bookHwEscape(item.prompt) + '</p>' +
+                cerPart('Claim', 'claim', item, locked) +
+                cerPart('Evidence', 'evidence', item, locked) +
+                cerPart('Reasoning', 'reasoning', item, locked) +
+                '</article>';
+        }).join('');
+        if (locked) {
+            html = '<p class="cer-total">Checked. ' + (data.score || 0) + ' / ' + (data.maxScore || 0) + '</p>' + html;
+        } else if (submitted) {
+            html = '<p class="cer-total">제출완료 · ' + (data.score || 0) + ' / ' + (data.maxScore || 0) + '. You can change an answer and save again.</p>' + html;
+            html += '<button type="button" class="cer-submit" id="cerHwSubmit">Save changes</button><p class="cer-note" id="cerHwError"></p>';
+        } else {
+            html += '<button type="button" class="cer-submit" id="cerHwSubmit">Submit</button><p class="cer-note" id="cerHwError"></p>';
+            if (showIntro) html = cerIntroHtml() + '<div id="cerWork" hidden>' + html + '</div>';
+        }
+        $('cerHwBody').innerHTML = html;
+        var start = $('cerIntroStart');
+        if (start) {
+            start.addEventListener('click', function() {
+                markCerIntroSeen();
+                var intro = $('cerIntro');
+                var work = $('cerWork');
+                if (intro) intro.remove();
+                if (work) work.hidden = false;
+            });
+        }
+        var submit = $('cerHwSubmit');
+        if (submit) submit.addEventListener('click', function() { submitCerHomework(data.id); });
+    }
+
+    function openCerHomework(id) {
+        var modal = ensureCerHwModal();
+        modal.classList.remove('hidden');
+        $('cerHwBody').innerHTML = '<p class="empty">Loading…</p>';
+        api('/api/student/cer-homework/' + encodeURIComponent(id)).then(function(data) {
+            renderCerHomework(data);
+        }).catch(function(error) {
+            $('cerHwBody').innerHTML = '<p class="empty">' + bookHwEscape(error.message) + '</p>';
+        });
+    }
+
+    function submitCerHomework(id) {
+        var answers = [];
+        var missing = false;
+        document.querySelectorAll('#cerHwBody [data-item]').forEach(function(block) {
+            var answer = { itemId: block.getAttribute('data-item') };
+            block.querySelectorAll('textarea').forEach(function(box) {
+                answer[box.getAttribute('data-part')] = box.value.trim();
+                if (!answer[box.getAttribute('data-part')]) missing = true;
+            });
+            answers.push(answer);
+        });
+        var error = $('cerHwError');
+        if (missing) {
+            if (error) error.textContent = 'Write Claim, Evidence, and Reasoning for every passage.';
+            return;
+        }
+        var button = $('cerHwSubmit');
+        if (button) button.disabled = true;
+        if (error) error.textContent = 'Grading…';
+        api('/api/student/cer-homework/' + encodeURIComponent(id) + '/submit', {
+            method: 'POST',
+            body: { answers: answers }
+        }).then(function(data) {
+            renderCerHomework(data);
+            loadCerHomework();
+            loadOnlineHwBanner();
+        }).catch(function(err) {
+            if (button) button.disabled = false;
+            if (error) error.textContent = err.message || 'Could not submit.';
+        });
+    }
+
+    function loadBookHomework() {
+        var card = $('bookHwCard');
+        var list = $('bookHwList');
+        if (!card || !list) return;
+        api('/api/student/book-homework').then(function(data) {
+            var rows = data.assignments || [];
+            if (!rows.length) {
+                card.classList.add('hidden');
+                return;
+            }
+            card.classList.remove('hidden');
+            list.innerHTML = rows.map(function(row) {
+                var score = row.status === 'graded'
+                    ? '<span class="book-hw-score">' + row.score + ' / ' + row.maxScore + '</span>'
+                    : '<span class="book-hw-score">To do</span>';
+                return '<button type="button" class="book-hw-item" data-id="' + bookHwEscape(row.id) + '"><strong>' +
+                    bookHwEscape(row.bookTitle) + '</strong><span>' + bookHwEscape(row.unitTitle) + '</span>' + score + '</button>';
+            }).join('');
+            list.querySelectorAll('.book-hw-item').forEach(function(button) {
+                button.addEventListener('click', function() { openBookHomework(button.getAttribute('data-id')); });
+            });
+        }).catch(function() {
+            card.classList.add('hidden');
+        });
+    }
+
+    function bookHwEscape(value) {
+        return String(value || '').replace(/[&<>"']/g, function(ch) {
+            return ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[ch];
+        });
+    }
+
+    function ensureBookHwModal() {
+        var modal = $('bookHwModal');
+        if (modal) return modal;
+        modal = document.createElement('div');
+        modal.id = 'bookHwModal';
+        modal.className = 'cer-modal hidden';
+        modal.innerHTML = '<div class="cer-read"><div class="cer-book"><div class="cer-spine"></div><div class="cer-bar"><strong id="bookHwTitle">Novel</strong><button type="button" class="cer-close" id="bookHwClose">Close</button></div><div id="bookHwBody"></div></div></div>';
+        document.body.appendChild(modal);
+        modal.querySelector('#bookHwClose').addEventListener('click', function() { modal.classList.add('hidden'); });
+        return modal;
+    }
+
+    function openBookHomework(id) {
+        var modal = ensureBookHwModal();
+        modal.classList.remove('hidden');
+        $('bookHwBody').innerHTML = '<p class="empty">Loading questions…</p>';
+        api('/api/student/book-homework/' + encodeURIComponent(id)).then(function(data) {
+            renderBookHomework(data);
+        }).catch(function(error) {
+            $('bookHwBody').innerHTML = '<p class="empty">' + bookHwEscape(error.message) + '</p>';
+        });
+    }
+
+    function renderBookHomework(data) {
+        $('bookHwTitle').textContent = (data.bookTitle || 'Book') + ' · ' + (data.unitTitle || '');
+        var locked = !!data.closed;
+        var submitted = data.status === 'graded';
+        var html = (data.questions || []).map(function(q, index) {
+            var field = '';
+            var note = q.response != null && submitted
+                ? '<p class="cer-note">' + (q.score || 0) + '/' + (q.points || 0) + ' · ' + bookHwEscape(q.feedback || '') + '</p>'
+                : '';
+            if (locked) {
+                field = '<div class="book-hw-answer">' + bookHwEscape(q.response || '—') + '</div>' + note;
+            } else if (q.kind === 'mc') {
+                var picked = String(q.response || '').trim().toUpperCase();
+                field = (q.choices || []).map(function(choice, i) {
+                    var letter = 'ABCD'[i];
+                    var checked = picked === letter || picked === String(choice || '').trim().toUpperCase() ? ' checked' : '';
+                    return '<label class="book-hw-choice"><input type="radio" name="bh-' + bookHwEscape(q.id) + '" value="' + letter + '"' + checked + '> ' +
+                        letter + '. ' + bookHwEscape(choice) + '</label>';
+                }).join('') + note;
+            } else {
+                field = '<textarea class="book-hw-text" data-qid="' + bookHwEscape(q.id) + '" rows="' + (q.kind === 'long' ? 5 : 3) + '" placeholder="Type your answer">' +
+                    bookHwEscape(q.response || '') + '</textarea>' + note;
+            }
+            return '<article class="book-story book-hw-q is-' + bookHwEscape(q.kind) + '" data-qid="' + bookHwEscape(q.id) + '" data-kind="' + bookHwEscape(q.kind) + '"><p class="cer-kicker">Question ' +
+                (index + 1) + '</p><p class="book-prompt">' + bookHwEscape(q.prompt) + '</p>' + field + '</article>';
+        }).join('');
+        if (locked) {
+            html = '<p class="cer-total">Checked. ' + (data.score || 0) + ' / ' + (data.maxScore || 0) + '</p>' + html;
+        } else if (submitted) {
+            html = '<p class="cer-total">제출완료 · ' + (data.score || 0) + ' / ' + (data.maxScore || 0) + '. You can change it and save again.</p>' + html;
+            html += '<button type="button" class="cer-submit" id="bookHwSubmit">Save changes</button><p class="cer-note" id="bookHwError"></p>';
+        } else {
+            html += '<button type="button" class="cer-submit" id="bookHwSubmit">Submit answers</button><p class="cer-note" id="bookHwError"></p>';
+        }
+        $('bookHwBody').innerHTML = html;
+        var submit = $('bookHwSubmit');
+        if (submit) submit.addEventListener('click', function() { submitBookHomework(data.id); });
+    }
+
+    function submitBookHomework(id) {
+        var answers = [];
+        var missing = false;
+        document.querySelectorAll('#bookHwBody .book-hw-q').forEach(function(block) {
+            var qid = block.getAttribute('data-qid');
+            var response = '';
+            if (block.getAttribute('data-kind') === 'mc') {
+                var picked = block.querySelector('input:checked');
+                response = picked ? picked.value : '';
+            } else {
+                var box = block.querySelector('textarea');
+                response = box ? box.value.trim() : '';
+            }
+            if (!response) missing = true;
+            answers.push({ questionId: qid, response: response });
+        });
+        var error = $('bookHwError');
+        if (missing) {
+            if (error) error.textContent = 'Answer every question first.';
+            return;
+        }
+        var button = $('bookHwSubmit');
+        if (button) button.disabled = true;
+        if (error) error.textContent = 'Grading…';
+        api('/api/student/book-homework/' + encodeURIComponent(id) + '/submit', {
+            method: 'POST',
+            body: { answers: answers }
+        }).then(function(data) {
+            renderBookHomework(data);
+            loadBookHomework();
+            loadOnlineHwBanner();
+        }).catch(function(err) {
+            if (button) button.disabled = false;
+            if (error) error.textContent = err.message || 'Could not submit.';
+        });
+    }
+
     function renderDashboard(data) {
         var sessionKey = String(data.profile.classId) + '|' + String(data.profile.id);
         if (sessionKey !== activeStudentThreadKey) {
@@ -5020,11 +7436,29 @@
             classId: data.profile.classId,
             className: data.profile.className
         }));
+        if (data.decayWarning || data.decay_warning) {
+            try {
+                var shell = $('vocabShell');
+                if (shell && !shell.querySelector('.vocab-decay-banner')) {
+                    var banner = document.createElement('div');
+                    banner.className = 'vocab-decay-banner';
+                    banner.style.cssText = 'margin:0.5rem 0;padding:0.55rem 0.75rem;border-radius:10px;background:#fff7ed;color:#9a3412;font-size:0.9rem;';
+                    banner.textContent = 'Rank decay is active — study Vocab Booster today to stop losing promotion points.';
+                    var body = shell.querySelector('.card-body') || shell;
+                    body.insertBefore(banner, body.firstChild);
+                }
+            } catch (e) { /* ignore */ }
+        }
         pollStudentUnread();
         loadStudentMessages().catch(function() {});
         startMessagePolling();
+        registerStudentServiceWorker();
+        refreshStudentPushBanner();
+        watchStudentPushPermissionChanges();
         refreshBuddyStatus().then(function() {
             show($('buddyFloat'));
+            // Re-assert collapsed default after buddy becomes visible (login / refresh).
+            forceChatPanelsCollapsedOnLogin();
             applyStoredDesktopChatPanelSizes();
             setBuddyActive(true);
             scheduleBuddyChatSyncPolling();
@@ -5035,29 +7469,15 @@
             stopBuddyChatSyncPolling();
         });
 
-        var s = data.summary;
-        $('statsGrid').innerHTML =
-            '<div class="stat"><div class="stat-val">' + s.pendingHomework + '</div><div class="stat-label">Pending HW</div></div>' +
-            '<div class="stat"><div class="stat-val">$' + s.dollars + '</div><div class="stat-label">Dollars</div></div>' +
-            '<div class="stat"><div class="stat-val">' + (s.avgVocab != null ? s.avgVocab : '—') + '</div><div class="stat-label">Avg Vocab</div></div>' +
-            '<div class="stat"><div class="stat-val">' + s.chambitCombo + '</div><div class="stat-label">Chambit Combo</div></div>';
-
         var pending = data.homework.pending || [];
         $('pendingBox').innerHTML = pending.length
             ? pending.map(function(it) { return renderHomeworkItem(it, true); }).join('')
             : '<p class="empty">No pending homework. Great job!</p>';
+        loadBookHomework();
+        loadCerHomework();
+        loadOnlineHwBanner();
 
-        var hw = data.homework;
-        var todayHtml = '';
-        if (hw.todayTitle) todayHtml += '<p class="hw-item-meta" style="margin-bottom:0.5rem"><strong>' + escapeHtml(hw.todayTitle) + '</strong> · ' + escapeHtml(hw.todayDate) + '</p>';
-        if (hw.todayItems && hw.todayItems.length) {
-            todayHtml += hw.todayItems.map(function(it) { return renderHomeworkItem(it, false); }).join('');
-        } else if (!hw.todayTitle) {
-            todayHtml = '<p class="empty">No homework posted for today yet.</p>';
-        } else {
-            todayHtml += '<p class="empty">No items assigned to you for today.</p>';
-        }
-        $('todayBox').innerHTML = todayHtml;
+        renderLastHomework(data.homework || {});
 
         renderLuckyTicketsSection(data.luckyDraw || {});
         setupAttendanceTabs(data.attendance || []);
@@ -5074,6 +7494,15 @@
         refreshStampBoardSummary();
         updatePortalLayoutMode();
         setTimeout(measurePortalChrome, 0);
+        if (window.MrParkVocabLearn) {
+            try {
+                if (typeof window.MrParkVocabLearn.onLogin === 'function') {
+                    window.MrParkVocabLearn.onLogin();
+                } else if (typeof window.MrParkVocabLearn.init === 'function') {
+                    window.MrParkVocabLearn.init();
+                }
+            } catch (e) { /* ignore */ }
+        }
     }
 
     var studentStampBoardCache = null;
@@ -5215,67 +7644,241 @@
         document.body.classList.remove('stamp-board-open');
     }
 
+    function chambitElibTodayKey() {
+        var d = new Date();
+        var y = d.getFullYear();
+        var m = String(d.getMonth() + 1).padStart(2, '0');
+        var day = String(d.getDate()).padStart(2, '0');
+        return 'mrpark_chambit_elib_hide_' + y + '-' + m + '-' + day;
+    }
+
+    function initChambitElibFloat() {
+        var float = $('chambitElibFloat');
+        var cb = $('chambitElibHideToday');
+        if (!float || !cb) return;
+
+        var key = chambitElibTodayKey();
+        var hiddenToday = false;
+        try {
+            hiddenToday = localStorage.getItem(key) === '1';
+        } catch (e) {
+            hiddenToday = false;
+        }
+        float.classList.toggle('is-hidden-today', hiddenToday);
+        cb.checked = false;
+
+        if (cb.dataset.chambitBound === '1') return;
+        cb.dataset.chambitBound = '1';
+
+        function stopBubble(ev) {
+            ev.stopPropagation();
+        }
+        var label = $('chambitElibDismissLabel');
+        if (label) {
+            label.addEventListener('click', stopBubble);
+            label.addEventListener('mousedown', stopBubble);
+        }
+        cb.addEventListener('click', stopBubble);
+        cb.addEventListener('change', function() {
+            if (!cb.checked) return;
+            try {
+                localStorage.setItem(key, '1');
+            } catch (e) { /* ignore */ }
+            float.classList.add('is-hidden-today');
+        });
+    }
+
+    function hwLastTodayKey() {
+        var d = new Date();
+        var y = d.getFullYear();
+        var m = String(d.getMonth() + 1).padStart(2, '0');
+        var day = String(d.getDate()).padStart(2, '0');
+        return 'mrpark_hw_last_hide_' + y + '-' + m + '-' + day;
+    }
+
+    function initHwLastFloat() {
+        var float = $('hwLastFloat');
+        var cb = $('hwLastHideToday');
+        if (!float || !cb) return;
+
+        var key = hwLastTodayKey();
+        var hiddenToday = false;
+        try {
+            hiddenToday = localStorage.getItem(key) === '1';
+        } catch (e) {
+            hiddenToday = false;
+        }
+        float.classList.toggle('is-hidden-today', hiddenToday);
+        cb.checked = false;
+
+        if (cb.dataset.hwLastBound === '1') return;
+        cb.dataset.hwLastBound = '1';
+
+        function stopBubble(ev) {
+            ev.stopPropagation();
+        }
+        var label = $('hwLastDismissLabel');
+        if (label) {
+            label.addEventListener('click', stopBubble);
+            label.addEventListener('mousedown', stopBubble);
+        }
+        cb.addEventListener('click', stopBubble);
+        cb.addEventListener('change', function() {
+            if (!cb.checked) return;
+            try {
+                localStorage.setItem(key, '1');
+            } catch (e) { /* ignore */ }
+            float.classList.add('is-hidden-today');
+        });
+    }
+
+    function oralActionLabel(status, reportReleased) {
+        if (status === 'completed') return reportReleased ? 'View my report' : 'View my conversation';
+        if (status === 'in_progress') return 'Continue';
+        return 'Start';
+    }
+
+    function renderOralDebrief(data) {
+        var card = $('oralDebriefCard');
+        var box = $('oralDebriefList');
+        if (!card || !box) return;
+        if (!data || data.configured === false) {
+            card.classList.add('hidden');
+            return;
+        }
+        card.classList.remove('hidden');
+        var list = data.assignments || [];
+        if (data.error && !list.length) {
+            box.innerHTML = '<p class="empty">' + escapeHtml(data.error) + '</p>';
+            return;
+        }
+        if (!list.length) {
+            box.innerHTML = '<p class="empty">No book assigned yet.</p>';
+            return;
+        }
+        box.innerHTML = list.map(function(a) {
+            var meta = [a.bookTitle, a.bookAuthor].filter(Boolean).join(' · ');
+            var due = a.dueDate ? ('Due ' + a.dueDate) : '';
+            var bits = [meta, due, a.oneSentenceHook].filter(Boolean).map(function(line) {
+                return '<span>' + escapeHtml(line) + '</span>';
+            }).join('');
+            return '<button type="button" class="oral-debrief-item" data-assignment="' + escapeHtml(a.id) + '">' +
+                escapeHtml(a.title || a.bookTitle || 'Oral Debrief') +
+                bits +
+                '<span>' + escapeHtml(oralActionLabel(a.status, a.reportReleased)) + '</span></button>';
+        }).join('');
+    }
+
+    function closeOralDebrief() {
+        var modal = $('oralDebriefModal');
+        var frame = $('oralDebriefFrame');
+        if (frame) frame.src = 'about:blank';
+        if (modal) modal.classList.add('hidden');
+    }
+
+    function openOralDebrief(assignmentId) {
+        var modal = $('oralDebriefModal');
+        var frame = $('oralDebriefFrame');
+        if (!modal || !frame || !assignmentId) return;
+        frame.src = 'about:blank';
+        modal.classList.remove('hidden');
+        api('/api/student/oral-debrief/launch?assignmentId=' + encodeURIComponent(assignmentId))
+            .then(function(data) {
+                if (!data.url) throw new Error('Could not open Oral Debrief.');
+                frame.src = data.url;
+            })
+            .catch(function(err) {
+                closeOralDebrief();
+                var box = $('oralDebriefList');
+                if (box) box.innerHTML = '<p class="empty">' + escapeHtml(err.message || 'Could not open Oral Debrief.') + '</p>';
+            });
+    }
+
+    function loadOralDebrief() {
+        var box = $('oralDebriefList');
+        var list = $('oralDebriefList');
+        if (list && !list._wired) {
+            list._wired = true;
+            list.addEventListener('click', function(ev) {
+                var btn = ev.target.closest('[data-assignment]');
+                if (!btn) return;
+                openOralDebrief(btn.getAttribute('data-assignment'));
+            });
+        }
+        var closeBtn = $('oralDebriefClose');
+        if (closeBtn && !closeBtn._wired) {
+            closeBtn._wired = true;
+            closeBtn.addEventListener('click', closeOralDebrief);
+        }
+        return api('/api/student/oral-debrief').then(renderOralDebrief).catch(function(err) {
+            if (box) box.innerHTML = '<p class="empty">' + escapeHtml(err.message || 'Could not load Oral Debrief.') + '</p>';
+        });
+    }
+
+    function refreshOnlineHomeworkLists() {
+        if (!authStore.getItem(TOKEN_KEY)) return;
+        if ($('dashboardScreen').classList.contains('hidden')) return;
+        try { loadCerHomework(); } catch (e) { /* ignore */ }
+        try { loadBookHomework(); } catch (e) { /* ignore */ }
+        try { loadOnlineHwBanner(); } catch (e) { /* ignore */ }
+        try { loadOralDebrief(); } catch (e) { /* ignore */ }
+    }
+
+    function startOnlineHomeworkRefresh() {
+        if (startOnlineHomeworkRefresh._bound) return;
+        startOnlineHomeworkRefresh._bound = true;
+        document.addEventListener('visibilitychange', function() {
+            if (document.visibilityState === 'visible') refreshOnlineHomeworkLists();
+        });
+        window.addEventListener('focus', refreshOnlineHomeworkLists);
+        // Same-day new homework while the tab stays open
+        setInterval(function() {
+            if (document.visibilityState === 'visible') refreshOnlineHomeworkLists();
+        }, 5 * 60 * 1000);
+    }
+
     function loadDashboard() {
-        hide($('loginScreen'));
         show($('loadingScreen'));
+        hide($('dashboardScreen'));
         api('/api/student/dashboard')
             .then(function(data) {
                 hide($('loadingScreen'));
                 show($('dashboardScreen'));
                 setMessagingActive(true);
                 show($('msgFloat'));
+                forceChatPanelsCollapsedOnLogin();
                 applyStoredDesktopChatPanelSizes();
                 renderDashboard(data);
+                loadOralDebrief();
+                startOnlineHomeworkRefresh();
+                initChambitElibFloat();
                 requestAnimationFrame(autoGrowMsgFloat);
+                updatePortalLayoutMode();
+                refreshMagicAcademyCard();
             })
             .catch(function(err) {
-                authStore.removeItem(TOKEN_KEY);
-                hide($('loadingScreen'));
-                show($('loginScreen'));
-                showLoginError(err.message || 'Session expired. Please log in again.');
-                updatePortalLayoutMode();
+                try {
+                    localStorage.removeItem(TOKEN_KEY);
+                    localStorage.removeItem(STUDENT_KEY);
+                    localStorage.removeItem(LEGACY_STUDENT_KEY);
+                    sessionStorage.removeItem(TOKEN_KEY);
+                    sessionStorage.removeItem(STUDENT_KEY);
+                    sessionStorage.removeItem(LEGACY_STUDENT_KEY);
+                } catch (e) {
+                    authStore.removeItem(TOKEN_KEY);
+                    authStore.removeItem(STUDENT_KEY);
+                }
+                redirectToPortalLogin();
             });
     }
 
-    function submitLogin(e) {
-        if (e) e.preventDefault();
-        hide($('loginError'));
-        var loginId = $('loginId').value.trim();
-        var password = $('loginPassword').value.trim();
-        if (!loginId || !password) {
-            showLoginError('Enter login ID and password.');
-            return;
-        }
-        $('loginBtn').disabled = true;
-        api('/api/student/login', {
-            method: 'POST',
-            body: { loginId: loginId, password: password }
-        }).then(function(res) {
-            if (!res || !res.token) {
-                throw new Error('Login failed. Please try again.');
-            }
-            authStore.setItem(TOKEN_KEY, res.token);
-            clearStudentMessengerState();
-            activeStudentThreadKey = '';
-            if (res.student) {
-                authStore.setItem(STUDENT_KEY, JSON.stringify({
-                    studentId: res.student.studentId || res.student.id,
-                    id: res.student.studentId || res.student.id,
-                    name: res.student.name,
-                    classId: res.student.classId,
-                    className: res.student.className
-                }));
-            }
-            hide($('loginScreen'));
-            loadDashboard();
-        }).catch(function(err) {
-            showLoginError(err.message || 'Login failed.');
-        }).finally(function() {
-            $('loginBtn').disabled = false;
-        });
+    function refreshMagicAcademyCard() {
+        var card = $('magicAcademyCard');
+        if (!card) return;
+        api('/api/student/game/status')
+            .then(function(s) { card.classList.toggle('hidden', !(s && s.enabled)); })
+            .catch(function() { card.classList.add('hidden'); });
     }
-
-    $('loginForm').addEventListener('submit', submitLogin);
 
     function showChangePwError(msg) {
         var el = $('changePwError');
@@ -5388,6 +7991,37 @@
         }
     }
 
+    function forceChatPanelsCollapsedOnLogin() {
+        if (isPortalMobile()) return;
+        // Wipe prior "expanded" preference so login always starts collapsed.
+        try {
+            localStorage.setItem('mrpark_msg_float_collapsed', '1');
+            localStorage.setItem('mrpark_buddy_float_collapsed', '1');
+        } catch (e) {}
+        setChatPanelCollapsed({
+            panelId: 'msgFloat',
+            headId: 'msgFloatHead',
+            toggleId: 'msgFloatToggle',
+            storageKey: MSG_FLOAT_SIZE_KEY,
+            collapsedKey: 'mrpark_msg_float_collapsed',
+            collapseLabel: 'Minimize messages',
+            collapseTitle: 'Minimize',
+            expandLabel: 'Open messages',
+            expandTitle: 'Open messages'
+        }, true);
+        setChatPanelCollapsed({
+            panelId: 'buddyFloat',
+            headId: 'buddyFloatHead',
+            toggleId: 'buddyFloatToggle',
+            storageKey: BUDDY_FLOAT_SIZE_KEY,
+            collapsedKey: 'mrpark_buddy_float_collapsed',
+            collapseLabel: 'Minimize Virtual Mr. Park',
+            collapseTitle: 'Minimize',
+            expandLabel: 'Open Virtual Mr. Park',
+            expandTitle: 'Open Virtual Mr. Park'
+        }, true);
+    }
+
     function syncDesktopChatPanelCollapse() {
         var msg = $('msgFloat');
         var buddy = $('buddyFloat');
@@ -5397,8 +8031,8 @@
             return;
         }
         try {
-            if (msg) msg.classList.toggle('panel-collapsed', localStorage.getItem('mrpark_msg_float_collapsed') === '1');
-            if (buddy) buddy.classList.toggle('panel-collapsed', localStorage.getItem('mrpark_buddy_float_collapsed') === '1');
+            if (msg) msg.classList.toggle('panel-collapsed', localStorage.getItem('mrpark_msg_float_collapsed') !== '0');
+            if (buddy) buddy.classList.toggle('panel-collapsed', localStorage.getItem('mrpark_buddy_float_collapsed') !== '0');
         } catch (e) {}
     }
 
@@ -5408,9 +8042,10 @@
         var toggle = $(opts.toggleId);
         if (!el) return;
 
-        var collapsed = false;
+        var collapsed = true;
         try {
-            collapsed = localStorage.getItem(opts.collapsedKey) === '1';
+            // Default collapsed on login / first visit; only stay open if user explicitly expanded.
+            collapsed = localStorage.getItem(opts.collapsedKey) !== '0';
         } catch (e) {}
         setChatPanelCollapsed(opts, collapsed);
 
@@ -5426,7 +8061,7 @@
             head.addEventListener('click', function(e) {
                 if (isPortalMobile()) return;
                 if (!el.classList.contains('panel-collapsed')) return;
-                if (e.target.closest('.float-panel-toggle')) return;
+                if (e.target.closest('.float-panel-toggle, .buddy-reset-btn')) return;
                 setChatPanelCollapsed(opts, false);
             });
         }
@@ -5467,7 +8102,7 @@
         toggleId: 'buddyFloatToggle',
         storageKey: BUDDY_FLOAT_SIZE_KEY,
         collapsedKey: 'mrpark_buddy_float_collapsed',
-        collapseLabel: 'Minimize AI Buddy',
+        collapseLabel: 'Minimize Virtual Mr. Park',
         collapseTitle: 'Minimize',
         expandLabel: 'Open Virtual Mr. Park',
         expandTitle: 'Open Virtual Mr. Park'
@@ -5486,6 +8121,8 @@
     if (studentStampBoardBackdrop) studentStampBoardBackdrop.addEventListener('click', closeStudentStampBoard);
     var luckyFuseBtn = $('luckyFuseBtn');
     if (luckyFuseBtn) luckyFuseBtn.addEventListener('click', runLuckyFuse);
+    var luckySellBtn = $('luckySellBtn');
+    if (luckySellBtn) luckySellBtn.addEventListener('click', runLuckySell);
     var luckyFuseClearBtn = $('luckyFuseClearBtn');
     if (luckyFuseClearBtn) luckyFuseClearBtn.addEventListener('click', clearLuckyFuseSelection);
     var luckySpinBtn = $('luckySpinBtn');
@@ -5502,8 +8139,10 @@
     });
 
     function bootStudentPortal() {
-        if (!authStore.getItem(TOKEN_KEY)) return;
-        hide($('loginScreen'));
+        if (!authStore.getItem(TOKEN_KEY)) {
+            redirectToPortalLogin();
+            return;
+        }
         loadDashboard();
     }
 
@@ -5554,5 +8193,119 @@
         <button type="button" class="lucky-spin-done-btn" id="luckySpinDoneBtn">Nice!</button>
     </div>
 </div>
+<!-- Weekly Ranking reward notice (shown Tue 2026-10-06 – Sat 2026-10-10 KST) -->
+<style>
+    .mp-notice { position: fixed; inset: 0; z-index: 9000; display: flex; align-items: center; justify-content: center; padding: 16px; }
+    .mp-notice[hidden] { display: none !important; }
+    .mp-notice-backdrop { position: absolute; inset: 0; background: rgba(20, 40, 30, 0.45); backdrop-filter: blur(3px); }
+    .mp-notice-card {
+        position: relative; width: min(440px, 100%); max-height: calc(100vh - 32px); overflow-y: auto;
+        background: #fffdf6; border-radius: 28px; border: 3px solid #bfe6a6;
+        box-shadow: 0 8px 0 #9fd77e, 0 18px 40px rgba(0, 0, 0, 0.18);
+        font-family: 'Nunito', system-ui, sans-serif; color: #24323a; text-align: center;
+        animation: mp-notice-pop 0.35s cubic-bezier(.2, 1.4, .4, 1);
+    }
+    @keyframes mp-notice-pop { from { transform: scale(0.85); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    .mp-notice-top { background: linear-gradient(180deg, #e9f8dc, #fffdf6); padding: 18px 18px 4px; border-radius: 25px 25px 0 0; }
+    .mp-notice-pals { display: flex; justify-content: center; align-items: flex-end; gap: 6px; height: 92px; }
+    .mp-notice-pals img { height: 88px; width: auto; animation: mp-notice-bob 2.4s ease-in-out infinite; }
+    .mp-notice-pals img + img { animation-delay: -1.2s; }
+    @keyframes mp-notice-bob { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-6px) rotate(3deg); } }
+    .mp-notice h2 { font-family: 'Fredoka', sans-serif; font-size: 1.45rem; font-weight: 700; color: #2f7d32; margin: 6px 0 2px; }
+    .mp-notice-body { padding: 4px 22px 18px; font-size: 0.98rem; line-height: 1.5; }
+    .mp-notice-body p { margin: 8px 0; }
+    .mp-notice-ok-line { display: inline-block; margin: 6px 0 2px; padding: 4px 14px; border-radius: 999px; background: #e3f5d6; color: #2f7d32; font-weight: 800; }
+    .mp-notice-list { list-style: none; padding: 0; margin: 8px auto 4px; max-width: 330px; text-align: left; }
+    .mp-notice-list li { position: relative; padding: 5px 0 5px 28px; }
+    .mp-notice-list li::before { content: ''; position: absolute; left: 4px; top: 9px; width: 16px; height: 16px; border-radius: 50%; background: #9fd77e; box-shadow: inset 0 -2px 0 #7cc25a; }
+    .mp-notice-gift { margin: 14px 0 6px; padding: 12px 14px 14px; border-radius: 20px; background: #fff4cf; border: 2px dashed #f2c46b; }
+    .mp-notice-gift h3 { font-family: 'Fredoka', sans-serif; font-size: 1.12rem; color: #b26a00; margin: 0 0 4px; }
+    .mp-notice-gift p { margin: 4px 0 8px; font-size: 0.92rem; }
+    .mp-notice-tier { margin-top: 10px; }
+    .mp-notice-tier-label { display: inline-block; font-weight: 900; font-size: 0.9rem; color: #fff; background: #f0a020; padding: 3px 12px; border-radius: 999px; box-shadow: 0 2px 0 #c97f0a; }
+    .mp-notice-tier.is-big .mp-notice-tier-label { background: #ec6aa0; box-shadow: 0 2px 0 #c44b7f; }
+    .mp-notice-names { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; }
+    .mp-notice-names span { background: #fff; border: 2px solid #f2d48a; border-radius: 999px; padding: 3px 11px; font-weight: 800; font-size: 0.9rem; }
+    .mp-notice-cheer { font-weight: 800; color: #2f7d32; margin-top: 12px !important; }
+    .mp-notice-actions { padding: 0 22px 20px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    .mp-notice-btn {
+        font-family: 'Fredoka', sans-serif; font-size: 1.1rem; font-weight: 700; color: #fff; cursor: pointer;
+        background: #5bb33a; border: none; border-radius: 999px; padding: 10px 40px; box-shadow: 0 5px 0 #3f8c23;
+        transition: transform 0.1s ease, box-shadow 0.1s ease;
+    }
+    .mp-notice-btn:active { transform: translateY(4px); box-shadow: 0 1px 0 #3f8c23; }
+    .mp-notice-skip { display: inline-flex; align-items: center; gap: 6px; font-size: 0.88rem; color: #6b7a83; cursor: pointer; user-select: none; }
+    .mp-notice-skip input { width: 17px; height: 17px; accent-color: #5bb33a; }
+    .mp-podium { display: flex; justify-content: center; align-items: flex-end; gap: 8px; margin: 12px 0 4px; }
+    .mp-podium-step { flex: 1; max-width: 110px; border-radius: 16px 16px 8px 8px; padding: 8px 4px 10px; color: #5a3a00; font-weight: 800; }
+    .mp-podium-step .mp-podium-medal { font-size: 1.9rem; line-height: 1; display: block; }
+    .mp-podium-step .mp-podium-place { font-family: 'Fredoka', sans-serif; font-size: 1rem; display: block; margin-top: 2px; }
+    .mp-podium-step .mp-podium-tix { display: inline-block; margin-top: 6px; background: #fff; border-radius: 999px; padding: 2px 9px; font-size: 0.86rem; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.08); }
+    .mp-podium-step.is-1 { background: linear-gradient(180deg, #ffe680, #f7c843); min-height: 128px; box-shadow: 0 4px 0 #d9a514; }
+    .mp-podium-step.is-2 { background: linear-gradient(180deg, #eef2f7, #c9d3df); min-height: 108px; box-shadow: 0 4px 0 #a8b4c3; }
+    .mp-podium-step.is-3 { background: linear-gradient(180deg, #ffd9bd, #eaa877); min-height: 94px; box-shadow: 0 4px 0 #c9834f; }
+</style>
+<div class="mp-notice" id="mpTierNotice" hidden role="dialog" aria-modal="true" aria-labelledby="mpTierNoticeTitle">
+    <div class="mp-notice-backdrop"></div>
+    <div class="mp-notice-card">
+        <div class="mp-notice-top">
+            <div class="mp-notice-pals">
+                <img src="/img/oli-cheer.png" alt="">
+                <img src="/img/livi-cheer.png" alt="">
+            </div>
+            <h2 id="mpTierNoticeTitle">Weekly Ranking Prizes! 🏆</h2>
+        </div>
+        <div class="mp-notice-body">
+            <p>Big news, friends!</p>
+            <p>From this week, the <strong>Top 3</strong> in the <strong>Weekly Ranking</strong><br>
+                win <strong>Lucky Draw tickets</strong> every week!</p>
+            <div class="mp-podium" aria-label="Prizes">
+                <div class="mp-podium-step is-2"><span class="mp-podium-medal">🥈</span><span class="mp-podium-place">2nd</span><span class="mp-podium-tix">🎟️ 7</span></div>
+                <div class="mp-podium-step is-1"><span class="mp-podium-medal">🥇</span><span class="mp-podium-place">1st</span><span class="mp-podium-tix">🎟️ 10</span></div>
+                <div class="mp-podium-step is-3"><span class="mp-podium-medal">🥉</span><span class="mp-podium-place">3rd</span><span class="mp-podium-tix">🎟️ 5</span></div>
+            </div>
+            <ul class="mp-notice-list">
+                <li>Finish <strong>Vocab</strong> and <strong>Reading Booster</strong> sets to earn XP.</li>
+                <li>The ranking ends every <strong>Sunday night</strong> and starts again on Monday.</li>
+                <li>Mr. Park will give the winners their tickets. 🎁</li>
+            </ul>
+            <p class="mp-notice-cheer">Every set counts — Oli and Livi are cheering for you!</p>
+        </div>
+        <div class="mp-notice-actions">
+            <button type="button" class="mp-notice-btn" id="mpTierNoticeOk">Got it!</button>
+            <label class="mp-notice-skip"><input type="checkbox" id="mpTierNoticeSkip"> Don't show again today</label>
+        </div>
+    </div>
+</div>
+<script>
+(function () {
+    var ENDS_AT = Date.parse('2026-10-11T00:00:00+09:00');
+    var KEY = 'mpWeeklyPrizeNotice20261006.hiddenOn';
+    if (Date.now() >= ENDS_AT) return;
+    function todayKst() {
+        return new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+    }
+    function hiddenToday() {
+        try { return localStorage.getItem(KEY) === todayKst(); } catch (e) { return false; }
+    }
+    var box = document.getElementById('mpTierNotice');
+    var dash = document.getElementById('dashboardScreen');
+    if (!box || !dash) return;
+    var shown = false;
+    function maybeShow() {
+        if (shown || dash.classList.contains('hidden') || hiddenToday()) return;
+        shown = true;
+        box.hidden = false;
+    }
+    document.getElementById('mpTierNoticeOk').addEventListener('click', function () {
+        if (document.getElementById('mpTierNoticeSkip').checked) {
+            try { localStorage.setItem(KEY, todayKst()); } catch (e) {}
+        }
+        box.hidden = true;
+    });
+    new MutationObserver(maybeShow).observe(dash, { attributes: true, attributeFilter: ['class'] });
+    maybeShow();
+})();
+</script>
 </body>
 </html>

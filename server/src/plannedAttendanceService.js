@@ -296,5 +296,7 @@ module.exports = {
   listPlannedAttendance,
   getPlannedAttendanceCalendar,
   createPlannedAttendance,
-  cancelPlannedAttendance
+  cancelPlannedAttendance,
+  getClassAllowedDays,
+  isClassDay
 };

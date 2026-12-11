@@ -2,8 +2,10 @@
 
 const fs = require('fs');
 const path = require('path');
-const { PORT } = require('../config');
+const installWorkbookPages = require('./mathWorkbookPages');
 const { renderFigureSvg } = require('./mathFigures');
+const { renderVisualSvg, pieRestates } = require('./mathVisuals');
+const { spanKind } = require('./mathVerify');
 
 let katex = null;
 try { katex = require('katex'); } catch (e) { katex = null; }
@@ -26,7 +28,7 @@ function escapeHtml(s) {
 }
 
 function renderTex(tex, display) {
-  const src = String(tex || '').trim();
+  const src = prepareKatex(tex);
   if (!src) return '';
   if (!katex) return '<code class="tex">' + escapeHtml(src) + '</code>';
   try {
@@ -40,40 +42,103 @@ function renderTex(tex, display) {
   }
 }
 
+function prepareKatex(tex) {
+  let src = String(tex || '').trim()
+    .replace(/\b(where|when|then|with|from|into|over|each|both|than|that|this|per)([a-z])\b/g, '$1 $2');
+  if (!src) return '';
+  const saved = [];
+  src = src.replace(/\\text\{[^}]*\}/g, (m) => {
+    saved.push(m);
+    return '\u0002' + (saved.length - 1) + '\u0002';
+  });
+  // KaTeX drops spaces around bare words, so "where g" becomes "whereg".
+  // Keep the spaces inside \text. A backslash means the letters are a command.
+  src = src.replace(/(\s*)([A-Za-z]{3,})(\s*)/g, (m, sp1, word, sp2, offset, whole) => {
+    if (offset > 0 && whole[offset - 1] === '\\') return m;
+    return '\\text{' + sp1 + word + sp2 + '}';
+  });
+  return src.replace(/\u0002(\d+)\u0002/g, (_, i) => saved[Number(i)]);
+}
+
+function splitTrailingProse(body) {
+  if (!/\\[a-zA-Z]/.test(body)) return null;
+  const m = /[,:;]\s+[A-Za-z]{3,}|\.\s+[A-Za-z]{3,}/.exec(body);
+  if (!m) return null;
+  const math = body.slice(0, m.index).trim();
+  if (!math || spanKind(math) !== 'math') return null;
+  return { math: math, rest: body.slice(m.index) };
+}
+
+function repairLiteral(s) {
+  return String(s)
+    .replace(/([a-z]{3,})(\d)/g, '$1 $2')
+    .replace(/(\d(?:\.\d+)?)([A-Za-z]{3,})/g, '$1 $2')
+    .replace(/([.!?])([A-Z])/g, '$1 $2');
+}
+
 function rich(text) {
   const src = String(text || '').replace(/\\\$/g, '\u0001');
-  const plain = (s) => escapeHtml(s).replace(/\u0001/g, '$').replace(/\n/g, '<br>');
-  const re = /\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g;
+  const plain = (s) => escapeHtml(repairLiteral(s)).replace(/\u0001/g, '$').replace(/\n/g, '<br>');
   let out = '';
-  let last = 0;
-  let m;
-  while ((m = re.exec(src))) {
-    // "$3 flat fee plus $2" is two prices, not one formula.
-    if (m[1] == null && /^\d/.test(m[2]) && /\s$/.test(m[2])) {
-      re.lastIndex = m.index + 1;
+  let i = 0;
+  while (i < src.length) {
+    if (src.startsWith('$$', i)) {
+      const end = src.indexOf('$$', i + 2);
+      if (end > i + 1) {
+        const body = src.slice(i + 2, end).replace(/\u0001/g, '\\$');
+        if (spanKind(body) === 'math') {
+          out += renderTex(body, true);
+          i = end + 2;
+          continue;
+        }
+      }
+    }
+    if (src[i] === '$') {
+      const end = src.indexOf('$', i + 1);
+      if (end > i && !src.slice(i + 1, end).includes('\n')) {
+        const body = src.slice(i + 1, end).replace(/\u0001/g, '\\$');
+        const kind = spanKind(body);
+        if (kind === 'math') {
+          out += renderTex(body, false);
+          i = end + 1;
+          continue;
+        }
+        if (kind === 'money') {
+          out += '$' + escapeHtml(body);
+          i = end + 1;
+          continue;
+        }
+        const split = splitTrailingProse(body);
+        if (split) {
+          out += renderTex(split.math, false) + plain(split.rest);
+          i = end + 1;
+          continue;
+        }
+      }
+      out += '$';
+      i += 1;
       continue;
     }
-    out += plain(src.slice(last, m.index));
-    out += renderTex((m[1] != null ? m[1] : m[2]).replace(/\u0001/g, '\\$'), m[1] != null);
-    last = m.index + m[0].length;
+    let j = i + 1;
+    while (j < src.length && src[j] !== '$') j += 1;
+    out += plain(src.slice(i, j));
+    i = j;
   }
-  out += plain(src.slice(last));
   return out;
 }
 
-function katexCss(forPdf) {
-  if (!forPdf) {
-    return '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">';
-  }
-  try {
+let fontStyles;
+function katexCss() {
+  if (!katex) return '';
+  if (!fontStyles) {
     const cssPath = require.resolve('katex/dist/katex.min.css');
-    const css = fs.readFileSync(cssPath, 'utf8');
-    const base = 'http://127.0.0.1:' + PORT + '/vendor/katex/';
-    const inlined = css.replace(/url\(fonts\//g, 'url(' + base + 'fonts/');
-    return '<style>' + inlined + '</style>';
-  } catch (e) {
-    return '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">';
+    const css = fs.readFileSync(cssPath, 'utf8').replace(/src:url\(fonts\/([\w-]+\.woff2)\)[^}]+/g, (_, file) => {
+      const data = fs.readFileSync(path.join(path.dirname(cssPath), 'fonts', file)).toString('base64');
+      return 'src:url(data:font/woff2;base64,' + data + ') format("woff2")';
+    });
+    fontStyles = '<style>' + css + '</style>';
   }
+  return fontStyles;
 }
 
 const SECTION_LABELS_KO = {
@@ -92,6 +157,7 @@ function labels(lang) {
     intro: ko ? '단원 소개' : 'Introduction',
     objectives: ko ? '학습 목표' : 'Learning Objectives',
     concepts: ko ? '개념 설명' : 'Concepts',
+    see: ko ? '그림으로 보기' : 'See it',
     concept: ko ? '개념' : 'Concept',
     definitions: ko ? '용어' : 'Key Terms',
     rules: ko ? '공식' : 'Rules and Formulas',
@@ -122,7 +188,7 @@ function sectionLabel(section, lang) {
 }
 
 function cssQuote(value) {
-  return '"' + String(value || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]/g, ' ').slice(0, 140) + '"';
+  return '"' + String(value || '').slice(0, 140).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/</g, '\\3c ').replace(/[\r\n]/g, ' ') + '"';
 }
 
 const THEMES = {
@@ -161,17 +227,38 @@ const THEMES = {
     band: 'transparent', bandInk: '#6b2d3c', display: 'Georgia, "Liberation Serif", serif',
     body: 'Georgia, "Liberation Serif", serif',
     sans: '"Liberation Sans", Arial, sans-serif'
+  },
+  salt: {
+    id: 'salt',
+    ink: '#10284a', muted: '#5a6d86', paper: '#f4f7fb', desk: '#d5e2f2',
+    accent: '#054b9d', accent2: '#9a7208', mark: '#054b9d', line: '#d5e2f2',
+    wash: '#eef4fb', soft: '#2a4a73', cover: '#054b9d', coverInk: '#ffffff', series: '#efc311',
+    band: '#054b9d', bandInk: '#ffffff', display: '"Liberation Sans", Arial, sans-serif',
+    body: '"Liberation Sans", Arial, sans-serif',
+    sans: '"Liberation Sans", Arial, sans-serif'
   }
 };
+
+let saltLogoData = '';
+function saltLogoSrc() {
+  if (saltLogoData) return saltLogoData;
+  try {
+    const file = path.join(__dirname, '..', 'assets', 'salt-academy-logo.png');
+    saltLogoData = 'data:image/png;base64,' + fs.readFileSync(file).toString('base64');
+  } catch (e) {
+    saltLogoData = '';
+  }
+  return saltLogoData;
+}
 
 function themeOf(id) {
   return THEMES[id] || THEMES.classic;
 }
 
 function pageCss(bookTitle, partName, themeId) {
-  const title = cssQuote(bookTitle);
-  const part = cssQuote(partName);
   const theme = themeOf(themeId);
+  const title = cssQuote(bookTitle);
+  const part = cssQuote(theme.id === 'salt' ? ('Salt Academy · ' + partName) : partName);
   const vars = Object.keys(theme).filter((key) => key !== 'id').map((key) => {
     const cssKey = key.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
     return '--' + cssKey + ':' + theme[key];
@@ -232,7 +319,12 @@ p, li { orphans: 3; widows: 3; }
 .who span { font-family: var(--sans); font-size: 9pt; font-weight: 700; }
 .who i { width: 28mm; height: 5mm; border-bottom: 1px solid var(--ink); }
 .chapter { break-before: auto; }
-.sheet { break-before: page; }
+.sheet { break-before: page; width: 180mm; }
+.page-content, .page-unit { display: flow-root; width: 180mm; }
+.page-anchor { display: block; height: 0; }
+.page-unit > .akey { padding-bottom: 1.5mm; }
+.page-unit > .band { margin-bottom: 2mm; }
+.sheet[data-page] .page-unit:last-child .practice > :last-child { margin-bottom: 0; }
 h2, h3, .band, .opener, .kicker { break-after: avoid; }
 h2 { font-family: var(--sans); color: var(--accent); font-size: 16pt; margin: 0 0 4mm; }
 h3 { font-family: var(--sans); color: var(--accent); font-size: 12.5pt; margin: 0 0 1.5mm; }
@@ -253,19 +345,41 @@ a.toc-row::after { content: target-counter(attr(href), page); font-family: var(-
 .def { display: grid; grid-template-columns: 42mm 1fr; gap: 3mm; padding: 2mm 0; border-bottom: 1px solid var(--line); break-inside: avoid; }
 .def .term { font-family: var(--sans); font-weight: 700; color: var(--accent); }
 .example .exhead, .solution .exhead { font-family: var(--sans); font-weight: 700; color: var(--accent); letter-spacing: .04em; }
+.example > p, .solution > p { margin: 2mm 0; }
+.page-unit.tight { font-size: 11pt; line-height: 1.35; }
+.page-unit.tight .example, .page-unit.tight .solution, .page-unit.tight .concept { padding: 2.7mm 3.5mm; margin-bottom: 3mm; }
+.page-unit.tight .pair, .page-unit.tight .practice > .problem { margin-bottom: 3mm; }
 .steps { margin: 2mm 0 2mm 5mm; padding: 0; }
 .steps li { margin: 1mm 0; }
 .exanswer { margin-top: 2mm; padding-top: 2mm; border-top: 1px solid var(--line); font-weight: 700; }
 .band { font-family: var(--sans); font-size: 11pt; letter-spacing: .06em; text-transform: uppercase; background: var(--band); color: var(--band-ink); padding: 2mm 4mm; margin: 0 0 4mm; }
 .score { font-family: var(--sans); text-align: right; font-size: 10pt; margin: -2mm 0 3mm; }
 .score i { display: inline-block; min-width: 22mm; border-bottom: 1px solid var(--ink); }
-.practice.cols { column-count: 2; column-gap: 8mm; }
-.problem { display: flex; gap: 3mm; break-inside: avoid; margin: 0 0 4.5mm; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8mm; break-inside: avoid; page-break-inside: avoid; margin: 0 0 4.5mm; }
+.pair .problem { margin: 0; }
+.problem { display: flex; gap: 3mm; break-inside: avoid; page-break-inside: avoid; margin: 0 0 4.5mm; }
 .pnum { flex: 0 0 8mm; height: 8mm; border: 1.5px solid var(--accent); color: var(--accent); font-family: var(--sans); font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 10pt; }
 .pbody { flex: 1; min-width: 0; }
 .pbody p { margin: 0 0 1.5mm; }
-.fig { margin: 1.5mm 0 2mm; break-inside: avoid; }
-.fig svg { width: 78mm; max-width: 100%; height: auto; display: block; }
+.fig { min-width: 0; max-width: 100%; margin: 1.5mm 0 2mm; break-inside: avoid; }
+.fig svg { display: block; width: auto; max-width: min(100%, 94mm); height: auto; }
+.fig.geometry svg { width: 72mm; }
+.fig.pie svg { width: 32mm; }
+.figcap { font-family: var(--sans); font-size: 9.5pt; color: var(--soft); margin-top: 2mm; }
+.figrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(50mm, 1fr)); gap: 2mm 4mm; }
+.figrow:has(> :only-child) { max-width: 77mm; }
+.figrow:has(> :nth-child(2):last-child) { max-width: 158mm; }
+.figrow .fig { display: grid; grid-template-rows: subgrid; grid-row: span 2; align-items: start; margin: 0; }
+.figrow .fig svg { align-self: center; justify-self: start; }
+.figrow .figcap { margin: 0; }
+.worked-model, .guided-model { display: flex; align-items: flex-start; gap: 5mm; }
+.worked-model > .fig, .guided-model > .fig { flex: 0 1 auto; max-width: 42%; margin-top: 0; }
+.guided-model { display: grid; grid-template-columns: 58mm minmax(0, 1fr); padding-top: .5mm; }
+.guided-model:has(.pie) { grid-template-columns: 32mm minmax(0, 1fr); }
+.guided-model > .fig { max-width: 100%; }
+.worked-model .worked-text, .guided-model .guided-work { flex: 1; min-width: 0; }
+.worked-model .steps { margin-top: 0; }
+.example > .fig + .steps, .solution > .fig + .steps { margin-top: 3mm; }
 .hint { color: var(--soft); font-size: 10.5pt; }
 .work { min-height: 18mm; }
 .ans { display: flex; justify-content: flex-end; align-items: flex-end; gap: 1.8mm; font-size: 11pt; margin-top: 1mm; }
@@ -282,8 +396,7 @@ a.toc-row::after { content: target-counter(attr(href), page); font-family: var(-
 .scaffold .st span { font-family: var(--sans); font-size: 8.5pt; font-weight: 700; color: var(--accent2); }
 .draw { display: flex; gap: 6mm; align-items: stretch; margin-top: 1.5mm; }
 .draw .work { flex: 1; }
-.draw .fig { flex: 0 0 auto; margin: 0; }
-.draw .fig svg { width: 70mm; }
+.draw .fig { flex: 0 1 auto; max-width: 75%; margin: 0; }
 .grid { flex: 0 0 52mm; }
 .grid svg { width: 52mm; height: 52mm; display: block; }
 .nline { margin: 2.5mm 0 0; }
@@ -340,10 +453,23 @@ body.theme-editorial .plate h1 { order: 2; color: #f7f1e6; font-weight: 500; fon
 body.theme-editorial .plate .subject { order: 3; margin-top: 7mm; padding-top: 4mm; border-top: 1px solid #e7c7a1; width: 62mm; color: #e7c7a1; letter-spacing: .22em; text-transform: uppercase; font-size: 11pt; }
 body.theme-editorial .plate .sub { order: 4; color: #f7f1e6; font-weight: 500; }
 body.theme-editorial .ribbon { background: #e7c7a1; color: #6b2d3c; }
+body.theme-salt .band { border-left: 3.5px solid #efc311; letter-spacing: .08em; }
+body.theme-salt .pnum { background: #054b9d; color: #fff; border-color: #054b9d; border-radius: 1.6mm; }
+body.theme-salt .opener { border-bottom: 3px solid #efc311; }
+body.theme-salt .concept { border-left: 3px solid #efc311; background: #f4f8fc; }
+body.theme-salt .example, body.theme-salt .solution { border-color: #d5e2f2; }
+body.theme-salt .rulebox { background: #eef4fb; border-color: #d5e2f2; }
+body.theme-salt .ans .lab, body.theme-salt .exhead, body.theme-salt .def .term { color: #054b9d; }
 @media screen {
   body { background: var(--desk); padding: 18px 0 40px; }
   .cover, .sheet { width: 210mm; min-height: 297mm; margin: 0 auto 16px; background: var(--paper); box-shadow: 0 10px 28px rgba(22, 28, 40, .16); }
-  .sheet { padding: 16mm 15mm; }
+  .sheet { position: relative; padding: 16mm 15mm; background: white; }
+  .sheet[data-page]::before, .sheet[data-page]::after, .sheet[data-page] > .page-content::after {
+    position: absolute; color: var(--muted); font: 8.5pt/1 var(--sans);
+  }
+  .sheet[data-page]::before { content: ${title}; top: 6mm; left: 15mm; right: 15mm; text-align: center; }
+  .sheet[data-page]::after { content: attr(data-page); bottom: 6mm; right: 15mm; color: var(--accent); }
+  .sheet[data-page] > .page-content::after { content: ${part}; bottom: 6mm; left: 15mm; }
   .chapter { width: auto; min-height: 0; margin: 0; padding: 0; background: transparent; box-shadow: none; }
 }
 @media print {
@@ -352,12 +478,33 @@ body.theme-editorial .ribbon { background: #e7c7a1; color: #6b2d3c; }
   .chapter, .sheet { width: auto; min-height: 0; margin: 0; box-shadow: none; padding: 0; }
   .sheet { background: transparent; }
 }
+body.theme-salt .salt-cover {
+  display: flex; flex-direction: column; padding: 14mm 17mm 16mm 22mm;
+  background: #faf8f2; color: #122f49; border-left: 4mm solid #183f5c;
+}
+.salt-head { display: flex; align-items: center; gap: 4mm; border-bottom: .35mm solid #183f5c; padding-bottom: 5mm; }
+.salt-mark { width: 17mm; height: 17mm; padding: 1.5mm; object-fit: contain; background: #183f5c; }
+.salt-word, .salt-level, .salt-kicker { font: 700 9pt/1.3 var(--sans); letter-spacing: .14em; text-transform: uppercase; }
+.salt-level { margin-left: auto; font-size: 8pt; text-align: right; letter-spacing: .08em; }
+.salt-main { margin: auto 0; padding: 8mm 0; }
+.salt-kicker { color: #655023; }
+.salt-title { margin: 5mm 0 0; font: 500 55pt/1.04 Georgia, "Liberation Serif", serif; letter-spacing: -.035em; overflow-wrap: anywhere; text-wrap: balance; }
+.salt-title.long { font-size: 38pt; }
+.salt-edition { margin: 7mm 0 0; padding-left: 4mm; border-left: 2mm solid #c09835; font: 600 14pt/1.2 var(--sans); }
+.salt-index { border-top: .8mm solid #183f5c; padding-top: 3mm; }
+.salt-index ol { list-style: none; margin: 3mm 0 0; padding: 0; }
+.salt-index li { display: flex; gap: 6mm; padding: 2mm 0; border-top: 1px solid #d6d5ca; font: 13pt/1.2 Georgia, "Liberation Serif", serif; }
+.salt-index .folio { min-width: 7mm; color: #655023; font: 700 9pt/1.7 var(--sans); }
 `;
 }
 
-function figureHtml(figure) {
-  const svg = renderFigureSvg(figure);
-  return svg ? '<div class="fig">' + svg + '</div>' : '';
+function figureHtml(figure, contextText) {
+  if (figure && figure.kind === 'pie' && pieRestates(figure, contextText || '')) return '';
+  const geometry = renderFigureSvg(figure);
+  const svg = geometry || renderVisualSvg(figure, contextText);
+  if (!svg) return '';
+  const cap = figure.caption ? '<div class="figcap">' + rich(figure.caption) + '</div>' : '';
+  return '<div class="fig ' + (geometry ? 'geometry' : escapeHtml(figure.kind)) + '">' + svg + cap + '</div>';
 }
 
 function publishable(question) {
@@ -396,6 +543,23 @@ function levelMark(series) {
   return 'M';
 }
 
+function saltCover(doc, parts, meta) {
+  const ko = doc.language === 'ko';
+  const logo = saltLogoSrc();
+  const mark = logo ? '<img class="salt-mark" alt="" src="' + logo + '">' : '';
+  const chapters = parts.map((p, i) => ({ number: (p.chapter || {}).number || i + 1, title: (p.chapter || {}).title })).filter(c => c.title);
+  const rows = chapters.slice(0, 3).map(c => '<li><span class="folio">' + escapeHtml(pad2(c.number)) + '</span>' + escapeHtml(c.title) + '</li>');
+  if (chapters.length > rows.length) rows.push('<li>+ ' + (chapters.length - rows.length) + (ko ? '개 단원' : ' more chapters') + '</li>');
+  const level = meta.band ? (ko ? meta.band + '학년' : 'Grades ' + meta.band) : (ko ? '레벨 ' : 'Level ') + meta.mark;
+  return '<section class="cover salt-cover"><header class="salt-head">' + mark +
+    '<span class="salt-word">Salt Academy</span><span class="salt-level">' + escapeHtml(level) + '</span></header>' +
+    '<div class="salt-main"><div class="salt-kicker">' + (ko ? '수학 시리즈' : 'Mathematics Series') + '</div><h1 class="salt-title' +
+    (String(meta.title).length > 48 ? ' long' : '') + '">' + rich(meta.title) + '</h1><p class="salt-edition">' +
+    escapeHtml(meta.ribbon || meta.edition) + '</p></div><footer class="salt-index"><div class="salt-kicker">' +
+    (rows.length ? (ko ? '수록 단원' : 'In this volume') : escapeHtml(meta.subject)) +
+    '</div>' + (rows.length ? '<ol>' + rows.join('') + '</ol>' : '') + '</footer></section>';
+}
+
 function coverBlock(doc, parts, kind) {
   const L = labels(doc.language);
   const ch = (parts[0] && parts[0].chapter) || doc.chapter || {};
@@ -406,6 +570,10 @@ function coverBlock(doc, parts, kind) {
   const mark = levelMark(series);
   const long = String(title).length > 18 ? ' long' : '';
   const ribbon = kind === 'answers' ? L.answerKey : (kind === 'solutions' ? L.solutions : (kind === 'teacher' ? L.teacher : ''));
+  const salt = themeOf(doc.theme).id === 'salt';
+  if (salt) {
+    return saltCover(doc, parts, { subject, title, band, mark, ribbon, edition: L.edition });
+  }
   const art = '<div class="art" aria-hidden="true"><i class="sun"></i><i class="cloud a"></i><i class="cloud b"></i><i class="cloud c"></i>' +
     '<b class="sym s1">+</b><b class="sym s2">×</b>' +
     '<div class="blocks"><i>1</i><i>2</i><i>+</i><i>=</i></div><i class="hill2"></i><i class="hill"></i>' +
@@ -450,8 +618,11 @@ function teachBlock(part, index, doc) {
   if (part.objectives && part.objectives.length) {
     bits.push('<div class="block"><div class="kicker">' + escapeHtml(L.objectives) + '</div><ol>' + part.objectives.map((o) => '<li>' + rich(o.text) + '</li>').join('') + '</ol></div>');
   }
+  if (part.lessonFigures && part.lessonFigures.length) {
+    bits.push('<div class="block"><div class="kicker">' + escapeHtml(L.see) + '</div><div class="figrow">' + part.lessonFigures.map((f) => figureHtml(f)).join('') + '</div></div>');
+  }
   if (part.concepts && part.concepts.length) {
-    bits.push('<div class="block"><div class="kicker">' + escapeHtml(L.concepts) + '</div>' + part.concepts.map((c) => '<div class="concept"><h3>' + rich(c.title) + '</h3><p>' + rich(c.body) + '</p></div>').join('') + '</div>');
+    bits.push('<div class="block"><div class="kicker">' + escapeHtml(L.concepts) + '</div>' + part.concepts.map((c) => '<div class="concept"><h3>' + rich(c.title) + '</h3><p>' + rich(c.body) + '</p>' + figureHtml(c.figure, c.body) + '</div>').join('') + '</div>');
   }
   if (part.definitions && part.definitions.length) {
     bits.push('<div class="block"><div class="kicker">' + escapeHtml(L.definitions) + '</div>' + part.definitions.map((d) => '<div class="def"><div class="term">' + rich(d.term) + '</div><div>' + rich(d.meaning) + '</div></div>').join('') + '</div>');
@@ -469,13 +640,23 @@ function examplesBlock(part, index, doc) {
   const L = labels(doc.language);
   const id = chapterId(part, index);
   const items = examples.map((ex, i) => {
-    const steps = (ex.steps || []).map((s) => '<li>' + rich(s) + '</li>').join('');
     return '<div class="example"><div class="exhead">' + escapeHtml(L.example) + ' ' + (i + 1) + '</div><p>' + rich(ex.prompt) + '</p>' +
-      figureHtml(ex.figure) +
-      (steps ? '<ol class="steps">' + steps + '</ol>' : '') +
-      (ex.answer ? '<div class="exanswer">' + escapeHtml(L.answer) + ' · ' + rich(ex.answer) + '</div>' : '') + '</div>';
+      workedSteps(ex, L) + '</div>';
   }).join('');
   return '<div id="ch-' + escapeHtml(id) + '-ex"><h2>' + escapeHtml(L.examples) + '</h2>' + items + '</div>';
+}
+
+function compactModel(figure) {
+  return figure && ['ratio', 'pie', 'array', 'fraction'].includes(figure.kind);
+}
+
+function workedSteps(item, L) {
+  const fig = figureHtml(item.figure, item.prompt);
+  const steps = (item.steps || []).map(s => '<li>' + rich(s) + '</li>').join('');
+  const text = (steps ? '<ol class="steps">' + steps + '</ol>' : '') +
+    (item.answer != null && item.answer !== '' ? '<div class="exanswer">' + escapeHtml(L.answer) + ' · ' + rich(item.answer) + '</div>' : '');
+  return fig && steps && compactModel(item.figure)
+    ? '<div class="worked-model">' + fig + '<div class="worked-text">' + text + '</div></div>' : fig + text;
 }
 
 function promptVariable(prompt) {
@@ -484,8 +665,10 @@ function promptVariable(prompt) {
   const re = /\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g;
   let m;
   while ((m = re.exec(src))) {
-    const seg = (m[1] != null ? m[1] : m[2]).replace(/\\text\{[^}]*\}/g, ' ').replace(/\\[a-zA-Z]+/g, ' ');
-    (seg.match(/[a-zA-Z]/g) || []).forEach((c) => found.add(c));
+    const seg = m[1] != null ? m[1] : m[2];
+    if (spanKind(seg) !== 'math') continue;
+    const math = seg.replace(/\\text\{[^}]*\}/g, ' ').replace(/\\[a-zA-Z]+/g, ' ');
+    (math.match(/[a-zA-Z]/g) || []).forEach((c) => found.add(c));
   }
   if (found.size === 1) return Array.from(found)[0];
   if (!found.size && /(^|[^a-zA-Z])x([^a-zA-Z]|$)/.test(src)) return 'x';
@@ -579,14 +762,17 @@ function answerBlank(plan, L) {
 
 function answerSpace(q, mode, L, hint) {
   const plan = answerPlan(q, mode);
-  const fig = figureHtml(q.figure);
+  const fig = figureHtml(q.figure, q.prompt);
   const ans = '<div class="ans">' + answerBlank(plan, L) + '</div>';
   const tip = hint || '';
   if (plan.layout === 'guided') {
     const rows = Math.min(4, plan.depth);
     let steps = '';
     for (let i = 1; i <= rows; i += 1) steps += '<div class="st"><span>' + escapeHtml(L.step) + ' ' + i + '</span></div>';
-    return fig + tip + '<div class="scaffold">' + steps + '</div>' + ans;
+    const work = tip + '<div class="scaffold">' + steps + '</div>' + ans;
+    return fig && compactModel(q.figure)
+      ? '<div class="guided-model">' + fig + '<div class="guided-work">' + work + '</div></div>'
+      : fig + work;
   }
   if (plan.layout === 'word') {
     return fig + tip + '<div class="work" style="min-height:' + (12 + plan.depth * 5) + 'mm"></div>' +
@@ -614,37 +800,54 @@ function practiceBlock(part, index, doc, counter) {
   });
   const mode = (part.chapter && part.chapter.checkMode) || '';
   return groups.map((g) => {
-    const wide = g.items.some((q) => q.figure || ['graph', 'numberline'].includes(answerPlan(q, mode).layout));
-    const cols = !wide && (g.section === 'basic' || g.section === 'intermediate') && g.items.length >= 4 ? ' cols' : '';
-    const items = g.items.map((q) => {
+    const rendered = g.items.map((q) => {
       counter.n += 1;
+      const plan = answerPlan(q, mode);
       const hint = g.section === 'guided' && q.hint ? '<p class="hint">' + escapeHtml(L.hint) + ': ' + rich(q.hint) + '</p>' : '';
-      return '<div class="problem"><div class="pnum">' + counter.n + '</div><div class="pbody"><p>' + rich(q.prompt) + '</p>' + answerSpace(q, mode, L, hint) + '</div></div>';
-    }).join('');
+      return {
+        bulky: !!(q.figure || plan.layout === 'graph' || plan.layout === 'numberline'),
+        html: '<div class="problem" data-question-id="' + escapeHtml(q.id || (id + '-' + counter.n)) + '"><div class="pnum">' + counter.n + '</div><div class="pbody"><p>' + rich(q.prompt) + '</p>' + answerSpace(q, mode, L, hint) + '</div></div>'
+      };
+    });
+    const pair = rendered.length >= 4 && rendered.every((item) => !item.bulky) &&
+      (g.section === 'basic' || g.section === 'intermediate');
+    const units = [];
+    if (!pair) rendered.forEach((item) => units.push(item));
+    else {
+      for (let i = 0; i < rendered.length; i += 2) {
+        const right = rendered[i + 1];
+        if (!right) {
+          units.push(rendered[i]);
+          break;
+        }
+        units.push({
+          bulky: false,
+          html: '<div class="pair">' + rendered[i].html + right.html + '</div>'
+        });
+      }
+    }
+    const items = units.map((unit) => unit.html).join('');
     const score = g.section === 'mastery' ? '<p class="score">' + escapeHtml(L.score) + ' <i></i> / ' + g.items.length + '</p>' : '';
     return {
       kind: g.section,
-      html: '<div id="ch-' + escapeHtml(id) + '-' + escapeHtml(g.section) + '"><h2 class="band">' + escapeHtml(sectionLabel(g.section, doc.language)) + '</h2>' + score + '<div class="practice' + cols + (g.section === 'mastery' ? ' test' : '') + '">' + items + '</div></div>'
+      html: '<div id="ch-' + escapeHtml(id) + '-' + escapeHtml(g.section) + '"><h2 class="band">' + escapeHtml(sectionLabel(g.section, doc.language)) + '</h2>' + score + '<div class="practice' + (pair ? ' cols' : '') + (g.section === 'mastery' ? ' test' : '') + '">' + items + '</div></div>'
     };
   });
 }
 
-function groupSheets(blocks, doc) {
-  const flow = new Set(((doc && doc.layout && doc.layout.flow) || []).filter((kind) => kind !== 'contents'));
-  const groups = [];
-  blocks.forEach((block) => {
-    if (!block || !block.html) return;
-    if (block.kind !== 'contents' && flow.has(block.kind) && groups.length) groups[groups.length - 1].push(block);
-    else groups.push([block]);
-  });
-  return groups.map((group) => '<section class="sheet">' + group.map((block) => block.html).join('') + '</section>').join('');
+function groupSheets(blocks) {
+  // A new section starts at the top of a page. Blank space at the end of a
+  // short section is the room before that break. The packer still fills the
+  // section and pulls a lone last question back onto the previous page.
+  return blocks.filter((block) => block && block.html)
+    .map((block) => '<section class="sheet">' + block.html + '</section>')
+    .join('');
 }
 
 function answersBlock(doc) {
   const parts = partsOf(doc);
-  const L = labels(doc.language);
-  const counter = { n: 0 };
   const body = parts.map((part, i) => {
+    const counter = { n: 0 };
     const questions = (part.questions || []).filter(publishable);
     if (!questions.length) return '';
     const rows = questions.map((q) => {
@@ -659,18 +862,15 @@ function answersBlock(doc) {
 function solutionsBlock(doc) {
   const parts = partsOf(doc);
   const L = labels(doc.language);
-  const counter = { n: 0 };
   const body = parts.map((part, i) => {
+    const counter = { n: 0 };
     const questions = (part.questions || []).filter(publishable);
     if (!questions.length) return '';
     const items = questions.map((q) => {
       counter.n += 1;
-      const steps = (q.steps || []).map((s) => '<li>' + rich(s) + '</li>').join('');
       const mistakes = (q.mistakes || []).filter(Boolean).map((s) => '<li>' + rich(s) + '</li>').join('');
       return '<div class="solution"><div class="exhead">' + counter.n + '</div><p>' + rich(q.prompt) + '</p>' +
-        figureHtml(q.figure) +
-        (steps ? '<ol class="steps">' + steps + '</ol>' : '') +
-        '<div class="exanswer">' + escapeHtml(L.answer) + ' · ' + rich(q.answer) + '</div>' +
+        workedSteps(q, L) +
         (mistakes ? '<p class="note">' + escapeHtml(L.mistakes) + '</p><ul>' + mistakes + '</ul>' : '') +
         '</div>';
     }).join('');
@@ -682,7 +882,6 @@ function solutionsBlock(doc) {
 function renderWorkbookHtml(doc, options) {
   const opts = options || {};
   const part = opts.part || 'student';
-  const forPdf = !!opts.forPdf;
   const book = doc || {};
   const parts = partsOf(book);
   const ch = (parts[0] && parts[0].chapter) || book.chapter || {};
@@ -694,9 +893,9 @@ function renderWorkbookHtml(doc, options) {
   if (part === 'answers') body += answersBlock(book);
   else if (part === 'solutions') body += solutionsBlock(book);
   else {
-    const counter = { n: 0 };
     const blocks = [{ kind: 'contents', html: tocBlock(book, parts) }];
     parts.forEach((piece, i) => {
+      const counter = { n: 0 };
       blocks.push({ kind: 'teach', html: teachBlock(piece, i, book) });
       const examples = examplesBlock(piece, i, book);
       if (examples) blocks.push({ kind: 'examples', html: examples });
@@ -705,8 +904,17 @@ function renderWorkbookHtml(doc, options) {
     body += coverBlock(book, parts) + groupSheets(blocks, book);
   }
   return '<!DOCTYPE html><html lang="' + escapeHtml(book.language || 'en') + '"><head><meta charset="utf-8">' +
-    '<title>' + escapeHtml(title) + '</title>' + katexCss(forPdf) + '<style>' + pageCss(title, partName, theme.id) + '</style></head><body class="theme-' + theme.id + '">' +
-    body + '</body></html>';
+    '<title>' + escapeHtml(title) + '</title>' + katexCss() + '<style>' + pageCss(title, partName, theme.id) + '</style></head><body class="theme-' + theme.id + '">' +
+    body + '<script>(' + installWorkbookPages.toString() + ')();</script></body></html>';
+}
+
+function repairStoredMath(text) {
+  return String(text || '').replace(/\$([^$\n]+)\$/g, (m, body) => {
+    if (spanKind(body) !== 'broken') return m;
+    const split = splitTrailingProse(body);
+    if (!split) return m;
+    return '$' + split.math + '$' + split.rest;
+  });
 }
 
 module.exports = {
@@ -714,5 +922,6 @@ module.exports = {
   answerPlan,
   SECTION_LABELS,
   publishable,
-  escapeHtml
+  escapeHtml,
+  repairStoredMath
 };

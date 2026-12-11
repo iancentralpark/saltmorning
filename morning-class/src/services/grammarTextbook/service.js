@@ -1,0 +1,1667 @@
+'use strict';
+
+/**
+ * Grammar textbook pipeline — Phase 1: measured A4 pagination.
+ *
+ * Later phases (not in this file yet):
+ *   2 Claude drafts a concept unit, then repairs only flagged items
+ *   3 light / heavy / cumulative-review pilots
+ *   4 one monthly volume (student, teacher, answer booklet)
+ *   5 the other 11 volumes
+ *
+ * Phase 1 takes a unit JSON document and packs it onto A4 sheets.
+ * Student and teacher editions share page breaks. Block height is the
+ * taller of the two editions. Chapter length is kept even so the next
+ * chapter can open on the left page.
+ */
+
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
+const SALT_EMBLEM = 'data:image/png;base64,' + fs.readFileSync(
+  path.join(__dirname, 'salt-emblem.png')
+).toString('base64');
+
+const curriculum = require('./curriculum.json');
+const draft = require('./draft');
+const store = require('./store');
+const {
+  askGemini,
+  isClaudeConfigured,
+  hasGeminiKey,
+  formatGeminiClientError
+} = require('../geminiService');
+const { isOpsDbEnabled, query, table } = require('../../db/pool');
+
+const PHASES = [
+  {
+    id: 1,
+    key: 'paginate',
+    title: '조판',
+    state: 'done',
+    summary: '단원 JSON을 A4 높이에 맞춰 짝수 쪽으로 나눈다.'
+  },
+  {
+    id: 2,
+    key: 'draft',
+    title: '개념 단원 생성',
+    state: 'active',
+    summary: '빠진 요소를 개요에서 채운 뒤 Claude가 본문과 문제를 쓰고, 틀린 문항만 고친다. Gemini는 정답 없이 다시 푼다.'
+  },
+  {
+    id: 3,
+    key: 'pilot',
+    title: '시범 네 종류',
+    state: 'planned',
+    summary: '가벼운 개념 단원, 무거운 개념 단원, 누적복습 008강, 021강으로 쪽수 기준을 고정한다.'
+  },
+  {
+    id: 4,
+    key: 'volume',
+    title: '월간 한 권',
+    state: 'planned',
+    summary: '1권(001–008강)을 학생용·교사용·정답 별책으로 묶는다. 표지는 오른쪽, 첫 단원은 왼쪽에서 시작한다.'
+  },
+  {
+    id: 5,
+    key: 'batch',
+    title: '나머지 11권',
+    state: 'planned',
+    summary: '2권부터 12권까지 권 단위로 만든다. 032·066·082·100강은 범위가 넓은 진단 단원이다.'
+  }
+];
+
+const CURRICULUM_VERSION = 4;
+const SAMPLE_UNITS = {};
+const generatedUnits = new Map();
+const jobs = new Map();
+const GAP = 6;
+const buildCache = new Map();
+const JOB_TTL_MS = 24 * 60 * 60 * 1000;
+
+async function applyStoredCurriculum(record) {
+  const saved = await store.getCurriculum(record.number);
+  if (!saved || Number(saved.version) !== CURRICULUM_VERSION) return record;
+  return Object.assign({}, record, {
+    title: saved.title || record.title,
+    points: saved.points || record.points,
+    prerequisite: saved.prerequisite || record.prerequisite
+  });
+}
+
+async function listTextbook() {
+  const saved = await store.listSaved();
+  return {
+    phase: 2,
+    phases: PHASES,
+    claudeConfigured: isClaudeConfigured(),
+    geminiConfigured: hasGeminiKey(),
+    sampleUnits: Object.keys(SAMPLE_UNITS).map(Number),
+    generatedUnits: Array.from(generatedUnits.keys()),
+    savedUnits: saved.savedUnits,
+    overrides: saved.overrides,
+    staleUnits: saved.staleUnits || [],
+    volumes: curriculum.volumes,
+    units: curriculum.units
+  };
+}
+
+function curriculumUnit(n) {
+  return curriculum.units.find((u) => u.number === Number(n)) || null;
+}
+
+function escapeHtml(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function normalizeUnit(doc) {
+  const unit = JSON.parse(JSON.stringify(doc || {}));
+  unit.unit_number = Number(unit.unit_number) || 0;
+  unit.part_title = unit.part_title || '';
+  unit.title = unit.title || '';
+  unit.note_example = unit.note_example || { lines: [] };
+  unit.concepts = Array.isArray(unit.concepts) ? unit.concepts : [];
+  unit.self_sentence_prompt = unit.self_sentence_prompt || { instruction: '', prompts: [] };
+  unit.problems = unit.problems || {};
+  unit.problems.concept_check = unit.problems.concept_check || [];
+  unit.problems.basic = unit.problems.basic || [];
+  unit.problems.advanced = unit.problems.advanced || [];
+  unit.problems.reserve = unit.problems.reserve || [];
+  const rawTitle = unit.note_example.title || unit.note_example.summary_title || '';
+  if (!rawTitle || /인강|강의 시청|Ch\.?\s*0|노트필기|뼈대잡기/.test(rawTitle)) {
+    unit.note_example.display_title = String(unit.title).split(/[—–-]/)[0].trim() || '구조화 노트';
+  } else {
+    unit.note_example.display_title = rawTitle;
+  }
+  return unit;
+}
+
+function tidySurface(text) {
+  return String(text || '')
+    .replace(/\b[Pp]\s*\.\s*[Pp]\s*\./g, 'p.p.')
+    .replace(/\bi\b/g, 'I')
+    .replace(/(^|[.!?]\s+|\n\s*)(she|he|it)\b/g, function (all, pre, word) {
+      return pre + word.charAt(0).toUpperCase() + word.slice(1);
+    });
+}
+
+function inline(src, edition) {
+  const text = tidySurface(src);
+  const re = /\{\{\s*(hl|blank|target|symbol)\s*:\s*([\s\S]*?)\s*\}\}/g;
+  let out = '';
+  let last = 0;
+  let match;
+  while ((match = re.exec(text))) {
+    out += escapeHtml(text.slice(last, match.index));
+    const kind = match[1];
+    const val = match[2];
+    if (kind === 'hl') {
+      out += '<mark class="hl">' + escapeHtml(val) + '</mark>';
+    } else if (kind === 'blank') {
+      out += edition === 'teacher'
+        ? '<span class="blank-answer">' + escapeHtml(val) + '</span>'
+        : '<span class="blank-line"><span class="ghost">' + escapeHtml(val) + '</span></span>';
+    } else if (kind === 'target') {
+      out += '<span class="target">' + escapeHtml(val) + '</span>';
+    } else if (kind === 'symbol') {
+      const star = String(val).indexOf('star') !== -1;
+      out += '<span class="sym ' + (star ? 'sym-star' : 'sym-trap')
+        + (edition === 'student' ? ' sym-hold' : '') + '">' + (star ? '★' : '⚡') + '</span>';
+    }
+    last = match.index + match[0].length;
+  }
+  out += escapeHtml(text.slice(last));
+  return out;
+}
+
+function parseQuestion(question) {
+  const raw = String(question || '').replace(/\r\n/g, '\n').trim();
+  if (!/[①②③④⑤]/.test(raw)) return { instruction: '', prompt: raw, options: [] };
+  const parts = raw.split(/(?=[①②③④⑤])/);
+  const head = parts[0].trim();
+  const options = parts.slice(1).map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const inst = [];
+  const prompt = [];
+  head.split('\n').map((s) => s.trim()).filter(Boolean).forEach((line) => {
+    if (/^[A-Z“"‘']/.test(line) || /^["“]/.test(line)) {
+      prompt.push(line.replace(/^["“]|["”]$/g, ''));
+    } else {
+      inst.push(line.replace(/:\s*$/, ''));
+    }
+  });
+  return { instruction: inst.join('\n'), prompt: prompt.join('\n'), options };
+}
+
+function spanFor(q) {
+  const type = String(q.type || '');
+  const raw = String(q.question || '');
+  if (/오류|영작|서술|배열/.test(type)) return 'full';
+  if (/<보기>/.test(raw) || raw.split('\n').length >= 6) return 'full';
+  const parsed = parseQuestion(raw);
+  if (parsed.options.some((o) => o.length > 42)) return 'full';
+  if (!parsed.options.length && raw.length > 160) return 'full';
+  return 'half';
+}
+
+function splitSentences(text) {
+  const src = String(text || '').trim();
+  if (!src) return [];
+  const bits = src.split(/(?<=다\.)\s+/).map((s) => s.trim()).filter(Boolean);
+  return bits.length ? bits : [src];
+}
+
+function groupParagraphs(text) {
+  const bits = splitSentences(text);
+  if (!bits.length) return [];
+  if (bits.length <= 3) return [bits.join(' ')];
+  const out = [];
+  let i = 0;
+  while (i < bits.length) {
+    const remain = bits.length - i;
+    const take = remain === 4 ? 2 : Math.min(3, remain);
+    out.push(bits.slice(i, i + take).join(' '));
+    i += take;
+  }
+  return out;
+}
+
+function cueHtml(cue, edition) {
+  const body = escapeHtml(cue);
+  if (edition === 'teacher') {
+    return '<div class="teacher-cue"><strong>판서·표기 가이드</strong> ' + body + '</div>';
+  }
+  return '<div class="teacher-cue cue-quiet"><strong>판서·표기 가이드</strong> ' + body + '</div>';
+}
+
+function exampleHtml(ex, index, edition) {
+  const ko = '<div class="ex-ko">' + escapeHtml(ex.ko || '') + '</div>';
+  let en;
+  if (ex.type === 'lecture_only' && edition === 'student') {
+    en = '<div class="dictation"><div class="ghost">' + inline(ex.en || '', 'teacher') + '</div></div>';
+  } else {
+    en = '<div class="ex-en">' + inline(ex.en || '', edition) + '</div>';
+  }
+  const tag = edition === 'teacher' && ex.type === 'lecture_only'
+    ? '<span class="ex-tag">교사판서</span>' : '';
+  return '<div class="ex-row"><div class="ex-label">예문' + (index + 1) + tag + '</div><div class="ex-content">'
+    + en + ko + '</div></div>';
+}
+
+function keyHtml(answer, edition) {
+  const text = escapeHtml(answer || '');
+  if (edition === 'teacher') return '<div class="q-key">' + text + '</div>';
+  return '<div class="q-key q-key-blank"><span class="ghost">' + text + '</span></div>';
+}
+
+function optionsHtml(options, answer, edition, forceStack) {
+  const long = forceStack || options.some((o) => o.replace(/^[①②③④⑤]\s*/, '').length > 22);
+  const cls = long ? 'mc-stack' : 'mc-inline';
+  return '<div class="' + cls + '">' + options.map((o) => {
+    const picked = edition === 'teacher' && answer && o.indexOf(String(answer).trim()) === 0;
+    return '<div class="mc-opt' + (picked ? ' mc-key' : '') + '">' + inline(o, edition) + '</div>';
+  }).join('') + '</div>';
+}
+
+function questionHtml(q, edition) {
+  const parsed = parseQuestion(q.question);
+  let body;
+  const wide = spanFor(q) === 'full';
+  if (parsed.options.length) {
+    body = (parsed.instruction ? '<div class="q-inst">' + inline(parsed.instruction, edition) + '</div>' : '')
+      + (parsed.prompt ? '<div class="q-prompt">' + inline(parsed.prompt, edition) + '</div>' : '')
+      + optionsHtml(parsed.options, q.answer, edition, wide);
+  } else {
+    body = '<div class="q-raw">' + inline(q.question || '', edition) + '</div>';
+  }
+  const key = parsed.options.length ? '' : keyHtml(q.answer, edition);
+  return '<article class="q-item' + (wide ? ' q-wide' : '') + '" data-qid="' + escapeHtml(q.id || '')
+    + '"><div class="q-meta"><span class="q-num">{{QNUM}}</span></div><div class="q-body">'
+    + body + key + '</div></article>';
+}
+
+function bookSpecs(unit) {
+  const specs = [];
+  specs.push({
+    id: 'hero',
+    span: 'full',
+    role: 'hero',
+    step: 's1',
+    html: function () {
+      const code = String(unit.unit_number).padStart(3, '0');
+      return heroHtml('UNIT', code, unit.part_title, unit.title);
+    }
+  });
+  specs.push({
+    id: 'note',
+    span: 'full',
+    role: 'body',
+    step: 's1',
+    html: function (edition) {
+      const lines = (unit.note_example.lines || []).map((line) =>
+        '<div class="note-line">' + inline(line, edition) + '</div>'
+      ).join('');
+      const review = unit.unit_kind === 'review';
+      return '<section class="sec-block"><div class="sec-head"><span class="step-tag">STEP 1</span><h2>'
+        + (review ? '이달의 핵심 정리' : '핵심 정리 &amp; 구조화 노트') + '</h2></div>'
+        + '<div class="note-coach-card"><div class="note-coach-title">' + escapeHtml(unit.note_example.display_title) + '</div>'
+        + '<div class="note-coach-body">' + lines + '</div></div></section>';
+    }
+  });
+  specs.push({
+    id: 'step2',
+    span: 'full',
+    role: 'head',
+    step: 's2',
+    html: function () {
+      const title = unit.unit_kind === 'review' ? '이번 달 단원 정리' : '핵심 개념과 대표 예문';
+      return '<div class="sec-head"><span class="step-tag">STEP 2</span><h2>' + title + '</h2></div>';
+    }
+  });
+  unit.concepts.forEach((concept, index) => {
+    specs.push({
+      id: 'concept-' + index,
+      span: 'full',
+      role: 'body',
+      step: 's2',
+      html: function (edition) {
+        const sentences = groupParagraphs(concept.explanation).map((s) =>
+          '<p class="concept-sentence">' + inline(s, edition) + '</p>'
+        ).join('');
+        const examples = (concept.examples || []).map((ex, i) => exampleHtml(ex, i, edition)).join('');
+        return '<article class="concept-card"><h3 class="concept-heading">' + escapeHtml(concept.subtitle || '') + '</h3>'
+          + '<div class="concept-desc">' + sentences + '</div>'
+          + (concept.teacher_cue ? cueHtml(concept.teacher_cue, edition) : '')
+          + '<div class="examples-panel">' + examples + '</div></article>';
+      }
+    });
+  });
+  specs.push({
+    id: 'writing',
+    span: 'full',
+    role: 'body',
+    step: 's2',
+    html: function (edition) {
+      const box = unit.self_sentence_prompt || {};
+      const prompts = (box.prompts || []).map((p) =>
+        '<div class="write-prompt"><div>' + inline(p, edition) + '</div><div class="write-line"></div></div>'
+      ).join('');
+      const criteria = box.grading_criteria
+        ? '<p class="criteria' + (edition === 'student' ? ' cue-quiet' : '') + '"><strong>채점</strong> '
+          + escapeHtml(box.grading_criteria) + '</p>'
+        : '';
+      const review = unit.unit_kind === 'review';
+      return '<section class="self-box"><div class="self-top"><div class="self-title-group"><span class="self-pill">'
+        + (review ? 'FIX' : 'WRITE') + '</span><h2>'
+        + (review ? '틀린 문장 다시 쓰기' : '나만의 예문 만들기') + '</h2></div>'
+        + '<div class="teacher-stamp-slot"><span class="stamp-circle"></span>선생님 확인</div></div>'
+        + '<p class="self-inst">' + inline(box.instruction || '', edition) + '</p>'
+        + prompts + criteria + '</section>';
+    }
+  });
+
+  const cc = unit.problems.concept_check;
+  const basic = unit.problems.basic;
+  const adv = unit.problems.advanced;
+  const csat = unit.problems.csat_preview;
+  const review = unit.unit_kind === 'review';
+  const groups = [
+    {
+      key: 'concept_check',
+      step: 'STEP 3',
+      stepId: 's3',
+      title: review ? '이번 달 확인' : '1차 관문: 개념확인문제',
+      items: cc
+    },
+    {
+      key: 'basic',
+      step: 'STEP 4',
+      stepId: 's4',
+      title: review ? '앞 범위 누적' : '2차 관문: 기초문제',
+      items: basic
+    },
+    {
+      key: 'advanced',
+      step: 'STEP 5',
+      stepId: 's5',
+      title: review ? '혼합 실전' : '3차 관문: 실전 & 수능 맛보기',
+      items: adv
+    }
+  ];
+  groups.forEach((group) => {
+    specs.push({
+      id: 'head-' + group.key,
+      span: 'full',
+      role: 'break',
+      step: group.stepId,
+      html: function () {
+        return '<div class="sec-head"><span class="step-tag">' + group.step
+          + '</span><h2>' + escapeHtml(group.title) + '</h2></div>';
+      }
+    });
+    group.items.forEach((q, index) => {
+      specs.push({
+        id: q.id || (group.key + '-' + index),
+        span: spanFor(q),
+        role: 'q',
+        step: group.stepId,
+        html: function (edition) { return questionHtml(q, edition); }
+      });
+    });
+  });
+  if (csat && (csat.question || csat.passage)) {
+    specs.push({
+      id: 'csat',
+      span: 'full',
+      role: 'body',
+      step: 's5',
+      html: function (edition) {
+        const key = edition === 'teacher'
+          ? '<div class="q-key">' + escapeHtml(csat.answer || '') + '</div>'
+          : '<div class="q-key q-key-blank"><span class="ghost">' + escapeHtml(csat.answer || '') + '</span></div>';
+        return '<article class="csat-card" data-qid="' + escapeHtml(csat.id || 'csat_1')
+          + '"><div class="csat-top"><span class="csat-pill">수능 맛보기 {{QNUM}}</span><span class="csat-source">'
+          + escapeHtml(csat.source_note || '') + '</span></div>'
+          + '<div class="csat-passage">' + inline(csat.passage || '', edition) + '</div>'
+          + '<div class="q-raw">' + inline(csat.question || '', edition) + '</div>'
+          + key + '</article>';
+      }
+    });
+  }
+  (unit.problems.reserve || []).forEach((q, index) => {
+    specs.push({
+      id: q.id || ('rsv-' + index),
+      span: spanFor(q),
+      role: 'q',
+      step: 'pool',
+      optional: true,
+      html: function (edition) { return questionHtml(q, edition); }
+    });
+  });
+  return specs;
+}
+
+function answerRow(q) {
+  return '<article class="ans-row" data-qid="' + escapeHtml(q.id || '') + '"><div class="ans-badge">{{QNUM}}</div><div><div class="ans-key">정답 '
+    + escapeHtml(q.answer || '') + '</div><div class="ans-exp">' + escapeHtml(q.explanation || '') + '</div>'
+    + (q.wrong_note_guide ? '<div class="wrong-note">' + escapeHtml(q.wrong_note_guide) + '</div>' : '')
+    + '</div></article>';
+}
+
+function answerSpecs(unit) {
+  const specs = [];
+  const code = String(unit.unit_number).padStart(3, '0');
+  specs.push({
+    id: 'ans-hero',
+    span: 'full',
+    role: 'hero',
+    step: 'a',
+    html: function () {
+      return heroHtml('UNIT', code, '정답 및 해설', unit.title);
+    }
+  });
+  specs.push({
+    id: 'ans-head-all',
+    span: 'full',
+    role: 'head',
+    step: 'a',
+    html: function () {
+      return '<div class="sec-head"><span class="step-tag">KEY</span><h2>정답 및 해설</h2></div>';
+    }
+  });
+  []
+    .concat(unit.problems.concept_check || [])
+    .concat(unit.problems.basic || [])
+    .concat(unit.problems.advanced || [])
+    .concat(unit.problems.reserve || [])
+    .forEach((q, index) => {
+      specs.push({
+        id: 'ans-' + (q.id || index),
+        span: 'full',
+        role: 'q',
+        step: 'a',
+        html: function () { return answerRow(q); }
+      });
+    });
+  if (unit.problems.csat_preview) {
+    const csat = unit.problems.csat_preview;
+    specs.push({
+      id: 'ans-csat',
+      span: 'full',
+      role: 'body',
+      step: 'a',
+      html: function () { return answerRow(csat); }
+    });
+  }
+  return specs;
+}
+
+function heroHtml(tag, code, kicker, title) {
+  return '<header class="unit-hero"><div class="hero-unit-box"><div class="hero-unit-tag">' + escapeHtml(tag)
+    + '</div><div class="hero-unit-num">' + escapeHtml(code) + '</div></div><div class="hero-title-area"><div class="hero-kicker">'
+    + escapeHtml(kicker) + '</div><h1 class="hero-title">' + escapeHtml(title) + '</h1></div></header>';
+}
+
+function styles() {
+  return `
+  :root {
+    --blue:#1F4A98; --blue-deep:#163A7A; --blue-mid:#2855A0; --blue-tint:#F3F7FD; --blue-line:#C9D7F0;
+    --gold:#F0C836; --gold-deep:#C59B1B; --ink:#1A202C; --muted:#68768A; --line:#E2E8F0; --rule:#CBD5E1;
+    --teacher:#A63A3A;
+    --font-title: Pretendard, "Noto Sans KR", sans-serif;
+    --font-body: "IBM Plex Sans KR", Pretendard, "Noto Sans KR", sans-serif;
+    --font-en: "Source Serif 4", "Source Serif Pro", Georgia, "Times New Roman", serif;
+    --q-pad: 0px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: var(--font-body); color: var(--ink); font-size: 12px; font-weight: 400; line-height: 1.55; letter-spacing: -0.015em; background: #DCE3EC; }
+  .a4-sheet { width: 210mm; height: 297mm; padding: 12mm 15mm 12mm 15mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
+  .running-header, .sheet-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-size: 9.5px; flex: 0 0 auto; }
+  .running-header { border-bottom: 1px solid var(--rule); padding-bottom: 5px; margin-bottom: 7px; font-family: var(--font-title); }
+  .run-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .run-emblem { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; flex: 0 0 auto; }
+  .run-brand { font-weight: 800; color: var(--blue); letter-spacing: 0.06em; }
+  .run-sep { color: var(--rule); }
+  .run-series { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .run-badge { font-size: 8.5px; font-weight: 800; letter-spacing: 0.06em; padding: 2px 7px; border: 1px solid var(--blue); color: var(--blue); background: var(--blue-tint); white-space: nowrap; }
+  .run-badge.teacher { border-color: var(--teacher); color: var(--teacher); background: #FDF5F5; }
+  .run-badge.answer { border-color: #2C6E5F; color: #2C6E5F; background: #F3FAF7; }
+  .sheet-foot { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 8px; }
+  .page-pill { color: var(--blue); font-weight: 800; letter-spacing: 0.05em; background: transparent; }
+  .sheet-body { flex: 1 1 auto; min-height: 0; }
+  .sheet-body.spread { display: flex; flex-direction: column; justify-content: space-between; }
+  .sheet-body.spread > .flow-row, .sheet-body.spread > .q-row { flex: 0 0 auto; }
+  .sheet-body.has-anchor { display: flex; flex-direction: column; }
+  .flow-row.anchor { margin-top: auto; }
+  .flow-row + .flow-row, .flow-row + .q-row, .q-row + .flow-row { margin-top: 6px; }
+  .q-row + .q-row { margin-top: 0; }
+  .q-row { display: grid; grid-template-columns: 1fr 1fr; column-gap: 5mm; align-items: stretch; background-image: linear-gradient(var(--blue-line), var(--blue-line)); background-size: 1px 100%; background-repeat: no-repeat; background-position: center; }
+  .unit-hero { display: flex; align-items: stretch; gap: 12px; padding-bottom: 7px; margin-bottom: 7px; border-bottom: 2.5px solid var(--blue); position: relative; font-family: var(--font-title); }
+  .unit-hero::after { content: ""; position: absolute; right: 0; bottom: -2.5px; width: 92px; height: 4px; background: var(--gold); }
+  .hero-unit-box { background: var(--blue); color: #fff; min-width: 68px; padding: 7px 10px 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; border-bottom: 4px solid var(--gold); }
+  .hero-unit-tag { color: var(--gold); font-size: 9px; font-weight: 800; letter-spacing: 0.14em; }
+  .hero-unit-num { font-size: 28px; font-weight: 800; line-height: 1; letter-spacing: -0.04em; }
+  .hero-title-area { flex: 1; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+  .hero-kicker { color: var(--blue-mid); font-size: 11px; font-weight: 700; }
+  .hero-title, h1.hero-title { font-family: var(--font-title); font-size: 20px; line-height: 1.28; margin: 2px 0 0; letter-spacing: -0.03em; font-weight: 800; text-wrap: pretty; }
+  .sec-head { display: flex; align-items: center; gap: 8px; margin: 0 0 5px; font-family: var(--font-title); }
+  .step-tag { background: var(--blue); color: #fff; font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; padding: 3px 8px; font-family: var(--font-title); }
+  .sec-head h2 { font-family: var(--font-title); font-size: 14.5px; margin: 0; color: var(--ink); font-weight: 700; letter-spacing: -0.02em; }
+  .note-coach-card { background: var(--blue-tint); border: 1.5px solid var(--blue-line); border-left: 5px solid var(--blue); padding: 8px 12px; }
+  .note-coach-title { font-family: var(--font-title); font-size: 13px; font-weight: 700; color: var(--blue); margin-bottom: 5px; padding-bottom: 4px; border-bottom: 1.5px solid var(--blue-line); }
+  .note-line { font-size: 11.5px; line-height: 1.5; font-weight: 400; }
+  mark.hl { background: #FFF099; color: inherit; padding: 0 1px; font-weight: 700; }
+  .blank-line { display: inline-block; border-bottom: 1.4px solid var(--blue); line-height: 1; vertical-align: baseline; min-width: 4.2em; }
+  .blank-answer { border-bottom: 1.4px solid var(--teacher); color: var(--teacher); font-weight: 800; }
+  .target { text-decoration: underline; text-decoration-color: var(--blue); text-decoration-thickness: 1.6px; text-underline-offset: 2px; font-weight: 700; color: var(--blue); }
+  .sym { font-size: 11px; }
+  .sym-star { color: #D97706; }
+  .sym-trap { color: #DC2626; }
+  .sym-hold, .ghost, .cue-quiet { visibility: hidden; }
+  .concept-card { border-top: 1.5px solid #1E293B; padding-top: 4px; }
+  .concept-heading { margin: 0 0 3px; font-size: 13px; color: var(--blue); font-weight: 700; font-family: var(--font-title); }
+  .concept-sentence { margin: 0; font-size: 11.3px; line-height: 1.5; }
+  .concept-sentence + .concept-sentence { margin-top: 3px; }
+  .teacher-cue { margin: 4px 0; padding: 3px 6px; background: #FDF5F5; border-left: 2.5px solid var(--teacher); color: var(--teacher); font-size: 10px; line-height: 1.4; }
+  .cue-quiet { background: transparent; border-left-color: transparent; }
+  .examples-panel { background: #FAFBFD; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 2px 8px; margin-top: 3px; }
+  .ex-row { display: grid; grid-template-columns: 58px 1fr; gap: 8px; padding: 2px 0; border-bottom: 1px dashed var(--line); }
+  .ex-row:last-child { border-bottom: 0; padding-bottom: 0; }
+  .ex-label { font-family: var(--font-title); font-size: 10.5px; font-weight: 700; color: var(--blue); }
+  .ex-tag { display: block; color: var(--teacher); font-size: 8px; }
+  .ex-en { font-family: var(--font-en); font-weight: 500; font-size: 12px; letter-spacing: 0; line-height: 1.4; }
+  .ex-ko { color: var(--muted); font-size: 10.2px; }
+  .dictation { border-bottom: 1px solid #94A3B8; min-height: 14px; font-family: var(--font-en); }
+  .self-box { border: 1px solid var(--blue-line); border-top: 3px solid var(--blue); background: #fff; padding: 10px 12px; }
+  .self-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .self-title-group { display: flex; align-items: center; gap: 8px; }
+  .self-title-group h2 { margin: 0; font-size: 13px; font-family: var(--font-title); font-weight: 700; }
+  .self-pill { background: var(--gold); color: var(--blue-deep); font-size: 8.5px; font-weight: 800; letter-spacing: 0.06em; padding: 2px 7px; }
+  .teacher-stamp-slot { font-size: 10.5px; font-weight: 700; color: var(--blue); display: flex; align-items: center; gap: 5px; }
+  .stamp-circle { width: 20px; height: 20px; border: 1px dashed var(--blue); border-radius: 50%; display: inline-block; }
+  .self-inst { margin: 0 0 4px; font-size: 10.8px; color: #3D4856; }
+  .write-prompt { margin-top: 4px; font-size: 10.5px; font-weight: 700; }
+  .write-line { height: 18px; border-bottom: 1px dashed #94A3B8; background: #FAFBFD; }
+  .criteria { margin: 6px 0 0; font-size: 10px; }
+  .q-item { break-inside: avoid; border-bottom: 1px solid var(--line); padding: calc(5px + var(--q-pad)) 2px calc(6px + var(--q-pad)); min-width: 0; }
+  .q-item.q-wide { background: #FAFBFD; border: 1px solid var(--rule); border-left: 3px solid var(--gold-deep); padding: calc(7px + var(--q-pad)) 10px; margin-top: 4px; }
+  .q-meta { display: flex; gap: 6px; align-items: baseline; margin-bottom: 2px; }
+  .q-num { font-family: var(--font-title); font-weight: 700; color: var(--blue); font-size: 11px; }
+  .q-inst { display: block; font-weight: 500; font-size: 10.6px; color: #3D4856; line-height: 1.45; }
+  .q-prompt, .q-raw, .mc-opt, .csat-passage { font-family: var(--font-en); letter-spacing: 0; }
+  .q-prompt, .q-raw { white-space: pre-wrap; font-size: 11.6px; margin-top: 3px; font-weight: 500; line-height: 1.45; }
+  .mc-inline, .mc-stack { margin-top: 4px; }
+  .mc-inline { display: flex; flex-wrap: wrap; gap: 5px 16px; }
+  .mc-stack { display: flex; flex-direction: column; gap: 5px; padding-left: 2px; }
+  .mc-opt { font-size: 11.4px; line-height: 1.4; font-weight: 500; }
+  .mc-key { color: var(--teacher); font-weight: 800; }
+  .q-key { margin-top: 3px; font-size: 10px; line-height: 1.4; color: var(--teacher); font-weight: 700; white-space: pre-wrap; }
+  .q-key-blank { border-bottom: 1px dashed #94A3B8; color: transparent; min-height: 16px; }
+  .csat-card { border: 1.5px solid var(--blue); padding: 8px 10px; background: #fff; }
+  .csat-top { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+  .csat-pill { background: var(--blue); color: var(--gold); font-size: 9px; font-weight: 800; padding: 2px 6px; }
+  .csat-source { font-size: 9px; color: #3D4856; font-weight: 700; }
+  .csat-passage { background: #fff; border: 1px solid #C7D7EE; padding: 6px 8px; font-size: 11.4px; line-height: 1.45; margin-bottom: 4px; font-weight: 500; }
+  .ans-row { display: grid; grid-template-columns: 28px 1fr; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+  .ans-badge { font-weight: 800; color: var(--blue); }
+  .ans-type { font-size: 9px; color: var(--muted); font-weight: 800; }
+  .ans-key { font-weight: 800; font-size: 11px; white-space: pre-wrap; }
+  .ans-exp, .wrong-note { font-size: 10px; color: #3D4856; white-space: pre-wrap; }
+  .wrong-note { color: var(--teacher); }
+  .toc-row { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 11px; }
+  .toc-missing { margin-top: 8px; color: var(--teacher); font-size: 10.5px; font-weight: 700; }
+  .clinic-lead { margin: 0 0 8px; font-size: 11px; }
+  .clinic-table { width: 100%; border-collapse: collapse; font-size: 10px; }
+  .clinic-table th { text-align: left; color: var(--blue); font-size: 9px; padding: 3px 4px; border-bottom: 1.5px solid var(--blue); }
+  .clinic-table td { height: 28px; border-bottom: 1px dashed #CBD5E1; vertical-align: bottom; }
+  .probe-full { width: 180mm; }
+  .probe-half { width: calc((180mm - 5mm) / 2); }
+  .probe-full [data-bid], .probe-half [data-bid] { margin: 0; }
+  @media screen {
+    body { padding: 16px 0 32px; }
+    .a4-sheet { margin: 0 auto 16px; box-shadow: 0 8px 24px rgba(15,23,42,.16); }
+  }
+  @media print {
+    body { background: #fff; padding: 0; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .a4-sheet { margin: 0; box-shadow: none; break-after: page; page-break-after: always; }
+    .a4-sheet:last-child { break-after: auto; page-break-after: auto; }
+  }
+  @page { size: A4 portrait; margin: 0; }
+  `;
+}
+
+function chromeHeader(unit, edition) {
+  const badge = edition === 'teacher'
+    ? 'TEACHER EDITION'
+    : (edition === 'answer' ? 'ANSWER KEY' : 'STUDENT WORKBOOK');
+  const cls = edition === 'teacher' ? 'teacher' : (edition === 'answer' ? 'answer' : '');
+  return '<div class="running-header"><div class="run-left"><img class="run-emblem" alt="" src="' + SALT_EMBLEM
+    + '"><span class="run-brand">SALT ACADEMY</span><span class="run-sep">|</span><span class="run-series">중등 영문법 마스터 · '
+    + escapeHtml(unit.part_title) + '</span></div><span class="run-badge ' + cls + '">' + badge + '</span></div>';
+}
+
+function chromeFooter(unit, page, total) {
+  const code = String(unit.unit_number).padStart(3, '0');
+  return '<div class="sheet-foot"><div>UNIT ' + code + ' · ' + escapeHtml(unit.title) + '</div><span class="page-pill">PAGE '
+    + page + ' / ' + total + '</span></div>';
+}
+
+function clinicSheet(unit, edition, page, total) {
+  const rows = [];
+  for (let i = 1; i <= 28; i++) {
+    rows.push('<tr><td>' + i + '</td><td></td><td></td></tr>');
+  }
+  const body = '<div class="sec-head"><span class="step-tag">NOTE</span><h2>오답노트</h2></div>'
+    + '<p class="clinic-lead">틀린 문항 번호, 바른 문장, 규칙을 적으시오.</p>'
+    + '<table class="clinic-table"><thead><tr><th style="width:42px">번호</th><th>바른 문장</th><th style="width:34%">규칙</th></tr></thead><tbody>'
+    + rows.join('') + '</tbody></table>';
+  return '<section class="a4-sheet">' + chromeHeader(unit, edition)
+    + '<div class="sheet-body">' + body + '</div>'
+    + chromeFooter(unit, page, total) + '</section>';
+}
+
+function sheetHtml(unit, edition, rows, page, total) {
+  if (rows.length === 1 && rows[0].role === 'clinic') return clinicSheet(unit, edition, page, total);
+  if (rows.length === 1 && rows[0].role === 'pad') {
+    return '<section class="a4-sheet">' + chromeHeader(unit, edition)
+      + '<div class="sheet-body"></div>' + chromeFooter(unit, page, total) + '</section>';
+  }
+  const anchor = rows.some((row) => row.role === 'anchor');
+  const spread = rows.some((row) => row.spread);
+  const pad = rows.reduce((max, row) => Math.max(max, row.qPad || 0), 0);
+  const inner = rows.map((row) => {
+    const html = row.blocks.map((b) => b.html).join('');
+    if (row.blocks.length === 2) return '<div class="q-row">' + html + '</div>';
+    const cls = row.role === 'anchor' ? 'flow-row anchor' : 'flow-row';
+    return '<div class="' + cls + '">' + html + '</div>';
+  }).join('');
+  const style = pad ? ' style="--q-pad:' + pad + 'px"' : '';
+  return '<section class="a4-sheet"' + style + '>' + chromeHeader(unit, edition)
+    + '<div class="sheet-body' + (anchor ? ' has-anchor' : '') + (spread ? ' spread' : '') + '">' + inner + '</div>'
+    + chromeFooter(unit, page, total) + '</section>';
+}
+
+function extractSheets(html) {
+  const src = String(html || '');
+  const starts = [];
+  const re = /<section class="a4-sheet"/g;
+  let match;
+  while ((match = re.exec(src))) starts.push(match.index);
+  return starts.map((from, index) => {
+    const to = index + 1 < starts.length ? starts[index + 1] : src.length;
+    const chunk = src.slice(from, to);
+    const close = chunk.lastIndexOf('</section>');
+    return close >= 0 ? chunk.slice(0, close + '</section>'.length) : chunk;
+  });
+}
+
+function fontLinks() {
+  return '<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">'
+    + '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap">';
+}
+
+function renumberSheet(sheet, page, total) {
+  return String(sheet).replace(/PAGE\s+\d+\s*\/\s*\d+/, 'PAGE ' + page + ' / ' + total);
+}
+
+function coverSheet(volume, edition, toc, missing, total) {
+  const badge = edition === 'teacher' ? 'TEACHER EDITION' : (edition === 'answer' ? 'ANSWER KEY' : 'STUDENT WORKBOOK');
+  const cls = edition === 'teacher' ? 'teacher' : (edition === 'answer' ? 'answer' : '');
+  const label = edition === 'answer' ? '정답 및 해설' : (edition === 'teacher' ? '교사용' : '학생용');
+  const rows = toc.map((item) => (
+    '<div class="toc-row"><span>' + escapeHtml(item.code) + ' ' + escapeHtml(item.title) + '</span><span>'
+      + item.page + '</span></div>'
+  )).join('');
+  const missingLine = missing.length
+    ? '<p class="toc-missing">아직 없는 단원 ' + missing.map((u) => escapeHtml(u.code)).join(', ') + '</p>'
+    : '';
+  return '<section class="a4-sheet">'
+    + '<div class="running-header"><div class="run-left"><img class="run-emblem" alt="" src="' + SALT_EMBLEM
+    + '"><span class="run-brand">SALT ACADEMY</span><span class="run-sep">|</span><span class="run-series">중등 영문법 마스터</span></div><span class="run-badge '
+    + cls + '">' + badge + '</span></div>'
+    + '<div class="sheet-body">' + heroHtml('VOL', String(volume.volume).padStart(2, '0'), label, volume.title)
+    + '<p class="self-inst">' + escapeHtml(volume.goal || '') + '</p>'
+    + '<div class="sec-head"><span class="step-tag">TOC</span><h2>목차</h2></div>'
+    + rows + missingLine + '</div>'
+    + '<div class="sheet-foot"><div>' + volume.volume + '권</div><span class="page-pill">PAGE 1 / ' + total
+    + '</span></div></section>';
+}
+
+function bookClinicSheet(volume, edition, page, total, index, count) {
+  const rows = [];
+  for (let i = 1; i <= 28; i++) rows.push('<tr><td>' + i + '</td><td></td><td></td></tr>');
+  const unit = { unit_number: volume.volume, part_title: volume.title, title: '오답노트' };
+  return '<section class="a4-sheet">' + chromeHeader(unit, edition)
+    + '<div class="sheet-body"><div class="sec-head"><span class="step-tag">NOTE</span><h2>오답노트 '
+    + index + '</h2></div><p class="clinic-lead">틀린 문항 번호, 바른 문장, 규칙을 적으시오.</p>'
+    + '<table class="clinic-table"><thead><tr><th style="width:42px">번호</th><th>바른 문장</th><th style="width:34%">규칙</th></tr></thead><tbody>'
+    + rows.join('') + '</tbody></table></div>'
+    + '<div class="sheet-foot"><div>' + escapeHtml(volume.title) + ' · 오답노트 ' + index + ' / ' + count
+    + '</div><span class="page-pill">PAGE ' + page + ' / ' + total + '</span></div></section>';
+}
+
+function stitchBook(volume, edition, parts, missing, clinicPages) {
+  const extra = Math.max(0, Math.min(12, Number(clinicPages) || 0));
+  let next = 2;
+  const placed = parts.map((part) => {
+    const start = next;
+    next += part.sheets.length;
+    return { code: part.code, title: part.title, start, sheets: part.sheets };
+  });
+  const total = next - 1 + extra;
+  const sheets = [coverSheet(volume, edition, placed.map((p) => ({
+    code: p.code,
+    title: p.title,
+    page: p.start
+  })), missing, total)];
+  placed.forEach((part) => {
+    part.sheets.forEach((sheet, index) => {
+      sheets.push(renumberSheet(sheet, part.start + index, total));
+    });
+  });
+  for (let i = 0; i < extra; i++) {
+    sheets.push(bookClinicSheet(volume, edition, next + i, total, i + 1, extra));
+  }
+  const label = edition === 'teacher' ? '교사용' : (edition === 'answer' ? '정답' : '학생용');
+  const html = '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>'
+    + escapeHtml(volume.volume + '권 ' + volume.title + ' ' + label)
+    + '</title>' + fontLinks()
+    + '<style>' + styles() + '</style></head><body>' + sheets.join('') + '</body></html>';
+  return { html, pageCount: total, toc: placed.map((p) => ({ code: p.code, title: p.title, page: p.start })) };
+}
+
+function wrapHtml(unit, edition, sheets) {
+  const code = String(unit.unit_number).padStart(3, '0');
+  const label = edition === 'teacher' ? '교사용' : (edition === 'answer' ? '정답' : '학생용');
+  return '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>UNIT ' + code + ' ' + label
+    + '</title>' + fontLinks()
+    + '<style>' + styles() + '</style></head><body>' + sheets + '</body></html>';
+}
+
+function usedOf(rows) {
+  return rows.reduce((sum, row, idx) => {
+    const gap = idx && row.role === 'q' && rows[idx - 1].role === 'q' ? 0 : (idx ? GAP : 0);
+    return sum + row.h + gap;
+  }, 0);
+}
+
+function rowsFrom(blocks) {
+  const rows = [];
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i];
+    const next = blocks[i + 1];
+    const sameStep = next && (block.step || '') === (next.step || '');
+    if (block.span === 'half' && next && next.span === 'half' && sameStep) {
+      rows.push({
+        blocks: [block, next],
+        h: Math.max(block.h, next.h),
+        role: 'q',
+        step: block.step || ''
+      });
+      i += 1;
+    } else {
+      rows.push({
+        blocks: [block],
+        h: block.h,
+        role: block.role,
+        step: block.step || ''
+      });
+    }
+  }
+  return rows;
+}
+
+function packRows(rows, budget) {
+  const pages = [];
+  let cur = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const next = rows[i + 1];
+    if (cur.length && row.step && cur[0].step && row.step !== cur[0].step) {
+      pages.push(cur);
+      cur = [];
+    }
+    if (row.role === 'break' && cur.length) {
+      pages.push(cur);
+      cur = [];
+    }
+    if (cur.length) {
+      const withRow = usedOf(cur.concat([row]));
+      const headNeedsNext = (row.role === 'head' || row.role === 'break') && next && next.step === row.step;
+      const withNext = headNeedsNext ? usedOf(cur.concat([row, next])) : withRow;
+      if ((headNeedsNext ? withNext : withRow) > budget) {
+        pages.push(cur);
+        cur = [];
+      }
+    }
+    cur.push(row);
+  }
+  if (cur.length) pages.push(cur);
+  return pages;
+}
+
+function stickHeads(pages, budget) {
+  const out = pages.map((p) => p.slice());
+  for (let i = 0; i < out.length - 1; i++) {
+    const page = out[i];
+    if (!page.length || (page[page.length - 1].role !== 'head' && page[page.length - 1].role !== 'break')) continue;
+    const head = page[page.length - 1];
+    const next = out[i + 1];
+    if (head.step && next[0] && next[0].step && head.step !== next[0].step) continue;
+    if (usedOf([head].concat(next)) > budget) continue;
+    next.unshift(page.pop());
+    if (!page.length) {
+      out.splice(i, 1);
+      i -= 1;
+    }
+  }
+  return out.filter((p) => p.length);
+}
+
+function evenPad(pages) {
+  if (pages.length % 2 === 0) return pages;
+  return pages.concat([[{ role: 'pad', h: 0, blocks: [], step: 'pad', qPad: 0 }]]);
+}
+
+function absorbReserve(pages, poolBlocks, budget) {
+  const pool = poolBlocks.slice();
+  function targets() {
+    const found = [];
+    ['s3', 's4', 's5'].forEach((step) => {
+      let idx = -1;
+      pages.forEach((page, i) => {
+        if (page.some((row) => row.step === step)) idx = i;
+      });
+      if (idx >= 0) found.push({ step, idx });
+    });
+    return found.sort((a, b) => usedOf(pages[a.idx]) - usedOf(pages[b.idx]));
+  }
+  function place(page, step, blocks) {
+    const row = {
+      blocks,
+      h: blocks.reduce((max, block) => Math.max(max, block.h), 0),
+      role: 'q',
+      step,
+      qPad: 0
+    };
+    if (usedOf(page.concat([row])) > budget) return false;
+    page.push(row);
+    return true;
+  }
+  while (pool.length) {
+    let placed = false;
+    const order = targets();
+    for (let i = 0; i < order.length; i++) {
+      const page = pages[order[i].idx];
+      if (budget - usedOf(page) < budget * 0.16) continue;
+      const first = pool[0];
+      const second = pool[1];
+      if (second && first.span === 'half' && second.span === 'half'
+        && place(page, order[i].step, [first, second])) {
+        pool.splice(0, 2);
+        placed = true;
+        break;
+      }
+      if (place(page, order[i].step, [first])) {
+        pool.splice(0, 1);
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) break;
+  }
+  return pages;
+}
+
+function loosenQuestions(pages, budget) {
+  pages.forEach((page) => {
+    const step = page[0] && page[0].step;
+    if (step !== 's3' && step !== 's4' && step !== 's5') return;
+    const qRows = page.filter((row) => row.role === 'q').length;
+    if (qRows < 2) return;
+    if (budget - usedOf(page) < budget * 0.12) return;
+    page.forEach((row) => { row.spread = true; });
+  });
+  return pages;
+}
+
+function usedIds(pages) {
+  const ids = [];
+  pages.forEach((page) => page.forEach((row) => row.blocks.forEach((block) => {
+    const html = block.studentHtml || block.html || '';
+    const match = html.match(/data-qid="([^"]+)"/);
+    if (match && html.indexOf('{{QNUM}}') >= 0) ids.push(match[1]);
+  })));
+  return ids;
+}
+
+function stampQuestions(pages) {
+  let n = 0;
+  pages.forEach((page) => page.forEach((row) => row.blocks.forEach((block) => {
+    const html = block.studentHtml || block.html || '';
+    if (html.indexOf('{{QNUM}}') < 0) return;
+    n += 1;
+    const label = String(n).padStart(2, '0');
+    ['studentHtml', 'teacherHtml', 'html'].forEach((key) => {
+      if (block[key]) block[key] = block[key].replaceAll('{{QNUM}}', label);
+    });
+  })));
+}
+
+function answerBlocksFor(all, ids) {
+  const keep = all.filter((block) => block.role === 'hero' || block.id === 'ans-head-all');
+  const byId = new Map();
+  all.forEach((block) => {
+    const match = (block.html || '').match(/data-qid="([^"]+)"/);
+    if (match) byId.set(match[1], block);
+  });
+  const rows = [];
+  ids.forEach((id) => {
+    if (byId.has(id)) rows.push(byId.get(id));
+  });
+  return keep.concat(rows);
+}
+
+function finalizeBook(blocks, pool, budget) {
+  let pages = stickHeads(packRows(rowsFrom(blocks), budget), budget);
+  pages = absorbReserve(pages, pool, budget);
+  pages = loosenQuestions(pages, budget);
+  return evenPad(pages);
+}
+
+function makeEven(pages, budget) {
+  let out = stickHeads(pages, budget);
+  if (out.length % 2 === 0) return out;
+  const last = out[out.length - 1];
+  if (last && last.length > 1) {
+    const take = Math.max(1, Math.floor(last.length / 3));
+    out.push(last.splice(last.length - take, take));
+  } else if (out.length >= 2 && out[out.length - 2].length > 1) {
+    const prev = out[out.length - 2];
+    out.push([prev.pop()]);
+  }
+  return stickHeads(out, budget);
+}
+
+async function launchBrowser() {
+  const { launchChromium } = require('../chromiumLaunch');
+  return launchChromium({
+    defaultViewport: { width: 1200, height: 1600 },
+    args: ['--font-render-hinting=none']
+  });
+}
+
+async function preparePage(page, html) {
+  await page.setViewport({ width: 1200, height: 1600, deviceScaleFactor: 1 });
+  await page.emulateMediaType('print');
+  await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.evaluate(() => Promise.race([
+    document.fonts.ready,
+    new Promise((resolve) => setTimeout(resolve, 8000))
+  ]));
+}
+
+async function withBrowserRetry(work) {
+  const { isTargetClosed } = require('../chromiumLaunch');
+  let lastErr;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const browser = await launchBrowser();
+    try {
+      return await work(browser);
+    } catch (err) {
+      lastErr = err;
+      if (!isTargetClosed(err) || attempt === 2) throw err;
+    } finally {
+      await browser.close().catch(() => {});
+    }
+  }
+  throw lastErr;
+}
+
+function measureHtml(blocks, unit) {
+  const full = blocks.filter((b) => b.span !== 'half').map((b) =>
+    '<div data-bid="' + escapeHtml(b.measureId) + '">' + b.html + '</div>'
+  ).join('');
+  const half = blocks.filter((b) => b.span === 'half').map((b) =>
+    '<div data-bid="' + escapeHtml(b.measureId) + '">' + b.html + '</div>'
+  ).join('');
+  const budgetSheet = '<section class="a4-sheet" id="budget-sheet">' + chromeHeader(unit, 'student')
+    + '<div class="sheet-body" id="budget-body"></div>' + chromeFooter(unit, 1, 1) + '</section>';
+  return wrapHtml(unit, 'student', budgetSheet
+    + '<div class="probe-full">' + full + '</div><div class="probe-half">' + half + '</div>');
+}
+
+async function measureBlocks(page, blocks, unit) {
+  await preparePage(page, measureHtml(blocks, unit));
+  return page.evaluate(() => {
+    const heights = {};
+    document.querySelectorAll('[data-bid]').forEach((el) => {
+      heights[el.getAttribute('data-bid')] = el.getBoundingClientRect().height;
+    });
+    const body = document.getElementById('budget-body');
+    return { heights, budget: body ? body.clientHeight : 0 };
+  });
+}
+
+async function readFit(page, html) {
+  await preparePage(page, html);
+  return page.evaluate(() => {
+    const pages = [...document.querySelectorAll('.a4-sheet')].map((sheet, index) => {
+      const body = sheet.querySelector('.sheet-body');
+      const overflow = body ? Math.max(0, body.scrollHeight - body.clientHeight) : 0;
+      return { page: index + 1, overflow: Math.round(overflow * 10) / 10 };
+    });
+    return {
+      pages,
+      max: pages.reduce((m, p) => Math.max(m, p.overflow), 0)
+    };
+  });
+}
+
+function renderPages(unit, edition, pages) {
+  const sheets = pages.map((rows, index) => sheetHtml(unit, edition, rows, index + 1, pages.length)).join('');
+  return wrapHtml(unit, edition, sheets);
+}
+
+function materialize(specs, edition) {
+  return specs.map((spec) => ({
+    id: spec.id,
+    span: spec.span,
+    role: spec.role,
+    step: spec.step || '',
+    optional: !!spec.optional,
+    html: spec.html(edition)
+  }));
+}
+
+function resolveDocument(unitNumber, source) {
+  const n = Number(unitNumber);
+  if (source === 'sample') return SAMPLE_UNITS[n] || null;
+  if (source === 'generated') return generatedUnits.get(n) || null;
+  return generatedUnits.get(n) || SAMPLE_UNITS[n] || null;
+}
+
+async function buildUnit(doc) {
+  const unit = normalizeUnit(doc);
+  const cacheKey = crypto.createHash('sha1').update(JSON.stringify(unit)).digest('hex');
+  if (buildCache.has(cacheKey)) return buildCache.get(cacheKey);
+
+  const specs = bookSpecs(unit);
+  const answers = answerSpecs(unit);
+  const student = materialize(specs, 'student');
+  const teacher = materialize(specs, 'teacher');
+  const answer = materialize(answers, 'answer');
+  const measureList = []
+    .concat(student.map((b) => Object.assign({ measureId: 's:' + b.id }, b)))
+    .concat(teacher.map((b) => Object.assign({ measureId: 't:' + b.id }, b)))
+    .concat(answer.map((b) => Object.assign({ measureId: 'a:' + b.id }, b)));
+
+  const built = await withBrowserRetry(async (browser) => {
+    const page = await browser.newPage();
+    const measured = await measureBlocks(page, measureList, unit);
+    const budget = Math.max(200, measured.budget - 4);
+    const bookBlocks = student.map((block, index) => ({
+      id: block.id,
+      span: block.span,
+      role: block.role,
+      step: block.step,
+      optional: block.optional,
+      h: Math.max(measured.heights['s:' + block.id] || 0, measured.heights['t:' + block.id] || 0),
+      studentHtml: block.html,
+      teacherHtml: teacher[index].html
+    }));
+    const mainBlocks = bookBlocks.filter((block) => !block.optional);
+    const poolBlocks = bookBlocks.filter((block) => block.optional);
+    const answerBlocks = answer.map((block) => Object.assign({}, block, {
+      h: measured.heights['a:' + block.id] || 0
+    }));
+
+    function shapePages(pages, edition) {
+      return pages.map((rows) => rows.map((row) => ({
+        role: row.role,
+        qPad: row.qPad || 0,
+        spread: !!row.spread,
+        h: row.h,
+        blocks: row.blocks.map((b) => ({
+          html: edition === 'teacher' ? b.teacherHtml : (edition === 'answer' ? b.html : b.studentHtml)
+        }))
+      })));
+    }
+
+    async function fitEdition(edition, pages) {
+      return readFit(page, renderPages(unit, edition, shapePages(pages, edition)));
+    }
+
+    let bookPages = finalizeBook(mainBlocks, poolBlocks, budget);
+    let studentFit = await fitEdition('student', bookPages);
+    let teacherFit = await fitEdition('teacher', bookPages);
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      const overflow = Math.max(studentFit.max, teacherFit.max);
+      if (overflow <= 1.5) break;
+      const tighter = budget - attempt * (Math.ceil(overflow) + 8);
+      bookPages = finalizeBook(mainBlocks, poolBlocks, tighter);
+      studentFit = await fitEdition('student', bookPages);
+      teacherFit = await fitEdition('teacher', bookPages);
+    }
+    const placedIds = usedIds(bookPages);
+    stampQuestions(bookPages);
+
+    function layAnswers(limit) {
+      return evenPad(stickHeads(packRows(rowsFrom(answerBlocksFor(answerBlocks, placedIds)), limit), limit));
+    }
+
+    let answerPages = layAnswers(budget);
+    let answerFit = await fitEdition('answer', answerPages);
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      if (answerFit.max <= 1.5) break;
+      const tighter = budget - attempt * (Math.ceil(answerFit.max) + 8);
+      answerPages = layAnswers(tighter);
+      answerFit = await fitEdition('answer', answerPages);
+    }
+    stampQuestions(answerPages);
+
+    function htmlFor(edition, pages) {
+      return renderPages(unit, edition, shapePages(pages, edition));
+    }
+
+    return {
+      unitNumber: unit.unit_number,
+      title: unit.title,
+      phase: 1,
+      budget,
+      editions: {
+        student: { html: htmlFor('student', bookPages), fit: studentFit },
+        teacher: { html: htmlFor('teacher', bookPages), fit: teacherFit },
+        answer: { html: htmlFor('answer', answerPages), fit: answerFit }
+      }
+    };
+  });
+  buildCache.set(cacheKey, built);
+  return built;
+}
+
+async function renderUnit(unitNumber, edition, source) {
+  const record = curriculumUnit(unitNumber);
+  if (!record) {
+    const err = new Error('단원을 찾을 수 없습니다.');
+    err.statusCode = 404;
+    throw err;
+  }
+  if (!generatedUnits.has(Number(unitNumber))) {
+    const stored = await store.getDocument(unitNumber);
+    if (stored) generatedUnits.set(Number(unitNumber), stored);
+  }
+  const doc = resolveDocument(unitNumber, source);
+  if (!doc) {
+    const err = new Error(record.code + '강 본문은 아직 없습니다. 개념 단원이면 이 단원 생성으로 만듭니다.');
+    err.statusCode = 409;
+    err.unit = record;
+    throw err;
+  }
+  const editionName = edition === 'teacher' || edition === 'answer' ? edition : 'student';
+  const built = await buildUnit(doc);
+  const picked = built.editions[editionName];
+  const usedGenerated = generatedUnits.has(Number(unitNumber)) && source !== 'sample';
+  return {
+    ready: true,
+    phase: usedGenerated ? 2 : 1,
+    source: usedGenerated ? 'generated' : 'sample',
+    unit: record,
+    edition: editionName,
+    html: picked.html,
+    pageCount: picked.fit.pages.length,
+    even: picked.fit.pages.length % 2 === 0,
+    overflowPx: picked.fit.max,
+    pages: {
+      student: built.editions.student.fit.pages.length,
+      teacher: built.editions.teacher.fit.pages.length,
+      answer: built.editions.answer.fit.pages.length
+    }
+  };
+}
+
+async function renderVolume(volumeNumber, edition, clinicPages) {
+  const volume = curriculum.volumes.find((item) => item.volume === Number(volumeNumber));
+  if (!volume) {
+    const err = new Error('권을 찾을 수 없습니다.');
+    err.statusCode = 404;
+    throw err;
+  }
+  const editionName = edition === 'teacher' || edition === 'answer' ? edition : 'student';
+  const units = curriculum.units
+    .filter((unit) => unit.volume === volume.volume)
+    .slice()
+    .sort((a, b) => a.number - b.number);
+  const parts = [];
+  const missing = [];
+  for (const unit of units) {
+    const stored = generatedUnits.get(unit.number) || await store.getDocument(unit.number);
+    if (!stored) {
+      missing.push({ code: unit.code, title: unit.title });
+      continue;
+    }
+    generatedUnits.set(unit.number, stored);
+    const built = await buildUnit(stored);
+    parts.push({
+      code: unit.code,
+      title: (stored && stored.title) || unit.title,
+      sheets: extractSheets(built.editions[editionName].html)
+    });
+  }
+  if (!parts.length) {
+    const err = new Error(volume.volume + '권에 저장된 단원이 없습니다. 단원을 먼저 만드세요.');
+    err.statusCode = 409;
+    throw err;
+  }
+  const book = stitchBook(volume, editionName, parts, missing, clinicPages);
+  return {
+    volume: volume.volume,
+    title: volume.title,
+    edition: editionName,
+    html: book.html,
+    pageCount: book.pageCount,
+    toc: book.toc,
+    missing: missing.map((unit) => unit.code)
+  };
+}
+
+async function renderUnitPdf(unitNumber, edition, source) {
+  const rendered = await renderUnit(unitNumber, edition, source);
+  const pdf = await withBrowserRetry(async (browser) => {
+    const page = await browser.newPage();
+    await preparePage(page, rendered.html);
+    return Buffer.from(await page.pdf({ printBackground: true, preferCSSPageSize: true }));
+  });
+  return { pdf, rendered };
+}
+
+function claudeModel() {
+  return String(process.env.GRAMMAR_TEXTBOOK_CLAUDE_MODEL || process.env.GRAMMAR_CLINIC_CLAUDE_MODEL || 'claude-sonnet-5-5').trim() || 'claude-sonnet-5-5';
+}
+
+function geminiModel() {
+  return String(process.env.GRAMMAR_TEXTBOOK_GEMINI_MODEL || process.env.GEMINI_MODEL || 'gemini-3.6-flash').trim() || 'gemini-3.6-flash';
+}
+
+async function liveAsk(stage, payload) {
+  const provider = stage === 'blind' ? 'gemini' : 'claude';
+  if (provider === 'gemini' && !hasGeminiKey()) {
+    const err = new Error('Gemini 키가 없어 정답 가리고 다시 풀기를 건너뜁니다.');
+    err.code = 'SKIP_BLIND';
+    throw err;
+  }
+  if (provider === 'claude' && !isClaudeConfigured()) {
+    const err = new Error('Claude is not configured (set ANTHROPIC_API_KEY).');
+    err.statusCode = 503;
+    throw err;
+  }
+  let prompt = payload.prompt;
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const result = await askGemini(prompt, {
+        provider,
+        noGeminiFallback: true,
+        systemInstruction: payload.system,
+        maxOutputTokens: stage === 'outline' ? 8000 : 32000,
+        timeoutMs: stage === 'outline' ? 90000 : 180000,
+        responseMimeType: 'application/json',
+        jsonThinking: provider === 'claude' ? 'off' : undefined,
+        model: provider === 'gemini' ? geminiModel() : claudeModel()
+      });
+      const text = (result && (result.answer || result.text)) || '';
+      const parsed = draft.extractJson(text);
+      const truncated = !!(result && result.stopReason === 'max_tokens');
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && !truncated) return parsed;
+      lastErr = new Error(truncated
+        ? provider + ' 응답이 길어 중간에 잘렸습니다.'
+        : provider + '가 JSON을 반환하지 않았습니다.');
+      lastErr.statusCode = 502;
+      console.warn('[textbook]', stage, 'json fail', {
+        attempt,
+        truncated,
+        stop: result && result.stopReason,
+        len: String(text).length
+      });
+    } catch (e) {
+      if (e && (e.code === 'SKIP_BLIND' || e.statusCode)) throw e;
+      lastErr = new Error(formatGeminiClientError(e));
+      lastErr.statusCode = 502;
+      console.warn('[textbook]', stage, 'ask fail', lastErr.message);
+    }
+    prompt = payload.prompt + '\n이전 응답이 잘렸거나 JSON이 아니었다. 문장은 짧게 쓰고, 완전한 JSON 객체 하나만 반환하라.';
+  }
+  throw lastErr;
+}
+
+function contextFor(record) {
+  const volume = curriculum.volumes.find((v) => v.volume === record.volume) || null;
+  const ctx = draft.buildContext(record, volume);
+  draft.attachNeighbors(ctx, curriculum.units);
+  ctx.monthUnits = curriculum.units
+    .filter((u) => u.part === record.part && u.kind === 'concept' && u.number < record.number)
+    .map((u) => ({ code: u.code, title: u.title, objective: u.objective || '' }));
+  return ctx;
+}
+
+async function saveCurriculum(unitNumber, input) {
+  const record = curriculumUnit(unitNumber);
+  if (!record) {
+    const err = new Error('단원을 찾을 수 없습니다.');
+    err.statusCode = 404;
+    throw err;
+  }
+  const curriculumText = await store.saveCurriculum(record.number, input || {});
+  return { unitNumber: record.number, curriculum: curriculumText };
+}
+
+function touchJob(job, patch) {
+  Object.assign(job, patch || {});
+  job.updatedAt = Date.now();
+}
+
+async function persistJob(job) {
+  if (!job || !isOpsDbEnabled()) return;
+  try {
+    await query(
+      'INSERT INTO ' + table('grammar_clinic_jobs') +
+        ' (id, owner_key, status, progress, result, error, created_at, updated_at) VALUES (' +
+        '$1,$2,$3,$4::jsonb,$5::jsonb,$6,to_timestamp($7/1000.0),to_timestamp($8/1000.0)' +
+      ') ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, progress = EXCLUDED.progress, ' +
+        'result = EXCLUDED.result, error = EXCLUDED.error, updated_at = EXCLUDED.updated_at',
+      [
+        job.id,
+        job.ownerKey || '',
+        job.status,
+        JSON.stringify(job.progress || {}),
+        JSON.stringify({
+          kind: 'textbook',
+          unitNumber: job.unitNumber,
+          warnings: job.warnings || [],
+          pages: job.pages || null,
+          document: job.document || null
+        }),
+        job.error || null,
+        job.createdAt,
+        job.updatedAt
+      ]
+    );
+  } catch (e) {
+    console.warn('textbook job persist failed', job.id, e.message);
+  }
+}
+
+async function runVolumeSequence(units, hooks) {
+  const made = [];
+  const skipped = [];
+  const failed = [];
+  for (let i = 0; i < units.length; i++) {
+    const unit = units[i];
+    const info = { index: i, total: units.length, code: unit.code };
+    if (await hooks.hasDocument(unit)) {
+      skipped.push(unit.code);
+      if (hooks.onProgress) hooks.onProgress(Object.assign({ phase: 'skip' }, info));
+      continue;
+    }
+    if (hooks.onProgress) hooks.onProgress(Object.assign({ phase: 'run' }, info));
+    try {
+      await hooks.generate(unit);
+      made.push(unit.code);
+    } catch (e) {
+      failed.push({ code: unit.code, error: e.message || '생성에 실패했습니다.' });
+    }
+  }
+  return { made, skipped, failed };
+}
+
+function publicJob(job, edition) {
+  if (job.kind === 'volume') {
+    return {
+      id: job.id,
+      kind: 'volume',
+      status: job.status,
+      progress: job.progress || {},
+      error: job.error || null,
+      volume: job.volume,
+      made: job.made || [],
+      skipped: job.skipped || [],
+      failed: job.failed || [],
+      ready: job.status === 'done'
+    };
+  }
+  const name = edition === 'teacher' || edition === 'answer' ? edition : 'student';
+  const ed = job.editions && job.editions[name];
+  return {
+    id: job.id,
+    status: job.status,
+    progress: job.progress || {},
+    error: job.error || null,
+    unitNumber: job.unitNumber,
+    warnings: job.warnings || [],
+    ready: job.status === 'done',
+    pages: job.pages || null,
+    pageCount: ed ? ed.pageCount : null,
+    html: job.status === 'done' && ed ? ed.html : null
+  };
+}
+
+async function startGenerateJob(unitNumber, ownerKey, input) {
+  const base = curriculumUnit(unitNumber);
+  if (!base) {
+    const err = new Error('단원을 찾을 수 없습니다.');
+    err.statusCode = 404;
+    throw err;
+  }
+  if (input && (input.title != null || input.points != null || input.prerequisite != null)) {
+    await store.saveCurriculum(base.number, input);
+  }
+  const record = await applyStoredCurriculum(base);
+  if (!isClaudeConfigured()) {
+    const err = new Error('Claude is not configured (set ANTHROPIC_API_KEY).');
+    err.statusCode = 503;
+    throw err;
+  }
+  for (const existing of jobs.values()) {
+    if (existing.status === 'running' && existing.unitNumber === record.number) {
+      return { jobId: existing.id, already: true };
+    }
+  }
+  const job = {
+    id: crypto.randomBytes(8).toString('hex'),
+    ownerKey: ownerKey || '',
+    status: 'running',
+    unitNumber: record.number,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    progress: { pct: 1, message: record.code + '강 생성을 시작합니다.' },
+    warnings: [],
+    error: null
+  };
+  jobs.set(job.id, job);
+  persistJob(job);
+  setImmediate(() => {
+    runGenerateJob(job, record).catch((e) => {
+      touchJob(job, {
+        status: 'error',
+        error: e.message || '생성에 실패했습니다.',
+        progress: { pct: 100, message: e.message || '생성에 실패했습니다.' }
+      });
+      persistJob(job);
+    });
+  });
+  return { jobId: job.id, already: false };
+}
+
+async function runGenerateJob(job, record) {
+  const ctx = contextFor(record);
+  const run = record.kind === 'review' ? draft.runReviewDraft : draft.runDraft;
+  const drafted = await run(ctx, liveAsk, (progress) => {
+    touchJob(job, { progress });
+    persistJob(job);
+  });
+  generatedUnits.set(record.number, drafted.doc);
+  const built = await buildUnit(drafted.doc);
+  const editions = {};
+  ['student', 'teacher', 'answer'].forEach((name) => {
+    const fit = built.editions[name].fit;
+    editions[name] = {
+      html: built.editions[name].html,
+      pageCount: fit.pages.length,
+      overflowPx: fit.max
+    };
+  });
+  const pages = {
+    student: editions.student.pageCount,
+    teacher: editions.teacher.pageCount,
+    answer: editions.answer.pageCount
+  };
+  drafted.doc.curriculum_version = CURRICULUM_VERSION;
+  await store.saveDocument(record.number, drafted.doc, {
+    warnings: drafted.warnings,
+    pages
+  });
+  touchJob(job, {
+    status: 'done',
+    document: drafted.doc,
+    warnings: drafted.warnings,
+    editions,
+    pages,
+    progress: {
+      pct: 100,
+      message: record.code + '강 저장 완료 · 학생용 ' + editions.student.pageCount + '쪽'
+    }
+  });
+  await persistJob(job);
+}
+
+async function startVolumeJob(volumeNumber, ownerKey) {
+  const volume = curriculum.volumes.find((item) => item.volume === Number(volumeNumber));
+  if (!volume) {
+    const err = new Error('권을 찾을 수 없습니다.');
+    err.statusCode = 404;
+    throw err;
+  }
+  if (!isClaudeConfigured()) {
+    const err = new Error('Claude is not configured (set ANTHROPIC_API_KEY).');
+    err.statusCode = 503;
+    throw err;
+  }
+  for (const existing of jobs.values()) {
+    if (existing.kind === 'volume' && existing.status === 'running' && existing.volume === volume.volume) {
+      return { jobId: existing.id, already: true };
+    }
+  }
+  const units = curriculum.units
+    .filter((unit) => unit.volume === volume.volume)
+    .slice()
+    .sort((a, b) => a.number - b.number);
+  const job = {
+    id: crypto.randomBytes(8).toString('hex'),
+    kind: 'volume',
+    ownerKey: ownerKey || '',
+    status: 'running',
+    volume: volume.volume,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    made: [],
+    skipped: [],
+    failed: [],
+    progress: { pct: 1, message: volume.volume + '권에서 없는 단원을 찾습니다.' }
+  };
+  jobs.set(job.id, job);
+  setImmediate(() => {
+    runVolumeJob(job, units).catch((e) => {
+      touchJob(job, {
+        status: 'error',
+        error: e.message || '권 생성에 실패했습니다.',
+        progress: { pct: 100, message: e.message || '권 생성에 실패했습니다.' }
+      });
+    });
+  });
+  return { jobId: job.id, already: false };
+}
+
+async function runVolumeJob(job, units) {
+  const result = await runVolumeSequence(units, {
+    hasDocument: async (unit) => {
+      if (generatedUnits.has(unit.number)) return true;
+      const stored = await store.getDocument(unit.number);
+      if (!stored) return false;
+      generatedUnits.set(unit.number, stored);
+      return true;
+    },
+    generate: async (unit) => {
+      const record = await applyStoredCurriculum(unit);
+      const child = {
+        id: job.id + '-' + unit.code,
+        ownerKey: job.ownerKey,
+        status: 'running',
+        progress: {},
+        warnings: [],
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      };
+      await runGenerateJob(child, record);
+    },
+    onProgress: (info) => {
+      const pct = Math.max(1, Math.round((info.index / info.total) * 100));
+      const message = info.phase === 'skip'
+        ? info.code + '강은 이미 있어서 건너뜁니다. (' + (info.index + 1) + '/' + info.total + ')'
+        : info.code + '강 생성 중 (' + (info.index + 1) + '/' + info.total + ')';
+      touchJob(job, { progress: { pct, message } });
+    }
+  });
+  const failNote = result.failed.length
+    ? ' · 실패 ' + result.failed.map((item) => item.code).join(', ')
+    : '';
+  touchJob(job, {
+    status: 'done',
+    made: result.made,
+    skipped: result.skipped,
+    failed: result.failed,
+    progress: {
+      pct: 100,
+      message: job.volume + '권 끝 · 만듦 ' + result.made.length
+        + ' · 건너뜀 ' + result.skipped.length + failNote
+    }
+  });
+}
+
+function getGenerateJob(jobId, edition) {
+  pruneJobs();
+  const job = jobs.get(String(jobId || ''));
+  if (!job) return null;
+  return publicJob(job, edition);
+}
+
+function pruneJobs() {
+  const now = Date.now();
+  for (const [id, job] of jobs.entries()) {
+    if (now - (job.updatedAt || job.createdAt) > JOB_TTL_MS) jobs.delete(id);
+  }
+}
+
+module.exports = {
+  PHASES,
+  listTextbook,
+  curriculumUnit,
+  renderUnit,
+  renderVolume,
+  renderUnitPdf,
+  stitchBook,
+  extractSheets,
+  buildUnit,
+  normalizeUnit,
+  startGenerateJob,
+  startVolumeJob,
+  runVolumeSequence,
+  getGenerateJob,
+  saveCurriculum,
+  generatedUnits
+};

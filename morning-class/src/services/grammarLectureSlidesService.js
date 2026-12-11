@@ -268,6 +268,7 @@ async function askClaudeJson(system, prompt, opts) {
       temperature: opts.temperature != null ? opts.temperature : 0.45,
       maxOutputTokens: opts.maxOutputTokens || 8000,
       responseMimeType: 'application/json',
+      jsonThinking: 'off',
       models: lectureClaudeModels()
     });
     const text = (result && (result.answer || result.text)) || result;
@@ -1678,23 +1679,10 @@ ${rows}
 }
 
 async function renderDeckPdf(deck) {
-  let chromium;
-  let puppeteer;
-  try {
-    chromium = require('@sparticuz/chromium');
-    puppeteer = require('puppeteer-core');
-  } catch (e) {
-    const err = new Error('PDF 엔진이 없습니다. HTML을 연 뒤 브라우저 인쇄 → PDF로 저장하세요.');
-    err.statusCode = 503;
-    throw err;
-  }
+  const { launchChromium } = require('./chromiumLaunch');
   const html = renderDeckHtml(deck);
-  const executablePath = await chromium.executablePath();
-  const browser = await puppeteer.launch({
-    args: chromium.args,
-    defaultViewport: { width: 1600, height: 900 },
-    executablePath,
-    headless: chromium.headless
+  const browser = await launchChromium({
+    defaultViewport: { width: 1600, height: 900 }
   });
   try {
     const page = await browser.newPage();
@@ -1716,22 +1704,9 @@ const CAPTURE_W = 1600;
 const CAPTURE_H = 900;
 
 async function launchChromiumBrowser() {
-  let chromium;
-  let puppeteer;
-  try {
-    chromium = require('@sparticuz/chromium');
-    puppeteer = require('puppeteer-core');
-  } catch (e) {
-    const err = new Error('캡처 엔진이 없습니다. HTML을 사용하거나 서버에 Chromium을 설치하세요.');
-    err.statusCode = 503;
-    throw err;
-  }
-  const executablePath = await chromium.executablePath();
-  return puppeteer.launch({
-    args: chromium.args,
-    defaultViewport: { width: CAPTURE_W, height: CAPTURE_H },
-    executablePath,
-    headless: chromium.headless
+  const { launchChromium } = require('./chromiumLaunch');
+  return launchChromium({
+    defaultViewport: { width: CAPTURE_W, height: CAPTURE_H }
   });
 }
 

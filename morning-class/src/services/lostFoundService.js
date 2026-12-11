@@ -14,13 +14,16 @@ const {
   ensureSheet,
   invalidateSheetRowsCache
 } = require('../sheets');
+const { uploadsDir, uploadsPublicUrl } = require('../uploadsPath');
 
 const HEADERS = [
   'ItemID', 'Title', 'Category', 'FoundLocation', 'ImageURL', 'Status',
   'ClaimedByStudentID', 'ClaimedByParentID', 'ClaimNote', 'CreatedByTeacherID', 'CreatedAt'
 ];
 
-const UPLOAD_DIR = path.join(__dirname, '..', '..', 'public', 'uploads', 'lost-and-found');
+function lostFoundUploadDir() {
+  return uploadsDir('lost-and-found');
+}
 
 const IMAGE_MIME = {
   'image/jpeg': '.jpg',
@@ -38,7 +41,7 @@ function nowIso() {
 }
 
 function ensureUploadDir() {
-  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+  lostFoundUploadDir();
 }
 
 async function ensureLostFoundSheet() {
@@ -66,10 +69,10 @@ function saveImageBuffer(file) {
   if (!file || !file.buffer) return '';
   const ext = IMAGE_MIME[file.mimetype];
   if (!ext) throw Object.assign(new Error('Image must be JPEG, PNG, WebP, or GIF.'), { status: 400 });
-  ensureUploadDir();
+  const dir = lostFoundUploadDir();
   const name = 'laf_' + crypto.randomBytes(8).toString('hex') + ext;
-  fs.writeFileSync(path.join(UPLOAD_DIR, name), file.buffer);
-  return '/uploads/lost-and-found/' + name;
+  fs.writeFileSync(path.join(dir, name), file.buffer);
+  return uploadsPublicUrl('lost-and-found', name);
 }
 
 async function listItems(opts) {

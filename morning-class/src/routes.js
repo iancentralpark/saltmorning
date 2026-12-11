@@ -227,6 +227,7 @@ const {
 const {
   listClassesDetailed,
   getClassDetail,
+  setClassHomeroom,
   saveClass,
   deleteClass,
   listAvailableStudents,
@@ -438,6 +439,27 @@ router.get('/health', async (req, res) => {
   } catch (e) {
     sheetsStorage = { mode: 'unknown', ready: false, reason: e.message || String(e) };
   }
+  let sheetsFallback = null;
+  try {
+    const sheets = require('./sheets');
+    sheetsFallback = {
+      enabled: sheets.sheetsFallbackEnabled(),
+      googleBlocked: sheets.isGoogleFallbackBlocked()
+    };
+  } catch (e) {
+    sheetsFallback = { enabled: false, googleBlocked: false, reason: e.message || String(e) };
+  }
+  let uploads = null;
+  try {
+    const up = require('./uploadsPath');
+    uploads = {
+      root: up.uploadsRoot(),
+      customRoot: up.isCustomUploadsRoot(),
+      env: String(process.env.UPLOADS_ROOT || '').trim() || null
+    };
+  } catch (e) {
+    uploads = { root: null, customRoot: false, reason: e.message || String(e) };
+  }
   const push = require('./services/pushService');
   let satImport = null;
   try {
@@ -459,11 +481,14 @@ router.get('/health', async (req, res) => {
       hasApiKey: !!process.env.GOOGLE_API_KEY
     },
     vocab,
+    oralDebriefLaunch: require('./services/debriefLaunchService').isConfigured(),
     vocabEngine: engine,
     opsDb,
     gradesStorage,
     rosterStorage,
     sheetsStorage,
+    sheetsFallback,
+    uploads,
     satImport,
     webPush: { enabled: push.isPushEnabled() },
     isolation: 'Salt Morning ops DB is separate from Mr.Park Supabase tables'
@@ -3275,6 +3300,20 @@ router.get('/admin/classes', requireRole('admin'), async (req, res) => {
   }
 });
 
+router.get('/admin/classes/teacher-options', requireRole('admin'), async (req, res) => {
+  try {
+    const teachers = await listTeachers();
+    const options = (teachers || []).map((t) => ({
+      teacherId: t.teacherId,
+      name: t.displayName || t.name || t.teacherId
+    })).filter((t) => t.teacherId);
+    options.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    res.json({ teachers: options });
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Could not load teachers.' });
+  }
+});
+
 router.get('/admin/classes/:classId', requireRole('admin'), async (req, res) => {
   try {
     res.json({ class: await getClassDetail(req.params.classId) });
@@ -3289,6 +3328,41 @@ router.post('/admin/classes', requireRole('admin'), async (req, res) => {
     res.json({ class: cls });
   } catch (e) {
     res.status(400).json({ error: e.message || 'Could not save class.' });
+  }
+});
+
+router.post('/admin/classes/:classId/homeroom', requireRole('admin'), async (req, res) => {
+  try {
+    const teacherId = req.body && req.body.teacherId;
+    const cls = await setClassHomeroom(req.params.classId, teacherId);
+    res.json({ class: cls });
+  } catch (e) {
+    const status = e.message === 'Class not found.' || e.message === 'Teacher not found.' ? 404 : 400;
+    res.status(status).json({ error: e.message || 'Could not set the homeroom teacher.' });
+  }
+});
+
+router.post('/admin/classes/:classId/assignments', requireRole('admin'), async (req, res) => {
+  try {
+    const body = req.body || {};
+    await saveAdminClassAssignment({
+      teacherId: body.teacherId,
+      classId: req.params.classId,
+      assignmentType: body.assignmentType || 'Subject',
+      subject: body.subject
+    });
+    res.json({ class: await getClassDetail(req.params.classId) });
+  } catch (e) {
+    res.status(400).json({ error: e.message || 'Could not add the teacher.' });
+  }
+});
+
+router.delete('/admin/classes/:classId/assignments', requireRole('admin'), async (req, res) => {
+  try {
+    await deleteAdminClassAssignment(req.body || {});
+    res.json({ class: await getClassDetail(req.params.classId) });
+  } catch (e) {
+    res.status(400).json({ error: e.message || 'Could not remove the teacher.' });
   }
 });
 
@@ -4022,6 +4096,7 @@ const {
 const grammarClinic = require('./services/grammarClinicService');
 const grammarLecture = require('./services/grammarLectureSlidesService');
 const grammarWorksheet = require('./services/grammarWorksheetService');
+const grammarTextbook = require('./services/grammarTextbook/service');
 
 router.get('/grammar-clinic/catalog', requireRole('teacher', 'admin'), async (req, res) => {
   try {
@@ -4286,6 +4361,100 @@ router.get('/grammar-clinic/worksheet/jobs/:id/html', requireRole('teacher', 'ad
   }
 });
 
+router.get('/grammar-clinic/textbook', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    res.json(await grammarTextbook.listTextbook());
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not list textbook units.' });
+  }
+});
+
+router.put('/grammar-clinic/textbook/units/:n/curriculum', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    const saved = await grammarTextbook.saveCurriculum(req.params.n, req.body || {});
+    res.json(saved);
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not save curriculum.' });
+  }
+});
+
+router.post('/grammar-clinic/textbook/units/:n/generate', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    const started = await grammarTextbook.startGenerateJob(req.params.n, grammarOwnerKey(req), req.body || {});
+    res.status(202).json(started);
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not start textbook draft.' });
+  }
+});
+
+router.get('/grammar-clinic/textbook/jobs/:id', requireRole('teacher', 'admin'), (req, res) => {
+  const job = grammarTextbook.getGenerateJob(req.params.id, req.query.edition);
+  if (!job) return res.status(404).json({ error: 'Job not found.' });
+  res.json(job);
+});
+
+router.post('/grammar-clinic/textbook/volumes/:n/generate', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    const started = await grammarTextbook.startVolumeJob(req.params.n, grammarOwnerKey(req));
+    res.status(202).json(started);
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not start the monthly draft.' });
+  }
+});
+
+router.get('/grammar-clinic/textbook/volumes/:n/book', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    const clinicPages = Math.max(0, Math.min(12, Number(req.query.clinic) || 0));
+    const book = await grammarTextbook.renderVolume(req.params.n, req.query.edition, clinicPages);
+    res.json(book);
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not build the monthly book.' });
+  }
+});
+
+router.get('/grammar-clinic/textbook/units/:n/preview', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    const out = await grammarTextbook.renderUnit(req.params.n, req.query.edition, req.query.source);
+    res.json({
+      ready: true,
+      phase: out.phase,
+      edition: out.edition,
+      pageCount: out.pageCount,
+      even: out.even,
+      overflowPx: out.overflowPx,
+      pages: out.pages,
+      html: out.html,
+      unit: {
+        number: out.unit.number,
+        code: out.unit.code,
+        kind: out.unit.kind,
+        title: out.unit.title,
+        part: out.unit.part,
+        volume: out.unit.volume
+      }
+    });
+  } catch (e) {
+    res.status(e.statusCode || 500).json({
+      ready: false,
+      error: e.message || 'Could not paginate textbook unit.',
+      unit: e.unit || null
+    });
+  }
+});
+
+router.get('/grammar-clinic/textbook/units/:n/pdf', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    const out = await grammarTextbook.renderUnitPdf(req.params.n, req.query.edition, req.query.source);
+    const edition = out.rendered.edition;
+    const code = String(out.rendered.unit.code || out.rendered.unit.number).padStart(3, '0');
+    res.set('Content-Type', 'application/pdf');
+    res.set('Content-Disposition', 'inline; filename="unit-' + code + '-' + edition + '.pdf"');
+    res.send(out.pdf);
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not render textbook PDF.' });
+  }
+});
+
 // SAT question bank (PDF import and review) lives in its own router.
 router.use('/sat', requireRole('teacher', 'admin'), require('./satRoutes'));
 router.use('/sat-exam', require('./satExamRoutes'));
@@ -4350,6 +4519,14 @@ router.post('/math-workbook/jobs/:id/cancel', requireRole('teacher', 'admin'), a
     res.json(mathWorkbook.cancelJob(req.params.id, mathOwnerKey(req)));
   } catch (e) {
     res.status(e.statusCode || 500).json({ error: e.message || 'Could not cancel workbook.' });
+  }
+});
+
+router.delete('/math-workbook/jobs/:id', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    res.json(await mathWorkbook.deleteWorkbook(req.params.id, mathOwnerKey(req)));
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not delete workbook.' });
   }
 });
 
@@ -5452,6 +5629,16 @@ router.delete('/debrief/assignments/:assignmentId', requireRole('teacher', 'admi
 router.get('/student/debrief-assignments', requireRole('student'), async (req, res) => {
   try {
     res.json(await debriefAssignments.listForStudent(req.session.classId, req.session.studentId));
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not load debrief assignments.' });
+  }
+});
+
+router.get('/debrief/mrpark/assignments', async (req, res) => {
+  try {
+    const debriefLaunch = require('./services/debriefLaunchService');
+    const result = await debriefLaunch.listAssignments(debriefLaunch.readTicket(req));
+    res.status(result.status).json(result.body);
   } catch (e) {
     res.status(e.statusCode || 500).json({ error: e.message || 'Could not load debrief assignments.' });
   }

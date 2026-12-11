@@ -22,7 +22,9 @@ async function readHomeworkForClass(classId) {
       homeworkId: String(data[i][0]),
       assignedDate: parseHomeworkDate(data[i][2]),
       title: String(data[i][3] || ''),
-      description: String(data[i][4] || '')
+      description: String(data[i][4] || ''),
+      persona: String(data[i][7] || '').toLowerCase() === 'brooks' ? 'brooks' : 'mrpark',
+      teacherLabel: String(data[i][7] || '').toLowerCase() === 'brooks' ? 'Ms. Brooks' : 'Mr. Park'
     });
   }
   return rows;
@@ -70,10 +72,14 @@ async function getClassCalendarData(classId, year, month, allowedDays) {
           }))),
       homework: homework
         .filter(h => h.assignedDate === dateStr)
+        .sort(function(a, b) {
+          return (a.persona === 'brooks' ? 1 : 0) - (b.persona === 'brooks' ? 1 : 0);
+        })
         .map(h => ({
           homeworkId: h.homeworkId,
           title: h.title,
-          description: h.description
+          description: h.description,
+          teacherLabel: h.teacherLabel
         }))
     };
   }

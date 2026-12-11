@@ -205,6 +205,7 @@ function skipLuckyDrawForTenant(tenant) {
 
 function invalidateTenantCache() {
   tenantCache.clear();
+  require('./cache').cacheDeletePrefix('vocab_ranking_scope_');
 }
 
 /**
@@ -281,7 +282,11 @@ async function updateTenant(tenantId, opts) {
   if (opts.name != null) patch.name = String(opts.name).trim();
   if (opts.publicKey != null) patch.public_key = String(opts.publicKey).trim();
   if (opts.active != null) patch.active = !!opts.active;
-  if (opts.features && typeof opts.features === 'object') patch.features = opts.features;
+  if (opts.features && typeof opts.features === 'object') {
+    const current = await loadTenantRow('id', id);
+    if (!current) throw new Error('Tenant not found: ' + id);
+    patch.features = Object.assign({}, current.features, opts.features);
+  }
   const db = getSupabase();
   const { data, error } = await db
     .from('vocab_tenants')
@@ -365,12 +370,17 @@ async function getPlatformAnalytics() {
 }
 
 const PROMOTE_AT = 400;
+const { promoteAtForGrade, tierLevelFromPromotionScore, formatTierLabel } = require('./vocabPromotionService');
+const { tierForGrade } = require('./vocabPlacementService');
 
 function learnerRowFromState(st, daily, profile) {
   const placed = !!(st && st.placement_at);
-  const score = Math.max(0, Math.min(PROMOTE_AT, Number(st && st.promotion_score) || 0));
+  const grade = Number(st && st.grade_level) || 1;
+  const promoteAt = placed ? promoteAtForGrade(grade) : PROMOTE_AT;
+  const score = Math.max(0, Math.min(promoteAt, Number(st && st.promotion_score) || 0));
   const shield = Math.max(0, Math.round(Number(st && st.promotion_shield_count) || 0));
-  const division = score >= PROMOTE_AT / 2 ? 2 : 1;
+  const tierName = placed ? (st.tier_name || tierForGrade(grade).name) : null;
+  const division = placed ? tierLevelFromPromotionScore(score, promoteAt) : null;
   profile = profile || {};
   return {
     studentId: st.student_id,
@@ -381,15 +391,15 @@ function learnerRowFromState(st, daily, profile) {
     className: profile.className || null,
     placed,
     placementAt: st.placement_at || null,
-    tierName: placed ? st.tier_name : null,
-    tierLabel: placed ? (st.tier_name + ' ' + division) : null,
-    tierDivision: placed ? division : null,
+    tierName: tierName,
+    tierLabel: placed ? formatTierLabel(tierName, score) : null,
+    tierDivision: division,
     gradeLevel: placed ? st.grade_level : null,
     ratingScore: placed ? st.rating_score : null,
     promotionScore: placed ? score : 0,
-    promotionScoreMax: PROMOTE_AT,
-    promotionPercent: placed ? Math.round((score / PROMOTE_AT) * 1000) / 10 : 0,
-    remainingToPromote: placed ? Math.round(Math.max(0, PROMOTE_AT - score) * 10) / 10 : PROMOTE_AT,
+    promotionScoreMax: promoteAt,
+    promotionPercent: placed ? Math.round((score / promoteAt) * 1000) / 10 : 0,
+    remainingToPromote: placed ? Math.round(Math.max(0, promoteAt - score) * 10) / 10 : promoteAt,
     shieldCount: placed ? shield : 0,
     streakDays: st.streak_days || 0,
     longestStreak: st.longest_streak || 0,
@@ -747,6 +757,64 @@ async function getTenantLearnerDetail(tenantId, studentId) {
   };
 }
 
+async function listTenantClasses(tenantId) {
+  const tid = String(tenantId || '').trim();
+  if (!tid) throw new Error('tenantId is required');
+  if (!isSupabaseEnabled()) throw new Error('Supabase is required');
+  const db = getSupabase();
+
+  if (tid === 'mrpark') {
+    const { data, error } = await db
+      .from('classes')
+      .select('id,name,sort_order')
+      .order('sort_order', { ascending: true });
+    if (error) throw new Error(error.message);
+    return (data || [])
+      .filter((c) => String(c.id || '').toUpperCase() !== 'SYS')
+      .map((c) => ({
+        id: String(c.id),
+        name: String(c.name || c.id),
+        source: 'mrpark'
+      }));
+  }
+
+  const byId = new Map();
+  try {
+    const { data: profiles } = await db
+      .from('vocab_learner_profiles')
+      .select('class_id,class_name')
+      .eq('tenant_id', tid)
+      .not('class_id', 'is', null);
+    (profiles || []).forEach((p) => {
+      const id = String(p.class_id || '').trim();
+      if (!id) return;
+      if (!byId.has(id)) {
+        byId.set(id, {
+          id,
+          name: String(p.class_name || id),
+          source: 'profiles'
+        });
+      }
+    });
+  } catch (e) { /* optional */ }
+
+  const { data: dailies } = await db
+    .from('vocab_daily_progress')
+    .select('class_id')
+    .eq('tenant_id', tid)
+    .not('class_id', 'is', null)
+    .limit(2000);
+  (dailies || []).forEach((d) => {
+    const id = String(d.class_id || '').trim();
+    if (!id || byId.has(id)) return;
+    byId.set(id, { id, name: id, source: 'progress' });
+  });
+
+  return Array.from(byId.values()).sort((a, b) =>
+    String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' })
+  );
+}
+
 module.exports = {
   SESSION_TTL_MS,
   hashSecret,
@@ -765,6 +833,7 @@ module.exports = {
   getPlatformAnalytics,
   listTenantLearners,
   getTenantLearnerDetail,
+  listTenantClasses,
   upsertLearnerProfile,
   invalidateTenantCache,
   platformSecret

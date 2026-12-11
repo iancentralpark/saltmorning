@@ -252,7 +252,7 @@
         '<div class="sr-form-grid">' +
         (canEdit ? (
           '<input type="hidden" class="sr-input" data-key="studentId" value="' + escapeHtml(s.studentId || '') + '">' +
-          '<label>Name <input class="sr-input" data-key="name" value="' + escapeHtml(s.name || '') + '" required></label>' +
+          nameFieldsHtml(s) +
           '<label>Student ID <input class="sr-input" data-key="studentIdDisplay" value="' + escapeHtml(s.studentId || '') + '" readonly></label>' +
           '<label>Class <select class="sr-input" data-key="classId">' +
           '<option value="">— Not assigned (registry) —</option>' +
@@ -266,9 +266,7 @@
             '<option value="' + st + '"' + (s.status === st ? ' selected' : '') + '>' + st + '</option>'
           ).join('') +
           '</select></label>' +
-          '<label>Login ID <input class="sr-input" data-key="loginId" value="' + escapeHtml(s.loginId || '') + '"></label>' +
-          '<label>Password <input class="sr-input" data-key="password" type="password" placeholder="' +
-          (s.hasPassword ? 'Leave blank to keep' : 'Required for new') + '"></label>' +
+          loginFieldsHtml(s) +
           (s.studentId && isAdminLike()
             ? '<div class="sr-span2"><button type="button" class="btn btn-ghost sr-reset-pw" data-role="student" data-id="' +
               escapeHtml(s.studentId) + '">' +
@@ -287,7 +285,7 @@
           '<label class="sr-span2">Notes <textarea class="sr-input" data-key="notes" rows="3">' + escapeHtml(p.notes || '') + '</textarea></label>'
         ) : (
           '<div class="sr-read-grid">' +
-          readRow('Name', s.name) +
+          nameReadRows(s) +
           readRow('Student ID', s.studentId) +
           readRow('Class', s.className || s.classId || '—') +
           readRow('Status', s.status) +
@@ -673,6 +671,15 @@
     const saveBtn = mountEl.querySelector('.sr-save-btn');
     if (saveBtn) saveBtn.addEventListener('click', saveStudent);
 
+    ['loginId', 'password'].forEach((key) => {
+      const el = mountEl.querySelector('.sr-input[data-key="' + key + '"]');
+      if (!el) return;
+      el.addEventListener('input', () => { el.dataset.userEdited = '1'; });
+    });
+    clearBrowserLoginFill();
+    setTimeout(clearBrowserLoginFill, 250);
+    setTimeout(clearBrowserLoginFill, 900);
+
     const transcriptBtn = mountEl.querySelector('.sr-transcript-btn');
     if (transcriptBtn) transcriptBtn.addEventListener('click', downloadOfficialTranscript);
 
@@ -793,6 +800,65 @@
     }
   }
 
+  function nameParts(student) {
+    const p = (student && student.profile) || {};
+    const korean = String(p.koreanName || student.koreanName || '');
+    const english = String(p.englishName || student.englishName || '');
+    const preferred = String(p.preferredName || student.preferredName || '');
+    const legacy = (!korean && !english && !preferred) ? String((student && student.name) || '') : '';
+    return { korean: korean, english: english || legacy, preferred: preferred };
+  }
+
+  function nameFieldsHtml(student) {
+    const parts = nameParts(student);
+    return (
+      '<label>Korean name <input class="sr-input" data-key="koreanName" value="' +
+      escapeHtml(parts.korean) + '" placeholder="홍길동" autocomplete="off"></label>' +
+      '<label>English name <input class="sr-input" data-key="englishName" value="' +
+      escapeHtml(parts.english) + '" placeholder="Gildong Hong" autocomplete="off"></label>' +
+      '<label>Preferred name <input class="sr-input" data-key="preferredName" value="' +
+      escapeHtml(parts.preferred) + '" placeholder="Gildong" autocomplete="off"></label>' +
+      '<p class="muted small sr-span2">Lists show the preferred name with the family name, so students are easy to tell apart.</p>'
+    );
+  }
+
+  function nameReadRows(student) {
+    const p = (student && student.profile) || {};
+    const parts = nameParts(student);
+    if (!p.koreanName && !p.englishName && !p.preferredName && !student.koreanName) {
+      return readRow('Name', student.name);
+    }
+    return readRow('Korean name', parts.korean) +
+      readRow('English name', parts.english) +
+      readRow('Preferred name', parts.preferred);
+  }
+
+  function loginFieldsHtml(student) {
+    const isNew = !student.studentId;
+    const lock = isNew ? ' readonly onfocus="this.removeAttribute(\'readonly\')"' : '';
+    return (
+      '<div aria-hidden="true" style="position:absolute;left:-9999px;height:0;width:0;overflow:hidden">' +
+      '<input type="text" tabindex="-1" autocomplete="username" name="username" value="">' +
+      '<input type="password" tabindex="-1" autocomplete="current-password" name="current-password" value="">' +
+      '</div>' +
+      '<label>Login ID <input class="sr-input" data-key="loginId" value="' +
+      escapeHtml(isNew ? '' : (student.loginId || '')) +
+      '" autocomplete="off" name="salt_student_login" autocapitalize="off" spellcheck="false"' + lock + '></label>' +
+      '<label>Password <input class="sr-input" data-key="password" type="password" value="" autocomplete="new-password" name="salt_student_new_password" placeholder="' +
+      (student.hasPassword ? 'Leave blank to keep' : 'Required for new') + '"' + lock + '></label>'
+    );
+  }
+
+  function clearBrowserLoginFill() {
+    if (!activeStudent || activeStudent.studentId) return;
+    const login = mountEl.querySelector('.sr-input[data-key="loginId"]');
+    const pw = mountEl.querySelector('.sr-input[data-key="password"]');
+    if (login && !login.dataset.userEdited && String(login.value || '').trim().toLowerCase() === 'admin') {
+      login.value = '';
+    }
+    if (pw && !pw.dataset.userEdited && pw.value) pw.value = '';
+  }
+
   function inputVal(key) {
     const el = mountEl.querySelector('.sr-input[data-key="' + key + '"]');
     return el ? el.value.trim() : '';
@@ -893,10 +959,18 @@
     const errEl = mountEl.querySelector('.sr-save-error');
     errEl.textContent = '';
     try {
-      const nameEl = mountEl.querySelector('.sr-input[data-key="name"]');
+      const namesOnForm = !!mountEl.querySelector('.sr-input[data-key="englishName"]');
+      const koreanName = namesOnForm ? inputVal('koreanName') : profileField('koreanName');
+      const englishName = namesOnForm ? inputVal('englishName') : profileField('englishName');
+      const preferredName = namesOnForm ? inputVal('preferredName') : profileField('preferredName');
+      const name = preferredName || englishName || koreanName || ((activeStudent && activeStudent.name) || '');
+      if (!name) {
+        showSaveToast('Enter a Korean name, English name, or preferred name.', true);
+        return;
+      }
       const payload = {
         studentId: inputVal('studentId') || (activeStudent && activeStudent.studentId) || undefined,
-        name: nameEl ? nameEl.value.trim() : ((activeStudent && activeStudent.name) || ''),
+        name: name,
         classId: mountEl.querySelector('.sr-input[data-key="classId"]')
           ? inputVal('classId')
           : ((activeStudent && activeStudent.classId) || ''),
@@ -922,7 +996,10 @@
           previousSchool: profileField('previousSchool'),
           gradeLevel: profileField('gradeLevel'),
           enrolledDate: profileField('enrolledDate'),
-          notes: profileField('notes')
+          notes: profileField('notes'),
+          koreanName: koreanName,
+          englishName: englishName,
+          preferredName: preferredName
         },
         fields: fieldsForSave()
       };

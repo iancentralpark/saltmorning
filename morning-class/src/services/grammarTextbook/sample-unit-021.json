@@ -1,0 +1,375 @@
+{
+ "unit_number": 21,
+ "part_title": "Part 03. 동사의 시제",
+ "title": "현재완료(have/has + p.p.)의 기본 개념과 4가지 용법 ① — 경험 & 계속",
+ "prerequisite_rule": "01~20강 범위 내 출제 (8품사, 문장성분, 1~5형식, 단순·진행시제, 시간·조건 부사절만 사용 / 수동태·준동사·관계사·가정법 배제)",
+ "note_example": {
+  "summary_title": "021강 모범 구조화 노트 필기 예시 (Ch.0 표준 적용)",
+  "lines": [
+   "1. 공식: {{hl:현재완료 = have / has + 과거분사(p.p.)}} {{symbol:star}}",
+   "   → 과거에 시작된 일이 {{hl:현재까지 연결}}되는 시제 (단순 과거와 다름!)",
+   "2. ① 경험 (~한 적이 있다) {{symbol:star}}",
+   "   • 짝꿍 부사: {{hl:ever, never, before, once, ~ times}}",
+   "   • 필수 표현: {{hl:have been to + 장소}} (~에 가본 적이 있다) {{symbol:trap}}",
+   "3. ② 계속 (~해 오고 있다) {{symbol:star}}",
+   "   • {{hl:for + 기간}} (숫자: for three years) vs {{hl:since + 시작 시점}} (since 2022 / since [I was ten]) {{symbol:trap}}",
+   "   • 질문 공식: {{hl:How long}} have/has + S + p.p. ~? (얼마나 오랫동안 ~했니?)"
+  ]
+ },
+ "concepts": [
+  {
+   "subtitle": "1. 현재완료의 기본 공식과 시제 개념",
+   "explanation": "단순 과거시제는 과거의 한 시점에서 동작이 끝난 것을 나타내지만, {{hl:현재완료}}는 {{hl:과거에 일어난 일이 현재까지 영향을 미치거나 연결될 때}} 사용한다. 형태는 주어의 인칭과 수에 따라 {{blank:have / has + 과거분사(p.p.)}}로 쓰며, 부정문은 have/has 뒤에 {{blank:not}}을 붙이고, 의문문은 {{blank:Have / Has}}를 주어 앞으로 보낸다. {{symbol:star}}",
+   "teacher_cue": "① '현재완료', '과거에 일어난 일이 현재까지 영향을 미치거나 연결될 때' 노란색 형광펜 지시 → ② 공식 빈칸(have/has + p.p.) 채우고 우측에 별표(★) 표기 지시",
+   "examples": [
+    {
+     "type": "printed",
+     "en": "I {{target:have visited}} Jeju Island twice.",
+     "ko": "나는 제주도에 두 번 가본 적이 있다. (과거의 경험이 현재 나의 기억으로 남아 있음)"
+    },
+    {
+     "type": "lecture_only",
+     "en": "She {{blank:has lived}} in Incheon (for three years).",
+     "ko": "그녀는 3년 동안 인천에 살아오고 있다. (3년 전에 시작해서 지금도 살고 있음)"
+    },
+    {
+     "type": "lecture_only",
+     "en": "We {{blank:have known}} each other (since 2022).",
+     "ko": "우리는 2022년부터 서로를 알아오고 있다. (과거부터 현재까지 상태 지속)"
+    }
+   ]
+  },
+  {
+   "subtitle": "2. 현재완료의 용법 ① — 경험 (~한 적이 있다)",
+   "explanation": "과거부터 현재까지 어떤 일을 해 본 {{hl:경험}}을 나타낼 때는 {{blank:ever}}, {{blank:never}}, {{blank:before}}, {{blank:once}}, twice 등의 부사와 자주 함께 쓰인다. 특히 '~에 가본 적이 있다'는 {{hl:have/has been to + 장소}}로 표현하며, '{{hl:have/has gone to}}'(가버려서 지금 여기 없다)와 혼동하지 않도록 주의한다. {{symbol:trap}}",
+   "teacher_cue": "① '경험', 'have/has been to + 장소' 노란 형광펜 → ② 빈칸(ever, never, before, once) 채우기 → ③ have gone to 옆에 함정 기호(⚡) 표시 지시",
+   "examples": [
+    {
+     "type": "printed",
+     "en": "{{target:Have}} you {{target:ever eaten}} Mexican food?",
+     "ko": "너는 지금까지 멕시코 음식을 먹어 본 적이 있니?"
+    },
+    {
+     "type": "lecture_only",
+     "en": "He {{blank:has never seen}} snow (in his life).",
+     "ko": "그는 평생 동안 눈을 본 적이 전혀 없다."
+    },
+    {
+     "type": "lecture_only",
+     "en": "My parents {{blank:have been to}} London once.",
+     "ko": "나의 부모님은 런던에 한 번 가보신 적이 있다."
+    }
+   ]
+  },
+  {
+   "subtitle": "3. 현재완료의 용법 ② — 계속 (~해 오고 있다)",
+   "explanation": "과거에 시작된 동작이나 상태가 현재까지 {{hl:계속}} 이어질 때 사용한다. 기간의 길이를 나타낼 때는 {{blank:for}} 뒤에 숫자·시간의 길이를 쓰고, 동작이 시작된 시점을 나타낼 때는 {{blank:since}} 뒤에 과거 연도·요일 또는 [주어 + 과거동사] 절을 쓴다. {{symbol:trap}} 기간을 물을 때는 의문사 {{blank:How long}}을 문장 맨 앞에 쓴다. {{symbol:star}}",
+   "teacher_cue": "① '계속' 노란 형광펜 → ② for + 기간 / since + 시작 시점 빈칸 채운 뒤 함정 기호(⚡) → ③ How long 빈칸 후 별표(★) 지시",
+   "examples": [
+    {
+     "type": "printed",
+     "en": "Tom {{target:has studied}} English {{target:for five years}}.",
+     "ko": "탐은 5년 동안 영어를 공부해 오고 있다."
+    },
+    {
+     "type": "lecture_only",
+     "en": "It {{blank:has rained}} {{blank:since last Sunday}}.",
+     "ko": "지난 일요일부터 계속 비가 오고 있다."
+    },
+    {
+     "type": "lecture_only",
+     "en": "{{blank:How long}} have you {{blank:had}} this dog?",
+     "ko": "너는 얼마나 오랫동안 이 강아지를 키워 오고 있니?"
+    },
+    {
+     "type": "lecture_only",
+     "en": "They {{blank:have been}} best friends {{blank:since}} they were in elementary school.",
+     "ko": "그들은 초등학교에 다녔을 때부터 계속 가장 친한 친구로 지내 왔다."
+    }
+   ]
+  },
+  {
+   "subtitle": "4. 주의해야 할 시제 함정 — 명백한 과거 시점 부사구",
+   "explanation": "현재완료는 과거와 현재를 연결하는 시제이므로, 현재와 단절된 {{hl:명백한 과거 시점을 나타내는 부사(구)}}와는 함께 쓸 수 없다. 문장 속에 {{blank:yesterday, ago, last ~, in + 과거 연도, When}} 등이 있을 때는 반드시 {{hl:단순 과거시제}}를 써야 한다. {{symbol:trap}}",
+   "teacher_cue": "① '명백한 과거 시점을 나타내는 부사(구)', '단순 과거시제' 노란 형광펜 → ② 빈칸(yesterday, ago, last ~, in + 과거 연도, When) 채우고 함정 기호(⚡) 표기 지시",
+   "examples": [
+    {
+     "type": "printed",
+     "en": "I {{target:visited}} Busan with my family {{target:last summer}}. (O) / I have visited ~ last summer. (X)",
+     "ko": "나는 지난여름에 가족과 함께 부산을 방문했다. (last summer 때문에 단순 과거시제 사용)"
+    },
+    {
+     "type": "lecture_only",
+     "en": "{{blank:When did}} you {{blank:buy}} that new backpack?",
+     "ko": "너는 언제 그 새 배낭을 샀니? (의문사 When은 특정 과거 시점을 묻므로 현재완료 불가)"
+    }
+   ]
+  }
+ ],
+ "self_sentence_prompt": {
+  "instruction": "오늘 배운 현재완료의 [경험]과 [계속] 용법, 그리고 [단순 과거] 구분을 활용하여 나만의 영어 문장 3개를 직접 작성해 보세요.",
+  "prompts": [
+   "1) [경험] 내가 해 본 적 있거나 해 본 적 없는 일 (ever / never / before / ~ times 활용):",
+   "2) [계속] 내가 과거부터 지금까지 계속해 오고 있는 일 (for / since 활용):",
+   "3) [시제 구분] 과거의 특정 시점에 했던 일 (yesterday / last ~ / ~ ago + 단순 과거시제 활용):"
+  ],
+  "grading_criteria": "① 주어에 따른 have/has 수일치 및 불규칙 과거분사(p.p.) 정확성 ② 경험(ever/never/before) 및 계속(for+기간 / since+시점) 부사구 호응 ③ 3번 문장에서 명백한 과거 부사와 단순 과거시제 결합 여부 확인"
+ },
+ "problems": {
+  "concept_check": [
+   {
+    "id": "cc_1",
+    "type": "단답형",
+    "question": "다음 동사의 과거분사(p.p.) 형태를 쓰시오: write → _______",
+    "answer": "written",
+    "explanation": "write(쓰다)의 3단 변화는 write – wrote – written이다. t를 두 번 쓰는 철자에 주의한다.",
+    "wrong_note_guide": "불규칙 동사 3단 변화: write – wrote – written (t 중복 주의)"
+   },
+   {
+    "id": "cc_2",
+    "type": "단답형",
+    "question": "다음 동사의 과거분사(p.p.) 형태를 쓰시오: go → _______",
+    "answer": "gone",
+    "explanation": "go(가다)의 3단 변화는 go – went – gone이다.",
+    "wrong_note_guide": "불규칙 동사 3단 변화: go – went – gone"
+   },
+   {
+    "id": "cc_3",
+    "type": "단답형",
+    "question": "다음 동사의 과거분사(p.p.) 형태를 쓰시오: know → _______",
+    "answer": "known",
+    "explanation": "know(알다)의 3단 변화는 know – knew – known이다.",
+    "wrong_note_guide": "불규칙 동사 3단 변화: know – knew – known"
+   },
+   {
+    "id": "cc_4",
+    "type": "선택형",
+    "question": "괄호 안에서 알맞은 것을 고르시오: Minho ( have / has ) lived in Songdo since 2021.",
+    "answer": "has",
+    "explanation": "주어 Minho가 3인칭 단수이므로 have가 아닌 has를 쓴다.",
+    "wrong_note_guide": "3인칭 단수 주어(he, she, it, 단수명사) + has + p.p."
+   },
+   {
+    "id": "cc_5",
+    "type": "문장완성",
+    "question": "괄호 안의 단어들을 바르게 배열하시오: I ( not / have / seen ) that movie before.",
+    "answer": "have not seen (또는 haven't seen)",
+    "explanation": "현재완료의 부정문은 'have/has + not + 과거분사(p.p.)' 어순으로 쓴다.",
+    "wrong_note_guide": "현재완료 부정문 어순: have/has + not + p.p."
+   },
+   {
+    "id": "cc_6",
+    "type": "빈칸완성",
+    "question": "괄호 안의 동사를 활용하여 의문문을 완성하시오: _______ you ever _______ (ride) a horse?",
+    "answer": "Have, ridden",
+    "explanation": "주어가 you이므로 문장 맨 앞에 Have를 쓰고, ride의 과거분사인 ridden을 쓴다.",
+    "wrong_note_guide": "현재완료 의문문 어순: Have/Has + 주어 + p.p. ~? (ride – rode – ridden)"
+   },
+   {
+    "id": "cc_7",
+    "type": "선택형",
+    "question": "괄호 안에서 알맞은 것을 고르시오: She has ( ever / never / for ) been to Canada.",
+    "answer": "never",
+    "explanation": "평서문에서 '~한 적이 전혀 없다'라는 부정의 경험을 나타낼 때는 never를 쓴다.",
+    "wrong_note_guide": "평서문 경험 부정 = never (~한 적이 전혀 없다)"
+   },
+   {
+    "id": "cc_8",
+    "type": "선택형",
+    "question": "괄호 안에서 알맞은 것을 고르시오: We have waited for the bus ( for / since ) twenty minutes.",
+    "answer": "for",
+    "explanation": "twenty minutes(20분)는 시간의 길이를 나타내는 '기간'이므로 전치사 for를 쓴다.",
+    "wrong_note_guide": "for + 기간(시간의 길이) vs since + 시작 시점"
+   },
+   {
+    "id": "cc_9",
+    "type": "선택형",
+    "question": "괄호 안에서 알맞은 것을 고르시오: He has played the piano ( for / since ) he was seven.",
+    "answer": "since",
+    "explanation": "he was seven(그가 일곱 살이었을 때)은 피아노를 치기 시작한 '과거 시점'이므로 since를 쓴다.",
+    "wrong_note_guide": "since + 과거 시점(명사 또는 [주어 + 과거동사] 절)"
+   },
+   {
+    "id": "cc_10",
+    "type": "OX판별",
+    "question": "다음 설명이 맞으면 O, 틀리면 X를 쓰시오: \"Have you ever met a famous singer?\"는 현재완료의 '계속' 용법이다. (   )",
+    "answer": "X",
+    "explanation": "ever(지금까지 ~한 적이 있니)와 함께 쓰였으므로 '계속'이 아니라 '경험' 용법이다.",
+    "wrong_note_guide": "ever / never / before / once → 현재완료 '경험' 용법"
+   }
+  ],
+  "basic": [
+   {
+    "id": "bs_1",
+    "type": "객관식",
+    "question": "다음 중 빈칸에 들어갈 말로 가장 적절한 것은?\n\"My uncle _______ in Busan for ten years.\"\n① live   ② lives   ③ lived   ④ has lived   ⑤ have lived",
+    "answer": "④",
+    "explanation": "for ten years(10년 동안)라는 기간 표현과 함께 쓰여 과거부터 현재까지 계속 살고 있음을 나타내므로 현재완료가 적절하다. 주어 My uncle이 3인칭 단수이므로 has lived를 고른다.",
+    "wrong_note_guide": "3인칭 단수 주어 + has + p.p. + for + 기간 (계속 용법)"
+   },
+   {
+    "id": "bs_2",
+    "type": "객관식",
+    "question": "다음 중 빈칸에 들어갈 말이 나머지 넷과 다른 하나는?\n① I have known Jenny _______ five years.\n② It has snowed _______ two hours.\n③ They have studied math _______ three days.\n④ Mina has kept a diary _______ last month.\n⑤ We have stayed at this hotel _______ a week.",
+    "answer": "④",
+    "explanation": "① five years, ② two hours, ③ three days, ⑤ a week는 모두 '기간'이므로 for가 들어가지만, ④ last month(지난달)는 '시작 시점'이므로 since가 들어간다.",
+    "wrong_note_guide": "for + 기간(숫자/시간 길이) vs since + 시작 시점(last month 등)"
+   },
+   {
+    "id": "bs_3",
+    "type": "객관식",
+    "question": "다음 대화의 빈칸에 들어갈 말로 가장 적절한 것은?\nA: Have you ever tried Korean spicy noodles?\nB: _______ They were really hot!\n① Yes, I do.   ② Yes, I did.   ③ Yes, I have.   ④ No, I haven't.   ⑤ No, I didn't.",
+    "answer": "③",
+    "explanation": "Have you ~?로 물었으므로 Yes, I have. 또는 No, I haven't.로 답해야 한다. 뒤에 '정말 매웠다(They were really hot!)'고 했으므로 먹어 본 경험이 있다는 긍정 응답 ③이 알맞다.",
+    "wrong_note_guide": "Have you + p.p. ~? 질문에는 Yes, I have. / No, I haven't.로 대답"
+   },
+   {
+    "id": "bs_4",
+    "type": "객관식",
+    "question": "다음 중 현재완료의 '경험' 용법으로 쓰인 문장은?\n① She has been sick since Monday.\n② We have lived here for a long time.\n③ Have you ever seen a real panda?\n④ He has taught science since 2019.\n⑤ How long have you had that bicycle?",
+    "answer": "③",
+    "explanation": "③은 ever(지금까지)와 함께 '~한 적이 있니?'를 묻는 경험 용법이다. ①, ②, ④, ⑤는 모두 since, for, How long과 함께 쓰인 계속 용법이다.",
+    "wrong_note_guide": "경험(ever/never/before/once) vs 계속(for/since/How long)"
+   },
+   {
+    "id": "bs_5",
+    "type": "객관식",
+    "question": "다음 빈칸에 공통으로 들어갈 말로 가장 적절한 것은?\n• My brother _______ _______ to Paris twice.\n• He _______ _______ in this library since 9 a.m.\n① has, been   ② have, been   ③ has, gone   ④ have, gone   ⑤ was, been",
+    "answer": "①",
+    "explanation": "첫 번째 문장은 '~에 가본 적이 있다(경험)'이므로 has been to가, 두 번째 문장은 '오전 9시부터 계속 이 도서관에 있다(계속)'이므로 has been이 들어간다. 따라서 공통으로 들어갈 말은 ① has, been이다.",
+    "wrong_note_guide": "have/has been to(~에 가본 적이 있다) vs have/has been + 장소(~에 계속 있다)"
+   },
+   {
+    "id": "bs_6",
+    "type": "단답형",
+    "question": "다음 두 문장을 현재완료 시제를 사용하여 한 문장으로 완성하시오.\nJisoo started piano lessons in 2023. She still takes piano lessons now.\n→ Jisoo _______ _______ piano lessons _______ 2023.",
+    "answer": "has taken, since",
+    "explanation": "2023년에 시작해서 지금도 계속 피아노 수업을 듣고 있으므로 현재완료 계속 용법(has taken)과 시작 시점 전치사 since를 쓴다.",
+    "wrong_note_guide": "과거 시작 + 현재 지속 → 현재완료(have/has + p.p.) + since + 시작 연도"
+   },
+   {
+    "id": "bs_7",
+    "type": "단답형",
+    "question": "다음 대화가 자연스럽도록 빈칸에 알맞은 두 단어를 쓰시오.\nA: _______ _______ have you known Daniel?\nB: I have known him for six years.",
+    "answer": "How long",
+    "explanation": "대답에서 '6년 동안(for six years)'이라고 기간을 답했으므로, 기간의 길이를 묻는 의문사 How long을 쓴다.",
+    "wrong_note_guide": "기간을 묻는 현재완료 의문문: How long have/has + 주어 + p.p. ~?"
+   },
+   {
+    "id": "bs_8",
+    "type": "문장배열",
+    "question": "우리말과 일치하도록 괄호 안의 단어들을 바르게 배열하시오.\n나는 전에 그 박물관에 가본 적이 전혀 없다.\n( been / never / have / I / to / that museum / before ).",
+    "answer": "I have never been to that museum before.",
+    "explanation": "주어(I) + 조동사(have) + 빈도/경험 부사(never) + 과거분사(been) + 전치사(to) + 명사구(that museum) + 부사(before) 순서로 배열한다.",
+    "wrong_note_guide": "부사 never의 위치: have/has와 과거분사(p.p.) 사이 (have never been to)"
+   },
+   {
+    "id": "bs_9",
+    "type": "오류분석 주관식 ★",
+    "question": "[오류 분석] 다음 문장에서 어법상 틀린 부분을 찾아 바르게 고치고, 그 이유를 쓰시오.\n\"They has lived in this town since five years.\"",
+    "answer": "• 틀린 부분 1: has → have / 이유: 주어 They가 복수이므로 has가 아닌 have를 써야 한다.\n• 틀린 부분 2: since → for / 이유: five years(5년)는 시작 시점이 아니라 시간의 길이(기간)이므로 since가 아닌 for를 써야 한다.",
+    "explanation": "복수 주어 수일치(have)와 기간 전치사(for) 두 가지 기본 규칙을 동시에 점검하는 핵심 문항이다.",
+    "wrong_note_guide": "복수 주어 + have + p.p. / 기간(five years) 앞에는 since가 아니라 for 사용"
+   },
+   {
+    "id": "bs_10",
+    "type": "오류분석 주관식 ★",
+    "question": "[오류 분석] 다음 문장에서 어법상 틀린 부분을 찾아 바르게 고치고, 그 이유를 쓰시오.\n\"Has she ever saw a shooting star in the sky?\"",
+    "answer": "• 틀린 부분: saw → seen\n• 이유: 현재완료 의문문은 'Have/Has + 주어 + 과거분사(p.p.)' 형태로 쓰므로, 과거형 saw가 아니라 과거분사 seen을 써야 한다.",
+    "explanation": "see의 3단 변화는 see – saw – seen이다. 현재완료에서는 반드시 과거분사(p.p.)를 사용해야 한다.",
+    "wrong_note_guide": "현재완료에는 과거형이 아닌 과거분사(p.p.) 사용 (see – saw – seen)"
+   }
+  ],
+  "advanced": [
+   {
+    "id": "adv_1",
+    "type": "객관식",
+    "question": "다음 중 밑줄 친 부분의 용법이 나머지 넷과 다른 하나는?\n① I have never heard that song before.\n② Have you ever visited the National Museum?\n③ She has read this comic book three times.\n④ We have been good friends since elementary school.\n⑤ My father has been to Australia twice.",
+    "answer": "④",
+    "explanation": "④는 since elementary school(초등학교 때부터)과 함께 쓰여 과거부터 현재까지 친구로 지내오고 있다는 '계속' 용법이다. 나머지 ①(never, before), ②(ever), ③(three times), ⑤(twice)는 모두 '경험' 용법이다.",
+    "wrong_note_guide": "since + 시작 시점(계속) vs never/ever/~ times/twice(경험)"
+   },
+   {
+    "id": "adv_2",
+    "type": "객관식",
+    "question": "다음 중 밑줄 친 부분의 용법이 나머지 넷과 다른 하나는?\n① How long has he studied Chinese?\n② It has been cloudy since yesterday morning.\n③ They have worked at the same bank for eight years.\n④ I have kept this secret since last winter.\n⑤ She has met the famous actor once.",
+    "answer": "⑤",
+    "explanation": "⑤는 once(한 번)와 함께 쓰인 '경험' 용법이고, ①(How long), ②(since), ③(for), ④(since)는 모두 '계속' 용법이다.",
+    "wrong_note_guide": "once(한 번) = 경험 용법 / How long, for, since = 계속 용법"
+   },
+   {
+    "id": "adv_3",
+    "type": "객관식",
+    "question": "다음 <보기>의 문장 중 어법상 옳은 것끼리 바르게 짝지어진 것은?\n<보기>\n(a) He has had a cold for three days.\n(b) We have known each other since ten years.\n(c) Have your sister ever eaten Thai food?\n(d) I have lived in Incheon since I was ten.\n(e) They have never went to Jeju Island.\n\n① (a), (b)   ② (a), (d)   ③ (b), (c)   ④ (c), (e)   ⑤ (d), (e)",
+    "answer": "②",
+    "explanation": "(a) for three days(기간) + has had 옳음. (b) ten years는 기간이므로 since → for. (c) 주어 your sister가 3인칭 단수이므로 Have → Has. (d) since + 과거시제 절(I was ten) + have lived 옳음. (e) '~에 가본 적이 없다'는 have never gone이 아니라 have never been을 써야 함.",
+    "wrong_note_guide": "'~에 가본 적이 있다/없다'는 have (never) been to를 쓰며, have gone to는 경험으로 쓰지 않는다."
+   },
+   {
+    "id": "adv_4",
+    "type": "객관식",
+    "question": "다음 대화의 빈칸에 들어갈 말로 가장 적절한 것은?\nA: Have you ever been to Gangneung?\nB: Yes, I have. I _______ the sea there with my family last summer.\n① see   ② saw   ③ have seen   ④ has seen   ⑤ am seeing",
+    "answer": "②",
+    "explanation": "첫 문장은 경험을 묻고 답하는 현재완료(Have you ever been / Yes, I have.)이지만, 두 번째 문장 끝에는 명백한 과거 시점 부사구 'last summer(지난여름에)'가 있으므로 현재완료(have seen)가 아닌 단순 과거시제 saw를 써야 한다.",
+    "wrong_note_guide": "last summer 등 명백한 과거 시점 부사구가 있으면 현재완료 불가 → 단순 과거시제 사용"
+   },
+   {
+    "id": "adv_5",
+    "type": "객관식",
+    "question": "다음 표는 학생 4명의 경험을 조사한 것이다. 표의 내용과 일치하지 않는 문장은?\n[조사 결과] 민수: 독도 방문(0회) / 지수: 마라톤 완주(2회) / 현우: 외국 거주(2020년~현재) / 수진: 피아노 연주(5년째)\n\n① Minsu has never been to Dokdo.\n② Jisoo has finished a marathon twice.\n③ Hyunwoo has lived in a foreign country since 2020.\n④ Sujin has played the piano for five years.\n⑤ Minsu and Jisoo have been to Dokdo once.",
+    "answer": "⑤",
+    "explanation": "표에 따르면 민수는 독도에 가본 적이 0회이고 지수는 마라톤 완주 기록이므로, 두 사람이 독도에 한 번 가보았다는 ⑤는 일치하지 않는다.",
+    "wrong_note_guide": "0회 경험 = never + p.p. / 2회 경험 = p.p. + twice"
+   },
+   {
+    "id": "adv_6",
+    "type": "객관식",
+    "question": "다음 중 어법상 옳은 문장의 개수는?\n• How long have you been in this club?\n• She has written five novels since 2018.\n• My parents has never ridden a camel.\n• Has he ever broke his leg?\n• We have stayed here since two hours ago.\n\n① 1개   ② 2개   ③ 3개   ④ 4개   ⑤ 5개",
+    "answer": "③",
+    "explanation": "옳은 문장은 3개이다: ① How long have you been ~ (옳음), ② She has written ~ since 2018 (옳음), ⑤ We have stayed here since two hours ago (two hours ago는 '2시간 전'이라는 과거 시작 시점이므로 since와 결합 가능! 옳음). 틀린 문장: ③ My parents(복수) → have, ④ broke → broken(break – broke – broken).",
+    "wrong_note_guide": "'two hours ago(2시간 전)'는 과거의 시작 시점이므로 since two hours ago 형태로 쓸 수 있다!"
+   },
+   {
+    "id": "adv_7",
+    "type": "단답형",
+    "question": "두 문장의 의미가 같도록 빈칸에 알맞은 말을 쓰시오.\nMr. Park became a science teacher ten years ago. He is still a science teacher now.\n→ Mr. Park _______ _______ a science teacher _______ ten years.",
+    "answer": "has been, for",
+    "explanation": "10년 전에 과학 선생님이 되어 지금도 여전히 과학 선생님이므로 상태의 계속을 나타내는 'has been + 보어 + for ten years'로 바꾼다. (has become은 동작의 완료이므로 기간 for와 함께 쓰지 않는다.)",
+    "wrong_note_guide": "상태의 계속(~여 왔다)에는 has/have became이 아니라 상태동사 be의 p.p.인 has/have been을 쓴다."
+   },
+   {
+    "id": "adv_8",
+    "type": "조건영작",
+    "question": "우리말과 일치하도록 <조건>에 맞게 영작하시오.\n\"나는 2021년부터 그녀와 가장 친한 친구로 지내 왔다.\"\n<조건> 1. 현재완료 시제를 사용할 것  2. be, best friends, with를 활용할 것  3. 총 9단어로 쓸 것",
+    "answer": "I have been best friends with her since 2021.",
+    "explanation": "단어 수 확인: I(1) have(2) been(3) best(4) friends(5) with(6) her(7) since(8) 2021.(9) — 2021년부터 현재까지 상태의 계속이므로 have been과 since 2021을 사용한다.",
+    "wrong_note_guide": "상태 지속 영작 공식: 주어 + have/has been + 상태 + since + 시작 시점"
+   },
+   {
+    "id": "adv_9",
+    "type": "오류분석 서술형 ★",
+    "question": "[고난도 오류 분석] 다음 문장에서 어법 및 문맥상 어색한 부분을 찾아 바르게 고치고, 그 이유를 구체적으로 설명하시오.\n\"Emma has gone to New York three times, so she knows the city very well.\"",
+    "answer": "• 틀린 부분: has gone to → has been to\n• 이유: 'has gone to + 장소'는 그곳에 가버려서 현재 여기에 없다는 '결과'를 나타내므로 경험 횟수(three times)나 '도시를 잘 안다'는 문맥과 어울리지 않는다. '~에 가본 적이 있다'는 경험을 나타낼 때는 'has been to'를 써야 한다.",
+    "explanation": "내신 서술형 최빈출 함정이다. 3인칭 주어 Emma만 보고 has gone to를 허용하면 안 되며, three times(경험)와 문맥을 반드시 확인해야 한다.",
+    "wrong_note_guide": "have/has been to(~에 가본 적이 있다: 경험) ≠ have/has gone to(~에 가버리고 없다: 결과)"
+   },
+   {
+    "id": "adv_10",
+    "type": "조건영작",
+    "question": "우리말과 일치하도록 <조건>에 맞게 영작하시오.\n\"너는 얼마나 오랫동안 이 동아리의 회원이었니?\"\n<조건> 1. 의문문 어순에 맞게 쓸 것  2. member, club을 반드시 포함할 것  3. 총 10단어로 쓸 것",
+    "answer": "How long have you been a member of this club?",
+    "explanation": "단어 수 확인: How(1) long(2) have(3) you(4) been(5) a(6) member(7) of(8) this(9) club?(10) — 기간을 묻는 의문사 How long 뒤에 'have + 주어 + been' 어순을 연결한다.",
+    "wrong_note_guide": "How long + have/has + 주어 + been + 명사(구)? (얼마나 오랫동안 ~였니?)"
+   }
+  ],
+  "csat_preview": {
+   "id": "csat_1",
+   "source_note": "고1 전국연합학력평가 어법 기출 변형 (시제 호응 유형)",
+   "passage": "In the center of our school garden stands an old oak tree. Students love the cool shade under its wide branches during hot summer days. Our science teacher planted this tree in 2015, and it (A) [grew / has grown] steadily since that spring. Every year, new students take photos in front of the tree on their first day of school.",
+   "question": "다음 글의 괄호 (A) 안에서 어법상 알맞은 것을 고르고, 문장 속 단서를 찾아 그 이유를 쓰시오.",
+   "answer": "• 정답: has grown\n• 근거: 문장 뒤의 'since that spring(그해 봄 이래로)'이 과거의 시작 시점을 나타내며, 2015년에 심은 나무가 지금까지 계속 자라오고 있다는 의미이므로 현재완료(has grown)를 써야 한다.",
+   "explanation": "앞 절은 과거 시점(in 2015)이 명시되어 단순 과거(planted)를 썼지만, 이어지는 절에는 'since + 과거 시점(that spring)'이 있으므로 과거부터 현재까지 지속되는 동작을 나타내는 현재완료 has grown이 정답이다.",
+   "high_school_bridge": "중학교에서 배우는 'since + 과거 시점 ↔ 주절의 현재완료(have/has + p.p.)' 호응 규칙은 고등학교 1~3학년 모의고사 밑줄 어법에서 글의 시간 흐름을 파악해 동사의 시제를 고르는 핵심 출제 코드로 그대로 이어집니다."
+  }
+ }
+}

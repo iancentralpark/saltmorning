@@ -4,24 +4,28 @@ const crypto = require('crypto');
 const { askGemini, isClaudeConfigured } = require('./geminiService');
 const { isOpsDbEnabled, query, table } = require('../db/pool');
 const { listChapters, listCurricula, getChapter } = require('./mathCurriculum');
-const { verifyQuestion } = require('./mathVerify');
-const { renderWorkbookHtml } = require('./mathWorkbookHtml');
+const { verifyQuestion, wordingProblem } = require('./mathVerify');
+const { renderWorkbookHtml, repairStoredMath } = require('./mathWorkbookHtml');
 const { isGeometryChapter, normalizeFigure, checkFigure, renderFigureSvg, figureGuide } = require('./mathFigures');
+const visuals = require('./mathVisuals');
+const figureReview = require('./mathFigureReview');
 
 const jobs = new Map();
+const removedJobs = new Set();
 const MAX_JOBS = 40;
 const BATCH = 8;
 const SECTION_ORDER = ['guided', 'basic', 'intermediate', 'advanced', 'word', 'mastery'];
 const DEFAULT_COUNTS = {
-  guided: 6,
-  basic: 10,
-  intermediate: 10,
-  advanced: 6,
-  word: 6,
-  mastery: 8
+  guided: 8,
+  basic: 16,
+  intermediate: 16,
+  advanced: 10,
+  word: 8,
+  mastery: 18
 };
 const MAX_SECTION = 20;
-const MAX_TOTAL = 60;
+const MAX_TOTAL = 80;
+const PAGE_TOP_UP = 6;
 
 const SYSTEM = [
   'You write Salt Academy Pre-Algebra workbook content.',
@@ -33,7 +37,7 @@ const SYSTEM = [
   '- linear equation in x: exactly one "=". Example: "2*x+5=17"',
   'Answers are simplified integers, fractions like 3/4, a simplified expression in x such as 5x+3, or an ordered pair such as 3, -2. A perfect-square root is sqrt(25). No units and no words.',
   'If a question cannot be written that way, omit expression.',
-  'On a geometry chapter, every example and question includes a figure object. The figure lists the givens, and the answer is the unknown those givens determine.',
+  'A figure is included only when seeing it is how the student understands that item. Do not add a figure so that a problem has a picture. Harder practice is written in words.',
   'Do not repeat a question stem.',
   'Steps state why each operation happens.'
 ].join('\n');
@@ -96,17 +100,23 @@ function normalizeOptions(body, chapter) {
   }
   const level = ['beginner', 'standard', 'advanced'].includes(src.level) ? src.level : 'standard';
   const language = src.language === 'ko' ? 'ko' : 'en';
-  const theme = ['classic', 'playful', 'modern', 'editorial'].includes(src.theme) ? src.theme : 'classic';
+  const theme = ['classic', 'playful', 'modern', 'editorial', 'salt'].includes(src.theme) ? src.theme : 'classic';
   const title = String(src.title || '').trim().slice(0, 120) ||
     ((chapter.title || 'Workbook') + ' Workbook');
   const examples = src.include && src.include.examples === false ? 0 : 4;
   return { title, level, language, theme, counts, examples, total };
 }
 
-function levelNote(level) {
-  if (level === 'beginner') return 'Use small whole numbers, usually 1 through 20, and one clear step beyond the definition.';
-  if (level === 'advanced') return 'Use multi-step items, integers, and numbers into the hundreds when the chapter allows.';
-  return 'Use typical grade 6–8 numbers and a steady rise from basic to advanced.';
+function levelNote(level, chapter) {
+  let note;
+  if (level === 'beginner') note = 'Use small whole numbers, usually 1 through 20, and one clear step beyond the definition.';
+  else if (level === 'advanced') note = 'Use multi-step items, integers, and numbers into the hundreds when the chapter allows.';
+  else note = 'Use typical grade 6–8 numbers and a steady rise from basic to advanced.';
+  if (chapter && chapter.id === 'pa-c03') {
+    note += ' On the decimals chapter, number-line items use tenths such as 0.4 and 0.7, with step 0.1. Do not replace those items with whole-number arithmetic.';
+  }
+  if (visuals.need(chapter) === 'none') return note;
+  return note + ' Where this chapter uses a figure, it appears on the explanation and on a problem only when the picture is how the student sees that idea. Harder problems leave the figure out.';
 }
 
 function languageNote(language) {
@@ -127,6 +137,7 @@ async function realAsk(userPrompt, maxTokens) {
     temperature: 0.4,
     maxOutputTokens: maxTokens || 8000,
     responseMimeType: 'application/json',
+    jsonThinking: 'off',
     model: claudeModel()
   });
   const text = (result && (result.answer || result.text)) || result;
@@ -204,9 +215,10 @@ async function ensureSchema() {
 }
 
 async function persistJob(job) {
-  if (!job || !isOpsDbEnabled()) return;
+  if (!job || removedJobs.has(job.id) || !isOpsDbEnabled()) return;
   try {
     await ensureSchema();
+    if (removedJobs.has(job.id)) return;
     await query(
       'INSERT INTO ' + table('math_workbooks') +
       ' (id, teacher_id, chapter_id, title, status, progress, options, document, error, created_at, updated_at) ' +
@@ -228,6 +240,9 @@ async function persistJob(job) {
         job.updatedAt
       ]
     );
+    if (removedJobs.has(job.id)) {
+      await query('DELETE FROM ' + table('math_workbooks') + ' WHERE id = $1', [job.id]);
+    }
   } catch (e) {
     console.warn('math workbook persist', job.id, e.message);
   }
@@ -266,9 +281,13 @@ function statsOf(doc) {
   return stats;
 }
 
+function renderAnyFigure(figure, contextText) {
+  return renderFigureSvg(figure) || visuals.renderVisualSvg(figure, contextText);
+}
+
 function withFigureSvg(item) {
   if (!item || !item.figure) return item;
-  const svg = renderFigureSvg(item.figure);
+  const svg = renderAnyFigure(item.figure, item.prompt);
   if (!svg) return item;
   return Object.assign({}, item, { figureSvg: svg });
 }
@@ -335,7 +354,8 @@ function cleanTeach(parsed, chapter) {
     introduction: String(parsed.introduction || '').trim().slice(0, 2000),
     concepts: concepts.slice(0, 6).map((c) => ({
       title: String(c.title || '').trim().slice(0, 160),
-      body: String(c.body || c.explanation || '').trim().slice(0, 1200)
+      body: String(c.body || c.explanation || '').trim().slice(0, 1200),
+      figure: c.figure || null
     })).filter((c) => c.title && c.body),
     definitions: definitions.slice(0, 10).map((d) => ({
       term: String(d.term || '').trim().slice(0, 120),
@@ -453,72 +473,216 @@ async function stageOutline(job) {
   clearRetries(job);
 }
 
+function figureFirstExamples(job) {
+  return visuals.requiresFigure(job.chapter, 'example') && !isGeometryChapter(job.chapter) && !isChecked(job.chapter);
+}
+
+async function askFigureSpecs(job, role, count, avoid) {
+  const parsed = await askJson([
+    'Choose ' + count + ' different figures for ' + role + ' items in this chapter.',
+    'Return figure specs only. Do not write a prompt, steps, answer, or expression.',
+    languageNote(job.options.language),
+    levelNote(job.options.level, job.chapter),
+    'Chapter: ' + JSON.stringify(chapterBrief(job.chapter)),
+    visuals.guide(job.chapter),
+    visuals.requirement(job.chapter, role),
+    'Do not use ask "show". Do not use proportion or change.',
+    avoid.length ? ('Do not repeat these figures: ' + JSON.stringify(avoid.slice(-8))) : '',
+    'Return {"figures":[{}]} with exactly ' + count + ' figures.'
+  ].filter(Boolean).join('\n\n'), 2500);
+  return Array.isArray(parsed.figures) ? parsed.figures : [];
+}
+
+function itemFromFigure(spec, job, role) {
+  const figure = visuals.normalize(spec, job.chapter, role);
+  if (!figure || figure.ask === 'show') return null;
+  const built = visuals.questionFromFigure(figure, job.options.language);
+  if (!built) return null;
+  const item = {
+    prompt: built.prompt,
+    steps: built.steps,
+    answer: built.answer,
+    expression: built.expression,
+    figure: figure,
+    section: role,
+    hint: role === 'guided' ? String((built.steps || [])[0] || '') : '',
+    type: 'computation',
+    objectiveId: (job.chapter.objectives && job.chapter.objectives[0] && job.chapter.objectives[0].id) || ''
+  };
+  const fitted = fitVisual(item, job.chapter, role);
+  if (!fitted) return null;
+  const verification = fitted.expression ? verifyQuestion(fitted) : { status: 'needs_review', reason: role };
+  if (verification.status === 'failed') return null;
+  return Object.assign({}, item, fitted, { verification: verification });
+}
+
 async function stageTeach(job) {
   const doc = bucket(job);
+  const fromFigure = figureFirstExamples(job);
   const parsed = await askJson([
     'Write the instructional pages for this chapter.',
     languageNote(job.options.language),
-    levelNote(job.options.level),
+    levelNote(job.options.level, job.chapter),
     'Chapter: ' + JSON.stringify(chapterBrief(job.chapter)),
     'Sequence: ' + JSON.stringify(doc.lessons || []),
-    'Return JSON with introduction, concepts (3 to 5), definitions (4 to 8), rules (3 to 6), examples (' + job.options.examples + ').',
+    fromFigure
+      ? 'Return JSON with introduction, concepts (3 to 5), definitions (4 to 8), rules (3 to 6). Do not write examples.'
+      : 'Return JSON with introduction, concepts (3 to 5), definitions (4 to 8), rules (3 to 6), examples (' + job.options.examples + ').',
     figureGuide(job.chapter),
-    'Each example has prompt, steps (array of why-this-step strings), answer, expression, and figure when this is a geometry chapter.',
-    'Schema: {"introduction":"","concepts":[{"title":"","body":""}],"definitions":[{"term":"","meaning":""}],"rules":[{"name":"","formula":"","note":""}],"examples":[{"prompt":"","steps":[],"answer":"","expression":"","figure":{}}]}'
-  ].join('\n\n'), 7000);
+    fromFigure ? '' : visuals.guide(job.chapter),
+    fromFigure ? '' : visuals.requirement(job.chapter, 'example'),
+    'Each concept has title, body, and figure when the figure rules ask for one.',
+    fromFigure ? '' : 'Each example has prompt, steps (array of why-this-step strings), answer, expression, and figure when the figure rules ask for one.',
+    fromFigure
+      ? 'Schema: {"introduction":"","concepts":[{"title":"","body":"","figure":{}}],"definitions":[{"term":"","meaning":""}],"rules":[{"name":"","formula":"","note":""}]}'
+      : 'Schema: {"introduction":"","concepts":[{"title":"","body":"","figure":{}}],"definitions":[{"term":"","meaning":""}],"rules":[{"name":"","formula":"","note":""}],"examples":[{"prompt":"","steps":[],"answer":"","expression":"","figure":{}}]}'
+  ].filter(Boolean).join('\n\n'), 9000);
   const teach = cleanTeach(parsed, job.chapter);
-  if (!teach.concepts.length || !teach.examples.length) {
+  if (!teach.concepts.length || (!fromFigure && !teach.examples.length)) {
     const err = new Error('수업 본문이 비어 있습니다. 다시 생성해 주세요.');
     err.statusCode = 502;
     throw err;
   }
   doc.introduction = teach.introduction || doc.introduction;
-  doc.concepts = teach.concepts;
+  doc.lessonFigures = visuals.lessonFigures(job.chapter, job.options.language);
+  doc.concepts = teach.concepts.map((c) => ({
+    title: c.title,
+    body: c.body,
+    figure: visuals.conceptFigure(c.figure, job.chapter, c.body, job.options.language)
+  }));
   doc.definitions = teach.definitions;
   doc.rules = teach.rules;
-  doc.examples = teach.examples.map((ex) => {
-    const verification = ex.expression ? verifyQuestion(ex) : { status: 'needs_review', reason: 'example' };
-    if (verification.status === 'failed') return null;
-    let figure = null;
-    if (isGeometryChapter(job.chapter)) {
-      figure = normalizeFigure(ex.figure, job.chapter);
-      const fig = figure && checkFigure({ answer: ex.answer, figure: figure });
-      if (!fig || !fig.ok || verification.status !== 'verified') return null;
+  function takeExamples(rawList) {
+    return rawList.map((ex) => {
+      if (isGeometryChapter(job.chapter) || isChecked(job.chapter)) {
+        const verification = ex.expression ? verifyQuestion(ex) : { status: 'needs_review', reason: 'example' };
+        if (verification.status !== 'verified') return null;
+        const figure = isGeometryChapter(job.chapter) ? figureForExample(ex, job.chapter) : null;
+        if (figure === false) return null;
+        return {
+          prompt: ex.prompt,
+          steps: ex.steps,
+          answer: ex.answer,
+          expression: ex.expression || '',
+          figure: figure,
+          verification: verification
+        };
+      }
+      const fitted = fitVisual(ex, job.chapter, 'example');
+      if (!fitted) return null;
+      const verification = fitted.expression ? verifyQuestion(fitted) : { status: 'needs_review', reason: 'example' };
+      if (verification.status === 'failed') return null;
+      return {
+        prompt: fitted.prompt,
+        steps: fitted.steps,
+        answer: fitted.answer,
+        expression: fitted.expression || '',
+        figure: fitted.figure,
+        verification: verification
+      };
+    }).filter(Boolean);
+  }
+  const wanted = job.options.examples || 0;
+  let pool = fromFigure ? [] : takeExamples(teach.examples);
+  let exampleTries = 0;
+  while (pool.length < wanted && exampleTries < 3) {
+    exampleTries += 1;
+    const need = wanted - pool.length;
+    if (fromFigure) {
+      const specs = await askFigureSpecs(job, 'example', need, pool.map((ex) => ex.figure));
+      specs.forEach((spec) => {
+        if (pool.length >= wanted) return;
+        const item = itemFromFigure(spec, job, 'example');
+        if (!item) return;
+        if (pool.some((have) => have.prompt === item.prompt)) return;
+        pool.push({
+          prompt: item.prompt,
+          steps: item.steps,
+          answer: item.answer,
+          expression: item.expression || '',
+          figure: item.figure,
+          verification: item.verification
+        });
+      });
+      continue;
     }
-    if (isChecked(job.chapter) && verification.status !== 'verified') return null;
-    return {
-      prompt: ex.prompt,
-      steps: ex.steps,
-      answer: ex.answer,
-      figure: figure,
-      verification: verification
-    };
-  }).filter(Boolean);
-  if (!doc.examples.length) {
+    const more = await askJson([
+      'Write ' + need + ' more worked examples for this chapter.',
+      languageNote(job.options.language),
+      levelNote(job.options.level, job.chapter),
+      'Chapter: ' + JSON.stringify(chapterBrief(job.chapter)),
+      figureGuide(job.chapter),
+      visuals.guide(job.chapter),
+      visuals.requirement(job.chapter, 'example'),
+      pool.length ? ('Do not repeat these prompts: ' + JSON.stringify(pool.map((ex) => ex.prompt).slice(-6))) : '',
+      'Each example has prompt, steps (array), answer, expression, and figure.',
+      'Return {"examples":[{"prompt":"","steps":[],"answer":"","expression":"","figure":{}}]} with exactly ' + need + ' examples.'
+    ].filter(Boolean).join('\n\n'), 5000);
+    const extra = takeExamples(Array.isArray(more.examples) ? more.examples : []);
+    extra.forEach((ex) => {
+      if (pool.length >= wanted) return;
+      if (pool.some((have) => have.prompt === ex.prompt)) return;
+      pool.push(ex);
+    });
+  }
+  doc.examples = fillDecimalItems(job, 'example', fillPieItems(job, 'example', pool, wanted), wanted);
+  if (!doc.examples.length && wanted > 0) {
     const err = new Error('예제 검산을 통과한 항목이 없습니다. 다시 생성해 주세요.');
     err.statusCode = 502;
     throw err;
+  }
+  if (wanted >= 3 && doc.examples.length < 3) {
+    doc.warnings = doc.warnings || [];
+    doc.warnings.push('예제가 ' + doc.examples.length + '/' + wanted + '개입니다. 그림이 문제와 맞는 예제를 더 만들지 못했습니다.');
   }
   doc.stagesDone = ['outline', 'teach'];
   clearRetries(job);
 }
 
 async function fetchBatch(job, section, need, already) {
+  if (section === 'guided' && figureFirstExamples(job)) {
+    const specs = await askFigureSpecs(job, 'guided', need, []);
+    return specs.map((spec) => {
+      const item = itemFromFigure(spec, job, 'guided');
+      if (!item) return null;
+      if (already.some((stem) => String(stem).toLowerCase() === item.prompt.toLowerCase())) return null;
+      return cleanQuestion(item, section, job.chapter);
+    }).filter(Boolean);
+  }
+  const slot = visuals.figureSlot(job.chapter, section);
   const parsed = await askJson([
     'Write ' + need + ' ' + section + ' practice questions for this chapter.',
     languageNote(job.options.language),
-    levelNote(job.options.level),
+    levelNote(job.options.level, job.chapter),
     checkModeNote(job.chapter.checkMode),
-    figureGuide(job.chapter),
+    isGeometryChapter(job.chapter) ? figureGuide(job.chapter) : '',
+    slot === 'teach' ? visuals.guide(job.chapter) : '',
+    visuals.requirement(job.chapter, section),
     'Chapter: ' + JSON.stringify(chapterBrief(job.chapter)),
     'Rules already taught: ' + JSON.stringify((bucket(job).rules || []).map((r) => r.name)),
     already.length ? ('Do not repeat these stems: ' + JSON.stringify(already.slice(-12))) : '',
     'Each question: section "' + section + '", objectiveId, type, prompt, expression, answer, figure, steps (2 or more), mistakes (1 or 2).',
     section === 'guided' ? 'Include a short hint.' : 'Leave hint empty.',
     'Return {"questions":[...]} with exactly ' + need + ' questions.'
-  ].filter(Boolean).join('\n\n'), 7000);
+  ].filter(Boolean).join('\n\n'), 9000);
   const rows = Array.isArray(parsed.questions) ? parsed.questions : [];
-  return rows.map((row) => cleanQuestion(row, section, job.chapter)).filter(Boolean);
+  return rows.map((row) => {
+    // Optional ratio pictures in basic practice use the same authoring path as
+    // examples and guided items. Do this at generation, never on a saved edit.
+    if (slot === 'teach' && job.chapter.id === 'pa-c04' && row.figure) {
+      const figure = visuals.normalize(row.figure, job.chapter, section, row.prompt);
+      if (figure && figure.kind === 'ratio') {
+        const check = visuals.audit({ ...row, figure });
+        // Use the nouns and artwork of one renderable spec, even if the draft
+        // used unsupported objects. Never substitute shapes in saved prose.
+        if (check.ok || check.reason === 'ratio_nouns') {
+          const item = itemFromFigure(figure, job, section);
+          if (item) return cleanQuestion({ ...item, objectiveId: row.objectiveId }, section, job.chapter);
+        }
+      }
+    }
+    return cleanQuestion(row, section, job.chapter);
+  }).filter(Boolean);
 }
 
 async function stagePractice(job) {
@@ -548,10 +712,15 @@ async function stagePractice(job) {
       rows.forEach((row) => {
         const key = row.prompt.toLowerCase();
         if (seen.has(key) || got.length >= need) return;
-        if (!keepQuestion(row, job.chapter)) return;
+        if (!keepQuestion(row, job.chapter, job.options.language)) return;
         seen.add(key);
         got.push(row);
       });
+    }
+    if (section === 'guided') {
+      const filled = fillDecimalItems(job, 'guided', fillPieItems(job, 'guided', got, need), need);
+      filled.slice(got.length).forEach((row) => seen.add(String(row.prompt || '').toLowerCase()));
+      got = filled;
     }
     if (got.length < need) {
       doc.warnings = doc.warnings || [];
@@ -563,7 +732,130 @@ async function stagePractice(job) {
     clearRetries(job);
     await persistJob(job);
   }
+  await topUpShortPage(job);
   doc.stagesDone = ['outline', 'teach', 'practice'];
+}
+
+function extraProblemsForPage(page, limits) {
+  const lim = limits || {};
+  const cap = Math.max(0, Math.min(
+    lim.maxAdd == null ? PAGE_TOP_UP : lim.maxAdd,
+    lim.sectionRoom == null ? PAGE_TOP_UP : lim.sectionRoom,
+    lim.totalRoom == null ? PAGE_TOP_UP : lim.totalRoom
+  ));
+  if (!page || cap < 1) return 0;
+  const space = page.topUp || page;
+  const fill = Number(space.fill) || 0;
+  const problems = Number(page.problems) || 0;
+  const room = Number(space.room) || 0;
+  const avg = Number(space.avg) || 0;
+  const perRow = page.perRow === 2 ? 2 : 1;
+  if (fill >= 0.78 || problems >= 6) return 0;
+  if (!(avg >= 40) || room < avg * 1.15) return 0;
+  return Math.min(cap, Math.floor(room / (avg * 1.15)) * perRow);
+}
+
+function lastPracticeSection(part) {
+  const have = new Set((part.questions || []).map((q) => q.section));
+  for (let i = SECTION_ORDER.length - 1; i >= 0; i -= 1) {
+    if (have.has(SECTION_ORDER[i])) return SECTION_ORDER[i];
+  }
+  return '';
+}
+
+async function prepareWorkbookPrint(page, html) {
+  await page.emulateMediaType('print');
+  await page.setContent(html, { waitUntil: 'load', timeout: 90000 });
+  await page.evaluate(async () => {
+    if (window.packWorkbookPages) await window.packWorkbookPages();
+  });
+}
+
+async function measurePracticePages(html) {
+  const { launchChromium } = require('./chromiumLaunch');
+  const browser = await launchChromium({
+    defaultViewport: { width: 794, height: 1123 }
+  });
+  try {
+    const page = await browser.newPage();
+    await prepareWorkbookPrint(page, html);
+    const report = await page.evaluate(function () {
+      return window.workbookPageReport ? window.workbookPageReport() : [];
+    });
+    return Array.isArray(report) ? report : [];
+  } finally {
+    await browser.close().catch(function () {});
+  }
+}
+
+async function topUpShortPage(job) {
+  const part = bucket(job);
+  const questions = part.questions || [];
+  if (questions.length < 12) return;
+  const section = lastPracticeSection(part);
+  if (!section) return;
+  const sectionHave = questions.filter((q) => q.section === section).length;
+  const limits = {
+    maxAdd: PAGE_TOP_UP,
+    sectionRoom: Math.max(0, MAX_SECTION - sectionHave),
+    totalRoom: Math.max(0, MAX_TOTAL - questions.length)
+  };
+  if (limits.sectionRoom < 1 || limits.totalRoom < 1) return;
+  // Some curricula defer verification until the next generation stage. Measure
+  // exactly what would print, without changing or filtering the saved questions.
+  const printable = questions.map(q => q.verification ? q : settleQuestion(q, job.chapter, job.options.language));
+  const measure = (extra = []) => measurePracticePages(renderWorkbookHtml({
+    title: job.title, language: job.options.language, theme: job.options.theme,
+    layout: (job.document && job.document.layout) || {},
+    parts: [{ ...part, questions: printable.concat(extra) }]
+  }));
+  let pages = [];
+  try {
+    pages = await measure();
+  } catch (e) {
+    return;
+  }
+  const need = extraProblemsForPage(pages[pages.length - 1], limits);
+  if (!need) return;
+  const seen = new Set(questions.map((q) => String(q.prompt || '').toLowerCase()));
+  let rows = [];
+  try {
+    rows = await fetchBatch(job, section, need, Array.from(seen));
+  } catch (e) {
+    part.warnings = part.warnings || [];
+    part.warnings.push('마지막 페이지를 채울 문항을 더 만들지 못했습니다.');
+    return;
+  }
+  const candidates = [];
+  rows.forEach((row) => {
+    const key = String(row.prompt || '').toLowerCase();
+    if (!key || seen.has(key) || candidates.length >= need) return;
+    const checked = settleQuestion(row, job.chapter, job.options.language);
+    if (checked.verification.status === 'failed') return;
+    seen.add(key);
+    candidates.push(checked);
+  });
+  if (!candidates.length) {
+    part.warnings = part.warnings || [];
+    part.warnings.push('마지막 페이지가 짧아서 ' + section + ' 문항을 더 요청했지만 통과한 문항이 없습니다.');
+    return;
+  }
+  // The estimate cannot know the generated stem length or drawing area. Only
+  // append extras that actually fit the existing page budget; never remove a
+  // requested question. Check prefixes (pairing can change at an odd count).
+  try {
+    while (candidates.length && job.status !== 'cancelled') {
+      const trial = await measure(candidates);
+      if (job.status === 'cancelled') return;
+      if (trial.length && trial.length <= pages.length) {
+        questions.push(...candidates);
+        return;
+      }
+      candidates.pop();
+    }
+  } catch (e) {
+    // Page top-up is optional; a renderer failure leaves the chapter intact.
+  }
 }
 
 function isChecked(chapter) {
@@ -571,21 +863,115 @@ function isChecked(chapter) {
   return id === 'algebra-2' || id === 'precalculus' || id === 'calculus';
 }
 
-function keepQuestion(row, chapter) {
-  if (isChecked(chapter)) {
-    row.figure = null;
-    return verifyQuestion(row).status === 'verified';
+function figureForExample(ex, chapter) {
+  if (isGeometryChapter(chapter)) {
+    const figure = normalizeFigure(ex.figure, chapter);
+    const fig = figure && checkFigure({ answer: ex.answer, figure: figure });
+    if (!figure || !fig || !fig.ok) return false;
+    return figure;
   }
-  if (!isGeometryChapter(chapter)) {
+  const mode = visuals.need(chapter);
+  if (mode === 'none') return null;
+  const figure = visuals.normalize(ex.figure, chapter, 'example');
+  if (figure && visuals.pieRestates(figure, ex.prompt)) return null;
+  const fig = figure && visuals.check({ answer: ex.answer, figure: figure });
+  return figure && fig && fig.ok ? figure : null;
+}
+
+function keepQuestion(row, chapter, language) {
+  if (!isGeometryChapter(chapter) && !isChecked(chapter) && visuals.need(chapter) === 'none') {
     row.figure = null;
     return true;
   }
-  const figure = normalizeFigure(row.figure, chapter);
-  if (!figure) return false;
-  row.figure = figure;
-  const fig = checkFigure(row);
-  if (!fig.ok) return false;
-  return verifyQuestion(row).status === 'verified';
+  const settled = settleQuestion(row, chapter, language);
+  row.prompt = settled.prompt;
+  row.steps = settled.steps;
+  row.answer = settled.answer;
+  row.expression = settled.expression;
+  row.figure = settled.figure;
+  row.verification = settled.verification;
+  return settled.verification.status !== 'failed';
+}
+
+function fitVisual(item, chapter, role) {
+  const slot = visuals.figureSlot(chapter, role);
+  const plain = {
+    prompt: item.prompt,
+    steps: item.steps,
+    answer: item.answer,
+    expression: item.expression,
+    figure: null
+  };
+  if (slot === 'off') return plain;
+  if (slot === 'plain') {
+    if (item.figure && !visuals.standsAlone(item)) return null;
+    return plain;
+  }
+  const figure = visuals.normalize(item.figure, chapter, role === 'example' ? 'example' : 'question', item.prompt);
+  const verdict = figure && visuals.audit(Object.assign({}, item, { figure: figure }));
+  if (figure && verdict && verdict.ok) {
+    return {
+      prompt: item.prompt,
+      steps: item.steps,
+      answer: item.answer,
+      expression: item.expression,
+      figure: figure
+    };
+  }
+  if (verdict && verdict.reason === 'figure_restates') return plain;
+  if (visuals.requiresFigure(chapter, role) && item.figure) return null;
+  if (!item.figure || visuals.standsAlone(item)) return plain;
+  return null;
+}
+
+function settleQuestion(row, chapter, language) {
+  const copy = Object.assign({}, row);
+  let verification = verifyQuestion(copy);
+  if (isChecked(chapter)) {
+    copy.figure = null;
+    if (verification.status !== 'verified') {
+      verification = { status: 'failed', reason: verification.reason || 'unverified', computed: verification.computed || '' };
+    }
+    copy.verification = verification;
+    return copy;
+  }
+  if (isGeometryChapter(chapter)) {
+    const figure = normalizeFigure(copy.figure, chapter);
+    copy.figure = figure;
+    const fig = figure && checkFigure(copy);
+    if (!figure || !fig || !fig.ok || verification.status !== 'verified') {
+      verification = {
+        status: 'failed',
+        reason: (fig && fig.reason) || verification.reason || 'figure',
+        computed: (fig && fig.computed) || verification.computed || ''
+      };
+    }
+    copy.verification = verification;
+    return copy;
+  }
+  const mode = visuals.need(chapter);
+  if (mode === 'none') {
+    copy.figure = null;
+    copy.verification = verification;
+    return copy;
+  }
+  const fitted = fitVisual(copy, chapter, copy.section || 'basic');
+  if (!fitted) {
+    copy.figure = null;
+    copy.verification = { status: 'failed', reason: 'figure', computed: '' };
+    return copy;
+  }
+  copy.prompt = fitted.prompt;
+  copy.steps = fitted.steps;
+  copy.answer = fitted.answer;
+  copy.expression = fitted.expression;
+  copy.figure = fitted.figure;
+  verification = fitted.expression ? verifyQuestion(copy) : { status: 'needs_review', reason: 'example' };
+  if (fitted.figure && verification.status === 'failed') {
+    verification = { status: 'failed', reason: 'figure', computed: verification.computed || '' };
+  }
+  copy.verification = verification;
+  return copy;
 }
 
 function stageVerify(job) {
@@ -593,32 +979,9 @@ function stageVerify(job) {
   const objectives = new Set();
   doc.warnings = (doc.warnings || []).filter((w) => !String(w).startsWith('학습목표'));
   doc.questions = (doc.questions || []).map((q) => {
-    let figure = q.figure || null;
-    let verification = verifyQuestion(q);
-    if (isGeometryChapter(job.chapter)) {
-      figure = normalizeFigure(q.figure, job.chapter);
-      const fig = figure && checkFigure(Object.assign({}, q, { figure: figure }));
-      if (!figure || !fig.ok || verification.status !== 'verified') {
-        verification = {
-          status: 'failed',
-          reason: (fig && fig.reason) || verification.reason || 'figure',
-          computed: (fig && fig.computed) || verification.computed || ''
-        };
-      }
-    } else if (isChecked(job.chapter)) {
-      figure = null;
-      if (verification.status !== 'verified') {
-        verification = {
-          status: 'failed',
-          reason: verification.reason || 'unverified',
-          computed: verification.computed || ''
-        };
-      }
-    } else {
-      figure = null;
-    }
+    const settled = settleQuestion(q, job.chapter, job.options && job.options.language);
     if (q.objectiveId) objectives.add(q.objectiveId);
-    return Object.assign({}, q, { figure: figure, verification: verification });
+    return settled;
   });
   (job.chapter.objectives || []).forEach((o) => {
     if (!objectives.has(o.id)) {
@@ -628,6 +991,15 @@ function stageVerify(job) {
   });
   doc.stagesDone = ['outline', 'teach', 'practice', 'verify'];
   clearRetries(job);
+}
+
+async function stageFigureReview(job) {
+  const doc = bucket(job);
+  const notes = await figureReview.reviewPart(doc, job.chapter, job.options && job.options.language, askJson);
+  if (job.status === 'cancelled') return;
+  if (notes.length) doc.warnings = (doc.warnings || []).concat(notes);
+  const done = doc.stagesDone || [];
+  if (done.indexOf('figures') < 0) doc.stagesDone = done.concat(['figures']);
 }
 
 const AUTO_RETRY_LIMIT = 4;
@@ -666,6 +1038,213 @@ function heldPct(job) {
   return job._pctBase || 8;
 }
 
+const PIE_WHOLES = [80, 64, 120, 200, 90, 40, 48, 36, 160, 72];
+
+function chapterUsesPie(chapter) {
+  return visuals.lessonFigures(chapter, 'en').some((figure) => figure && figure.kind === 'pie');
+}
+
+function storedExample(item) {
+  return {
+    prompt: item.prompt,
+    steps: item.steps,
+    answer: item.answer,
+    expression: item.expression || '',
+    figure: item.figure || null,
+    verification: item.verification
+  };
+}
+
+function percentWord(percent, whole, ko) {
+  const part = whole * percent / 100;
+  if (!Number.isInteger(part)) return null;
+  return {
+    prompt: ko
+      ? '$' + whole + '$의 $' + percent + '\\%$는 얼마인가?'
+      : 'What is $' + percent + '\\%$ of $' + whole + '$?',
+    steps: ko
+      ? ['백분율을 $100$으로 나눈다.', '전체에 그 분수를 곱한다.']
+      : ['Write the percent as a fraction of $100$.', 'Multiply the whole by that fraction.'],
+    answer: String(part),
+    expression: whole + '*' + percent + '/100',
+    figure: null,
+    hint: ko ? '백분율을 분수로 바꾼다.' : 'Write the percent as a fraction of $100$.',
+    type: 'computation'
+  };
+}
+
+const DECIMAL_LINES = [
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.4], ask: 'read' },
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.3, 0.8], ask: 'greater' },
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.2, 0.9], ask: 'distance' },
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.1, 0.7], ask: 'greater' },
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, jump: { from: 0.2, by: 0.3, times: 2 }, ask: 'land' },
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.4, 1], ask: 'distance' },
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.5, 0.2], ask: 'greater' },
+  { kind: 'numberline', min: -1, max: 1, step: 0.1, points: [-0.4, 0.3], ask: 'greater' },
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.1, 0.6], ask: 'distance' },
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, jump: { from: 0.8, by: -0.3, times: 2 }, ask: 'land' },
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.6, 0.9], ask: 'greater' },
+  { kind: 'numberline', min: 0, max: 1, step: 0.1, points: [0.2, 0.8], ask: 'distance' }
+];
+
+function fillDecimalItems(job, role, have, wanted) {
+  const items = (have || []).slice();
+  if (!job.chapter || job.chapter.id !== 'pa-c03' || items.length >= wanted) return items;
+  const doc = bucket(job);
+  const seen = new Set(items.map((item) => String(item.prompt || '')));
+  const elsewhere = role === 'guided' ? (doc.examples || []) : ((doc.questions || []).filter((q) => q.section === 'guided'));
+  elsewhere.forEach((item) => seen.add(String(item.prompt || '')));
+  DECIMAL_LINES.forEach((spec) => {
+    if (items.length >= wanted) return;
+    const raw = itemFromFigure(spec, job, role === 'example' ? 'example' : 'guided');
+    if (!raw || seen.has(raw.prompt)) return;
+    let stored = null;
+    if (role === 'example') {
+      if (!raw.verification || raw.verification.status === 'failed') return;
+      stored = storedExample(raw);
+    } else {
+      const row = cleanQuestion(raw, 'guided', job.chapter);
+      if (!row || !keepQuestion(row, job.chapter, job.options && job.options.language)) return;
+      stored = row;
+    }
+    seen.add(stored.prompt);
+    items.push(stored);
+  });
+  return items;
+}
+
+function fillPieItems(job, role, have, wanted) {
+  const items = (have || []).slice();
+  if (!chapterUsesPie(job.chapter) || items.length >= wanted) return items;
+  const ko = job.options && job.options.language === 'ko';
+  const seen = new Set(items.map((item) => String(item.prompt || '')));
+  function push(raw) {
+    if (!raw || items.length >= wanted || seen.has(raw.prompt)) return;
+    let stored = null;
+    if (role === 'example') {
+      const verification = raw.verification || (raw.expression ? verifyQuestion(raw) : null);
+      if (!verification || verification.status === 'failed') return;
+      stored = storedExample(Object.assign({}, raw, { verification: verification }));
+    } else {
+      const row = cleanQuestion(raw, 'guided', job.chapter);
+      if (!row || !keepQuestion(row, job.chapter, job.options && job.options.language)) return;
+      stored = row;
+    }
+    seen.add(stored.prompt);
+    items.push(stored);
+  }
+  [25, 50, 75].forEach((percent) => {
+    push(itemFromFigure({ kind: 'pie', percent: percent, whole: 100, part: percent, ask: 'percent' }, job, role === 'example' ? 'example' : 'guided'));
+  });
+  PIE_WHOLES.forEach((whole) => {
+    [25, 50, 75].forEach((percent) => push(percentWord(percent, whole, ko)));
+  });
+  return items;
+}
+
+function repairPartText(part) {
+  if (!part) return;
+  part.introduction = repairStoredMath(part.introduction);
+  (part.concepts || []).forEach((concept) => {
+    concept.title = repairStoredMath(concept.title);
+    concept.body = repairStoredMath(concept.body);
+  });
+  (part.definitions || []).forEach((row) => {
+    row.term = repairStoredMath(row.term);
+    row.meaning = repairStoredMath(row.meaning);
+  });
+  (part.rules || []).forEach((rule) => {
+    rule.name = repairStoredMath(rule.name);
+    rule.formula = repairStoredMath(rule.formula);
+    rule.note = repairStoredMath(rule.note);
+  });
+}
+
+function passesSecondCheck(item) {
+  const word = wordingProblem([item.prompt].concat(item.steps || []).join('\n'));
+  if (word) return false;
+  if (item.expression) {
+    const verification = verifyQuestion(item);
+    if (verification.status === 'failed') return false;
+    item.verification = item.verification || verification;
+  }
+  if (item.figure && item.figure.kind === 'pie' && item.figure.ask === 'percent') {
+    const svg = visuals.renderVisualSvg(item.figure) || '';
+    const lines = (svg.match(/<line /g) || []).length;
+    const slices = visuals.equalParts(item.figure.percent);
+    if (!slices || lines < slices.parts) {
+      if (visuals.standsAlone(item)) item.figure = null;
+      else return false;
+    }
+  }
+  return true;
+}
+
+async function refillShort(job, role) {
+  const doc = bucket(job);
+  if (role === 'example') {
+    const wanted = job.options.examples || 0;
+    let pool = doc.examples || [];
+    if (pool.length >= wanted) return;
+    const need = wanted - pool.length;
+    if (figureFirstExamples(job)) {
+      const specs = await askFigureSpecs(job, 'example', need, pool.map((ex) => ex.figure));
+      specs.forEach((spec) => {
+        if (pool.length >= wanted) return;
+        const item = itemFromFigure(spec, job, 'example');
+        if (!item || pool.some((have) => have.prompt === item.prompt)) return;
+        pool.push(storedExample(item));
+      });
+    } else {
+      const more = await askJson([
+        'Write ' + need + ' more worked examples for this chapter.',
+        languageNote(job.options.language),
+        'Chapter: ' + JSON.stringify(chapterBrief(job.chapter)),
+        pool.length ? ('Do not repeat these prompts: ' + JSON.stringify(pool.map((ex) => ex.prompt).slice(-6))) : '',
+        'Return {"examples":[{"prompt":"","steps":[],"answer":"","expression":"","figure":{}}]} with exactly ' + need + ' examples.'
+      ].filter(Boolean).join('\n\n'), 5000);
+      (Array.isArray(more.examples) ? more.examples : []).forEach((ex) => {
+        if (pool.length >= wanted || pool.some((have) => have.prompt === ex.prompt)) return;
+        const verification = ex.expression ? verifyQuestion(ex) : { status: 'needs_review', reason: 'example' };
+        if (verification.status === 'failed') return;
+        pool.push(storedExample(Object.assign({}, ex, { verification: verification, figure: null })));
+      });
+    }
+    doc.examples = fillDecimalItems(job, 'example', fillPieItems(job, 'example', pool, wanted), wanted);
+    return;
+  }
+  const wanted = (job.options.counts && job.options.counts.guided) || 0;
+  const guided = (doc.questions || []).filter((q) => q.section === 'guided');
+  if (guided.length >= wanted) return;
+  const more = await fetchBatch(job, 'guided', wanted - guided.length, guided.map((q) => q.prompt));
+  const accepted = [];
+  more.forEach((row) => {
+    if (accepted.length + guided.length >= wanted) return;
+    if (guided.concat(accepted).some((have) => have.prompt === row.prompt)) return;
+    if (!keepQuestion(row, job.chapter, job.options && job.options.language)) return;
+    accepted.push(row);
+  });
+  doc.questions = (doc.questions || []).concat(accepted);
+  const now = (doc.questions || []).filter((q) => q.section === 'guided');
+  const filled = fillDecimalItems(job, 'guided', fillPieItems(job, 'guided', now, wanted), wanted);
+  doc.questions = (doc.questions || []).filter((q) => q.section !== 'guided').concat(filled);
+}
+
+async function stageSecondPass(job) {
+  const doc = bucket(job);
+  repairPartText(doc);
+  doc.examples = (doc.examples || []).filter(passesSecondCheck);
+  doc.questions = (doc.questions || []).filter(passesSecondCheck);
+  await refillShort(job, 'example');
+  await refillShort(job, 'guided');
+  doc.examples = (doc.examples || []).filter(passesSecondCheck);
+  doc.questions = (doc.questions || []).filter(passesSecondCheck);
+  const done = doc.stagesDone || [];
+  if (done.indexOf('second') < 0) doc.stagesDone = done.concat(['second']);
+  clearRetries(job);
+}
+
 async function processJob(job) {
   if (job._running) return;
   job._running = true;
@@ -700,6 +1279,19 @@ async function processJob(job) {
       if (!(job.part.stagesDone || []).includes('verify')) {
         touch(job, { progress: { message: label + ' 검산 중…', pct: job._pctBase + 20 } });
         stageVerify(job);
+        await persistJob(job);
+      }
+      if (job.status === 'cancelled') return;
+      if (!(job.part.stagesDone || []).includes('figures')) {
+        touch(job, { progress: { message: label + ' 그림이 설명에 맞는지 검수 중…', pct: job._pctBase + 24 } });
+        await stageFigureReview(job);
+        if (job.status === 'cancelled') return;
+        await persistJob(job);
+      }
+      if (!(job.part.stagesDone || []).includes('second')) {
+        touch(job, { progress: { message: label + ' 검산을 한 번 더…', pct: job._pctBase + 28 } });
+        await stageSecondPass(job);
+        if (job.status === 'cancelled') return;
         await persistJob(job);
       }
     }
@@ -987,9 +1579,8 @@ const LAYOUT_ALIASES = [
   ['practice', /연습|practice/]
 ];
 
-function layoutSummary(flow) {
-  if (!flow.length) return '각 섹션이 새 페이지에서 시작합니다.';
-  return '앞 섹션에 이어 붙습니다: ' + flow.map((kind) => LAYOUT_LABELS[kind] || kind).join(', ') + '.';
+function layoutSummary() {
+  return '각 섹션이 새 페이지에서 시작합니다.';
 }
 
 function layoutKindsIn(text) {
@@ -1012,10 +1603,12 @@ function interpretLayoutNote(note) {
   const clauses = text.split(/\s*(?:그리고|그리고요|\.|\;|\n)\s*/).filter(Boolean);
   const flow = new Set();
   let matched = false;
+  let splitSections = false;
   clauses.forEach((clause) => {
     const low = clause.toLowerCase();
     if (/각 섹션|섹션마다|섹션별|원래대로|every section|reset/.test(low)) {
       flow.clear();
+      splitSections = true;
       matched = true;
       return;
     }
@@ -1048,8 +1641,7 @@ function interpretLayoutNote(note) {
     }
   });
   if (!matched) return null;
-  const list = LAYOUT_ORDER.filter((kind) => flow.has(kind) && kind !== 'contents');
-  return { note: text, flow: list, summary: layoutSummary(list) };
+  return { note: text, flow: [], summary: layoutSummary() };
 }
 
 function layoutFromModel(parsed, note) {
@@ -1061,9 +1653,8 @@ function layoutFromModel(parsed, note) {
   });
   if (parsed && parsed.unclear) return null;
   if (!list.length && parsed && parsed.unclear !== false) return null;
-  const ordered = LAYOUT_ORDER.filter((kind) => list.includes(kind));
-  const summary = String(parsed.summary || '').trim().slice(0, 180) || layoutSummary(ordered);
-  return { note: note, flow: ordered, summary: summary };
+  const summary = String(parsed.summary || '').trim().slice(0, 180) || layoutSummary();
+  return { note: note, flow: [], summary: summary };
 }
 
 async function resolveLayout(note) {
@@ -1131,6 +1722,26 @@ async function updateJob(id, ownerKey, body) {
   return publicJob(job);
 }
 
+async function deleteWorkbook(id, ownerKey) {
+  const job = await getJob(id, ownerKey);
+  if (!job) {
+    const err = new Error('워크북을 찾을 수 없습니다.');
+    err.statusCode = 404;
+    throw err;
+  }
+  job.status = 'cancelled';
+  removedJobs.add(job.id);
+  jobs.delete(job.id);
+  if (isOpsDbEnabled()) {
+    await ensureSchema();
+    await query(
+      'DELETE FROM ' + table('math_workbooks') + ' WHERE id = $1 AND teacher_id = $2',
+      [job.id, job.ownerKey || '']
+    );
+  }
+  return { ok: true, id: job.id };
+}
+
 async function listWorkbooks(ownerKey) {
   const mine = [];
   jobs.forEach((job) => {
@@ -1157,26 +1768,13 @@ async function listWorkbooks(ownerKey) {
 }
 
 async function renderPdf(html) {
-  let chromium;
-  let puppeteer;
-  try {
-    chromium = require('@sparticuz/chromium');
-    puppeteer = require('puppeteer-core');
-  } catch (e) {
-    const err = new Error('PDF 엔진이 없습니다. HTML을 저장한 뒤 브라우저에서 인쇄해 주세요.');
-    err.statusCode = 503;
-    throw err;
-  }
-  const executablePath = await chromium.executablePath();
-  const browser = await puppeteer.launch({
-    args: chromium.args,
-    defaultViewport: { width: 794, height: 1123 },
-    executablePath: executablePath,
-    headless: chromium.headless
+  const { launchChromium } = require('./chromiumLaunch');
+  const browser = await launchChromium({
+    defaultViewport: { width: 794, height: 1123 }
   });
   try {
     const page = await browser.newPage();
-    await page.setContent(html, { waitUntil: 'networkidle0', timeout: 90000 });
+    await prepareWorkbookPrint(page, html);
     const pdf = await page.pdf({
       format: 'A4',
       printBackground: true,
@@ -1201,10 +1799,12 @@ module.exports = {
   interpretLayoutNote,
   resolveLayout,
   listWorkbooks,
+  deleteWorkbook,
   renderWorkbookHtml,
   renderPdf,
   processJob,
   setAskForTests,
   verifyQuestion,
+  extraProblemsForPage,
   DEFAULT_COUNTS
 };

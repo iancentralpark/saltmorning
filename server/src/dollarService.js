@@ -3,6 +3,12 @@ const { getSheetRows, updateRange, appendRows, invalidateSheetRowsCache } = requ
 const { invalidateWorkCache } = require('./workCacheService');
 const { isSupabaseEnabled, getSupabase } = require('./supabaseClient');
 
+function roundDollars(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0;
+  return Math.round(n * 10) / 10;
+}
+
 function afterDollarWrite(classId) {
   if (classId) invalidateWorkCache(classId);
   invalidateSheetRowsCache(DOLLAR_SHEETS.BALANCES);
@@ -18,12 +24,12 @@ async function getStudentDollarBalance(studentId) {
       .eq('student_id', studentId)
       .maybeSingle();
     if (error) throw new Error(error.message);
-    return Number(data?.balance) || 0;
+    return roundDollars(data?.balance);
   }
   const data = await getSheetRows(DOLLAR_SHEETS.BALANCES);
   for (let i = 1; i < data.length; i++) {
     if (String(data[i][0]) === studentId) {
-      return Number(data[i][1]) || 0;
+      return roundDollars(data[i][1]);
     }
   }
   return 0;
@@ -42,7 +48,7 @@ async function applyDollarAdjustment(classId, studentId, amount, reason) {
   if (isSupabaseEnabled()) {
     const db = getSupabase();
     const current = await getStudentDollarBalance(studentId);
-    const newBalance = current + amt;
+    const newBalance = roundDollars(current + amt);
     const { error: balErr } = await db.from('dollar_balances').upsert({
       student_id: studentId,
       balance: newBalance
@@ -73,7 +79,7 @@ async function applyDollarAdjustment(classId, studentId, amount, reason) {
     }
   }
 
-  const newBalance = current + amt;
+  const newBalance = roundDollars(current + amt);
   if (foundRow !== -1) {
     await updateRange(DOLLAR_SHEETS.BALANCES, `B${foundRow}`, [[newBalance]]);
   } else {
@@ -105,7 +111,7 @@ async function applyDollarAdjustmentsBatch(classId, adjustments, reason) {
 
     const balanceMap = {};
     (balances || []).forEach(function(row) {
-      balanceMap[String(row.student_id)] = Number(row.balance) || 0;
+      balanceMap[String(row.student_id)] = roundDollars(row.balance);
     });
 
     const upserts = [];
@@ -117,7 +123,7 @@ async function applyDollarAdjustmentsBatch(classId, adjustments, reason) {
       const sid = String(adj.studentId);
       const amt = Number(adj.amount);
       const current = balanceMap[sid] || 0;
-      const newBalance = current + amt;
+      const newBalance = roundDollars(current + amt);
       balanceMap[sid] = newBalance;
       upserts.push({ student_id: sid, balance: newBalance });
       txs.push({
@@ -250,5 +256,6 @@ module.exports = {
   getStudentDollarBalance,
   applyDollarAdjustment,
   applyDollarAdjustmentsBatch,
+  afterDollarWrite,
   listDollarTransactions
 };

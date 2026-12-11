@@ -10,7 +10,7 @@ const {
   MESSAGES_SHEET,
   STUDENT_LIST_SHEET
 } = require('../config');
-const { getSheetRows, appendRows, updateRange } = require('../sheets');
+const { getSheetRows, appendRows, updateRange, ensureSheet } = require('../sheets');
 const { formatSheetDate } = require('../dateUtils');
 const { listAllGradeTerms, saveGradeTerm, ensureGradeSheets } = require('./gradeWeightService');
 const { TRANSACTIONS_SHEET } = require('./dollarService');
@@ -31,23 +31,17 @@ function newId(prefix) {
 }
 
 async function ensureAdminSheet() {
-  const { getSheetsApi } = require('../sheets');
-  const sheets = await getSheetsApi();
-  const { SPREADSHEET_ID } = require('../config');
-  const meta = await sheets.spreadsheets.get({ spreadsheetId: SPREADSHEET_ID });
-  const existing = new Set((meta.data.sheets || []).map((s) => s.properties.title));
-  if (!existing.has(ADMIN_LIST_SHEET)) {
-    await sheets.spreadsheets.batchUpdate({
-      spreadsheetId: SPREADSHEET_ID,
-      requestBody: { requests: [{ addSheet: { properties: { title: ADMIN_LIST_SHEET } } }] }
-    });
-    const { invalidateSheetIdCache } = require('../sheets');
-    invalidateSheetIdCache();
-    await appendRows(ADMIN_LIST_SHEET, [[
-      'AdminID', 'Name', 'LoginID', 'LoginPassword'
-    ], [
-      'A001', 'Salt Admin', 'admin', 'admin123'
-    ]]);
+  const headers = ['AdminID', 'Name', 'LoginID', 'LoginPassword'];
+  await ensureSheet(ADMIN_LIST_SHEET, headers);
+  const rows = await getSheetRows(ADMIN_LIST_SHEET, { skipCache: true });
+  const dataRows = (rows || []).slice(1).filter((r) => r && r[0]);
+  if (!dataRows.length) {
+    const seed = ['A001', 'Salt Admin', 'admin', 'admin123'];
+    if (!rows || !rows.length) {
+      await appendRows(ADMIN_LIST_SHEET, [headers, seed]);
+    } else {
+      await appendRows(ADMIN_LIST_SHEET, [seed]);
+    }
   }
 }
 

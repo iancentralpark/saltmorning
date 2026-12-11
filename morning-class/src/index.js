@@ -40,12 +40,22 @@ app.get(VOCAB_UI_ASSETS, (req, res, next) => {
   res.redirect(302, origin + req.path + (qi >= 0 ? req.originalUrl.slice(qi) : ''));
 });
 
+const { uploadsRoot, isCustomUploadsRoot } = require('./uploadsPath');
+if (isCustomUploadsRoot()) {
+  // Volume or UPLOADS_ROOT outside public/ — still serve at /uploads/*
+  app.use('/uploads', express.static(uploadsRoot(), { maxAge: '7d', etag: true }));
+}
+
 app.use(express.static(path.join(__dirname, '..', 'public'), {
   maxAge: '7d',
   etag: true,
   setHeaders(res, filePath) {
     if (/\.html$/i.test(filePath)) {
       res.setHeader('Cache-Control', 'no-cache');
+    }
+    if (/student-debrief\.html$/i.test(filePath)) {
+      const { FRAME_ANCESTORS } = require('./services/debriefLaunchService');
+      res.setHeader('Content-Security-Policy', 'frame-ancestors ' + FRAME_ANCESTORS);
     }
   }
 }));
@@ -100,6 +110,11 @@ app.get('/tools/sat-bank', (req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'tools', 'sat-bank.html'));
 });
 
+app.get(['/tools/syntax-lab', '/admin/syntax/workbook'], (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.sendFile(path.join(__dirname, '..', 'public', 'tools', 'syntax-lab.html'));
+});
+
 app.get('/tools/sat-tests', (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
   res.sendFile(path.join(__dirname, '..', 'public', 'tools', 'sat-tests.html'));
@@ -134,10 +149,26 @@ app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
 });
 
+app.get('/debrief/launch', async (req, res) => {
+  const debriefLaunch = require('./services/debriefLaunchService');
+  res.setHeader('Content-Security-Policy', 'frame-ancestors ' + debriefLaunch.FRAME_ANCESTORS);
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Robots-Tag', 'noindex');
+  try {
+    const result = await debriefLaunch.openLaunch(String(req.query.ticket || ''));
+    res.status(result.status).type('html').send(result.html);
+  } catch (e) {
+    console.error('GET /debrief/launch', e && e.message ? e.message : e);
+    res.status(500).type('html').send(debriefLaunch.messagePage('Could not open Oral Debrief.'));
+  }
+});
+
 const server = http.createServer(app);
 initRealtime(server);
 ensureOpsDbStarted()
   .then(() => require('./services/sat/satImportService').resumeOnBoot())
+  .then(() => require('./services/sat/satSyntaxLabService').sweepInterrupted())
   .catch((e) => console.warn('SAT import resume:', e.message));
 
 server.listen(PORT, () => {
