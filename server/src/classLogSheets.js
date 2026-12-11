@@ -22,11 +22,37 @@ async function getClassLogMeta() {
   return sheetMetaCache;
 }
 
-async function getClassLogSheetId(tabName) {
-  const meta = await getClassLogMeta();
-  const sheet = (meta.sheets || []).find(s => s.properties.title === tabName);
+function classLogSheetProps(tabName) {
+  const meta = sheetMetaCache;
+  const sheet = meta && (meta.sheets || []).find(s => s.properties.title === tabName);
   if (!sheet) throw new Error('Class log tab not found: ' + tabName);
-  return sheet.properties.sheetId;
+  return sheet.properties;
+}
+
+async function getClassLogSheetId(tabName) {
+  await getClassLogMeta();
+  return classLogSheetProps(tabName).sheetId;
+}
+
+/** Google Sheets tabs start at 26 columns. Paired teacher days outgrow that. */
+async function ensureClassLogColumnCount(tabName, minColumns) {
+  await getClassLogMeta();
+  const props = classLogSheetProps(tabName);
+  const grid = props.gridProperties || (props.gridProperties = {});
+  const current = Number(grid.columnCount) || 0;
+  if (current >= minColumns) return current;
+  const next = Math.max(minColumns, current + 8);
+  await batchClassLogUpdate([{
+    updateSheetProperties: {
+      properties: {
+        sheetId: props.sheetId,
+        gridProperties: { columnCount: next }
+      },
+      fields: 'gridProperties.columnCount'
+    }
+  }]);
+  grid.columnCount = next;
+  return next;
 }
 
 function tabRange(tabName, a1) {
@@ -115,6 +141,7 @@ module.exports = {
   updateClassLogRange,
   batchClassLogUpdate,
   getClassLogSheetId,
+  ensureClassLogColumnCount,
   colLetter,
   a1Cell
 };

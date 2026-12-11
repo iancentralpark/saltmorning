@@ -24,16 +24,20 @@
   },
   "dependencies": {
     "@3d-dice/dice-box": "^1.1.4",
+    "@ai-sdk/anthropic": "^2.0.102",
     "@ai-sdk/google": "^4.0.10",
     "@supabase/supabase-js": "^2.49.1",
     "ai": "^7.0.18",
     "bcrypt": "^5.1.1",
+    "compression": "^1.8.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "googleapis": "^144.0.0",
+    "pdf-parse": "^1.1.1",
     "pg": "^8.22.0",
     "socket.io": "^4.8.3",
-    "spin-wheel": "^5.0.2"
+    "spin-wheel": "^5.0.2",
+    "web-push": "^3.6.7"
   }
 }

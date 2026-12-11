@@ -544,13 +544,24 @@ async function getRows(sheetName) {
   }
 
   if (sheetName === LUCKY_DRAW_SHEET) {
-    const { data, error } = await db
-      .from('lucky_draw_tickets')
-      .select('ticket_id, class_id, student_id, tier, prize_text, drawn_at')
-      .order('drawn_at');
-    if (error) throw new Error(error.message);
+    // PostgREST returns at most 1000 rows per request. A single select was
+    // dropping the newest tickets once the school passed 1000.
+    const pageSize = 1000;
+    const data = [];
+    for (let from = 0; ; from += pageSize) {
+      const { data: chunk, error } = await db
+        .from('lucky_draw_tickets')
+        .select('ticket_id, class_id, student_id, tier, prize_text, drawn_at')
+        .order('drawn_at', { ascending: true })
+        .order('ticket_id', { ascending: true })
+        .range(from, from + pageSize - 1);
+      if (error) throw new Error(error.message);
+      const rows = chunk || [];
+      data.push.apply(data, rows);
+      if (rows.length < pageSize) break;
+    }
     const rows = [header];
-    (data || []).forEach(function(r) {
+    data.forEach(function(r) {
       rows.push([
         String(r.ticket_id || ''),
         String(r.class_id || ''),
@@ -605,20 +616,11 @@ async function appendRows(sheetName, rows) {
   if (!bodyRows.length) return;
 
   if (sheetName === STUDENT_LIST_SHEET) {
-    const existingStudents = await queryStudents(db, { orderBy: 'sort_order' }).catch(function() { return []; });
-    const oldNameById = {};
-    (existingStudents || []).forEach(function(s) {
-      if (s && s.id != null) oldNameById[String(s.id)] = String(s.name || '').trim();
-    });
-
     const payload = [];
-    const pendingRenames = [];
     for (const row of bodyRows) {
       const plain = String(row[5] || '');
       const passwordHash = plain ? await hashPassword(plain) : '';
       const classId = String(row[2] || '');
-      const studentId = String(row[0] || '');
-      const newName = String(row[1] || '').trim();
       let sortOrder = row[6] != null && String(row[6]).trim() !== ''
         ? Number(row[6]) || 0
         : null;
@@ -628,13 +630,9 @@ async function appendRows(sheetName, rows) {
           return Math.max(max, Number(s.sort_order) || 0);
         }, -1) + 1;
       }
-      const oldName = oldNameById[studentId] || '';
-      if (oldName && newName && oldName.toLowerCase() !== newName.toLowerCase()) {
-        pendingRenames.push({ classId: classId, oldName: oldName, newName: newName });
-      }
       payload.push({
-        id: studentId,
-        name: newName,
+        id: String(row[0]),
+        name: String(row[1] || ''),
         class_id: classId,
         status: String(row[3] || ''),
         login_id: String(row[4] || ''),
@@ -645,17 +643,6 @@ async function appendRows(sheetName, rows) {
     }
     const { error } = await db.from('students').upsert(payload, { onConflict: 'id' });
     if (error) throw new Error(error.message);
-
-    if (pendingRenames.length) {
-      const { renameStudentInClassLog } = require('./classLogService');
-      for (const r of pendingRenames) {
-        try {
-          await renameStudentInClassLog(r.classId, r.oldName, r.newName);
-        } catch (e) {
-          console.error('renameStudentInClassLog after Student_List upsert', r, e.message || e);
-        }
-      }
-    }
     return;
   }
 

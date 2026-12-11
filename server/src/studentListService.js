@@ -145,6 +145,63 @@ async function addEnrolledStudent(classId, name, loginId, loginPassword) {
   };
 }
 
+async function renameStudent(classId, studentId, name) {
+  classId = String(classId || '').trim();
+  studentId = String(studentId || '').trim();
+  name = String(name || '').trim();
+  if (!classId || !studentId) throw new Error('Class and student are required.');
+  if (!name) throw new Error('Student name is required.');
+  if (name.length > 60) throw new Error('Name is too long (max 60 characters).');
+
+  const data = await getSheetRows(STUDENT_LIST_SHEET, { skipCache: true });
+  let rowIndex = -1;
+  let previousName = '';
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][0]) !== studentId) continue;
+    if (String(data[i][2]) !== classId) continue;
+    rowIndex = i;
+    previousName = String(data[i][1] || '');
+    break;
+  }
+  if (rowIndex === -1) throw new Error('Student not found in this class.');
+
+  if (name.toLowerCase() !== previousName.toLowerCase()) {
+    for (let i = 1; i < data.length; i++) {
+      if (i === rowIndex) continue;
+      if (String(data[i][2]) !== classId) continue;
+      if (String(data[i][3] || '').trim() !== 'Enrolled') continue;
+      if (String(data[i][1] || '').trim().toLowerCase() === name.toLowerCase()) {
+        throw new Error('A student with this name is already enrolled.');
+      }
+    }
+  }
+
+  const { isSupabaseEnabled, getSupabase } = require('./supabaseClient');
+  if (isSupabaseEnabled()) {
+    // Sheet-column update for STUDENT_LIST_SHEET only supports columns D-G in Supabase
+    // mode (see supabaseSheetAdapterPhase3.js) — write the name straight to `students`.
+    const db = getSupabase();
+    const { error } = await db.from('students').update({ name: name }).eq('id', studentId).eq('class_id', classId);
+    if (error) throw new Error(error.message || 'Could not rename student.');
+  } else {
+    await updateRange(STUDENT_LIST_SHEET, 'B' + (rowIndex + 1), [[name]]);
+  }
+
+  const { invalidateSheetRowsCache } = require('./sheets');
+  invalidateSheetRowsCache(STUDENT_LIST_SHEET);
+  invalidateWorkCache(classId);
+  cacheDeletePrefix('sidebar_v1_');
+  cacheDelete('classes_v1');
+  cacheDelete('portal_logins_v1_' + classId);
+
+  return {
+    studentId: studentId,
+    previousName: previousName,
+    name: name,
+    message: (previousName || studentId) + ' renamed to "' + name + '".'
+  };
+}
+
 async function reorderClassStudents(classId, studentIds) {
   classId = String(classId || '').trim();
   const orderedIds = (Array.isArray(studentIds) ? studentIds : [])
@@ -207,9 +264,218 @@ async function reorderClassStudents(classId, studentIds) {
   };
 }
 
+function namesWouldCollide(movedName, otherName, roster) {
+  const { matchStudentName } = require('./classLogService');
+  if (matchStudentName(movedName, otherName, roster)) return true;
+  if (matchStudentName(otherName, movedName, roster)) return true;
+  return false;
+}
+
+async function retargetClassRows(spec) {
+  const { isSupabaseEnabled, getSupabase } = require('./supabaseClient');
+  if (isSupabaseEnabled()) {
+    const db = getSupabase();
+    const { error } = await db
+      .from(spec.table)
+      .update({ class_id: spec.toClassId })
+      .eq(spec.studentColumn || 'student_id', spec.studentId)
+      .eq('class_id', spec.fromClassId);
+    if (error) throw new Error(error.message || ('Could not update ' + spec.table));
+    return;
+  }
+  const data = await getSheetRows(spec.sheet, { skipCache: true });
+  const col = String.fromCharCode(65 + spec.classCol);
+  let changed = false;
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][spec.studentCol]) !== spec.studentId) continue;
+    if (String(data[i][spec.classCol]) !== spec.fromClassId) continue;
+    await updateRange(spec.sheet, col + (i + 1), [[spec.toClassId]]);
+    changed = true;
+  }
+  if (changed) {
+    const { invalidateSheetRowsCache } = require('./sheets');
+    invalidateSheetRowsCache(spec.sheet);
+  }
+}
+
+async function moveStudentToClass(fromClassId, studentId, toClassId) {
+  const {
+    CLASS_LIST_SHEET,
+    MESSAGES_SHEET,
+    STUDENT_LEAVE_SHEET,
+    STUDENT_PLANNED_ATTENDANCE_SHEET,
+    MAKEUP_SHEET
+  } = require('./config');
+  const { isSupabaseEnabled, getSupabase } = require('./supabaseClient');
+  const { invalidateSheetRowsCache } = require('./sheets');
+  const { getEnrolledStudents } = require('./homeworkService');
+  const { reassignStudentAttendance } = require('./studentService');
+
+  fromClassId = String(fromClassId || '').trim();
+  toClassId = String(toClassId || '').trim();
+  studentId = String(studentId || '').trim();
+  if (!fromClassId || !toClassId || !studentId) throw new Error('Class and student are required.');
+  if (fromClassId === toClassId) throw new Error('Choose a different class.');
+  if (fromClassId === 'SYS' || toClassId === 'SYS') throw new Error('That class cannot be used.');
+  if (toClassId === 'ONLINE' && isSupabaseEnabled()) {
+    await require('./supabaseStudentService').ensureOnlineClass();
+  }
+
+  const classRows = await getSheetRows(CLASS_LIST_SHEET, { skipCache: true });
+  let fromClass = null;
+  let toClass = null;
+  for (let i = 1; i < classRows.length; i++) {
+    const id = String(classRows[i][0] || '');
+    if (id === fromClassId) fromClass = { id: id, name: String(classRows[i][1] || id) };
+    if (id === toClassId) toClass = { id: id, name: String(classRows[i][1] || id) };
+  }
+  if (!fromClass) throw new Error('Current class was not found.');
+  if (!toClass) throw new Error('That class was not found.');
+
+  const students = await getSheetRows(STUDENT_LIST_SHEET, { skipCache: true });
+  let rowIndex = -1;
+  let name = '';
+  let status = '';
+  let currentClassId = '';
+  for (let i = 1; i < students.length; i++) {
+    if (String(students[i][0]) !== studentId) continue;
+    rowIndex = i;
+    name = String(students[i][1] || '').trim();
+    currentClassId = String(students[i][2] || '');
+    status = String(students[i][3] || '').trim();
+    break;
+  }
+  if (rowIndex < 0) throw new Error('Student not found.');
+  if (status !== 'Enrolled') throw new Error('Only an enrolled student can move to another class.');
+
+  const alreadyThere = currentClassId === toClassId;
+  if (!alreadyThere && currentClassId !== fromClassId) {
+    throw new Error('This student is not in the class you have open.');
+  }
+
+  const destStudents = await getEnrolledStudents(toClassId);
+  const roster = destStudents.map(function(s) { return { id: s.id, name: s.name }; });
+  if (!alreadyThere) roster.push({ id: studentId, name: name });
+  for (let i = 0; i < destStudents.length; i++) {
+    const other = destStudents[i];
+    if (String(other.id) === studentId) continue;
+    if (namesWouldCollide(name, other.name, roster)) {
+      throw new Error(
+        'That class already has a student named "' + other.name +
+        '". Rename one of them first so the class log does not mix their rows.'
+      );
+    }
+  }
+
+  if (!alreadyThere) {
+    let nextSort = 0;
+    destStudents.forEach(function(s) {
+      const n = Number(s.sortOrder) || 0;
+      if (n >= nextSort) nextSort = n + 1;
+    });
+    if (isSupabaseEnabled()) {
+      const db = getSupabase();
+      const { data, error } = await db
+        .from('students')
+        .update({ class_id: toClassId, sort_order: nextSort })
+        .eq('id', studentId)
+        .eq('class_id', fromClassId)
+        .select('id');
+      if (error) throw new Error(error.message || 'Could not move student.');
+      if (!data || !data.length) throw new Error('This student is not in the class you have open.');
+    } else {
+      const sheetRow = rowIndex + 1;
+      await updateRange(STUDENT_LIST_SHEET, 'C' + sheetRow, [[toClassId]]);
+      await updateRange(STUDENT_LIST_SHEET, 'G' + sheetRow, [[nextSort]]);
+    }
+    invalidateSheetRowsCache(STUDENT_LIST_SHEET);
+  }
+
+  const warnings = [];
+  let attendance = { moved: 0, merged: 0 };
+  try {
+    attendance = await reassignStudentAttendance(studentId, fromClassId, toClassId);
+  } catch (err) {
+    warnings.push(err.message || 'Attendance records could not be moved.');
+    console.error('moveStudentToClass attendance', err);
+  }
+
+  const follow = [
+    { table: 'messages', sheet: MESSAGES_SHEET, studentCol: 3, classCol: 2, label: 'Messages' },
+    { table: 'student_leaves', sheet: STUDENT_LEAVE_SHEET, studentCol: 1, classCol: 3, label: 'Leave' },
+    { table: 'student_planned_attendance', sheet: STUDENT_PLANNED_ATTENDANCE_SHEET, studentCol: 1, classCol: 3, label: 'Advance notice' },
+    { table: 'makeup_lessons', sheet: MAKEUP_SHEET, studentCol: 2, classCol: 1, label: 'Makeup' }
+  ];
+  for (let i = 0; i < follow.length; i++) {
+    const spec = follow[i];
+    try {
+      await retargetClassRows({
+        table: spec.table,
+        sheet: spec.sheet,
+        studentCol: spec.studentCol,
+        classCol: spec.classCol,
+        studentId: studentId,
+        fromClassId: fromClassId,
+        toClassId: toClassId
+      });
+    } catch (err) {
+      warnings.push(spec.label + ': ' + (err.message || 'could not move'));
+      console.error('moveStudentToClass ' + spec.table, err);
+    }
+  }
+
+  let classLog = null;
+  try {
+    classLog = await require('./classLogService').addStudentToCurrentClassLog(toClassId);
+  } catch (err) {
+    warnings.push('Class log: ' + (err.message || 'could not add a row'));
+    console.error('moveStudentToClass class log', err);
+  }
+
+  if (toClassId === 'ONLINE' && fromClassId !== 'ONLINE') {
+    try {
+      const { formatSheetDate } = require('./dateUtils');
+      const { backfillWithdrawnInClassLog } = require('./classLogService');
+      await backfillWithdrawnInClassLog(fromClassId, name, formatSheetDate(new Date()));
+    } catch (err) {
+      warnings.push('Class log: ' + (err.message || 'could not mark 퇴원'));
+      console.error('moveStudentToClass withdrawn mark', err);
+    }
+  }
+
+  invalidateSheetRowsCache(STUDENT_LIST_SHEET);
+  invalidateSheetRowsCache(CLASS_LIST_SHEET);
+  invalidateWorkCache(fromClassId);
+  invalidateWorkCache(toClassId);
+  cacheDeletePrefix('sidebar_v1_');
+  cacheDelete('classes_v1');
+  cacheDelete('portal_logins_v1_' + fromClassId);
+  cacheDelete('portal_logins_v1_' + toClassId);
+
+  let message = (name || studentId) + ' moved to ' + toClass.name + '.';
+  if (warnings.length) message += ' ' + warnings.join(' ');
+
+  return {
+    ok: true,
+    studentId: studentId,
+    name: name,
+    fromClassId: fromClassId,
+    fromClassName: fromClass.name,
+    toClassId: toClassId,
+    toClassName: toClass.name,
+    attendanceMoved: attendance.moved,
+    attendanceMerged: attendance.merged,
+    classLog: classLog,
+    warnings: warnings,
+    message: message
+  };
+}
+
 module.exports = {
   buildClassStudentDirectory,
   addEnrolledStudent,
+  renameStudent,
   reorderClassStudents,
-  ensureStudentLoginColumns
+  ensureStudentLoginColumns,
+  moveStudentToClass
 };

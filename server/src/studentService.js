@@ -1,4 +1,4 @@
-const { ATTENDANCE_SHEET } = require('./config');
+const { ATTENDANCE_SHEET, STUDENT_LIST_SHEET } = require('./config');
 const { getSheetRows, updateRange, appendRows, deleteRow, invalidateSheetRowsCache } = require('./sheets');
 const { formatSheetDate } = require('./dateUtils');
 const { cacheDeletePrefix } = require('./cache');
@@ -80,21 +80,197 @@ function afterAttendanceWrite(classId, dateStr) {
   invalidateSheetRowsCache(ATTENDANCE_SHEET);
 }
 
+function historyRank(rec) {
+  let score = 0;
+  if (String(rec.attendance || '').trim()) score += 2;
+  if (rec.vocabScore != null && Number(rec.vocabScore) > 0) score += 1;
+  return score;
+}
+
+function mergeHistoryByDate(records) {
+  const map = new Map();
+  records.forEach(function(rec) {
+    const prev = map.get(rec.dateStr);
+    if (!prev || historyRank(rec) > historyRank(prev)) map.set(rec.dateStr, rec);
+  });
+  return Array.from(map.values()).sort(function(a, b) {
+    return a.dateStr < b.dateStr ? -1 : a.dateStr > b.dateStr ? 1 : 0;
+  });
+}
+
+async function studentIsEnrolledIn(classId, studentId) {
+  const students = await getSheetRows(STUDENT_LIST_SHEET);
+  for (let i = 1; i < students.length; i++) {
+    if (String(students[i][0]) !== studentId) continue;
+    if (String(students[i][2]) !== classId) continue;
+    if (String(students[i][3] || '').trim() === 'Enrolled') return true;
+  }
+  return false;
+}
+
 async function getStudentHistory(classId, studentId) {
   classId = String(classId);
   studentId = String(studentId);
-  const data = await getSheetRows(ATTENDANCE_SHEET, { skipCache: true });
+  const [data, enrolledHere] = await Promise.all([
+    getSheetRows(ATTENDANCE_SHEET, { skipCache: true }),
+    studentIsEnrolledIn(classId, studentId)
+  ]);
   const records = [];
   for (let i = 1; i < data.length; i++) {
-    if (String(data[i][1]) !== classId || String(data[i][2]) !== studentId) continue;
+    if (String(data[i][2]) !== studentId) continue;
+    const rowClass = String(data[i][1]);
+    if (!enrolledHere && rowClass !== classId) continue;
     records.push({
       dateStr: formatSheetDate(data[i][0]),
+      classId: rowClass,
       attendance: data[i][3],
       vocabScore: normalizeVocabScore(data[i][4])
     });
   }
-  records.sort((a, b) => (a.dateStr < b.dateStr ? -1 : a.dateStr > b.dateStr ? 1 : 0));
-  return records;
+  return mergeHistoryByDate(records);
+}
+
+function mergeAttendanceFields(dest, src) {
+  const destAtt = String((dest && dest.attendance) || '').trim();
+  const srcAtt = String((src && src.attendance) || '').trim();
+  function positiveVocab(row) {
+    if (!row) return null;
+    const n = normalizeVocabScore(row.vocab_score != null ? row.vocab_score : row.vocabScore);
+    return n != null && n > 0 ? n : null;
+  }
+  const destVocab = positiveVocab(dest);
+  const srcVocab = positiveVocab(src);
+  return {
+    attendance: destAtt || srcAtt,
+    vocab_score: destVocab != null ? destVocab : srcVocab
+  };
+}
+
+async function fetchAttendanceForClass(studentId, classId) {
+  const db = getSupabase();
+  const out = [];
+  const page = 1000;
+  for (let from = 0; from < 20000; from += page) {
+    const { data, error } = await db
+      .from('attendance_records')
+      .select('id, record_date, attendance, vocab_score')
+      .eq('student_id', studentId)
+      .eq('class_id', classId)
+      .range(from, from + page - 1);
+    if (error) throw new Error(error.message);
+    if (!data || !data.length) break;
+    out.push.apply(out, data);
+    if (data.length < page) break;
+  }
+  return out;
+}
+
+async function reassignAttendanceSupabase(studentId, fromClassId, toClassId) {
+  const db = getSupabase();
+  const destRows = await fetchAttendanceForClass(studentId, toClassId);
+  const destByDate = {};
+  destRows.forEach(function(row) {
+    destByDate[formatSheetDate(row.record_date)] = row;
+  });
+
+  let merged = 0;
+  if (destRows.length) {
+    const sourceRows = await fetchAttendanceForClass(studentId, fromClassId);
+    for (let i = 0; i < sourceRows.length; i++) {
+      const src = sourceRows[i];
+      const dateStr = formatSheetDate(src.record_date);
+      const dest = destByDate[dateStr];
+      if (!dest) continue;
+      const fields = mergeAttendanceFields(dest, src);
+      const { error: upErr } = await db.from('attendance_records').update({
+        attendance: fields.attendance,
+        vocab_score: fields.vocab_score
+      }).eq('id', dest.id);
+      if (upErr) throw new Error(upErr.message);
+      const { error: delErr } = await db.from('attendance_records').delete().eq('id', src.id);
+      if (delErr) throw new Error(delErr.message);
+      dest.attendance = fields.attendance;
+      dest.vocab_score = fields.vocab_score;
+      merged++;
+    }
+  }
+
+  const { data: movedRows, error } = await db
+    .from('attendance_records')
+    .update({ class_id: toClassId })
+    .eq('student_id', studentId)
+    .eq('class_id', fromClassId)
+    .select('id');
+  if (error) throw new Error(error.message);
+  return { moved: (movedRows || []).length, merged: merged };
+}
+
+async function reassignAttendanceSheet(studentId, fromClassId, toClassId) {
+  const data = await getSheetRows(ATTENDANCE_SHEET, { skipCache: true });
+  const source = [];
+  const destByDate = {};
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][2]) !== studentId) continue;
+    const dateStr = formatSheetDate(data[i][0]);
+    const entry = {
+      row: i + 1,
+      dateStr: dateStr,
+      attendance: data[i][3],
+      vocab_score: data[i][4]
+    };
+    const cid = String(data[i][1]);
+    if (cid === fromClassId) source.push(entry);
+    else if (cid === toClassId && !destByDate[dateStr]) destByDate[dateStr] = entry;
+  }
+
+  const keep = [];
+  const removeRows = [];
+  let merged = 0;
+  source.forEach(function(src) {
+    const dest = destByDate[src.dateStr];
+    if (!dest) {
+      keep.push(src);
+      destByDate[src.dateStr] = src;
+      return;
+    }
+    const fields = mergeAttendanceFields(dest, src);
+    dest.attendance = fields.attendance;
+    dest.vocab_score = fields.vocab_score;
+    dest._dirty = true;
+    removeRows.push(src.row);
+    merged++;
+  });
+
+  for (let i = 0; i < keep.length; i++) {
+    await updateRange(ATTENDANCE_SHEET, 'B' + keep[i].row, [[toClassId]]);
+  }
+  const destEntries = Object.keys(destByDate).map(function(k) { return destByDate[k]; });
+  for (let i = 0; i < destEntries.length; i++) {
+    const dest = destEntries[i];
+    if (!dest._dirty) continue;
+    const vocabCell = dest.vocab_score == null ? '' : dest.vocab_score;
+    await updateRange(ATTENDANCE_SHEET, 'D' + dest.row + ':E' + dest.row, [[dest.attendance || '', vocabCell]]);
+  }
+  removeRows.sort(function(a, b) { return b - a; });
+  for (let i = 0; i < removeRows.length; i++) {
+    await deleteRow(ATTENDANCE_SHEET, removeRows[i]);
+  }
+  return { moved: keep.length, merged: merged };
+}
+
+async function reassignStudentAttendance(studentId, fromClassId, toClassId) {
+  studentId = String(studentId || '').trim();
+  fromClassId = String(fromClassId || '').trim();
+  toClassId = String(toClassId || '').trim();
+  if (!studentId || !fromClassId || !toClassId) throw new Error('Class and student are required.');
+  if (fromClassId === toClassId) return { moved: 0, merged: 0 };
+
+  const result = isSupabaseEnabled()
+    ? await reassignAttendanceSupabase(studentId, fromClassId, toClassId)
+    : await reassignAttendanceSheet(studentId, fromClassId, toClassId);
+  afterAttendanceWrite(fromClassId);
+  afterAttendanceWrite(toClassId);
+  return result;
 }
 
 async function updateStudentRecord(classId, studentId, dateStr, attendance, vocabScore) {
@@ -161,4 +337,10 @@ async function deleteStudentRecord(classId, studentId, dateStr) {
   return 'Cleared.';
 }
 
-module.exports = { getStudentHistory, updateStudentRecord, deleteStudentRecord };
+module.exports = {
+  getStudentHistory,
+  updateStudentRecord,
+  deleteStudentRecord,
+  reassignStudentAttendance,
+  mergeAttendanceFields
+};

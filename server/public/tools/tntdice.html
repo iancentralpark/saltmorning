@@ -1,0 +1,1466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem('mrpark_theme') === 'dark') {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TNT Dice Challenge</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    :root {
+      --bg: #eef6fc; --card: rgba(255,255,255,0.92); --text: #2d3436; --muted: #636e72;
+      --primary: #3b9edd; --danger: #e74c3c; --gold: #f39c12; --radius: 18px;
+      --shadow: 0 10px 28px rgba(59,158,221,0.14);
+      --red: #e74c3c; --blue: #3498db; --green: #27ae60; --yellow: #f1c40f;
+    }
+    [data-theme="dark"] {
+      --card: #1e242e; --text: #e8eef5; --muted: #9aa7b5; --shadow: 0 10px 28px rgba(0,0,0,0.35);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; font-family: 'Nunito','Fredoka',sans-serif; color: var(--text);
+      background:
+        radial-gradient(circle at 12% 10%, rgba(231,76,60,0.18), transparent 40%),
+        radial-gradient(circle at 88% 8%, rgba(59,158,221,0.22), transparent 42%),
+        radial-gradient(circle at 50% 100%, rgba(241,196,15,0.14), transparent 45%),
+        linear-gradient(180deg, #dff4ff 0%, #fff8e7 100%);
+      background-attachment: fixed;
+    }
+    [data-theme="dark"] body {
+      background: radial-gradient(circle at 12% 10%, rgba(231,76,60,0.18), transparent 40%),
+        linear-gradient(180deg, #12161c, #1a2230);
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 1rem 1rem 2rem; position: relative; z-index: 1; }
+    .topbar { display:flex; flex-wrap:wrap; gap:.55rem; align-items:center; justify-content:space-between; margin-bottom:.85rem; }
+    .brand { font-family:'Fredoka',sans-serif; font-size:1.45rem; font-weight:700; margin:0; }
+    .brand span { color: var(--danger); }
+    .top-actions { display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; }
+    .btn {
+      border:none; border-radius:999px; padding:.5rem .95rem; font-weight:800; font-family:inherit;
+      cursor:pointer; background:#fff; color:var(--text); box-shadow:0 3px 0 rgba(0,0,0,.08);
+    }
+    .btn:disabled { opacity:.45; cursor:not-allowed; }
+    .btn-primary { background:linear-gradient(135deg,#3b9edd,#5dade2); color:#fff; }
+    .btn-danger { background:linear-gradient(135deg,#e74c3c,#ff7675); color:#fff; }
+    .btn-gold { background:linear-gradient(135deg,#f39c12,#f1c40f); color:#2d3436; }
+    .btn-ghost { background:rgba(255,255,255,.7); border:2px solid rgba(59,158,221,.25); }
+    .card {
+      background:var(--card); border-radius:var(--radius); box-shadow:var(--shadow);
+      border:2px solid rgba(255,255,255,.8); padding:1rem 1.1rem; margin-bottom:.85rem;
+    }
+    .screen { display:none; } .screen.active { display:block; }
+    .grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:.75rem; }
+    @media (max-width:800px){ .grid-2 { grid-template-columns:1fr; } }
+    label { display:block; font-size:.82rem; font-weight:800; color:var(--muted); margin-bottom:.25rem; }
+    .field { margin-bottom:.7rem; }
+    input[type="text"], input[type="number"], select, textarea {
+      width:100%; border-radius:12px; border:2px solid rgba(59,158,221,.25);
+      padding:.55rem .7rem; font:inherit; font-weight:700; background:#fff; color:var(--text);
+    }
+    [data-theme="dark"] input, [data-theme="dark"] select, [data-theme="dark"] textarea {
+      background:#151b24; border-color:rgba(142,200,245,.25); color:var(--text);
+    }
+    .team-picks { display:flex; flex-wrap:wrap; gap:.45rem; }
+    .team-chip {
+      border-radius:999px; padding:.4rem .8rem; font-weight:800; border:3px solid transparent;
+      cursor:pointer; color:#fff; opacity:.45;
+    }
+    .team-chip.on { opacity:1; box-shadow:0 4px 0 rgba(0,0,0,.12); }
+    .team-chip.red{background:var(--red);} .team-chip.blue{background:var(--blue);}
+    .team-chip.green{background:var(--green);} .team-chip.yellow{background:var(--yellow);color:#2d3436;}
+    .hint { font-size:.85rem; color:var(--muted); font-weight:700; }
+    .source-list, .deck-list, .bank-list { display:flex; flex-direction:column; gap:.45rem; max-height:220px; overflow:auto; }
+    .source-row, .deck-row, .bank-row {
+      display:flex; gap:.5rem; align-items:center; justify-content:space-between;
+      padding:.55rem .7rem; border-radius:12px; background:rgba(59,158,221,.08);
+    }
+    .arena { display:grid; grid-template-columns:1.3fr .9fr; gap:.85rem; }
+    @media (max-width:900px){ .arena { grid-template-columns:1fr; } }
+    .turn-banner { font-family:'Fredoka',sans-serif; font-size:1.35rem; text-align:center; margin:0 0 .75rem; }
+    .pot {
+      text-align:center; font-family:'Fredoka',sans-serif; font-size:1.8rem; font-weight:700;
+      padding:.65rem; border-radius:16px; background:linear-gradient(135deg,#fff3cd,#ffe8a3);
+      color:#8a5a00; margin-bottom:.75rem;
+    }
+    [data-theme="dark"] .pot { background:linear-gradient(135deg,#4a3a12,#2f2610); color:#ffe08a; }
+    .dice-stage {
+      width:168px; height:168px; margin:.15rem auto .1rem;
+      perspective: 760px; background: transparent; border: none; box-shadow: none;
+      display:flex; align-items:center; justify-content:center;
+    }
+    .cube { width:108px; height:108px; position:relative; transform-style:preserve-3d; }
+    .cube .face {
+      position:absolute; inset:0; background:#fffdf6; border:4px solid #2d3436; border-radius:18px;
+      box-shadow: inset 0 -7px 0 rgba(45,52,54,.08);
+      display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(3,1fr); padding:12px;
+    }
+    .pip {
+      width:16px; height:16px; border-radius:50%; background:#2d3436;
+      justify-self:center; align-self:center; box-shadow:0 2px 0 rgba(0,0,0,.12);
+    }
+    .face[data-n="1"] .pip { width:22px; height:22px; background:#e74c3c; }
+    .dice-caption {
+      text-align:center; font-family:'Fredoka',sans-serif; font-weight:700;
+      min-height:1.5rem; margin:0 0 .65rem; font-size:1.15rem;
+    }
+    .dice-caption.pop { animation:cap-pop .35s ease; }
+    .dice-caption.hot { color:#e74c3c; font-size:1.65rem; }
+    .fx-sprite { position:fixed; z-index:46; pointer-events:none; object-fit:contain; }
+    @keyframes cap-pop { 0%{transform:scale(.86)} 60%{transform:scale(1.06)} 100%{transform:scale(1)} }
+    .pot { position:relative; }
+    .pot.is-gain { animation:pot-pop .45s ease; }
+    .pot.is-boom { animation:pot-shake .55s ease; background:linear-gradient(135deg,#ffd1c4,#ffb347); }
+    @keyframes pot-pop { 40%{transform:scale(1.07)} }
+    @keyframes pot-shake {
+      20%{transform:translateX(-7px) rotate(-1deg)} 40%{transform:translateX(7px) rotate(1deg)}
+      60%{transform:translateX(-4px)} 80%{transform:translateX(4px)}
+    }
+    .team-card.is-pop, .team-card.is-shield { animation:card-pop .5s ease; }
+    .team-card.is-shield { box-shadow:0 0 0 4px #ffe08a, 0 6px 0 rgba(0,0,0,.12); }
+    .team-card.is-block { animation:card-pop .5s ease; box-shadow:0 0 0 4px #dff6ff, 0 6px 0 rgba(0,0,0,.12); }
+    .team-card.is-swap { animation:card-swap .55s ease; }
+    @keyframes card-pop { 40%{transform:scale(1.07)} }
+    @keyframes card-swap { 40%{transform:translateY(-10px)} }
+    .q-card.is-yes { animation:card-pop .4s ease; border-color:#27ae60; background:rgba(39,174,96,.12); }
+    .q-card.is-no { animation:no-shake .4s ease; }
+    @keyframes no-shake { 20%{transform:translateX(-6px)} 40%{transform:translateX(6px)} 60%{transform:translateX(-3px)} 80%{transform:translateX(3px)} }
+    .turn-banner.is-pop { animation:cap-pop .4s ease; }
+    .fx-bit { position:fixed; z-index:40; width:16px; height:16px; border-radius:50%; pointer-events:none; }
+    .confetti {
+      position:fixed; top:-14px; width:10px; height:14px; border-radius:3px; z-index:60; pointer-events:none;
+      animation:fall 1.15s ease-in forwards;
+    }
+    @keyframes fall { to { transform:translateY(72vh) rotate(200deg); opacity:0; } }
+    .q-card {
+      background:rgba(255,255,255,.7); border-radius:14px; padding:.85rem; margin-bottom:.7rem;
+      border:2px dashed rgba(59,158,221,.3);
+    }
+    [data-theme="dark"] .q-card { background:rgba(255,255,255,.04); }
+    .q-meta { font-size:.78rem; font-weight:800; color:var(--muted); margin-bottom:.35rem; }
+    .q-prompt { font-size:1.05rem; font-weight:800; line-height:1.35; margin-bottom:.65rem; }
+    .choices { display:grid; gap:.4rem; }
+    .choice {
+      text-align:left; padding:.55rem .7rem; border-radius:12px; border:2px solid rgba(59,158,221,.22);
+      background:#fff; font-weight:800; cursor:pointer;
+    }
+    [data-theme="dark"] .choice { background:#151b24; }
+    .choice.correct { border-color:#27ae60; background:rgba(39,174,96,.15); }
+    .choice.wrong { border-color:#e74c3c; background:rgba(231,76,60,.12); }
+    .actions { display:flex; flex-wrap:wrap; gap:.45rem; justify-content:center; margin-top:.55rem; }
+    .teams { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.55rem; }
+    .team-card {
+      border-radius:16px; padding:.7rem .75rem; color:#fff; min-height:92px; box-shadow:0 6px 0 rgba(0,0,0,.12);
+    }
+    .team-card.red{background:linear-gradient(145deg,#e74c3c,#c0392b);}
+    .team-card.blue{background:linear-gradient(145deg,#3498db,#2980b9);}
+    .team-card.green{background:linear-gradient(145deg,#27ae60,#1e8449);}
+    .team-card.yellow{background:linear-gradient(145deg,#f1c40f,#d4ac0d);color:#2d3436;}
+    .team-card.active { outline:3px solid #fff; outline-offset:2px; }
+    .team-name { font-family:'Fredoka',sans-serif; font-weight:700; }
+    .team-score { font-size:1.7rem; font-weight:800; line-height:1.1; }
+    .team-meta { font-size:.78rem; font-weight:800; opacity:.92; }
+    .modal-back {
+      position:fixed; inset:0; background:rgba(20,24,30,.55); display:none;
+      align-items:center; justify-content:center; z-index:50; padding:1rem;
+    }
+    .modal-back.show { display:flex; }
+    .modal {
+      width:min(520px,100%); background:var(--card); border-radius:18px; padding:1rem;
+      box-shadow:0 20px 50px rgba(0,0,0,.3); max-height:85vh; overflow:auto;
+    }
+    .modal.wide { width:min(760px,100%); }
+    .modal h3 { margin:0 0 .65rem; font-family:'Fredoka',sans-serif; }
+    .toast {
+      position:fixed; left:50%; bottom:1.2rem; transform:translateX(-50%);
+      background:#2d3436; color:#fff; padding:.65rem 1rem; border-radius:999px;
+      font-weight:800; z-index:80; opacity:0; pointer-events:none; transition:opacity .2s;
+    }
+    .toast.show { opacity:1; }
+    .log { font-size:.8rem; font-weight:700; color:var(--muted); max-height:120px; overflow:auto; }
+    .status-pill {
+      display:inline-block; padding:.2rem .55rem; border-radius:999px; font-size:.75rem;
+      font-weight:800; background:rgba(59,158,221,.15); color:var(--primary);
+    }
+    .teacher-panel {
+      margin-top:1rem; border:2px dashed rgba(99,110,114,.35); border-radius:16px; padding:.75rem;
+      background:rgba(255,255,255,.55);
+    }
+    [data-theme="dark"] .teacher-panel { background:rgba(0,0,0,.2); }
+    .teacher-panel.collapsed .teacher-panel-body { display:none; }
+    .teacher-panel-toggle {
+      width:100%; text-align:left; background:transparent; border:none; font:inherit; font-weight:800;
+      color:var(--muted); cursor:pointer; padding:.25rem 0;
+    }
+    .gen-q {
+      display:flex; gap:.45rem; align-items:flex-start; padding:.55rem; border-radius:12px;
+      background:rgba(59,158,221,.08); margin-bottom:.4rem;
+    }
+    .gen-q label { margin:0; color:var(--text); font-size:.9rem; }
+    .tabs { display:flex; flex-wrap:wrap; gap:.35rem; margin-bottom:.65rem; }
+    .tab {
+      border-radius:999px; border:2px solid rgba(59,158,221,.25); background:#fff; padding:.35rem .75rem;
+      font-weight:800; cursor:pointer;
+    }
+    .tab.on { background:#3b9edd; color:#fff; border-color:#3b9edd; }
+    .panel { display:none; } .panel.on { display:block; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <h1 class="brand">💣 <span>TNT</span> Dice Challenge</h1>
+      <div class="top-actions">
+        <span class="status-pill" id="phasePill">Setup</span>
+        <span class="status-pill" id="deckPill">Offline questions</span>
+        <button type="button" class="btn btn-ghost" id="soundBtn">🔊 Sound</button>
+        <button type="button" class="btn btn-ghost" id="resetBtn">Reset</button>
+      </div>
+    </div>
+
+    <section class="screen active" id="screenSetup">
+      <div class="card">
+        <h2 style="margin:0 0 .7rem;font-family:Fredoka,sans-serif;">Teams & rules</h2>
+        <div class="field">
+          <label>Teams (pick 2–4)</label>
+          <div class="team-picks" id="teamPicks">
+            <button type="button" class="team-chip red on" data-team="red">Red</button>
+            <button type="button" class="team-chip blue on" data-team="blue">Blue</button>
+            <button type="button" class="team-chip green" data-team="green">Green</button>
+            <button type="button" class="team-chip yellow" data-team="yellow">Yellow</button>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="targetScore">Target score</label>
+            <select id="targetScore">
+              <option value="30">30</option>
+              <option value="50" selected>50</option>
+              <option value="75">75</option>
+              <option value="100">100</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="roundCap">Round cap (optional)</label>
+            <select id="roundCap">
+              <option value="0">None</option>
+              <option value="8">8 rounds</option>
+              <option value="10" selected>10 rounds</option>
+              <option value="12">12 rounds</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label><input type="checkbox" id="swapPass" checked> Leader may Pass on Swap</label>
+        </div>
+        <div class="field">
+          <label><input type="checkbox" id="useDeck"> Use saved / generated question deck (optional)</label>
+        </div>
+        <p class="hint" id="activeDeckHint">Questions can be asked offline. Start anytime — Correct unlocks the dice.</p>
+        <p class="hint">Dice: 1–3 add points · 4 = +4 or Shield (blocks one Swap or TNT) · 5 = Swap (this turn’s points included) · 6 = TNT (score goes to 0)</p>
+        <div style="text-align:center;margin-top:.85rem;">
+          <button type="button" class="btn btn-danger" id="startBtn" style="padding:.75rem 1.5rem;font-size:1.1rem;">
+            Start Game ▶
+          </button>
+        </div>
+      </div>
+
+      <div class="teacher-panel collapsed" id="teacherPanel">
+        <button type="button" class="teacher-panel-toggle" id="teacherPanelToggle">
+          ▸ Teacher tools (Claude, decks, question bank) — keep closed on the board
+        </button>
+        <div class="teacher-panel-body">
+          <div class="tabs">
+            <button type="button" class="tab on" data-tab="claude">Claude generate</button>
+            <button type="button" class="tab" data-tab="decks">Saved decks</button>
+            <button type="button" class="tab" data-tab="bank">Question bank</button>
+          </div>
+
+          <div class="panel on" id="panelClaude">
+            <div class="field">
+              <label>Upload novel PDF</label>
+              <input type="file" id="pdfFile" accept="application/pdf,.pdf">
+            </div>
+            <div class="field">
+              <label for="pdfTitle">Title (optional)</label>
+              <input type="text" id="pdfTitle" placeholder="e.g. Charlotte's Web">
+            </div>
+            <button type="button" class="btn btn-primary" id="uploadBtn"><i class="fa-solid fa-upload"></i> Upload</button>
+            <div class="source-list" id="sourceList" style="margin-top:.75rem;"></div>
+            <hr style="border:none;border-top:1px dashed rgba(0,0,0,.12);margin:1rem 0;">
+            <div class="field">
+              <label for="sourceSelect">Use novel</label>
+              <select id="sourceSelect"><option value="">— Upload a novel first —</option></select>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="chapters">Chapters</label>
+                <input type="text" id="chapters" placeholder="e.g. Chapter 2 or 1–6">
+              </div>
+              <div class="field">
+                <label for="focus">Focus</label>
+                <select id="focus">
+                  <option>Vocab</option><option>Theme</option><option>Conflict</option>
+                  <option>Character</option><option selected>Figurative Language</option><option>Custom</option>
+                </select>
+              </div>
+            </div>
+            <div class="field" id="customFocusWrap" style="display:none;">
+              <label for="customFocus">Custom focus</label>
+              <input type="text" id="customFocus" placeholder="e.g. Setting & mood">
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="grade">Grade</label>
+                <select id="grade"><option>3</option><option>4</option><option selected>5</option><option>6</option><option>7</option><option>8</option></select>
+              </div>
+              <div class="field">
+                <label for="difficulty">Difficulty</label>
+                <select id="difficulty"><option>Easy</option><option selected>Medium</option><option>Hard</option></select>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="qCount"># of questions</label>
+                <input type="number" id="qCount" min="3" max="20" value="8">
+              </div>
+              <div class="field">
+                <label for="qType">Type</label>
+                <select id="qType"><option value="mc" selected>Multiple choice</option><option value="short">Short answer</option></select>
+              </div>
+            </div>
+            <button type="button" class="btn btn-gold" id="generateBtn"><i class="fa-solid fa-wand-magic-sparkles"></i> Generate with Claude</button>
+            <p class="hint" id="deckStatus" style="margin-top:.55rem;">No generated set yet.</p>
+            <div id="genReview" style="margin-top:.75rem;"></div>
+            <div class="grid-2" style="margin-top:.5rem;">
+              <div class="field">
+                <label for="saveDeckName">Save this set as deck</label>
+                <input type="text" id="saveDeckName" placeholder="e.g. Ch2 Figurative — Grade 5">
+              </div>
+              <div class="field" style="display:flex;align-items:flex-end;gap:.4rem;">
+                <button type="button" class="btn btn-primary" id="saveDeckBtn" style="width:100%;">Save deck</button>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="bankCategory">Save checked → bank category</label>
+                <input type="text" id="bankCategory" list="bankCategoryList" placeholder="New or existing category">
+                <datalist id="bankCategoryList"></datalist>
+              </div>
+              <div class="field" style="display:flex;align-items:flex-end;">
+                <button type="button" class="btn btn-ghost" id="saveBankBtn" style="width:100%;">Save checked to bank</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" id="panelDecks">
+            <p class="hint">Load a saved set for the next game (turn on “Use question deck” above).</p>
+            <div class="deck-list" id="deckList"></div>
+          </div>
+
+          <div class="panel" id="panelBank">
+            <div class="grid-2">
+              <div class="field">
+                <label for="bankFilterCat">Category filter</label>
+                <select id="bankFilterCat"><option value="">All categories</option></select>
+              </div>
+              <div class="field">
+                <label for="newCategoryName">New category</label>
+                <div style="display:flex;gap:.4rem;">
+                  <input type="text" id="newCategoryName" placeholder="e.g. Conflict">
+                  <button type="button" class="btn btn-ghost" id="addCategoryBtn">Add</button>
+                </div>
+              </div>
+            </div>
+            <div class="bank-list" id="bankList"></div>
+            <div class="grid-2" style="margin-top:.65rem;">
+              <div class="field">
+                <label for="buildDeckName">Build deck from checked bank items</label>
+                <input type="text" id="buildDeckName" placeholder="New deck name">
+              </div>
+              <div class="field" style="display:flex;align-items:flex-end;">
+                <button type="button" class="btn btn-primary" id="buildDeckBtn" style="width:100%;">Save as deck &amp; load</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen" id="screenPlay">
+      <div class="arena">
+        <div class="card">
+          <div class="turn-banner" id="turnBanner">Team Red's Turn!</div>
+          <div class="pot" id="potDisplay">CURRENT POT: +0</div>
+          <div class="dice-stage" id="diceStage"><div class="cube" id="diceCube"></div></div>
+          <div class="dice-caption" id="diceCaption"></div>
+          <div class="q-card" id="qCard">
+            <div class="q-meta" id="qMeta">Challenge</div>
+            <div class="q-prompt" id="qPrompt">Loading…</div>
+            <div class="choices" id="qChoices"></div>
+            <div class="actions" id="qActions"></div>
+          </div>
+          <div class="actions" id="rollActions" style="display:none;">
+            <button type="button" class="btn btn-primary" id="rollAgainBtn">🎲 ROLL AGAIN</button>
+            <button type="button" class="btn btn-gold" id="bankBtn">💰 BANK SCORE</button>
+          </div>
+          <div class="log" id="playLog"></div>
+        </div>
+        <div>
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.55rem;">
+              <strong>Scoreboard</strong>
+              <span class="hint" id="roundLabel">Round 1</span>
+            </div>
+            <div class="teams" id="teamBoard"></div>
+          </div>
+          <div class="card">
+            <button type="button" class="btn btn-ghost" id="backSetupBtn" style="width:100%;">← Setup</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="modal-back" id="swapModal">
+    <div class="modal">
+      <h3>🔄 SWAP scores</h3>
+      <p class="hint" id="swapHint">Select a team. This turn’s points are included in the swap.</p>
+      <div class="actions" id="swapChoices" style="flex-direction:column;"></div>
+      <div class="actions" style="margin-top:.75rem;">
+        <button type="button" class="btn btn-ghost" id="swapPassBtn" style="display:none;">Pass</button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-back" id="face4Modal">
+    <div class="modal">
+      <h3>⚃ Double or Safe</h3>
+      <p class="hint">Take +4 to your pot, or claim a Shield. A Shield blocks one Swap or one TNT.</p>
+      <div class="actions">
+        <button type="button" class="btn btn-primary" id="face4Points">+4 Points</button>
+        <button type="button" class="btn btn-gold" id="face4Shield">🛡️ Shield</button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-back" id="winModal">
+    <div class="modal" style="text-align:center;">
+      <h3 id="winTitle">Winner!</h3>
+      <p class="hint" id="winBody"></p>
+      <button type="button" class="btn btn-primary" id="winOk">OK</button>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script>
+(function () {
+  var params = new URLSearchParams(location.search);
+  var CLASS_ID = params.get('classId') || '';
+  var NODE_API = '';
+  var TEAM_COLOR = { red:'#e74c3c', blue:'#2980b9', green:'#1e8449', yellow:'#b7950b' };
+  var diceX = -18, diceY = 24;
+  var TEAM_META = {
+    red: { name: 'Team Red' }, blue: { name: 'Team Blue' },
+    green: { name: 'Team Green' }, yellow: { name: 'Team Yellow' }
+  };
+
+  var state = {
+    teams: ['red', 'blue'],
+    sound: true,
+    sources: [],
+    decks: [],
+    categories: [],
+    bank: [],
+    draft: [],
+    deck: [],
+    deckMeta: null,
+    activeDeckId: null,
+    activeDeckName: '',
+    play: null
+  };
+
+  function $(id) { return document.getElementById(id); }
+  function toast(msg) {
+    var el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { el.classList.remove('show'); }, 2200);
+  }
+  var PIPS = { 1:[5], 2:[1,9], 3:[1,5,9], 4:[1,3,7,9], 5:[1,3,5,7,9], 6:[1,3,4,6,7,9] };
+  var FACE_ON_CUBE = [
+    { n:1, tf:'rotateY(0deg) translateZ(54px)' },
+    { n:2, tf:'rotateX(90deg) translateZ(54px)' },
+    { n:3, tf:'rotateY(90deg) translateZ(54px)' },
+    { n:4, tf:'rotateY(-90deg) translateZ(54px)' },
+    { n:5, tf:'rotateX(-90deg) translateZ(54px)' },
+    { n:6, tf:'rotateY(180deg) translateZ(54px)' }
+  ];
+  var FACE_TURN = { 1:[0,0], 2:[-90,0], 3:[0,-90], 4:[0,90], 5:[90,0], 6:[0,180] };
+  function buildDice() {
+    var cube = $('diceCube');
+    if (!cube || cube.childElementCount) return;
+    FACE_ON_CUBE.forEach(function (face) {
+      var el = document.createElement('div');
+      el.className = 'face';
+      el.setAttribute('data-n', String(face.n));
+      el.style.transform = face.tf;
+      (PIPS[face.n] || []).forEach(function (slot) {
+        var pip = document.createElement('div');
+        pip.className = 'pip';
+        pip.style.gridColumn = String(((slot - 1) % 3) + 1);
+        pip.style.gridRow = String(Math.floor((slot - 1) / 3) + 1);
+        el.appendChild(pip);
+      });
+      cube.appendChild(el);
+    });
+    restDice();
+  }
+  function restDice() {
+    var cube = $('diceCube');
+    if (!cube) return;
+    diceX = -18; diceY = 24;
+    cube.style.transition = 'transform .35s ease';
+    cube.style.transform = 'rotateX(-18deg) rotateY(24deg)';
+    var cap = $('diceCaption');
+    if (cap) { cap.textContent = ''; cap.classList.remove('hot'); }
+  }
+  function showFace(face) {
+    var cube = $('diceCube');
+    var turn = FACE_TURN[face] || [0, 0];
+    var baseX = Math.round(diceX / 360) * 360;
+    var baseY = Math.round(diceY / 360) * 360;
+    diceX = baseX + 720 + turn[0];
+    diceY = baseY + 720 + turn[1];
+    cube.style.transition = 'transform .95s cubic-bezier(.15,.7,.2,1)';
+    cube.style.transform = 'rotateX(' + diceX + 'deg) rotateY(' + diceY + 'deg)';
+  }
+  function setCaption(text, hot) {
+    var cap = $('diceCaption');
+    cap.textContent = text;
+    cap.classList.toggle('hot', !!hot);
+    pulse(cap, 'pop');
+  }
+  var STICKER = {
+    coin: '/img/tnt/coin.png?v=20261102d',
+    star: '/img/tnt/star.png?v=20261102d',
+    puff: '/img/tnt/puff.png?v=20261102d',
+    shield: '/img/tnt/shield.png?v=20261102d',
+    ribbon: '/img/tnt/ribbon.png?v=20261102d',
+    heart: '/img/tnt/heart.png?v=20261102d'
+  };
+  function playSound(name, volume) {
+    if (!state.sound) return;
+    var audio = new Audio('/audio/tnt/' + name + '.mp3?v=20261102c');
+    audio.volume = volume == null ? 0.85 : volume;
+    var started = audio.play();
+    if (started && started.catch) started.catch(function () {});
+  }
+  function spot(el) {
+    if (!el || !el.getBoundingClientRect) return null;
+    var r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
+  }
+  function makeSprite(kind, x, y, size) {
+    var img = document.createElement('img');
+    img.className = 'fx-sprite';
+    img.alt = '';
+    img.src = STICKER[kind];
+    img.style.width = size + 'px';
+    img.style.height = size + 'px';
+    img.style.left = x + 'px';
+    img.style.top = y + 'px';
+    document.body.appendChild(img);
+    return img;
+  }
+  function dropSprite(img, ms) {
+    setTimeout(function () { if (img.parentNode) img.remove(); }, ms);
+  }
+  function burstStickers(anchor, kind, count, spread, size) {
+    var c = spot(anchor);
+    if (!c) return;
+    for (var i = 0; i < count; i++) {
+      var ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+      var dist = spread * (0.65 + Math.random() * 0.55);
+      var s = size * (0.75 + Math.random() * 0.5);
+      var img = makeSprite(kind, c.x, c.y, s);
+      var spin = (Math.random() * 70 - 35);
+      var dx = Math.cos(ang) * dist;
+      var dy = Math.sin(ang) * dist;
+      img.animate([
+        { transform: 'translate(-50%,-50%) scale(.25) rotate(0deg)', opacity: 1 },
+        { transform: 'translate(calc(-50% + ' + dx + 'px), calc(-50% + ' + dy + 'px)) scale(1) rotate(' + spin + 'deg)', opacity: 1, offset: 0.62 },
+        { transform: 'translate(calc(-50% + ' + (dx * 1.2) + 'px), calc(-50% + ' + (dy * 1.28) + 'px)) scale(.85) rotate(' + (spin + 18) + 'deg)', opacity: 0 }
+      ], { duration: 980 + Math.random() * 280, easing: 'cubic-bezier(.16,.8,.24,1)', fill: 'forwards' });
+      dropSprite(img, 1400);
+    }
+  }
+  function flyStickers(from, to, kind, count, size) {
+    var a = spot(from);
+    var b = spot(to);
+    if (!a || !b) return;
+    for (var i = 0; i < count; i++) {
+      var s = size;
+      var img = makeSprite(kind, a.x, a.y, s);
+      var dx = b.x - a.x;
+      var dy = b.y - a.y;
+      var lift = -70 - Math.random() * 50;
+      var sway = (Math.random() - 0.5) * 36;
+      img.animate([
+        { left: a.x + 'px', top: a.y + 'px', transform: 'translate(-50%,-50%) scale(.45) rotate(0deg)', opacity: 1 },
+        { left: (a.x + dx * 0.5 + sway) + 'px', top: (a.y + dy * 0.35 + lift) + 'px', transform: 'translate(-50%,-50%) scale(1) rotate(180deg)', opacity: 1, offset: 0.5 },
+        { left: b.x + 'px', top: b.y + 'px', transform: 'translate(-50%,-50%) scale(.4) rotate(340deg)', opacity: 0 }
+      ], { duration: 780 + i * 70, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'forwards' });
+      dropSprite(img, 1100 + i * 70);
+    }
+  }
+  function popShield(anchor) {
+    var c = spot(anchor);
+    if (!c) return;
+    var s = Math.max(118, Math.min(c.w * 1.15, 190));
+    var img = makeSprite('shield', c.x, c.y, s);
+    img.animate([
+      { transform: 'translate(-50%,-40%) scale(.2) rotate(-14deg)', opacity: 0 },
+      { transform: 'translate(-50%,-58%) scale(1.08) rotate(6deg)', opacity: 1, offset: 0.42 },
+      { transform: 'translate(-50%,-52%) scale(1) rotate(0deg)', opacity: 1, offset: 0.68 },
+      { transform: 'translate(-50%,-66%) scale(.94) rotate(0deg)', opacity: 0 }
+    ], { duration: 1350, easing: 'cubic-bezier(.18,.85,.22,1)', fill: 'forwards' });
+    dropSprite(img, 1450);
+    burstStickers(anchor, 'star', 8, Math.max(90, c.w * 0.7), 34);
+  }
+  function rainStickers(anchor) {
+    var kinds = ['star', 'heart', 'ribbon', 'coin'];
+    for (var i = 0; i < 18; i++) {
+      var s = 22 + Math.random() * 20;
+      var x = 40 + Math.random() * (window.innerWidth - 80);
+      var img = makeSprite(kinds[i % kinds.length], x, -30, s);
+      var drift = (Math.random() - 0.5) * 140;
+      img.animate([
+        { top: '-30px', transform: 'translate(-50%,0) rotate(0deg)', opacity: 1 },
+        { top: (window.innerHeight * 0.78) + 'px', transform: 'translate(calc(-50% + ' + drift + 'px), 0) rotate(' + (160 + Math.random() * 80) + 'deg)', opacity: 0 }
+      ], { duration: 1300 + Math.random() * 500, delay: Math.random() * 180, easing: 'ease-in', fill: 'forwards' });
+      dropSprite(img, 2000);
+    }
+    if (anchor) burstStickers(anchor, 'star', 8, 130, 36);
+  }
+  function pulse(el, cls) {
+    if (!el) return;
+    el.classList.remove(cls);
+    void el.offsetWidth;
+    el.classList.add(cls);
+  }
+  function teamCard(id) { return document.querySelector('.team-card[data-team="' + id + '"]'); }
+  function spawnBit(x, y, color) {
+    var bit = document.createElement('div');
+    bit.className = 'fx-bit';
+    bit.style.background = color;
+    bit.style.left = x + 'px';
+    bit.style.top = y + 'px';
+    document.body.appendChild(bit);
+    return bit;
+  }
+  function burstFrom(el, color) {
+    if (!el) return;
+    var r = el.getBoundingClientRect();
+    var cx = r.left + r.width / 2;
+    var cy = r.top + r.height / 2;
+    for (var i = 0; i < 8; i++) {
+      var bit = spawnBit(cx, cy, color);
+      var ang = (Math.PI * 2 * i) / 8;
+      var dist = 34 + (i % 3) * 10;
+      bit.animate([
+        { transform: 'translate(-50%,-50%) scale(.35)', opacity: 1 },
+        { transform: 'translate(' + (Math.cos(ang) * dist - 8) + 'px,' + (Math.sin(ang) * dist - 8) + 'px) scale(1)', opacity: 0 }
+      ], { duration: 520, easing: 'ease-out' });
+      setTimeout(function (node) { return function () { node.remove(); }; }(bit), 560);
+    }
+  }
+  function flyTo(from, to, color, count) {
+    if (!from || !to) return;
+    var a = from.getBoundingClientRect();
+    var b = to.getBoundingClientRect();
+    var sx = a.left + a.width / 2;
+    var sy = a.top + a.height / 2;
+    var dx = (b.left + b.width / 2) - sx;
+    var dy = (b.top + b.height / 2) - sy;
+    for (var i = 0; i < count; i++) {
+      var bit = spawnBit(sx, sy, color);
+      bit.animate([
+        { transform: 'translate(-50%,-50%) scale(.45)', opacity: 1 },
+        { transform: 'translate(' + (dx - 8) + 'px,' + (dy - 8) + 'px) scale(1)', opacity: 1, offset: .72 },
+        { transform: 'translate(' + (dx - 8) + 'px,' + (dy - 8) + 'px) scale(.2)', opacity: 0 }
+      ], { duration: 640, delay: i * 70, easing: 'cubic-bezier(.2,.7,.2,1)' });
+      setTimeout(function (node) { return function () { node.remove(); }; }(bit), 780 + i * 70);
+    }
+  }
+  function sprinkle() {
+    var colors = ['#e74c3c', '#3498db', '#27ae60', '#f1c40f', '#9b59b6'];
+    for (var i = 0; i < 18; i++) {
+      var el = document.createElement('div');
+      el.className = 'confetti';
+      el.style.left = (8 + Math.random() * 84) + 'vw';
+      el.style.background = colors[i % colors.length];
+      el.style.animationDelay = (Math.random() * 0.18) + 's';
+      document.body.appendChild(el);
+      setTimeout(function (node) { return function () { node.remove(); }; }(el), 1400);
+    }
+  }
+  function beep(ok) {
+    if (!state.sound) return;
+    try {
+      var ctx = beep._ctx || (beep._ctx = new (window.AudioContext || window.webkitAudioContext)());
+      var o = ctx.createOscillator();
+      var g = ctx.createGain();
+      o.connect(g); g.connect(ctx.destination);
+      o.frequency.value = ok ? 660 : 180;
+      g.gain.value = 0.04;
+      o.start();
+      setTimeout(function () { o.stop(); }, ok ? 120 : 280);
+    } catch (e) {}
+  }
+  function escapeHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+  function toolFetch(url, opts) {
+    opts = opts || {};
+    opts.credentials = 'same-origin';
+    opts.headers = opts.headers || {};
+    try {
+      var token = localStorage.getItem('mrpark_teacher_token') || '';
+      if (token) opts.headers.Authorization = 'Bearer ' + token;
+    } catch (e) {}
+    if (opts.body && typeof opts.body === 'object' && !(opts.body instanceof FormData)) {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(opts.body);
+    }
+    return fetch(url, opts).then(function (r) {
+      return r.json().then(function (j) {
+        if (!r.ok) throw new Error((j && j.error) || ('HTTP ' + r.status));
+        return j;
+      });
+    });
+  }
+  function showScreen(id) {
+    document.querySelectorAll('.screen').forEach(function (s) { s.classList.remove('active'); });
+    $(id).classList.add('active');
+    $('phasePill').textContent = id === 'screenPlay' ? 'Play' : 'Setup';
+  }
+  function updateDeckPill() {
+    if (state.deck.length && $('useDeck').checked) {
+      $('deckPill').textContent = 'Deck: ' + (state.activeDeckName || (state.deck.length + ' Qs'));
+      $('activeDeckHint').textContent = 'Loaded deck ready (' + state.deck.length + ' questions).';
+    } else {
+      $('deckPill').textContent = 'Offline questions';
+      $('activeDeckHint').textContent = 'Questions can be asked offline. Start anytime — Correct unlocks the dice.';
+    }
+  }
+  function selectedTeams() {
+    return Array.prototype.map.call(document.querySelectorAll('.team-chip.on'), function (b) {
+      return b.getAttribute('data-team');
+    });
+  }
+  function syncTeamChips() { state.teams = selectedTeams(); }
+
+  function renderSources() {
+    var list = $('sourceList');
+    var sel = $('sourceSelect');
+    if (!state.sources.length) {
+      list.innerHTML = '<p class="hint">No novels uploaded yet.</p>';
+      sel.innerHTML = '<option value="">— Upload a novel first —</option>';
+      return;
+    }
+    list.innerHTML = state.sources.map(function (s) {
+      return '<div class="source-row"><div><strong>' + escapeHtml(s.title || s.fileName) +
+        '</strong><div class="hint">' + (s.charCount || 0).toLocaleString() + ' chars</div></div>' +
+        '<button type="button" class="btn btn-ghost" data-del="' + escapeHtml(s.id) + '">Delete</button></div>';
+    }).join('');
+    sel.innerHTML = state.sources.map(function (s) {
+      return '<option value="' + escapeHtml(s.id) + '">' + escapeHtml(s.title || s.fileName) + '</option>';
+    }).join('');
+    list.querySelectorAll('[data-del]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (!confirm('Delete this novel?')) return;
+        toolFetch(NODE_API + '/api/tnt/sources/' + encodeURIComponent(btn.getAttribute('data-del')) +
+          '?classId=' + encodeURIComponent(CLASS_ID), { method: 'DELETE' })
+          .then(loadSources).catch(function (e) { toast(e.message); });
+      });
+    });
+  }
+  function renderDecks() {
+    var list = $('deckList');
+    if (!state.decks.length) {
+      list.innerHTML = '<p class="hint">No saved decks yet.</p>';
+      return;
+    }
+    list.innerHTML = state.decks.map(function (d) {
+      return '<div class="deck-row"><div><strong>' + escapeHtml(d.name) + '</strong>' +
+        '<div class="hint">' + (d.questionCount || 0) + ' questions</div></div>' +
+        '<div style="display:flex;gap:.35rem;">' +
+        '<button type="button" class="btn btn-primary" data-load="' + escapeHtml(d.id) + '">Load</button>' +
+        '<button type="button" class="btn btn-ghost" data-deldeck="' + escapeHtml(d.id) + '">Delete</button></div></div>';
+    }).join('');
+    list.querySelectorAll('[data-load]').forEach(function (btn) {
+      btn.addEventListener('click', function () { loadDeck(btn.getAttribute('data-load')); });
+    });
+    list.querySelectorAll('[data-deldeck]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (!confirm('Delete this deck?')) return;
+        toolFetch(NODE_API + '/api/tnt/decks/' + encodeURIComponent(btn.getAttribute('data-deldeck')) +
+          '?classId=' + encodeURIComponent(CLASS_ID), { method: 'DELETE' })
+          .then(loadDecks).catch(function (e) { toast(e.message); });
+      });
+    });
+  }
+  function fillCategoryControls() {
+    var dl = $('bankCategoryList');
+    var filter = $('bankFilterCat');
+    var cur = filter.value;
+    dl.innerHTML = state.categories.map(function (c) {
+      return '<option value="' + escapeHtml(c.name) + '">';
+    }).join('');
+    filter.innerHTML = '<option value="">All categories</option>' + state.categories.map(function (c) {
+      return '<option value="' + escapeHtml(c.id) + '">' + escapeHtml(c.name) + '</option>';
+    }).join('');
+    if (cur) filter.value = cur;
+  }
+  function renderBank() {
+    var list = $('bankList');
+    if (!state.bank.length) {
+      list.innerHTML = '<p class="hint">Question bank is empty.</p>';
+      return;
+    }
+    list.innerHTML = state.bank.map(function (q) {
+      return '<div class="bank-row"><label style="display:flex;gap:.45rem;align-items:flex-start;margin:0;color:var(--text);">' +
+        '<input type="checkbox" data-bankid="' + escapeHtml(q.id) + '">' +
+        '<span><strong>' + escapeHtml(q.categoryName || '—') + '</strong> · ' + escapeHtml(q.prompt).slice(0, 120) +
+        '<div class="hint">' + escapeHtml([q.focus, q.difficulty, q.chapter].filter(Boolean).join(' · ')) + '</div></span></label>' +
+        '<button type="button" class="btn btn-ghost" data-delbank="' + escapeHtml(q.id) + '">×</button></div>';
+    }).join('');
+    list.querySelectorAll('[data-delbank]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        toolFetch(NODE_API + '/api/tnt/bank/questions/' + encodeURIComponent(btn.getAttribute('data-delbank')) +
+          '?classId=' + encodeURIComponent(CLASS_ID), { method: 'DELETE' })
+          .then(loadBank).catch(function (e) { toast(e.message); });
+      });
+    });
+  }
+  function renderGenReview() {
+    var box = $('genReview');
+    if (!state.draft.length) { box.innerHTML = ''; return; }
+    box.innerHTML = '<p class="hint">Check questions to keep for the bank, or save the whole set as a deck.</p>' +
+      state.draft.map(function (q, i) {
+        return '<div class="gen-q"><input type="checkbox" data-draft="' + i + '" checked>' +
+          '<label><strong>Q' + (i + 1) + '</strong> ' + escapeHtml(q.prompt) +
+          '<div class="hint">Answer: ' + escapeHtml(q.answer) +
+          (q.choices && q.choices.length ? ' · ' + q.choices.map(escapeHtml).join(' / ') : '') +
+          '</div></label></div>';
+      }).join('');
+  }
+
+  function loadSources() {
+    if (!CLASS_ID) return Promise.resolve();
+    return toolFetch(NODE_API + '/api/tnt/sources?classId=' + encodeURIComponent(CLASS_ID))
+      .then(function (d) { state.sources = d.sources || []; renderSources(); })
+      .catch(function (e) { $('sourceList').innerHTML = '<p class="hint">' + escapeHtml(e.message) + '</p>'; });
+  }
+  function loadDecks() {
+    if (!CLASS_ID) return Promise.resolve();
+    return toolFetch(NODE_API + '/api/tnt/decks?classId=' + encodeURIComponent(CLASS_ID))
+      .then(function (d) { state.decks = d.decks || []; renderDecks(); })
+      .catch(function (e) { $('deckList').innerHTML = '<p class="hint">' + escapeHtml(e.message) + '</p>'; });
+  }
+  function loadCategories() {
+    if (!CLASS_ID) return Promise.resolve();
+    return toolFetch(NODE_API + '/api/tnt/bank/categories?classId=' + encodeURIComponent(CLASS_ID))
+      .then(function (d) { state.categories = d.categories || []; fillCategoryControls(); })
+      .catch(function () {});
+  }
+  function loadBank() {
+    if (!CLASS_ID) return Promise.resolve();
+    var cat = $('bankFilterCat').value;
+    var url = NODE_API + '/api/tnt/bank/questions?classId=' + encodeURIComponent(CLASS_ID);
+    if (cat) url += '&categoryId=' + encodeURIComponent(cat);
+    return toolFetch(url)
+      .then(function (d) { state.bank = d.questions || []; renderBank(); })
+      .catch(function (e) { $('bankList').innerHTML = '<p class="hint">' + escapeHtml(e.message) + '</p>'; });
+  }
+  function loadDeck(id) {
+    return toolFetch(NODE_API + '/api/tnt/decks/' + encodeURIComponent(id) + '?classId=' + encodeURIComponent(CLASS_ID))
+      .then(function (d) {
+        var deck = d.deck;
+        state.deck = deck.questions || [];
+        state.deckMeta = deck.meta || {};
+        state.activeDeckId = deck.id;
+        state.activeDeckName = deck.name || '';
+        $('useDeck').checked = true;
+        updateDeckPill();
+        toast('Loaded: ' + deck.name);
+      })
+      .catch(function (e) { toast(e.message); });
+  }
+  function fileToBase64(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(String(reader.result || '')); };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function currentTeam() { return state.play.teams[state.play.turnIndex]; }
+  function teamObj(id) { return state.play.board[id]; }
+  function log(msg) {
+    var el = $('playLog');
+    el.innerHTML = '<div>' + escapeHtml(msg) + '</div>' + el.innerHTML;
+  }
+  function renderBoard() {
+    $('teamBoard').innerHTML = state.play.order.map(function (id) {
+      var t = teamObj(id);
+      return '<div class="team-card ' + id + (id === currentTeam() ? ' active' : '') + '" data-team="' + id + '">' +
+        '<div class="team-name">' + TEAM_META[id].name + (t.hasShield ? ' 🛡️' : '') + '</div>' +
+        '<div class="team-score">' + t.banked + '</div>' +
+        '<div class="team-meta">' + escapeHtml(t.lastLog || '—') + '</div></div>';
+    }).join('');
+    $('roundLabel').textContent = 'Round ' + state.play.round +
+      (state.play.roundCap ? ' / ' + state.play.roundCap : '') + ' · Target ' + state.play.target;
+    var banner = $('turnBanner');
+    var label = TEAM_META[currentTeam()].name + "'s Turn!";
+    if (banner.textContent !== label) {
+      banner.textContent = label;
+      banner.style.color = TEAM_COLOR[currentTeam()] || '';
+      pulse(banner, 'is-pop');
+    }
+    var pot = $('potDisplay');
+    pot.classList.remove('is-gain', 'is-boom');
+    pot.textContent = 'CURRENT POT: +' + state.play.pot;
+  }
+  function nextUnusedQuestion() {
+    if (!state.play.useDeck || !state.deck.length) return null;
+    if (state.play.qIndex >= state.deck.length) state.play.qIndex = 0;
+    var q = state.deck[state.play.qIndex];
+    state.play.qIndex += 1;
+    return q;
+  }
+  function beginChallenge() {
+    state.play.phase = 'challenge';
+    state.play.pot = 0;
+    state.play.canRoll = false;
+    $('rollActions').style.display = 'none';
+    restDice();
+    $('qCard').classList.remove('is-yes', 'is-no');
+    renderBoard();
+    var q = nextUnusedQuestion();
+    if (!q) {
+      state.play.currentQ = null;
+      $('qMeta').textContent = 'Offline challenge';
+      $('qPrompt').textContent = 'Ask your question out loud. Then mark Correct or Wrong.';
+      $('qChoices').innerHTML = '';
+      $('qActions').innerHTML =
+        '<button type="button" class="btn btn-primary" id="markCorrect">Correct → Roll</button>' +
+        '<button type="button" class="btn btn-danger" id="markWrong">Wrong → Next team</button>';
+      $('markCorrect').onclick = function () { finishChallenge(true); };
+      $('markWrong').onclick = function () { finishChallenge(false); };
+      return;
+    }
+    state.play.currentQ = q;
+    $('qMeta').textContent = (q.focus || 'Question') +
+      (q.chapter ? ' · ' + q.chapter : '') +
+      (q.grade ? ' · Grade ' + q.grade : '') +
+      (q.difficulty ? ' · ' + q.difficulty : '');
+    $('qPrompt').textContent = q.prompt;
+    $('qActions').innerHTML = '';
+    var box = $('qChoices');
+    if (q.choices && q.choices.length) {
+      box.innerHTML = q.choices.map(function (c, i) {
+        return '<button type="button" class="choice" data-i="' + i + '">' + escapeHtml(c) + '</button>';
+      }).join('');
+      box.querySelectorAll('.choice').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (state.play.phase !== 'challenge') return;
+          var ok = String(btn.textContent).trim() === String(q.answer).trim();
+          box.querySelectorAll('.choice').forEach(function (b) {
+            if (b.textContent.trim() === String(q.answer).trim()) b.classList.add('correct');
+          });
+          if (!ok) btn.classList.add('wrong');
+          finishChallenge(ok);
+        });
+      });
+    } else {
+      box.innerHTML = '<p class="hint">Short answer — reveal when ready.</p>';
+      $('qActions').innerHTML =
+        '<button type="button" class="btn btn-ghost" id="revealAns">Reveal</button>' +
+        '<button type="button" class="btn btn-primary" id="markCorrect">Correct</button>' +
+        '<button type="button" class="btn btn-danger" id="markWrong">Wrong</button>';
+      $('revealAns').onclick = function () { toast('Answer: ' + q.answer); };
+      $('markCorrect').onclick = function () { finishChallenge(true); };
+      $('markWrong').onclick = function () { finishChallenge(false); };
+    }
+  }
+  function finishChallenge(ok) {
+    playSound(ok ? 'sfx_correct' : 'sfx_wrong', 0.7);
+    pulse($('qCard'), ok ? 'is-yes' : 'is-no');
+    if (ok) {
+      log(TEAM_META[currentTeam()].name + ' got it!');
+      unlockRoll();
+    } else {
+      log(TEAM_META[currentTeam()].name + ' missed — turn passes.');
+      teamObj(currentTeam()).lastLog = 'Missed';
+      endTurn(false);
+    }
+  }
+  function unlockRoll() {
+    state.play.canRoll = true;
+    state.play.phase = 'roll';
+    $('qActions').innerHTML = '<button type="button" class="btn btn-primary" id="firstRollBtn">🎲 ROLL</button>';
+    $('firstRollBtn').onclick = doRoll;
+    $('rollActions').style.display = 'none';
+  }
+  function doRoll() {
+    if (!state.play.canRoll || state.play.phase === 'rolling' || state.play.phase === 'swap' || state.play.phase === 'face4') return;
+    state.play.phase = 'rolling';
+    $('rollActions').style.display = 'none';
+    $('qActions').innerHTML = '';
+    setCaption('');
+    playSound('sfx_dice', 0.55);
+    var face = 1 + Math.floor(Math.random() * 6);
+    showFace(face);
+    setTimeout(function () { applyFace(face); }, 980);
+  }
+  function applyFace(face) {
+    var team = currentTeam();
+    if (face >= 1 && face <= 3) {
+      state.play.pot += face;
+      setCaption('+' + face + ' into the pot');
+      log(TEAM_META[team].name + ' rolled ' + face + ' → pot +' + face);
+      playSound('sfx_coin', 0.75);
+      enterDecision();
+      pulse($('potDisplay'), 'is-gain');
+      flyStickers($('diceStage'), $('potDisplay'), 'coin', Math.max(3, face), 40);
+      burstStickers($('potDisplay'), 'star', 5, 110, 30);
+      return;
+    }
+    if (face === 4) {
+      setCaption('Take +4, or a shield?');
+      state.play.phase = 'face4';
+      $('face4Modal').classList.add('show');
+      return;
+    }
+    if (face === 5) {
+      setCaption('Swap time!');
+      openSwap();
+      return;
+    }
+    var tntTeam = teamObj(team);
+    if (tntTeam.hasShield) {
+      tntTeam.hasShield = false;
+      tntTeam.lastLog = 'Shield blocked TNT';
+      setCaption('Shield blocked the TNT!');
+      log('🛡️ ' + TEAM_META[team].name + ' blocked the TNT! Score stays ' +
+        tntTeam.banked + (state.play.pot ? ' (pot +' + state.play.pot + ')' : ''));
+      enterDecision();
+      pulse(teamCard(team), 'is-block');
+      popShield(teamCard(team));
+      playSound('sfx_shield', 0.9);
+      playSound('vo_shield', 1);
+      return;
+    }
+    var lostPot = state.play.pot;
+    var lostBank = tntTeam.banked;
+    tntTeam.banked = 0;
+    state.play.pot = 0;
+    setCaption('TNT! Score is 0', true);
+    log('💣 TNT! ' + TEAM_META[team].name + ' loses everything (' + lostBank + ' banked' +
+      (lostPot ? ' + ' + lostPot + ' pot' : '') + ')');
+    tntTeam.lastLog = 'TNT — score 0';
+    renderBoard();
+    pulse($('potDisplay'), 'is-boom');
+    pulse(teamCard(team), 'is-boom');
+    burstStickers($('potDisplay'), 'puff', 7, 170, 92);
+    burstStickers(teamCard(team), 'puff', 8, 180, 96);
+    burstStickers($('potDisplay'), 'star', 10, 230, 36);
+    playSound('sfx_tnt', 0.9);
+    playSound('vo_tnt', 1);
+    setTimeout(function () {
+      endTurn(false);
+    }, 1700);
+  }
+  function enterDecision() {
+    state.play.phase = 'decision';
+    state.play.canRoll = true;
+    renderBoard();
+    $('rollActions').style.display = 'flex';
+  }
+  function openSwap() {
+    state.play.phase = 'swap';
+    var me = currentTeam();
+    var board = state.play.board;
+    var pot = state.play.pot;
+    var mine = board[me].banked + pot;
+    $('swapHint').textContent = pot
+      ? 'Your swap total is ' + mine + ' (' + board[me].banked + ' banked + ' + pot + ' this turn). Pick a team.'
+      : 'Your swap total is ' + mine + '. Pick a team.';
+    var box = $('swapChoices');
+    box.innerHTML = state.play.order.filter(function (id) { return id !== me; }).map(function (id) {
+      return '<button type="button" class="btn btn-primary" data-swap="' + id + '" style="width:100%;">' +
+        TEAM_META[id].name + ' (' + board[id].banked + ' pts)' +
+        (board[id].hasShield ? ' 🛡️' : '') + '</button>';
+    }).join('');
+    box.querySelectorAll('[data-swap]').forEach(function (btn) {
+      btn.addEventListener('click', function () { resolveSwap(btn.getAttribute('data-swap')); });
+    });
+    var isLeader = state.play.order.every(function (id) {
+      return id === me || board[id].banked <= board[me].banked;
+    });
+    $('swapPassBtn').style.display = (state.play.swapPass && isLeader) ? '' : 'none';
+    $('swapModal').classList.add('show');
+  }
+  function resolveSwap(targetId) {
+    $('swapModal').classList.remove('show');
+    var me = currentTeam();
+    var a = teamObj(me);
+    var b = teamObj(targetId);
+    if (b.hasShield) {
+      b.hasShield = false;
+      log('🛡️ ' + TEAM_META[targetId].name + ' blocked the Swap!');
+      a.lastLog = 'Swap blocked';
+      b.lastLog = 'Shield used';
+      enterDecision();
+      pulse(teamCard(targetId), 'is-block');
+      popShield(teamCard(targetId));
+      playSound('sfx_shield', 0.9);
+      playSound('vo_shield', 1);
+      return;
+    }
+    var pot = state.play.pot;
+    var mine = a.banked + pot;
+    var theirs = b.banked;
+    a.banked = theirs;
+    b.banked = mine;
+    state.play.pot = 0;
+    log('🔄 Swapped! ' + TEAM_META[me].name + ' ' + mine +
+      (pot ? ' (' + (mine - pot) + '+' + pot + ')' : '') +
+      ' ↔ ' + TEAM_META[targetId].name + ' ' + theirs);
+    a.lastLog = 'Now ' + a.banked;
+    b.lastLog = 'Now ' + b.banked;
+    renderBoard();
+    pulse(teamCard(me), 'is-swap');
+    pulse(teamCard(targetId), 'is-swap');
+    playSound('sfx_swap', 0.9);
+    playSound('vo_swap', 1);
+    flyStickers(teamCard(me), teamCard(targetId), 'heart', 4, 34);
+    flyStickers(teamCard(targetId), teamCard(me), 'star', 4, 34);
+    if (checkWin()) return;
+    enterDecision();
+  }
+  function bankScore() {
+    var me = currentTeam();
+    var t = teamObj(me);
+    var gained = state.play.pot;
+    var potEl = $('potDisplay');
+    t.banked += gained;
+    t.lastLog = 'Banked +' + gained;
+    log('💰 ' + TEAM_META[me].name + ' banked +' + gained + ' (total ' + t.banked + ')');
+    state.play.pot = 0;
+    setCaption('Banked +' + gained);
+    renderBoard();
+    pulse(teamCard(me), 'is-pop');
+    playSound('sfx_bank', 0.9);
+    playSound('vo_bank', 1);
+    flyStickers(potEl, teamCard(me), 'coin', Math.max(4, Math.min(7, gained || 4)), 42);
+    burstStickers(teamCard(me), 'star', 6, 100, 32);
+    if (checkWin()) return;
+    endTurn(true);
+  }
+  function endTurn() {
+    state.play.phase = 'idle';
+    $('rollActions').style.display = 'none';
+    $('swapModal').classList.remove('show');
+    $('face4Modal').classList.remove('show');
+    var n = state.play.order.length;
+    state.play.turnIndex = (state.play.turnIndex + 1) % n;
+    if (state.play.turnIndex === 0) {
+      state.play.round += 1;
+      if (state.play.roundCap && state.play.round > state.play.roundCap) {
+        finishByRounds();
+        return;
+      }
+    }
+    beginChallenge();
+  }
+  function checkWin() {
+    var winner = null;
+    state.play.order.forEach(function (id) {
+      if (teamObj(id).banked >= state.play.target) {
+        if (!winner || teamObj(id).banked > teamObj(winner).banked) winner = id;
+      }
+    });
+    if (!winner) return false;
+    showWin(TEAM_META[winner].name + ' wins!', 'Reached ' + teamObj(winner).banked + ' points.', winner);
+    return true;
+  }
+  function finishByRounds() {
+    var best = state.play.order.slice().sort(function (a, b) {
+      return teamObj(b).banked - teamObj(a).banked;
+    })[0];
+    showWin(TEAM_META[best].name + ' wins!', 'Highest after ' + state.play.roundCap + ' rounds: ' + teamObj(best).banked, best);
+  }
+  function showWin(title, body, teamId) {
+    state.play.phase = 'over';
+    $('winTitle').textContent = title;
+    $('winBody').textContent = body;
+    $('winModal').classList.add('show');
+    pulse(teamCard(teamId), 'is-pop');
+    playSound('sfx_win', 0.9);
+    playSound('vo_win', 1);
+    rainStickers(teamCard(teamId));
+  }
+  function startGame() {
+    syncTeamChips();
+    if (state.teams.length < 2) { toast('Pick at least 2 teams'); return; }
+    var useDeck = !!$('useDeck').checked && state.deck.length > 0;
+    if ($('useDeck').checked && !state.deck.length) {
+      toast('No deck loaded — starting in offline mode');
+      $('useDeck').checked = false;
+      useDeck = false;
+    }
+    var board = {};
+    state.teams.forEach(function (id) {
+      board[id] = { banked: 0, hasShield: false, lastLog: 'Ready' };
+    });
+    state.play = {
+      order: state.teams.slice(),
+      teams: state.teams.slice(),
+      board: board,
+      turnIndex: 0,
+      pot: 0,
+      round: 1,
+      roundCap: parseInt($('roundCap').value, 10) || 0,
+      target: parseInt($('targetScore').value, 10) || 50,
+      swapPass: !!$('swapPass').checked,
+      qIndex: 0,
+      canRoll: false,
+      phase: 'challenge',
+      currentQ: null,
+      useDeck: useDeck
+    };
+    updateDeckPill();
+    showScreen('screenPlay');
+    beginChallenge();
+  }
+
+  buildDice();
+
+  // UI events
+  document.querySelectorAll('.team-chip').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      btn.classList.toggle('on');
+      if (selectedTeams().length < 2) { btn.classList.add('on'); toast('Need at least 2 teams'); }
+      syncTeamChips();
+    });
+  });
+  $('useDeck').addEventListener('change', updateDeckPill);
+  $('teacherPanelToggle').addEventListener('click', function () {
+    var panel = $('teacherPanel');
+    panel.classList.toggle('collapsed');
+    var open = !panel.classList.contains('collapsed');
+    $('teacherPanelToggle').textContent = (open ? '▾' : '▸') +
+      ' Teacher tools (Claude, decks, question bank) — keep closed on the board';
+  });
+  document.querySelectorAll('.tab').forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      document.querySelectorAll('.tab').forEach(function (t) { t.classList.remove('on'); });
+      document.querySelectorAll('.panel').forEach(function (p) { p.classList.remove('on'); });
+      tab.classList.add('on');
+      var id = tab.getAttribute('data-tab');
+      $('panel' + id.charAt(0).toUpperCase() + id.slice(1)).classList.add('on');
+    });
+  });
+  $('focus').addEventListener('change', function () {
+    $('customFocusWrap').style.display = $('focus').value === 'Custom' ? '' : 'none';
+  });
+  $('soundBtn').addEventListener('click', function () {
+    state.sound = !state.sound;
+    $('soundBtn').textContent = state.sound ? '🔊 Sound' : '🔇 Muted';
+  });
+  $('resetBtn').addEventListener('click', function () {
+    if (state.play && !confirm('Reset the current game?')) return;
+    state.play = null;
+    showScreen('screenSetup');
+  });
+  $('backSetupBtn').addEventListener('click', function () { showScreen('screenSetup'); });
+  $('startBtn').addEventListener('click', startGame);
+  $('rollAgainBtn').addEventListener('click', doRoll);
+  $('bankBtn').addEventListener('click', bankScore);
+  $('swapPassBtn').addEventListener('click', function () {
+    $('swapModal').classList.remove('show');
+    log(TEAM_META[currentTeam()].name + ' passed on Swap.');
+    enterDecision();
+  });
+  $('face4Points').addEventListener('click', function () {
+    $('face4Modal').classList.remove('show');
+    state.play.pot += 4;
+    setCaption('+4 into the pot');
+    log(TEAM_META[currentTeam()].name + ' chose +4');
+    enterDecision();
+    pulse($('potDisplay'), 'is-gain');
+    playSound('sfx_coin', 0.8);
+    flyStickers($('diceStage'), $('potDisplay'), 'coin', 5, 42);
+    burstStickers($('potDisplay'), 'star', 6, 120, 32);
+  });
+  $('face4Shield').addEventListener('click', function () {
+    $('face4Modal').classList.remove('show');
+    var id = currentTeam();
+    teamObj(id).hasShield = true;
+    teamObj(id).lastLog = 'Shield';
+    setCaption('Shield up!');
+    log(TEAM_META[id].name + ' gained a Shield');
+    enterDecision();
+    pulse(teamCard(id), 'is-shield');
+    popShield(teamCard(id));
+    playSound('sfx_shield', 0.9);
+    playSound('vo_shield', 1);
+  });
+  $('winOk').addEventListener('click', function () {
+    $('winModal').classList.remove('show');
+    showScreen('screenSetup');
+  });
+
+  $('uploadBtn').addEventListener('click', function () {
+    var file = $('pdfFile').files && $('pdfFile').files[0];
+    if (!file) { toast('Choose a PDF first'); return; }
+    if (!CLASS_ID) { toast('Open from Class Tools with a class selected'); return; }
+    $('uploadBtn').disabled = true;
+    fileToBase64(file).then(function (dataUrl) {
+      return toolFetch(NODE_API + '/api/tnt/sources', {
+        method: 'POST',
+        body: { classId: CLASS_ID, title: $('pdfTitle').value, fileName: file.name, dataBase64: dataUrl }
+      });
+    }).then(function () {
+      toast('Novel uploaded');
+      $('pdfFile').value = '';
+      return loadSources();
+    }).catch(function (e) { toast(e.message || 'Upload failed'); })
+      .finally(function () { $('uploadBtn').disabled = false; });
+  });
+
+  $('generateBtn').addEventListener('click', function () {
+    var sourceId = $('sourceSelect').value;
+    if (!sourceId) { toast('Pick a novel'); return; }
+    $('generateBtn').disabled = true;
+    $('deckStatus').textContent = 'Claude is writing questions…';
+    toolFetch(NODE_API + '/api/tnt/generate', {
+      method: 'POST',
+      body: {
+        classId: CLASS_ID, sourceId: sourceId, chapters: $('chapters').value,
+        focus: $('focus').value, customFocus: $('customFocus').value,
+        grade: $('grade').value, difficulty: $('difficulty').value,
+        count: $('qCount').value, questionType: $('qType').value
+      }
+    }).then(function (data) {
+      state.draft = data.questions || [];
+      state.deckMeta = data;
+      if (!$('saveDeckName').value) {
+        $('saveDeckName').value = (data.title || 'Novel') + ' · ' + (data.focus || '') +
+          ' · G' + data.grade + ' ' + data.difficulty;
+      }
+      $('deckStatus').textContent = 'Generated ' + state.draft.length + ' questions — review below.';
+      renderGenReview();
+      toast('Generated ' + state.draft.length);
+    }).catch(function (e) {
+      $('deckStatus').textContent = 'Generate failed.';
+      toast(e.message || 'Generate failed');
+    }).finally(function () { $('generateBtn').disabled = false; });
+  });
+
+  $('saveDeckBtn').addEventListener('click', function () {
+    var name = $('saveDeckName').value.trim();
+    var qs = state.draft.length ? state.draft : state.deck;
+    if (!name) { toast('Enter a deck name'); return; }
+    if (!qs.length) { toast('No questions to save'); return; }
+    toolFetch(NODE_API + '/api/tnt/decks', {
+      method: 'POST',
+      body: { classId: CLASS_ID, name: name, meta: state.deckMeta || {}, questions: qs }
+    }).then(function (d) {
+      toast('Deck saved');
+      state.deck = d.deck.questions || qs;
+      state.activeDeckId = d.deck.id;
+      state.activeDeckName = d.deck.name;
+      $('useDeck').checked = true;
+      updateDeckPill();
+      return loadDecks();
+    }).catch(function (e) { toast(e.message); });
+  });
+
+  $('saveBankBtn').addEventListener('click', function () {
+    var cat = $('bankCategory').value.trim();
+    if (!cat) { toast('Enter a category name'); return; }
+    var checked = [];
+    document.querySelectorAll('[data-draft]:checked').forEach(function (cb) {
+      var q = state.draft[Number(cb.getAttribute('data-draft'))];
+      if (q) checked.push(q);
+    });
+    if (!checked.length) { toast('Check at least one question'); return; }
+    toolFetch(NODE_API + '/api/tnt/bank/questions', {
+      method: 'POST',
+      body: {
+        classId: CLASS_ID,
+        categoryName: cat,
+        questions: checked,
+        sourceTitle: (state.deckMeta && state.deckMeta.title) || ''
+      }
+    }).then(function (d) {
+      toast('Saved ' + d.saved + ' to bank');
+      return Promise.all([loadCategories(), loadBank()]);
+    }).catch(function (e) { toast(e.message); });
+  });
+
+  $('addCategoryBtn').addEventListener('click', function () {
+    var name = $('newCategoryName').value.trim();
+    if (!name) { toast('Category name required'); return; }
+    toolFetch(NODE_API + '/api/tnt/bank/categories', {
+      method: 'POST', body: { classId: CLASS_ID, name: name }
+    }).then(function () {
+      $('newCategoryName').value = '';
+      toast('Category added');
+      return loadCategories();
+    }).catch(function (e) { toast(e.message); });
+  });
+  $('bankFilterCat').addEventListener('change', loadBank);
+  $('buildDeckBtn').addEventListener('click', function () {
+    var name = $('buildDeckName').value.trim();
+    var ids = [];
+    document.querySelectorAll('[data-bankid]:checked').forEach(function (cb) {
+      ids.push(cb.getAttribute('data-bankid'));
+    });
+    if (!name) { toast('Enter a deck name'); return; }
+    if (!ids.length) { toast('Check bank questions first'); return; }
+    toolFetch(NODE_API + '/api/tnt/bank/build-deck', {
+      method: 'POST',
+      body: { classId: CLASS_ID, name: name, questionIds: ids }
+    }).then(function (d) {
+      state.deck = d.deck.questions || [];
+      state.activeDeckId = d.deck.id;
+      state.activeDeckName = d.deck.name;
+      $('useDeck').checked = true;
+      updateDeckPill();
+      toast('Deck built & loaded');
+      return loadDecks();
+    }).catch(function (e) { toast(e.message); });
+  });
+
+  updateDeckPill();
+  Promise.all([loadSources(), loadDecks(), loadCategories(), loadBank()]);
+})();
+  </script>
+</body>
+</html>

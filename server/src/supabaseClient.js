@@ -19,12 +19,24 @@ function getSupabase() {
           autoRefreshToken: false
         },
         global: {
+          // postgrest-js retries GETs that fail on the network, so a short timeout turns a stuck
+          // connection into a quick retry instead of a 20s wait.
           fetch: function(url, options) {
             const opts = Object.assign({}, options || {});
+            const method = String(opts.method || 'GET').toUpperCase();
             if (!opts.signal && typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
-              opts.signal = AbortSignal.timeout(20000);
+              opts.signal = AbortSignal.timeout(method === 'GET' || method === 'HEAD' ? 6000 : 20000);
             }
-            return fetch(url, opts);
+            const started = Date.now();
+            const path = String(url).replace(/^https?:\/\/[^/]+/, '').split('?')[0];
+            return fetch(url, opts).then(function(res) {
+              const ms = Date.now() - started;
+              if (ms > 2000) console.warn('[supabase slow]', ms + 'ms', method, path, res.status);
+              return res;
+            }, function(err) {
+              console.warn('[supabase fail]', (Date.now() - started) + 'ms', method, path, (err && (err.name + ': ' + (err.cause && err.cause.code || err.message))) || err);
+              throw err;
+            });
           }
         }
       }
