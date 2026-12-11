@@ -119,8 +119,7 @@ const RULES = [
   '문체는 중등 참고서의 격식체다. ~요, ~에요, ~예요, ~해요, ~돼요, ~네요, ~죠, ~까요, ~군요를 쓰지 마라.',
   '설명은 ~다, ~이다, ~한다로 쓴다. 지시문은 ~하시오, ~쓰시오, ~고르시오로 쓴다.',
   '한 문장을 토막 내지 마라. 의미 단위로 이어 쓰되, 한 문단은 2문장 또는 3문장으로 끝내라.',
-  'STEP 1 노트는 뼈대와 핵심 용어만 적는다. 풀이 문장과 예문은 STEP 2에만 둔다. 같은 문장을 노트와 개념 설명에 반복하지 마라.',
-  'STEP 1 노트의 중요 용어, 공식, 짝꿍 표현, 구별 표현은 {{blank:정답}}으로 뚫어라. 한 줄에 빈칸이 하나 이상이다. {{hl:}}로 그 정답을 보여 주지 마라. 학생은 강의를 들으며 받아 적는다.',
+  'STEP 1은 문단이나 줄글이 아니다. step1_tables 배열만 쓴다. 표는 1개 또는 2개이고, 풀이 문장은 STEP 2에만 둔다.',
   'STEP 2 개념 설명의 용법 이름, 공식, 신호 부사, 구별 표현도 {{blank:정답}}으로 뚫어라. 카드마다 빈칸을 5개 이상 넣어라. 문장 뼈대는 남겨 무엇을 쓸지 알게 하고, 빈칸 바로 뒤에 정답을 적지 마라.',
   '학생 페이지에 형광펜·별표·함정 표시를 하라고 적지 마라. 그 지시는 teacher_cue에만 둔다.',
   '빈칸 바로 뒤 괄호에 정답을 적지 마라.',
@@ -168,9 +167,11 @@ function outlinePrompt(ctx) {
 function teachPrompt(ctx, subpoints, counts) {
   return [
     '개념 페이지 JSON을 작성하라. 문제 배열은 넣지 마라.',
-    'note_example.lines는 6~8줄의 뼈대다. 공식, 용어, 대비만 적고 예문 풀이는 넣지 마라. 중요 용어는 빈칸이다.',
+    'STEP 1은 절대 줄글로 쓰지 마라. 단원 핵심을 step1_tables 1개 또는 2개로만 설계하라. be동사, 시제, 조동사, to부정사, 관계대명사도 같은 구조다. 주제마다 열 이름을 새로 정해라.',
+    '각 표는 table_title, headers, rows를 가진다. headers는 3열 또는 4열. rows는 3행 이상 6행 이하다. 셀은 짧은 구, 공식, 예문 한 줄이다. 셀 안에 문단을 넣지 마라.',
+    '예시: {"step1_tables":[{"table_title":"to부정사의 3가지 용법","headers":["구분","형태·공식","의미 및 쓰임","대표 예문"],"rows":[["명사적 용법","to + 동사원형 (주어·목적어·보어)","~하는 것, ~하기","To study English is fun."],["형용사적 용법","명사 + to + 동사원형","~할, ~하는","I have a book to read."]]}]}',
+    'note_example.lines는 비우거나 생략하라. 파이프 줄글로 표를 대신하지 마라.',
     '개념 카드 explanation의 핵심 용법과 공식은 빈칸이다. 카드마다 {{blank:}}를 5개 이상 넣어 학생이 강의를 보며 채우게 하라.',
-    '주어별 형태, 긍정·부정·의문 어순, 줄임처럼 나란히 비교되는 규칙은 파이프 표로 적어라. 한 줄이 한 행이다. 예: 주어 | be동사 | 긍정 | 부정. 표가 아니면 파이프를 쓰지 마라.',
     '개념 카드는 3개 또는 4개. 각 카드 explanation은 2~3문장의 문단 하나 또는 둘이다.',
     '각 카드에 printed 예문 1개, lecture_only 예문 1개만 넣어라.',
     '카드 설명은 노트의 문장을 다시 쓰지 마라. 노트는 골격, 카드는 그 골격의 뜻과 예문이다.',
@@ -285,7 +286,7 @@ function reviewSummaryPrompt(ctx) {
     '누적복습 단원이다. 새 문법을 가르치지 마라.',
     '이전 강의를 번호 순서대로 다시 설명하지 마라. 명세에 적힌 범위에서 성취 기준을 표본으로 뽑아 정리하라.',
     '이번 권에서 새로 다룬 개념은 monthUnits다. 명세가 더 앞선 강의를 포함하면 그 범위도 표본으로만 다룬다.',
-    'note_example.lines는 8~12줄의 정리표. 중요 용어와 공식은 {{blank:정답}}으로 뚫어라. 한 줄에 빈칸이 하나 이상이다.',
+    'STEP 1은 step1_tables 1개 또는 2개다. 줄글로 쓰지 마라. 이번 범위의 핵심 공식과 구별을 표로 묶어라. headers는 범위에 맞게 3열 또는 4열, rows는 4행 이상이다.',
     'concepts는 개념 단원 묶음 3개 또는 4개.',
     '각 카드 subtitle은 강 번호와 단원명. explanation은 이미 배운 내용의 짧은 회상이고, 용법 이름과 공식은 빈칸이다. 카드마다 {{blank:}}를 4개 이상 넣어라. 예문은 복습 문장이다.',
     'self_sentence_prompt는 틀린 문장을 다시 쓰는 지시와 칸 3개다.',
@@ -375,6 +376,23 @@ function teachRoot(teach) {
   return teach;
 }
 
+function sanitizeStepTables(raw) {
+  return asArray(raw).map((table) => {
+    const headers = asArray(table && table.headers).map((cell) => cleanText(cell, 40)).filter(Boolean).slice(0, 5);
+    const width = headers.length;
+    const rows = asArray(table && table.rows).map((row) => {
+      const cells = asArray(row).map((cell) => cleanText(cell, 180));
+      while (cells.length < width) cells.push('');
+      return cells.slice(0, width);
+    }).filter((row) => row.some(Boolean)).slice(0, 8);
+    return {
+      table_title: cleanText(table && (table.table_title || table.title), 80),
+      headers,
+      rows
+    };
+  }).filter((table) => table.headers.length >= 2 && table.rows.length >= 1).slice(0, 2);
+}
+
 function assembleDoc(ctx, teach, buckets, counts) {
   teach = teachRoot(teach);
   const note = (teach && teach.note_example) || {};
@@ -392,6 +410,7 @@ function assembleDoc(ctx, teach, buckets, counts) {
       title: cleanText(note.title, 80),
       lines: asArray(note.lines).map((line) => cleanText(line, 180)).filter(Boolean).slice(0, 12)
     },
+    step1_tables: sanitizeStepTables((teach && teach.step1_tables) || note.step1_tables),
     concepts: asArray(rawConcepts).map(sanitizeConcept).filter((c) => c.subtitle || c.explanation).slice(0, 4),
     self_sentence_prompt: {
       instruction: cleanText(teach && teach.self_sentence_prompt && teach.self_sentence_prompt.instruction, 240),
@@ -503,6 +522,7 @@ function mismatches(doc, solved) {
 function studentBlob(doc) {
   return JSON.stringify({
     note: doc.note_example,
+    step1_tables: doc.step1_tables,
     concepts: (doc.concepts || []).map((c) => ({ subtitle: c.subtitle, explanation: c.explanation, examples: c.examples })),
     writing: doc.self_sentence_prompt,
     problems: doc.problems
@@ -748,6 +768,8 @@ module.exports = {
   targetCounts,
   chapterFocus,
   formatPlan,
+  teachPrompt,
+  reviewSummaryPrompt,
   problemsPrompt,
   buildContext,
   attachNeighbors,
@@ -757,6 +779,7 @@ module.exports = {
   runDraft,
   runReviewDraft,
   reviewCounts,
+  sanitizeStepTables,
   assembleDoc,
   listProblems
 };

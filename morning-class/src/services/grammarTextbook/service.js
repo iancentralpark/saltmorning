@@ -375,56 +375,98 @@ function beFormulaUnit(unit) {
   return /be\s*동사|be동사/.test(title) && /긍정|부정|의문/.test(title);
 }
 
-function formulaCell(edition, text) {
-  if (edition === 'teacher') return '<td><span class="formula-answer">' + escapeHtml(text) + '</span></td>';
-  return '<td><span class="formula-blank"></span></td>';
+function beVerbTables() {
+  return [
+    {
+      table_title: '주어별 be동사 짝 & 줄임형',
+      headers: ['구분', 'I', '3인칭 단수', '복수'],
+      rows: [
+        ['be동사', 'am', 'is', 'are'],
+        ['줄임', "I'm", "he's / she's", "we're / they're"],
+        ['부정 줄임', "I'm not", "isn't", "aren't"]
+      ]
+    },
+    {
+      table_title: '문장 구조 공식',
+      headers: ['긍정문', '부정문', '의문문', '대답'],
+      rows: [[
+        '주어 + be + 보어',
+        '주어 + be + not + 보어',
+        'Be + 주어 + 보어?',
+        'Yes, 주어 + be. / No, 주어 + be + not.'
+      ]]
+    }
+  ];
 }
 
-function beFormulaHtml(edition) {
-  const row = (label, cells) => '<tr><th>' + label + '</th>' + cells.map((text) => formulaCell(edition, text)).join('') + '</tr>';
-  return '<p class="table-kicker">주어별 be동사 짝 &amp; 줄임형</p>'
-    + '<table class="formula"><thead><tr><th>구분</th><th>I</th><th>3인칭 단수</th><th>복수</th></tr></thead><tbody>'
-    + row('be동사', ['am', 'is', 'are'])
-    + row('줄임', ["I'm", "he's / she's", "we're / they're"])
-    + row('부정 줄임', ["I'm not", "isn't", "aren't"])
-    + '</tbody></table>'
-    + '<p class="table-kicker">문장 구조 공식</p>'
-    + '<table class="formula"><thead><tr><th>긍정문</th><th>부정문</th><th>의문문</th><th>대답</th></tr></thead><tbody><tr>'
-    + formulaCell(edition, '주어 + be + 보어')
-    + formulaCell(edition, '주어 + be + not + 보어')
-    + formulaCell(edition, 'Be + 주어 + 보어?')
-    + formulaCell(edition, 'Yes, 주어 + be. / No, 주어 + be + not.')
-    + '</tr></tbody></table>';
+function isRowHead(line) {
+  return /^\d+\s*[.)]/.test(line) || /^\d{3}\b/.test(line);
 }
 
-function noteHtml(lines, edition) {
-  const html = [];
-  let table = [];
-  function flush() {
-    if (!table.length) return;
-    const rows = table.map((row) => '<tr>' + row.map((cell) => '<td>' + inline(cell, edition) + '</td>').join('') + '</tr>');
-    const head = table.length >= 2 ? '<thead>' + rows[0] + '</thead><tbody>' + rows.slice(1).join('') + '</tbody>' : '<tbody>' + rows.join('') + '</tbody>';
-    html.push('<table class="rule">' + head + '</table>');
-    table = [];
+function linesToTables(lines, title) {
+  const src = (lines || []).map((line) => String(line || '').trim()).filter(Boolean);
+  if (!src.length) return [];
+  const piped = src.filter((line) => line.includes('|'));
+  if (piped.length >= 2) {
+    const matrix = piped.map((line) => line.split('|').map((cell) => cell.trim()).filter(Boolean));
+    const headers = matrix[0];
+    const rows = matrix.slice(1).filter((row) => row.length).map((row) => headers.map((_, index) => row[index] || ''));
+    if (headers.length >= 2 && rows.length) {
+      return [{ table_title: title || '핵심 문법 요약표', headers, rows }];
+    }
   }
-  const show = (text) => (edition === 'student' ? studyBlanks(text) : text);
-  (lines || []).forEach((line) => {
-    const text = String(line || '').trim();
-    if (!text) return;
-    if (text.includes('|')) {
-      table.push(text.split('|').map((cell) => show(cell.trim())).filter(Boolean));
-      return;
-    }
-    const vs = text.split(/\s+vs\s+/i);
-    if (vs.length === 2 && vs.every((cell) => cell.trim().length > 0 && cell.length < 120)) {
-      table.push(vs.map((cell) => show(cell.replace(/^[\s•·]+/, ''))));
-      return;
-    }
-    flush();
-    html.push('<p class="note-line">' + inline(show(text), edition) + '</p>');
+  const blocks = [];
+  src.forEach((line) => {
+    if (isRowHead(line) || !blocks.length) blocks.push([line]);
+    else blocks[blocks.length - 1].push(line);
   });
-  flush();
-  return html.join('');
+  const rows = blocks.map((block) => {
+    const head = block[0].replace(/^\d+\s*[.)]\s*/, '').replace(/^\d{3}\s*/, '');
+    const cut = head.search(/[:：]/);
+    const label = (cut > 0 ? head.slice(0, cut) : head).replace(/^[\s•·→\-]+/, '').trim();
+    const bits = [cut > 0 ? head.slice(cut + 1).trim() : ''].concat(block.slice(1).map((line) => line.replace(/^[\s•·→\-]+/, '').trim())).filter(Boolean);
+    const formula = bits.find((bit) => /[A-Za-z]/.test(bit)) || bits[0] || '';
+    const meaning = bits.filter((bit) => bit !== formula).join(' · ');
+    return [label || '핵심', formula, meaning];
+  }).filter((row) => row.some(Boolean));
+  if (!rows.length) return [];
+  return [{
+    table_title: title || '핵심 문법 요약표',
+    headers: ['구분', '형태·공식', '의미 및 쓰임'],
+    rows
+  }];
+}
+
+function resolveStepTables(unit) {
+  const raw = (unit && unit.step1_tables) || (unit && unit.note_example && unit.note_example.step1_tables);
+  const given = draft.sanitizeStepTables(raw);
+  if (given.length) return given;
+  if (beFormulaUnit(unit)) return beVerbTables();
+  const title = unit && unit.note_example && unit.note_example.display_title;
+  return linesToTables(unit && unit.note_example && unit.note_example.lines, title);
+}
+
+function stepCell(text, edition) {
+  const body = inline(text, edition);
+  const latin = (String(text || '').match(/[A-Za-z]/g) || []).length;
+  const hangul = (String(text || '').match(/[가-힣]/g) || []).length;
+  return latin > hangul ? '<span class="step-en">' + body + '</span>' : body;
+}
+
+function stepTablesHtml(tables, edition) {
+  return tables.map((table) => {
+    const title = table.table_title
+      ? '<p class="table-kicker">' + escapeHtml(table.table_title) + '</p>'
+      : '';
+    const head = '<thead><tr>' + table.headers.map((cell) => '<th>' + stepCell(cell, edition) + '</th>').join('') + '</tr></thead>';
+    const body = '<tbody>' + table.rows.map((row) => (
+      '<tr>' + table.headers.map((_, index) => {
+        const tag = index === 0 ? 'th' : 'td';
+        return '<' + tag + '>' + stepCell(row[index] || '', edition) + '</' + tag + '>';
+      }).join('') + '</tr>'
+    )).join('') + '</tbody>';
+    return title + '<table class="step-table">' + head + body + '</table>';
+  }).join('');
 }
 
 function groupKey(q) {
@@ -531,11 +573,10 @@ function bookSpecs(unit) {
     step: 's1',
     html: function (edition) {
       const review = unit.unit_kind === 'review';
-      const formula = beFormulaUnit(unit);
-      const notes = formula ? beFormulaHtml(edition) : noteHtml(unit.note_example.lines || [], edition);
+      const notes = stepTablesHtml(resolveStepTables(unit), edition);
       return '<div class="sec-head"><span class="step-tag">STEP 1</span><h2>'
         + (review ? '이달의 핵심 정리' : '한눈에 보는 구조화 노트') + '</h2></div>'
-        + '<section class="note-block' + (formula ? ' note-plain' : '') + '">' + notes + '</section>';
+        + '<section class="note-block note-plain">' + notes + '</section>';
     }
   });
   specs.push({
@@ -753,14 +794,14 @@ function styles() {
   .note-line { margin: 0 0 3px; font-size: 9.5pt; line-height: 1.55; }
   table.rule { width: 100%; border-collapse: collapse; margin: 4px 0 8px; font-size: 9pt; letter-spacing: -0.02em; border-top: 1.5px solid var(--navy); border-bottom: 1.5px solid var(--navy); }
   table.rule td { border-top: 1px solid var(--line); padding: 4px 8px; vertical-align: top; }
-  table.rule thead td, table.formula thead th { font-weight: 700; color: #fff; border-top: 0; background: #1B365D; text-align: left; }
+  table.rule thead td { font-weight: 700; color: #fff; border-top: 0; background: #1B365D; text-align: left; }
   table.rule tbody tr:first-child td { border-top: 0; }
-  .table-kicker { margin: 2px 0 4px; font-family: var(--font-label); font-weight: 700; font-size: 8.5pt; letter-spacing: 0.04em; color: #1B365D; }
-  table.formula { width: 100%; border-collapse: collapse; margin: 0 0 10px; font-size: 9pt; letter-spacing: -0.02em; }
-  table.formula th, table.formula td { border: 1px solid #E2E8F0; padding: 5px 8px; vertical-align: middle; }
-  table.formula tbody th { background: #E2E8F0; color: #1B365D; font-weight: 700; text-align: left; width: 72px; }
-  .formula-blank { display: block; height: 16px; border-bottom: 1.5px solid #1B365D; }
-  .formula-answer { font-weight: 700; color: #1B365D; }
+  .table-kicker { margin: 2px 0 4px; font-family: var(--font-ko); font-weight: 700; font-size: 8.5pt; letter-spacing: -0.02em; color: #1B365D; }
+  .step-table { width: 100%; border-collapse: collapse; margin: 0 0 8px; font-size: 8.5pt; letter-spacing: -0.02em; }
+  .step-table th, .step-table td { border: 1px solid #E2E8F0; padding: 4px 6px; vertical-align: top; line-height: 1.4; }
+  .step-table thead th { background: #1B365D; color: #fff; font-weight: 700; text-align: left; }
+  .step-table tbody th { background: #E2E8F0; color: #1B365D; font-weight: 700; text-align: left; width: 16%; }
+  .step-en { font-family: var(--font-en); letter-spacing: 0; }
   mark.hl { background: none; color: inherit; font-weight: 700; box-shadow: inset 0 -2px 0 var(--gold); }
   .blank-line { display: inline-block; border-bottom: 1px solid #334155; min-width: 48px; line-height: 1; }
   .note-line .blank-line, .concept-sentence .blank-line, table.rule .blank-line { border-bottom: 1.5px solid #1B365D; min-width: 3.4em; margin: 0 1px; vertical-align: baseline; }
