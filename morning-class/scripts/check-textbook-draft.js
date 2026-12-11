@@ -176,6 +176,13 @@ async function main() {
   if (student.max > 1.5 || teacher.max > 1.5) {
     throw new Error('overflow ' + student.max + '/' + teacher.max);
   }
+  [student, teacher].forEach((fit, index) => {
+    const label = index ? 'teacher' : 'student';
+    if (fit.pages.length % 2 !== 0) throw new Error(label + ' page count is odd: ' + fit.pages.length);
+    fit.pages.forEach((page) => {
+      if (page.fill < 0.70) throw new Error(label + ' page ' + page.page + ' is only ' + page.fill);
+    });
+  });
   console.log(JSON.stringify({
     stages,
     problems: counts,

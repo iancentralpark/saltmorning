@@ -704,7 +704,7 @@ function styles() {
   .sheet-foot { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 8px; font-family: var(--font-ko); letter-spacing: -0.02em; }
   .page-pill { color: var(--navy); font-family: var(--font-label); font-weight: 700; letter-spacing: 0.06em; }
   .sheet-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-  .flow-row + .flow-row, .flow-row + .q-row, .q-row + .flow-row { margin-top: 7px; }
+  .flow-row + .flow-row, .flow-row + .q-row, .q-row + .flow-row { margin-top: var(--q-gap, 7px); }
   .q-row + .q-row { margin-top: var(--q-gap, 0px); }
   .q-row { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; align-items: stretch; position: relative; }
   .q-row::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--line); }
@@ -1144,10 +1144,8 @@ function splitAtSectionHeads(pages, budget) {
       const before = cur.length ? cur[cur.length - 1] : null;
       const opener = before && isSectionOpener(row) && row.step && before.step && before.step !== row.step;
       const gate = opener && /^s[3-9]$/.test(row.step);
-      const prev = out[out.length - 1];
-      const continues = gate && prev && prev.length && prev[prev.length - 1].step === before.step;
-      const filled = gate && budget && usedOf(cur) / budget >= 0.5;
-      if (gate && (continues || filled)) {
+      const filled = gate && budget && usedOf(cur) / budget >= 0.72;
+      if (gate && filled) {
         out.push(cur);
         cur = [];
       }
@@ -1264,49 +1262,132 @@ function answerBlocksFor(all, ids) {
   return keep.concat(rows);
 }
 
-function shareRowsOntoShortPages(bookPages, studentFit, teacherFit, budget) {
-  const fillOf = (fit, index) => (fit.pages[index] && fit.pages[index].fill) || 0;
-  for (let i = 1; i < bookPages.length - 1; i++) {
-    const page = bookPages[i];
-    const prev = bookPages[i - 1];
-    if (!page || !page.length || !prev || prev.length < 3 || !budget) continue;
-    if (page[0].role === 'break' || page[0].role === 'hero') continue;
-    let fill = Math.max(fillOf(studentFit, i), fillOf(teacherFit, i));
-    if (fill >= 0.58) continue;
-    let prevFill = Math.max(fillOf(studentFit, i - 1), fillOf(teacherFit, i - 1));
-    while (fill < 0.58 && prev.length > 2) {
-      const moving = prev[prev.length - 1];
-      const stay = prev[prev.length - 2];
-      if (!moving || moving.role !== 'q') break;
-      if (stay && stay.role !== 'q') break;
-      if (moving.step !== page[0].step) break;
-      const delta = ((moving.h || 0) + GAP) / budget;
-      if (delta <= 0 || prevFill - delta < 0.62) break;
-      page.unshift(prev.pop());
-      fill += delta;
-      prevFill -= delta;
-    }
-  }
+function fitAt(fit, index) {
+  return (fit && fit.pages[index] && fit.pages[index].fill) || 0;
 }
 
-function absorbRenderedShortPages(bookPages, studentFit, teacherFit) {
-  const fillOf = (fit, index) => (fit.pages[index] && fit.pages[index].fill) || 0;
-  for (let i = bookPages.length - 2; i >= 1; i--) {
-    const page = bookPages[i];
-    const prev = bookPages[i - 1];
-    if (!page || !page.length || !prev || !prev.length) continue;
-    const fill = Math.max(fillOf(studentFit, i), fillOf(teacherFit, i));
-    if (fill >= 0.5) continue;
-    if (page[0].role === 'break' || page[0].role === 'hero') continue;
-    if (page[0].step !== prev[prev.length - 1].step) continue;
-    const prevFill = Math.max(fillOf(studentFit, i - 1), fillOf(teacherFit, i - 1));
-    const combined = prevFill + fill;
-    if (combined > 1.08) continue;
-    prev.push.apply(prev, page);
-    const zoom = 0.98 / combined;
-    if (zoom < 0.995) prev.squeeze = Math.round(Math.max(0.92, zoom) * 1000) / 1000;
-    bookPages.splice(i, 1);
+function shorterFill(studentFit, teacherFit, index) {
+  const student = fitAt(studentFit, index);
+  const teacher = fitAt(teacherFit, index);
+  if (!student) return teacher;
+  if (!teacher) return student;
+  return Math.min(student, teacher);
+}
+
+function rowShare(row, budget) {
+  return budget ? (row.h || 0) / budget : 0;
+}
+
+function minContentFill(page, budget) {
+  const gaps = Math.max(0, (page ? page.length : 0) - 1);
+  const room = budget ? Math.min(0.22, (gaps * 28) / budget) : 0;
+  return Math.max(0.48, 0.70 - room);
+}
+
+function takeBack(page) {
+  if (page.length < 2) return [];
+  const row = page[page.length - 1];
+  if (row.role === 'hero' || row.role === 'break') return [];
+  const prev = page[page.length - 2];
+  if ((prev.role === 'head' || prev.role === 'break') && prev.step === row.step && page.length > 2) {
+    return page.slice(-2);
   }
+  if (row.role === 'head') return [];
+  return [row];
+}
+
+function fillEstimates(pages, studentFit, teacherFit) {
+  return pages.map((_, index) => shorterFill(studentFit, teacherFit, index));
+}
+
+// A short page borrows rows from the previous page. If that page cannot
+// spare a whole row without falling under 70%, the spare is pulled forward
+// from earlier pages first. One or two rows is enough for a 30% hole; a
+// deeper hole keeps borrowing until the page clears 70%.
+function topUpShortPages(pages, studentFit, teacherFit, budget) {
+  const est = fillEstimates(pages, studentFit, teacherFit);
+  let moved = false;
+
+  function giveOne(target, guard) {
+    if (target <= 0 || guard > 24) return false;
+    const chunk = takeBack(pages[target - 1]);
+    if (!chunk.length) return false;
+    const delta = chunk.reduce((sum, row) => sum + rowShare(row, budget), 0);
+    if (delta <= 0 || est[target] + delta > 0.96) return false;
+    if (est[target - 1] - delta < minContentFill(pages[target - 1], budget)) {
+      if (!giveOne(target - 1, guard + 1)) return false;
+      return giveOne(target, guard + 1);
+    }
+    pages[target - 1].splice(pages[target - 1].length - chunk.length, chunk.length);
+    for (let k = chunk.length - 1; k >= 0; k--) pages[target].unshift(chunk[k]);
+    est[target] += delta;
+    est[target - 1] -= delta;
+    moved = true;
+    return true;
+  }
+
+  for (let i = pages.length - 1; i >= 1; i--) {
+    let borrowed = 0;
+    while (est[i] < minContentFill(pages[i], budget) + 0.04 && borrowed < 14) {
+      if (!giveOne(i, 0)) break;
+      borrowed += 1;
+    }
+  }
+  return moved;
+}
+
+function contentFill(page, budget) {
+  if (!budget || !page) return 0;
+  return page.reduce((sum, row) => sum + (row.h || 0), 0) / budget;
+}
+
+// Mirrors spreadSlack: leftover room becomes space between rows, up to 32px.
+function projectedFill(page, budget) {
+  const content = contentFill(page, budget);
+  const gaps = Math.max(0, (page ? page.length : 0) - 1);
+  if (!budget || content >= 0.92 || content < 0.45 || gaps < 1) return content;
+  const px = Math.min(32, ((0.90 - content) * budget) / gaps);
+  if (px < 4) return content;
+  return content + (px * gaps) / budget;
+}
+
+// Even page count keeps the next chapter on the left. Rows only move
+// forward or the last page joins the one before it, so question order
+// stays put. A blank sheet is never inserted.
+function makeEvenFilled(pages, studentFit, teacherFit, budget) {
+  if (pages.length % 2 === 0 || pages.length < 2) return false;
+  const est = fillEstimates(pages, studentFit, teacherFit);
+  const last = pages.length - 1;
+  if (est[last] > 0 && est[last - 1] + est[last] <= 0.92) {
+    pages[last - 1].push.apply(pages[last - 1], pages[last]);
+    pages.pop();
+    return true;
+  }
+  const snap = pages.map((page) => page.slice());
+  pages.push([]);
+  topUpShortPages(pages, studentFit, teacherFit, budget);
+  const reachable = pages.length % 2 === 0 && pages.every((page) => (
+    page.length > 0 && projectedFill(page, budget) >= 0.74
+  ));
+  if (!reachable) {
+    pages.splice(0, pages.length, ...snap);
+    return false;
+  }
+  return true;
+}
+
+function spreadSlack(pages, studentFit, teacherFit, budget) {
+  const est = fillEstimates(pages, studentFit, teacherFit);
+  pages.forEach((page, index) => {
+    const fill = est[index];
+    const gaps = page.length - 1;
+    if (!budget || fill < 0.45 || fill >= 0.92 || gaps < 1) {
+      page.forEach((row) => { row.qGap = 0; });
+      return;
+    }
+    const px = Math.round(Math.min(32, ((0.90 - fill) * budget) / gaps));
+    page.forEach((row) => { row.qGap = px >= 4 ? px : 0; });
+  });
 }
 
 function finalizeBook(blocks, pool, budget) {
@@ -1319,20 +1400,6 @@ function finalizeBook(blocks, pool, budget) {
   pages = pullForward(pages, budget);
   pages = reclaimSectionTails(pages, budget);
   return applySqueeze(easeQuestionGaps(pages, budget), budget);
-}
-
-function makeEven(pages, budget) {
-  let out = stickHeads(pages, budget);
-  if (out.length % 2 === 0) return out;
-  const last = out[out.length - 1];
-  if (last && last.length > 1) {
-    const take = Math.max(1, Math.floor(last.length / 3));
-    out.push(last.splice(last.length - take, take));
-  } else if (out.length >= 2 && out[out.length - 2].length > 1) {
-    const prev = out[out.length - 2];
-    out.push([prev.pop()]);
-  }
-  return stickHeads(out, budget);
 }
 
 async function launchBrowser() {
@@ -1503,10 +1570,34 @@ async function buildUnit(doc) {
     let bookPages = finalizeBook(mainBlocks, poolBlocks, budget);
     let studentFit = await fitEdition('student', bookPages);
     let teacherFit = await fitEdition('teacher', bookPages);
-    shareRowsOntoShortPages(bookPages, studentFit, teacherFit, budget);
-    absorbRenderedShortPages(bookPages, studentFit, teacherFit);
+    for (let round = 0; round < 5; round++) {
+      const short = bookPages.some((_, index) => shorterFill(studentFit, teacherFit, index) < 0.72);
+      if (short && topUpShortPages(bookPages, studentFit, teacherFit, budget)) {
+        studentFit = await fitEdition('student', bookPages);
+        teacherFit = await fitEdition('teacher', bookPages);
+        continue;
+      }
+      if (bookPages.length % 2 === 1 && makeEvenFilled(bookPages, studentFit, teacherFit, budget)) {
+        studentFit = await fitEdition('student', bookPages);
+        teacherFit = await fitEdition('teacher', bookPages);
+        continue;
+      }
+      break;
+    }
+    spreadSlack(bookPages, studentFit, teacherFit, budget);
     studentFit = await fitEdition('student', bookPages);
     teacherFit = await fitEdition('teacher', bookPages);
+    if (Math.max(studentFit.max, teacherFit.max) > 1.5) {
+      bookPages.forEach((page, index) => {
+        const over = Math.max(
+          (studentFit.pages[index] && studentFit.pages[index].overflow) || 0,
+          (teacherFit.pages[index] && teacherFit.pages[index].overflow) || 0
+        );
+        if (over > 1.5) page.forEach((row) => { row.qGap = Math.floor((row.qGap || 0) / 2); });
+      });
+      studentFit = await fitEdition('student', bookPages);
+      teacherFit = await fitEdition('teacher', bookPages);
+    }
     // A page that still clips is tightened in place. Repacking onto a shorter
     // budget strands a section tail on its own page, so the type only shrinks
     // enough to clear the measured overflow.
@@ -1536,6 +1627,20 @@ async function buildUnit(doc) {
 
     let answerPages = layAnswers(budget);
     let answerFit = await fitEdition('answer', answerPages);
+    for (let round = 0; round < 4; round++) {
+      const short = answerPages.some((_, index) => fitAt(answerFit, index) < 0.72);
+      if (short && topUpShortPages(answerPages, answerFit, answerFit, budget)) {
+        answerFit = await fitEdition('answer', answerPages);
+        continue;
+      }
+      if (answerPages.length % 2 === 1 && makeEvenFilled(answerPages, answerFit, answerFit, budget)) {
+        answerFit = await fitEdition('answer', answerPages);
+        continue;
+      }
+      break;
+    }
+    spreadSlack(answerPages, answerFit, answerFit, budget);
+    answerFit = await fitEdition('answer', answerPages);
     for (let attempt = 1; attempt <= 3; attempt++) {
       if (answerFit.max <= 1.5) break;
       answerFit.pages.forEach((info, index) => {
