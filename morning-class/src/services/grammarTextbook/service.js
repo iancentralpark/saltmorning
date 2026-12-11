@@ -179,6 +179,13 @@ function inline(src, edition) {
   return stampChoiceNums(out);
 }
 
+function plainMarks(text) {
+  return String(text || '').replace(/[①②③④⑤⑥⑦⑧⑨⑩❶❷❸❹❺]/g, (ch) => {
+    const marks = '①②③④⑤⑥⑦⑧⑨⑩❶❷❸❹❺';
+    return String((marks.indexOf(ch) % 10) + 1);
+  });
+}
+
 function stampChoiceNums(html) {
   return String(html || '').replace(/[①②③④⑤⑥⑦⑧⑨⑩❶❷❸❹❺]/g, (ch) => {
     const marks = '①②③④⑤⑥⑦⑧⑨⑩❶❷❸❹❺';
@@ -748,6 +755,7 @@ function styles() {
   :root {
     --navy:#1B365D; --gold:#D99B26; --ink:#1E293B; --muted:#64748B; --line:#E2E8F0; --rule:#CBD5E1;
     --tint:#F8FAFC; --teacher:#C85A32;
+    --theme-primary:#1B365D; --theme-accent:#D99B26; --theme-bg:#F8FAFC;
     --font-ko:"Noto Sans KR", sans-serif;
     --font-en:"Source Serif 4", "Libre Baskerville", Georgia, serif;
     --font-label:Montserrat, "Noto Sans KR", sans-serif;
@@ -862,10 +870,51 @@ function styles() {
   .wrong-note { color: var(--teacher); }
   .toc-row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); font-size: 9.5pt; }
   .toc-missing { margin-top: 8px; color: var(--teacher); font-size: 9pt; font-weight: 700; }
-  .clinic-lead { margin: 0 0 8px; font-size: 9.5pt; }
-  .clinic-table { width: 100%; border-collapse: collapse; font-size: 9pt; }
-  .clinic-table th { text-align: left; color: var(--navy); font-size: 8pt; padding: 3px 4px; border-bottom: 1.5px solid var(--navy); background: var(--tint); }
-  .clinic-table td { height: 24px; border-bottom: 1px solid var(--line); }
+  .clinic-sheet .sheet-body { min-height: 0; }
+  .clinic-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; margin: 0 0 8px; }
+  .clinic-top .sec-head { margin: 0; flex: 0 0 auto; }
+  .clinic-checks { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 12px; font-size: 8pt; font-weight: 700; color: var(--navy); letter-spacing: -0.03em; }
+  .clinic-box { display: inline-block; width: 11px; height: 11px; border: 1.25px solid #1B365D; margin-right: 4px; vertical-align: -1px; }
+  .clinic-sign { display: inline-block; width: 68px; border-bottom: 1px solid #1B365D; height: 0.9em; vertical-align: -2px; }
+  .clinic-grid { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 11% 52% 37%; grid-template-rows: 28px repeat(var(--clinic-rows, 13), minmax(44px, 1fr)); width: 100%; border-top: 1.5px solid #1B365D; }
+  .clinic-grid > * { border-bottom: 1px solid #94A3B8; min-width: 0; }
+  .clinic-grid > *:not(:nth-child(3n)) { border-right: 1px solid #CBD5E1; }
+  .clinic-h { display: flex; align-items: center; padding: 0 6px; font-size: 8pt; font-weight: 700; color: #1B365D; background: #F8FAFC; letter-spacing: -0.03em; }
+  .clinic-h.num { justify-content: center; }
+  .clinic-en { font-family: var(--font-en); font-weight: 600; letter-spacing: 0; margin-left: 3px; }
+  .clinic-cell.num { text-align: center; }
+  .clinic-cell.zebra { background: #F8FAFC; }
+  .cover-sheet { padding: 0; background: var(--theme-bg); color: var(--theme-ink); }
+  .cover-sheet.theme-light { --theme-bg:#F8FAFC; --theme-primary:#1B365D; --theme-accent:#D99B26; --theme-ink:#1B365D; --theme-muted:#64748B; --theme-foot:#1B365D; --theme-foot-ink:#F8FAFC; --theme-line:rgba(27,54,93,.2); }
+  .cover-sheet.theme-navy { --theme-bg:#1B365D; --theme-primary:#FFFFFF; --theme-accent:#D99B26; --theme-ink:#FFFFFF; --theme-muted:rgba(255,255,255,.72); --theme-foot:#12243F; --theme-foot-ink:#F8FAFC; --theme-line:rgba(255,255,255,.24); }
+  .cover { height: 100%; display: grid; grid-template-rows: 15% 45% 25% 15%; background: var(--theme-bg); color: var(--theme-ink); }
+  .cover-top { display: flex; justify-content: space-between; align-items: flex-start; padding: 14mm 16mm 0; }
+  .cover-brand { font-family: var(--font-label); font-weight: 800; letter-spacing: 0.18em; font-size: 13pt; }
+  .cover-series { margin-top: 4px; font-family: var(--font-label); font-weight: 700; letter-spacing: 0.12em; font-size: 7pt; color: var(--theme-muted); }
+  .cover-edition { margin-top: 6px; font-family: var(--font-label); font-weight: 700; letter-spacing: 0.14em; font-size: 7.5pt; color: var(--theme-accent); }
+  .cover-pill { border: 1px solid var(--theme-ink); border-radius: 999px; padding: 4px 10px; font-family: var(--font-label); font-weight: 700; font-size: 7.5pt; letter-spacing: 0.14em; }
+  .cover-hero { display: grid; grid-template-columns: 38% 1fr; align-items: center; padding: 0 16mm; gap: 6mm; min-height: 0; }
+  .cover-vol-label { font-family: var(--font-label); font-weight: 700; letter-spacing: 0.22em; font-size: 9pt; color: var(--theme-accent); }
+  .cover-num { font-family: var(--font-label); font-weight: 900; font-size: 110pt; line-height: 0.8; letter-spacing: -0.045em; color: var(--theme-accent); }
+  .cover-kicker { font-family: var(--font-ko); font-weight: 700; font-size: 11pt; letter-spacing: -0.03em; color: var(--theme-muted); }
+  .cover-title { margin: 4px 0 0; font-family: var(--font-ko); font-weight: 900; font-size: 34pt; line-height: 1.25; letter-spacing: -0.04em; color: var(--theme-ink); }
+  .cover-accent { width: 60px; height: 4px; background: var(--theme-accent); margin-top: 12px; }
+  .cover-goal { margin: 8px 0 0; font-size: 10pt; line-height: 1.45; color: var(--theme-muted); }
+  .cover-index { padding: 0 16mm; min-height: 0; display: flex; flex-direction: column; }
+  .cover-index-label { font-family: var(--font-label); font-weight: 800; letter-spacing: 0.16em; font-size: 8pt; color: var(--theme-accent); margin-bottom: 4px; }
+  .cover-index-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; align-content: start; }
+  .cover-unit { display: grid; grid-template-columns: 28px 1fr auto; gap: 6px; align-items: baseline; border-top: 1px solid var(--theme-line); padding: 3px 0; font-size: 8.5pt; line-height: 1.3; }
+  .cover-code { font-family: var(--font-label); font-weight: 800; letter-spacing: 0.02em; color: var(--theme-accent); }
+  .cover-name { min-width: 0; }
+  .cover-page { font-family: var(--font-label); font-weight: 700; font-size: 8pt; color: var(--theme-muted); }
+  .cover-unit.is-waiting .cover-name { color: var(--theme-muted); }
+  .cover-bottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; padding: 7mm 16mm 11mm; background: var(--theme-foot); color: var(--theme-foot-ink); }
+  .cover-field { display: flex; align-items: flex-end; gap: 8px; margin-top: 5px; font-family: var(--font-label); font-weight: 700; letter-spacing: 0.12em; font-size: 8pt; }
+  .cover-field i { display: block; width: 48mm; border-bottom: 1px solid currentColor; height: 0.85em; }
+  .cover-pub { text-align: right; }
+  .cover-barcode { width: 38mm; height: 12mm; display: block; margin-left: auto; fill: currentColor; }
+  .cover-pub-line { margin-top: 3px; font-family: var(--font-label); font-weight: 700; letter-spacing: 0.08em; font-size: 6.5pt; }
+  .cover-page-quiet { margin-top: 2px; font-family: var(--font-label); font-size: 7pt; letter-spacing: 0.08em; opacity: 0.72; }
   .probe-full { width: 184mm; }
   .probe-half { width: calc((184mm - 28px) / 2); }
   .probe-full [data-bid], .probe-half [data-bid] { margin: 0; }
@@ -901,17 +950,41 @@ function chromeFooter(unit, page, total) {
     + page + ' / ' + total + '</span></div>';
 }
 
-function clinicSheet(unit, edition, page, total) {
-  const rows = [];
-  for (let i = 1; i <= 28; i++) {
-    rows.push('<tr><td>' + i + '</td><td></td><td></td></tr>');
+const CLINIC_ROWS = 13;
+
+function clinicRunning(edition, series) {
+  const badge = edition === 'teacher' ? 'TEACHER EDITION' : (edition === 'answer' ? 'ANSWER KEY' : 'STUDENT WORKBOOK');
+  const cls = edition === 'teacher' ? 'teacher' : (edition === 'answer' ? 'answer' : '');
+  return '<div class="running-header"><div class="run-left"><img class="run-emblem" alt="" src="' + SALT_EMBLEM
+    + '"><span class="run-brand">SALT ACADEMY</span><span class="run-sep">|</span><span class="run-series">'
+    + stampChoiceNums(escapeHtml(series)) + ' · 오답노트</span></div><span class="run-badge ' + cls + '">'
+    + badge + '</span></div>';
+}
+
+function clinicBody(label) {
+  const title = label ? ('오답노트 ' + label) : '오답노트';
+  const cells = [
+    '<div class="clinic-h num">문항 번호</div>',
+    '<div class="clinic-h">바른 문장 <span class="clinic-en">(Correct Sentence)</span></div>',
+    '<div class="clinic-h">문법 규칙 및 오답 이유</div>'
+  ];
+  for (let row = 1; row <= CLINIC_ROWS; row++) {
+    const zebra = row % 2 === 0 ? ' zebra' : '';
+    cells.push('<div class="clinic-cell num' + zebra + '"></div>');
+    cells.push('<div class="clinic-cell' + zebra + '"></div>');
+    cells.push('<div class="clinic-cell' + zebra + '"></div>');
   }
-  const body = '<div class="sec-head"><span class="step-tag">NOTE</span><h2>오답노트</h2></div>'
-    + '<p class="clinic-lead">틀린 문항 번호, 바른 문장, 규칙을 적으시오.</p>'
-    + '<table class="clinic-table"><thead><tr><th style="width:42px">번호</th><th>바른 문장</th><th style="width:34%">규칙</th></tr></thead><tbody>'
-    + rows.join('') + '</tbody></table>';
-  return '<section class="a4-sheet">' + chromeHeader(unit, edition)
-    + '<div class="sheet-body">' + body + '</div>'
+  return '<div class="clinic-top"><div class="sec-head"><span class="step-tag">NOTE</span><h2>' + title
+    + '</h2></div><div class="clinic-checks"><span><i class="clinic-box"></i>1차 오답 완료</span>'
+    + '<span><i class="clinic-box"></i>2차 재확인</span><span>선생님 확인: <i class="clinic-sign"></i></span></div></div>'
+    + '<div class="clinic-grid">' + cells.join('') + '</div>';
+}
+
+function clinicSheet(unit, edition, page, total) {
+  const code = String(unit.unit_number).padStart(3, '0');
+  return '<section class="a4-sheet clinic-sheet" style="--clinic-rows:' + CLINIC_ROWS + '">'
+    + clinicRunning(edition, 'UNIT ' + code)
+    + '<div class="sheet-body">' + clinicBody('') + '</div>'
     + chromeFooter(unit, page, total) + '</section>';
 }
 
@@ -945,7 +1018,7 @@ function sheetHtml(unit, edition, rows, page, total) {
 function extractSheets(html) {
   const src = String(html || '');
   const starts = [];
-  const re = /<section class="a4-sheet"/g;
+  const re = /<section class="a4-sheet[\s"]/g;
   let match;
   while ((match = re.exec(src))) starts.push(match.index);
   return starts.map((from, index) => {
@@ -957,50 +1030,93 @@ function extractSheets(html) {
 }
 
 function fontLinks() {
-  return '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800&family=Noto+Sans+KR:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">';
+  return '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800;900&family=Noto+Sans+KR:wght@400;600;700;900&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">';
 }
 
 function renumberSheet(sheet, page, total) {
   return String(sheet).replace(/PAGE\s+\d+\s*\/\s*\d+/, 'PAGE ' + page + ' / ' + total);
 }
 
-function coverSheet(volume, edition, toc, missing, total) {
-  const badge = edition === 'teacher' ? 'TEACHER EDITION' : (edition === 'answer' ? 'ANSWER KEY' : 'STUDENT WORKBOOK');
-  const cls = edition === 'teacher' ? 'teacher' : (edition === 'answer' ? 'answer' : '');
-  const label = edition === 'answer' ? '정답 및 해설' : (edition === 'teacher' ? '교사용' : '학생용');
-  const rows = toc.map((item) => (
-    '<div class="toc-row"><span>' + escapeHtml(item.code) + ' ' + escapeHtml(item.title) + '</span><span>'
-      + item.page + '</span></div>'
-  )).join('');
-  const missingLine = missing.length
-    ? '<p class="toc-missing">아직 없는 단원 ' + missing.map((u) => escapeHtml(u.code)).join(', ') + '</p>'
-    : '';
-  return '<section class="a4-sheet">'
-    + '<div class="running-header"><div class="run-left"><img class="run-emblem" alt="" src="' + SALT_EMBLEM
-    + '"><span class="run-brand">SALT ACADEMY</span><span class="run-sep">|</span><span class="run-series">중등 영문법 마스터</span></div><span class="run-badge '
-    + cls + '">' + badge + '</span></div>'
-    + '<div class="sheet-body">' + heroHtml('VOL', String(volume.volume).padStart(2, '0'), label, volume.title)
-    + '<p class="self-inst">' + escapeHtml(volume.goal || '') + '</p>'
-    + '<div class="sec-head"><span class="step-tag">TOC</span><h2>목차</h2></div>'
-    + rows + missingLine + '</div>'
-    + '<div class="sheet-foot"><div>' + volume.volume + '권</div><span class="page-pill">PAGE 1 / ' + total
-    + '</span></div></section>';
+function coverTheme(theme) {
+  return theme === 'navy' ? 'navy' : 'light';
+}
+
+function coverTitle(title) {
+  const clean = plainMarks(title);
+  const bits = clean.split('·').map((part) => part.trim()).filter(Boolean);
+  if (bits.length < 3) return escapeHtml(clean);
+  const mid = Math.ceil(bits.length / 2);
+  return escapeHtml(bits.slice(0, mid).join('·')) + '<br>' + escapeHtml(bits.slice(mid).join('·'));
+}
+
+function barcodeSvg() {
+  const widths = [2, 1, 3, 1, 2, 2, 1, 4, 1, 2, 1, 3, 2, 1, 1, 2, 3, 1, 2, 1, 4, 1, 2, 1];
+  let x = 0;
+  const rects = widths.map((w, i) => {
+    const h = i % 4 === 0 ? 34 : 42;
+    const y = 42 - h;
+    const rect = '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '"/>';
+    x += w + 1.4;
+    return rect;
+  }).join('');
+  return '<svg class="cover-barcode" viewBox="0 0 ' + x.toFixed(1) + ' 42" aria-hidden="true">' + rects + '</svg>';
+}
+
+function coverEntries(parts, missing) {
+  return parts.map((part) => ({
+    code: part.code,
+    title: part.title,
+    page: part.page || part.start || null
+  })).concat((missing || []).map((unit) => ({
+    code: unit.code,
+    title: unit.title,
+    page: null
+  }))).sort((a, b) => String(a.code).localeCompare(String(b.code)));
+}
+
+function coverSheet(volume, edition, toc, missing, total, theme) {
+  const name = coverTheme(theme);
+  const part = String(volume.part || volume.volume).padStart(2, '0');
+  const vol = String(volume.volume).padStart(2, '0');
+  const editionLine = edition === 'teacher'
+    ? 'TEACHER EDITION'
+    : (edition === 'answer' ? 'ANSWER KEY' : 'STUDENT WORKBOOK');
+  const items = coverEntries(toc, missing).map((item) => {
+    const page = item.page ? '<span class="cover-page">' + item.page + '</span>' : '';
+    return '<div class="cover-unit' + (item.page ? '' : ' is-waiting') + '"><span class="cover-code">'
+      + escapeHtml(item.code) + '</span><span class="cover-name">' + escapeHtml(plainMarks(item.title))
+      + '</span>' + page + '</div>';
+  }).join('');
+  return '<section class="a4-sheet cover-sheet theme-' + name + '"><div class="cover">'
+    + '<header class="cover-top"><div><div class="cover-brand">SALT ACADEMY</div>'
+    + '<div class="cover-series">MIDDLE SCHOOL ENGLISH GRAMMAR SERIES</div>'
+    + '<div class="cover-edition">' + editionLine + '</div></div>'
+    + '<div class="cover-pill">MONTHLY EDITION</div></header>'
+    + '<div class="cover-hero"><div class="cover-numblock"><div class="cover-vol-label">VOLUME</div>'
+    + '<div class="cover-num">' + vol + '</div></div><div class="cover-titleblock">'
+    + '<div class="cover-kicker">중등 영문법 마스터 · Part ' + part + '</div>'
+    + '<h1 class="cover-title">' + coverTitle(volume.title) + '</h1>'
+    + '<div class="cover-accent"></div>'
+    + (volume.goal ? '<p class="cover-goal">' + escapeHtml(volume.goal) + '</p>' : '')
+    + '</div></div>'
+    + '<div class="cover-index"><div class="cover-index-label">CONTENTS</div><div class="cover-index-grid">'
+    + items + '</div></div>'
+    + '<footer class="cover-bottom"><div class="cover-write"><div class="cover-field"><span>NAME</span><i></i></div>'
+    + '<div class="cover-field"><span>CLASS</span><i></i></div></div><div class="cover-pub">'
+    + barcodeSvg() + '<div class="cover-pub-line">SALT ACADEMY PUBLISHING · SONGDO</div>'
+    + '<div class="cover-page-quiet">PAGE 1 / ' + total + '</div></div></footer></div></section>';
 }
 
 function bookClinicSheet(volume, edition, page, total, index, count) {
-  const rows = [];
-  for (let i = 1; i <= 28; i++) rows.push('<tr><td>' + i + '</td><td></td><td></td></tr>');
-  const unit = { unit_number: volume.volume, part_title: volume.title, title: '오답노트' };
-  return '<section class="a4-sheet">' + chromeHeader(unit, edition)
-    + '<div class="sheet-body"><div class="sec-head"><span class="step-tag">NOTE</span><h2>오답노트 '
-    + index + '</h2></div><p class="clinic-lead">틀린 문항 번호, 바른 문장, 규칙을 적으시오.</p>'
-    + '<table class="clinic-table"><thead><tr><th style="width:42px">번호</th><th>바른 문장</th><th style="width:34%">규칙</th></tr></thead><tbody>'
-    + rows.join('') + '</tbody></table></div>'
-    + '<div class="sheet-foot"><div>' + escapeHtml(volume.title) + ' · 오답노트 ' + index + ' / ' + count
+  const label = count > 1 ? String(index) : '';
+  return '<section class="a4-sheet clinic-sheet" style="--clinic-rows:' + CLINIC_ROWS + '">'
+    + clinicRunning(edition, volume.title)
+    + '<div class="sheet-body">' + clinicBody(label) + '</div>'
+    + '<div class="sheet-foot"><div>' + escapeHtml(plainMarks(volume.title)) + ' · 오답노트 ' + index + ' / ' + count
     + '</div><span class="page-pill">PAGE ' + page + ' / ' + total + '</span></div></section>';
 }
 
-function stitchBook(volume, edition, parts, missing, clinicPages) {
+function stitchBook(volume, edition, parts, missing, clinicPages, theme) {
   const extra = Math.max(0, Math.min(12, Number(clinicPages) || 0));
   let next = 2;
   const placed = parts.map((part) => {
@@ -1009,11 +1125,7 @@ function stitchBook(volume, edition, parts, missing, clinicPages) {
     return { code: part.code, title: part.title, start, sheets: part.sheets };
   });
   const total = next - 1 + extra;
-  const sheets = [coverSheet(volume, edition, placed.map((p) => ({
-    code: p.code,
-    title: p.title,
-    page: p.start
-  })), missing, total)];
+  const sheets = [coverSheet(volume, edition, placed, missing, total, theme)];
   placed.forEach((part) => {
     part.sheets.forEach((sheet, index) => {
       sheets.push(renumberSheet(sheet, part.start + index, total));
@@ -1780,7 +1892,7 @@ async function renderUnit(unitNumber, edition, source) {
   };
 }
 
-async function renderVolume(volumeNumber, edition, clinicPages) {
+async function renderVolume(volumeNumber, edition, clinicPages, theme) {
   const volume = curriculum.volumes.find((item) => item.volume === Number(volumeNumber));
   if (!volume) {
     const err = new Error('권을 찾을 수 없습니다.');
@@ -1813,10 +1925,11 @@ async function renderVolume(volumeNumber, edition, clinicPages) {
     err.statusCode = 409;
     throw err;
   }
-  const book = stitchBook(volume, editionName, parts, missing, clinicPages);
+  const book = stitchBook(volume, editionName, parts, missing, clinicPages, theme);
   return {
     volume: volume.volume,
     title: volume.title,
+    theme: coverTheme(theme),
     edition: editionName,
     html: book.html,
     pageCount: book.pageCount,

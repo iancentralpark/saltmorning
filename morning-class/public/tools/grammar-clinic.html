@@ -232,6 +232,12 @@
                 <option value="6">6쪽</option>
               </select>
             </label>
+            <label>표지
+              <select id="tbCover">
+                <option value="light" selected>아이보리 · 네이비</option>
+                <option value="navy">딥 네이비</option>
+              </select>
+            </label>
             <button type="button" class="btn btn-ok" id="btnTbBook">이 달 책 만들기</button>
           </div>
           <div class="form-grid catalog-block">
@@ -421,7 +427,7 @@
     $('sideTitle').textContent = textbook ? '문법 교재'
       : (lecture ? '인강 슬라이드 설정' : (worksheet ? '학습지 설정' : '출제 설정'));
     $('modeHint').innerHTML = textbook
-      ? '없는 단원만 순서대로 만들고, 하나 실패해도 다음 단원은 계속합니다. 이미 있는 단원은 건너뜁니다. <strong>이 달 책 만들기</strong>는 저장된 단원을 한 권으로 묶습니다.'
+      ? '이 달 책 만들기는 그 권의 단원(누적복습 포함)을 모두 만든 뒤, 표지와 수록 목차를 앞에 붙여 한 권으로 묶습니다. 이미 있는 단원은 다시 만들지 않습니다.'
       : (lecture
       ? '카탈로그 <strong>최대 2개</strong> 또는 <strong>직접 주제</strong>. 교육과정·참고서 <strong>기준표</strong>를 먼저 만들고, 그 표로 슬라이드를 쓴 뒤 <strong>내용·빠짐·구성(중복 예문)</strong>을 검수합니다. 탈락하면 고치고 다시 검수합니다.'
       : (worksheet
@@ -1294,6 +1300,17 @@
     } catch (e) { /* private mode */ }
   }
 
+  function bookAfterOn() {
+    try { return sessionStorage.getItem('tbBookAfter') === '1'; } catch (e) { return false; }
+  }
+
+  function rememberBookAfter(on) {
+    try {
+      if (on) sessionStorage.setItem('tbBookAfter', '1');
+      else sessionStorage.removeItem('tbBookAfter');
+    } catch (e) { /* private mode */ }
+  }
+
   function watchTbJob(jobId, kind) {
     stopTbPoll();
     rememberTbJob(jobId, kind);
@@ -1313,6 +1330,7 @@
           forgetTbJob();
           if (job.status === 'error') {
             hideTbBar();
+            rememberBookAfter(false);
             setStatus(job.error || '생성 실패', 'error');
             unlockTb();
             return;
@@ -1336,6 +1354,13 @@
             var fail = (job.failed || []).map(function (item) {
               return item.code + ' ' + item.error;
             }).join(' / ');
+            if (bookAfterOn()) {
+              rememberBookAfter(false);
+              unlockTb();
+              if (fail) setStatus('일부 단원을 만들지 못했습니다. ' + fail, 'error');
+              fetchBook();
+              return;
+            }
             var msg = (job.progress && job.progress.message) || '권 생성 완료';
             setStatus(fail ? (msg + ' · ' + fail) : msg, fail ? 'error' : 'ok');
           }
@@ -1350,6 +1375,7 @@
           }
           stopTbPoll();
           forgetTbJob();
+          rememberBookAfter(false);
           hideTbBar();
           setStatus(err.message || '생성 상태를 확인하지 못했습니다.', 'error');
           unlockTb();
@@ -1468,13 +1494,16 @@
     stopTbPoll();
     lockTb();
     showTbBar(8);
-    setStatus(vol + '권에서 없는 단원을 찾기 시작합니다.');
+    setStatus(bookAfterOn()
+      ? (vol + '권의 단원을 모두 만든 뒤 표지와 목차를 붙입니다. 이미 있는 단원은 건너뜁니다.')
+      : (vol + '권에서 없는 단원을 찾기 시작합니다.'));
     toolFetch('/api/grammar-clinic/textbook/volumes/' + vol + '/generate', { method: 'POST', body: {} })
       .then(function (data) {
         if (!data.jobId) throw new Error('권 작업을 시작하지 못했습니다.');
         watchTbJob(data.jobId, 'volume');
       })
       .catch(function (err) {
+        rememberBookAfter(false);
         hideTbBar();
         setStatus(err.message || '권 생성을 시작하지 못했습니다.', 'error');
         unlockTb();
@@ -1483,22 +1512,41 @@
 
   function renderBook() {
     var vol = Number($('tbVolume').value);
+    if (!vol || !tbCatalog) return;
+    var units = (tbCatalog.units || []).filter(function (u) { return u.volume === vol; });
+    var saved = tbCatalog.savedUnits || [];
+    var missing = units.filter(function (u) { return saved.indexOf(u.number) < 0; });
+    if (missing.length) {
+      rememberBookAfter(true);
+      if (tbPoll) {
+        setStatus(vol + '권 ' + units.length + '개 단원을 만드는 중입니다. 끝나면 표지와 목차를 붙여 한 권으로 묶습니다.');
+        return;
+      }
+      startTbMonth();
+      return;
+    }
+    rememberBookAfter(false);
+    fetchBook();
+  }
+
+  function fetchBook() {
+    var vol = Number($('tbVolume').value);
     if (!vol) return;
     tbView = 'book';
-    setStatus(vol + '권을 책으로 묶는 중…');
+    setStatus(vol + '권 표지와 목차를 붙이는 중…');
     if (!tbPoll) showTbBar(35);
     if ($('btnTbBook')) $('btnTbBook').disabled = true;
     var clinic = Number($('tbClinic') && $('tbClinic').value) || 0;
-    toolFetch('/api/grammar-clinic/textbook/volumes/' + vol + '/book?edition=' + encodeURIComponent(tbEdition) + '&clinic=' + clinic)
+    var theme = ($('tbCover') && $('tbCover').value) || 'light';
+    toolFetch('/api/grammar-clinic/textbook/volumes/' + vol + '/book?edition=' + encodeURIComponent(tbEdition)
+      + '&clinic=' + clinic + '&theme=' + encodeURIComponent(theme))
       .then(function (data) {
         last = { htmlPreview: data.html };
         showPreview();
         var kind = tbEdition === 'teacher' ? '교사용' : (tbEdition === 'answer' ? '정답' : '학생용');
-        var miss = (data.missing || []).length
-          ? (' · 아직 안 만든 단원 ' + data.missing.join(', ') + ' · 없는 단원 만들기로 생성합니다')
-          : '';
+        var miss = (data.missing || []).length ? (' · 만들지 못한 단원 ' + data.missing.join(', ')) : '';
         var note = clinic ? (' · 오답노트 ' + clinic + '쪽') : '';
-        setStatus(data.volume + '권 ' + kind + ' ' + data.pageCount + '쪽' + note + miss, 'ok');
+        setStatus(data.volume + '권 ' + kind + ' ' + data.pageCount + '쪽 · 표지·목차 포함' + note + miss, miss ? 'error' : 'ok');
       })
       .catch(function (err) {
         last = null;
@@ -1678,6 +1726,11 @@
   $('btnTbPrint').addEventListener('click', printCurrent);
   $('btnTbGenerate').addEventListener('click', startTbGenerate);
   $('btnTbBook').addEventListener('click', renderBook);
+  if ($('tbCover')) {
+    $('tbCover').addEventListener('change', function () {
+      if (tbView === 'book' && !tbPoll) renderBook();
+    });
+  }
   $('btnTbMonth').addEventListener('click', startTbMonth);
   $('btnTbSave').addEventListener('click', function () {
     saveTbCurriculum().catch(function (err) {
