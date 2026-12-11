@@ -107,22 +107,31 @@ Do **not** touch `server/` (Mr. Park Class API) when deploying Salt Morning.
 service. Salt Morning already forbids this; Mr. Park must follow the same rule.
 
 **Never use a bare `railway up` from a random folder** (especially
-`/tmp/mrpark-app` or an old checkout). Prefer GitHub-source deploys once the
-service is connected. Until then, only snapshot-upload from this monorepo root
-so Railway’s `rootDirectory=server` resolves correctly.
+`/tmp/mrpark-app` or an old checkout). Prefer GitHub-source deploys of a
+**known-good commit** (the SHA that contains CER + the boot guard). Do not call
+`serviceInstanceDeploy(latestCommit: true)` while `main` lags production —
+that redeployed an older `main` commit and briefly dropped the guard.
+
+**GitHub App:** Railway reports `NO_INSTALLATION` for this project, so
+watch/`deploymentTriggerCreate` still fail. Repo connect works for explicit
+`commitSha` deploys; auto-deploy on push is off until the Railway GitHub App
+is installed for `iancentralpark/saltmorning` on project
+`2488c038-0b92-4f59-b406-dc79a7f0386a`. Until then, use the deploy script
+(commitSha or `--snapshot`).
 
 **Boot guard:** `server/railway.toml` startCommand runs
 `node scripts/assert-fresh-deploy.js` before `npm start`. It refuses boots
 older than the minimum `portalBuild`, or missing CER/notify files. Stale
 uploads without that script also fail startCommand.
 
-**Correct deploy (from `server/` after the change is on `main`):**
+**Correct deploy (from `server/` after the change is pushed):**
 
 ```bash
 bash scripts/deploy-production.sh
 ```
 
-If GraphQL GitHub-source deploy is not connected yet:
+This deploys `git rev-parse HEAD` via GraphQL `commitSha` (not `latestCommit`).
+Fallback when GitHub source is unavailable:
 
 ```bash
 bash scripts/deploy-production.sh --snapshot
