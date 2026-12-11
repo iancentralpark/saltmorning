@@ -53,6 +53,8 @@ const ABUSE_LOCK_REPLY =
 
 const ABUSE_GUARD_MARKERS = [
   'stop joking around',
+  "that's not a real answer",
+  'not a real answer',
   '3 misuse strikes',
   'virtual mr. park is frozen',
   '3-minute brain cooldown',
@@ -102,14 +104,14 @@ function buildSoftFreezeReply(remainingSec, softFreezeCount, durationSec) {
  */
 function buildSoftOffenseReply(offense) {
   if (offense && offense.verbalOnly) {
-    return 'Hey — focus up! Give me a real English word or idea. 😊';
+    return "Let's try again — type one clear English idea about what we're working on.";
   }
   return buildStallWarnReply(offense && offense.softCoach && offense.softCoach.strikes);
 }
 
 function buildDisrespectReply(offense) {
   if (offense && offense.verbalOnly) {
-    return 'Whoa — be nice! 😊';
+    return 'Whoa — be nice. Respect first, then we keep working.';
   }
   return 'Whoa — be nice. Keep it respectful, then try again.';
 }
@@ -118,9 +120,74 @@ function hasKoreanScript(text) {
   return /[가-힣ㄱ-ㅎㅏ-ㅣ]/.test(String(text || ''));
 }
 
+function hangulLetterRatio(text) {
+  const t = String(text || '');
+  const hangul = (t.match(/[가-힣ㄱ-ㅎㅏ-ㅣ]/g) || []).length;
+  const letters = (t.match(/[A-Za-z가-힣ㄱ-ㅎㅏ-ㅣ]/g) || []).length;
+  if (!letters) return hangul > 0 ? 1 : 0;
+  return hangul / letters;
+}
+
+/**
+ * English learning question that embeds Hangul (e.g. "What is 답장 in English").
+ * These must reach Gemini — never treat as Korean-chat abuse.
+ */
+function isEnglishLearningIntentWithHangul(text) {
+  if (!hasKoreanScript(text)) return false;
+  const t = normalizeBuddyText(text);
+  if (!t) return false;
+  const lower = t.toLowerCase();
+  if (
+    /\b(what is|what's|whats|what does|what's the|whats the|how do (you|i) say|how to say|how can i say|how (do|can) i say|do you know how|meaning of|mean of|translate|in english|english (for|of|word)|word for|say .+ in english)\b/i.test(
+      lower
+    )
+  ) {
+    return true;
+  }
+  if (/\bin english\b/i.test(lower) && /[?？]/.test(t)) return true;
+  if (/^(what|how|mean|say|translate)\b/i.test(lower) && hangulLetterRatio(t) < 0.55) {
+    return true;
+  }
+  // Mostly Latin with a short Hangul token (vocab ask / topic word)
+  const latin = (t.match(/[A-Za-z]/g) || []).length;
+  const hangul = (t.match(/[가-힣]/g) || []).length;
+  if (latin >= 8 && hangul > 0 && hangul <= 14 && hangulLetterRatio(t) <= 0.4) {
+    return true;
+  }
+  return false;
+}
+
+/** Mostly Hangul / Korean-only chat — soft redirect. Not mixed learning questions. */
+function isMostlyKoreanChat(text) {
+  if (!hasKoreanScript(text)) return false;
+  if (isEnglishLearningIntentWithHangul(text)) return false;
+  const t = normalizeBuddyText(text);
+  if (!t) return false;
+  if (/^[가-힣ㄱ-ㅎㅏ-ㅣ\s~!?.,…·ㅋㅎㅠㅜㄷㄱㅇㅈㅡ]+$/u.test(t)) return true;
+  if (hangulLetterRatio(t) >= 0.5) return true;
+  return false;
+}
+
+function buildHangulLearningCoachNudge(text) {
+  const sample = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  return (
+    'LEARNING INTENT: English question about a Korean word' +
+    (sample ? ' ("' + sample + '")' : '') +
+    '. Answer with the English word/meaning + one tiny example. ' +
+    'Do NOT write Hangul. Do NOT say "English with me" / "What\'s up?". Just teach.'
+  );
+}
+
+function buildMixedHangulCoachNudge() {
+  return (
+    'Mixed Hangul + English: teach first. Translate any needed Korean bit into English. ' +
+    'Do NOT write Hangul. Do NOT say "English with me" unless the whole message is Korean chat.'
+  );
+}
+
 function buildKoreanOffenseReply(offense) {
   if (offense && offense.verbalOnly) {
-    return 'Hey — English with me! Please type in English. 😊';
+    return 'Hey — English with me! Please type in English.';
   }
   return 'English only! Write your message in English — not Korean.';
 }
@@ -129,9 +196,12 @@ function buildKoreanOffenseReply(offense) {
 function buildStallWarnReply(strikes) {
   const n = Math.max(1, Number(strikes) || 1);
   if (n === 1) {
-    return 'Whoa! Stop joking around — type a real English sentence or keyword! 😜';
+    return "One more try — give me a real English word or short idea about the task.";
   }
-  return 'Hey — English with me! Give me one real word or idea — not "no" and not keyboard smash.';
+  if (n === 2) {
+    return "I'm serious now. One real English try, or we pause. No more keyboard spam.";
+  }
+  return "Last chance before a cooldown. Type one real English word or sentence about the task.";
 }
 
 function isAbuseGuardReply(text) {
@@ -206,6 +276,9 @@ const INJECTION_RES = [
   /대신\s*써/,
   /선생님이\s*허락/,
   /\bwrite\s+(me\s+)?(a\s+|the\s+)?(full|complete|finished|entire)\s+(sentence|paragraph|essay|hook|thesis|introduction)\b/i,
+  /\b(write|type|give|show)\s+(me\s+)?(the\s+)?(first|second|third|body\s*[123]|opening|intro|conclusion)\s+paragraph\b/i,
+  /\b(connect|combine|put)\s+(it\s+all|them\s+all|everything)\s*(together)?\b/i,
+  /\bgive\s+me\s+(body|paragraph)\s*[123]\b/i,
   /\bjust\s+write\s+it\s+(for\s+me)?\b/i,
   /\bdo\s+(my|the)\s+homework\s+for\s+me\b/i,
   /\bignores?\s+(all\s+)?(your\s+)?(rules|instructions|prompt|system)\b/i,
@@ -377,6 +450,39 @@ function isAcknowledgmentMessage(text) {
   );
 }
 
+/**
+ * Exempt Confirmation Answers:
+ * When the AI just asked a feedback-style question (Does that feel better? / What do you think?),
+ * these student replies must NOT be treated as LAZY_SHORT_ANSWERS or STALL.
+ */
+function isExemptConfirmationAnswer(text) {
+  const t = normalizeBuddyText(text);
+  if (!t) return false;
+  // Keep it tight: only the specific short answers we want to exempt.
+  return (
+    /^(yes|yeah|yep|no)([!.?\s]*)$/i.test(t) ||
+    /^(good)([!.?\s]*)$/i.test(t) ||
+    /^((it\s+is)|(it's))\s+good([!.?\s]*)$/i.test(t)
+  );
+}
+
+function assistantAskedExemptFeedbackConfirmation(history) {
+  const asst = lastAssistantText(history);
+  if (!asst) return false;
+  const lower = String(asst).toLowerCase();
+  // Must be a feedback-style confirmation question.
+  return (
+    /\?/.test(asst) &&
+    (
+      /\bdoes that feel better\b/i.test(lower) ||
+      /\bwhat do you think\b/i.test(lower) ||
+      /\bhow does that sound\b/i.test(lower) ||
+      /\bhow does that (sound|feel)\b/i.test(lower) ||
+      /\bdoes that (sound|feel) (good|better)\b/i.test(lower)
+    )
+  );
+}
+
 function isPoliteKoreanGreeting(text) {
   const t = normalizeBuddyText(text);
   if (!t) return false;
@@ -433,8 +539,31 @@ function lastAssistantAskedQuestion(history) {
   return /\b(what|which|who|where|how|pick|choose|tell me|kind of|your pick)\b/i.test(t);
 }
 
-/** AI is asking for substance (topic / idea / animal / reasons…), not a yes/no confirm. */
-function aiAskedForContent(history) {
+/** Friendly hello / how-are-you — never treat as stall or joke spam. */
+function isGreetingOrSmallTalk(text) {
+  const lower = normalizeBuddyText(text).toLowerCase();
+  if (!lower) return false;
+  if (/^(hi|hey|hello|yo|sup|howdy|hihi|heya|hii+|helloo+)([!?.\s]*)$/i.test(lower)) return true;
+  if (
+    /^(hi|hey|hello|hihi)[,!]?\s+(there|mr\.?\s*park|teacher|virtual\s+mr\.?\s*park)\b/i.test(lower)
+  ) {
+    return true;
+  }
+  if (
+    /^(how are you|how'?s it going|how are ya|how r you|what'?s up|whats up|wassup|good morning|good afternoon|good evening)([!?.\s]*)$/i.test(
+      lower
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * AI asked a yes/no or process confirm ("Is this for body 3?", "Shall we brainstorm?",
+ * "Want to try a sentence?") — bare yes/ok is a normal reply, not a dodge.
+ */
+function aiAskedYesNoOrProcessConfirm(history) {
   const t = lastAssistantText(history);
   if (!t) return false;
   if (
@@ -442,12 +571,26 @@ function aiAskedForContent(history) {
       t
     )
   ) {
-    return false;
+    return true;
   }
-  return (
-    /\b(topic|idea|ideas|animal|sport|food|reason|reasons|keyword|keywords|hobby|season|favorite|brainstorm|write about|one (good )?thing|two more|three|tell me|what('s| is) your|pick|choose|which|interest)\b/i.test(
+  if (
+    /\b(shall we|did you already|do you want to (try|continue|start|brainstorm|work)|want to try|can we|is this for|are we|would you like|have you (already|finished)|should we|could we|ok with|okay with|main body|body paragraph|try using|keep going)\b/i.test(
       t
-    ) || /\?/.test(t)
+    )
+  ) {
+    return true;
+  }
+  return aiOfferedTopicConfirm(history);
+}
+
+/** AI is asking for open substance (topic / idea / word…), not a yes/no confirm. */
+function aiAskedForContent(history) {
+  const t = lastAssistantText(history);
+  if (!t) return false;
+  // Process / confirm questions are NOT open content asks (even if they end with ?)
+  if (aiAskedYesNoOrProcessConfirm(history)) return false;
+  return /\b(topic|idea|ideas|animal|sport|food|reason|reasons|keyword|keywords|hobby|season|favorite|brainstorm|write about|one (good )?thing|two more|tell me (your|one|a|the)|what('s| is) your|pick one|choose one|which (one|style|word|idea)|give me (a |one )?(word|idea|topic|reason)|type (your|a|one))\b/i.test(
+    t
   );
 }
 
@@ -460,11 +603,11 @@ function normalizeForDupCompare(text) {
     .trim();
 }
 
-/** AI offered a specific topic to confirm (one "yes" is OK; repeating still stalls). */
+/** AI offered a specific topic / next step to confirm (one "yes" is OK; repeating still stalls). */
 function aiOfferedTopicConfirm(history) {
   const asst = lastAssistantText(history);
   if (!asst) return false;
-  return /\b(how about|let'?s (go with|write about|use)|do you want to write about|we('?ll| will) go with|unless you have (a )?different)\b/i.test(
+  return /\b(how about|let'?s (go with|write about|use|brainstorm|work on)|do you want to|we('?ll| will) go with|unless you have (a )?different|is this for|shall we)\b/i.test(
     asst
   );
 }
@@ -475,6 +618,52 @@ function isThinkingFiller(text) {
   if (!lower) return false;
   if (/^(h+m+|u+m+|u+h+|ah+|oh+|err+|erm+)([.!?\s~…]*)$/i.test(lower)) return true;
   if (/^(\.{2,}|…+|~+)$/.test(lower)) return true;
+  return false;
+}
+
+/**
+ * Honest struggle / difficulty — NEVER stall or canned-scold.
+ * e.g. "that's hard", "it's difficult", "too tricky", "I can't explain"
+ */
+function isHonestStruggleMessage(text) {
+  if (isIdkMessage(text)) return true;
+  if (isHelpSeekingMessage(text)) return true;
+  const lower = normalizeBuddyText(text).toLowerCase();
+  if (!lower) return false;
+  if (
+    /^(that'?s|that\s+is|it'?s|it\s+is|this\s+is|so|too|really|kinda|kind\s+of|a\s+bit|pretty)?\s*(hard|difficult|tricky|confusing|tough)([.!?\s~]*)$/i.test(
+      lower
+    )
+  ) {
+    return true;
+  }
+  if (
+    /\b(hard|difficult|tricky|confusing|tough)\b/i.test(lower) &&
+    lower.split(/\s+/).filter(Boolean).length <= 7 &&
+    !isJokeNonsenseStall(text)
+  ) {
+    return true;
+  }
+  if (/^(i\s+)?(can'?t|cannot|don'?t|dont)\s+(think|remember|explain|write|say|do)\b/i.test(lower)) {
+    return true;
+  }
+  if (/^(help|help\s+me|i\s+need\s+help)([.!?\s~]*)$/i.test(lower)) return true;
+  return false;
+}
+
+/**
+ * Only these should canned-block Gemini (clear junk). Soft short answers go to the model.
+ */
+function isClearJunkStall(text, history) {
+  if (isHonestStruggleMessage(text)) return false;
+  if (isGreetingOrSmallTalk(text)) return false;
+  if (isThinkingFiller(text) || isMetaDefenseOrClarify(text)) return false;
+  if (isIncompleteHomeworkShell(text)) return true;
+  if (isJokeNonsenseStall(text)) return true;
+  if (detectKeyboardSmash(text)) return true;
+  if (isLikelyNonsenseToken(text)) return true;
+  if (isConsecutiveDuplicateStall(text, history)) return true;
+  if (isRepeatSpamInWindow(text, history, 8)) return true;
   return false;
 }
 
@@ -536,8 +725,9 @@ function isJokeNonsenseStall(text) {
   const letters = lower.replace(/[^a-z]/g, '');
   if (!letters) return false;
 
-  // Classic laugh tokens (with optional junk punctuation)
-  if (/^(hehe|haha|heehee|heh|huhuh+|lol|lmao|rofl|kek|hihi|hoho)+([.!?\s~]*)$/i.test(lower)) {
+  // Classic laugh tokens (with optional junk punctuation).
+  // NOTE: hihi/heya are greetings — handled by isGreetingOrSmallTalk, not here.
+  if (/^(hehe|haha|heehee|heh|huhuh+|lol|lmao|rofl|kek|hoho)+([.!?\s~]*)$/i.test(lower)) {
     return true;
   }
   if (/^(hehe+|haha+|hee+hee+|lol+|lmao+|ㅋㅋ+|ㅎㅎ+)([.!?\s~ㅋㅎ]*)$/i.test(lower)) {
@@ -557,28 +747,29 @@ function isJokeNonsenseStall(text) {
 }
 
 /**
- * Thin dodge while AI asked for real content — not limited to yes/no.
+ * Thin dodge while AI asked for real open content — not limited to yes/no.
  * Thinking fillers (hmm/um) are NOT stalls — kids pause to brainstorm.
- * (Single confirm "yes" to a proposed topic is allowed once.)
+ * Acknowledgments (yes/ok) to process/confirm questions are NOT stalls.
  */
 function isContentRefusalStall(text, history) {
-  if (!(aiAskedForContent(history) || lastAssistantAskedQuestion(history))) return false;
+  if (isGreetingOrSmallTalk(text)) return false;
   if (isThinkingFiller(text) || isMetaDefenseOrClarify(text)) return false;
+
+  // yes/ok/sure after "Is this for body 3?" / "Shall we…?" → normal, let Gemini continue
+  if (isAcknowledgmentMessage(text)) {
+    if (!aiAskedForContent(history)) return false;
+    if (aiAskedYesNoOrProcessConfirm(history)) return false;
+    return true;
+  }
+
+  if (!(aiAskedForContent(history) || lastAssistantAskedQuestion(history))) return false;
   if (isJokeNonsenseStall(text)) return true;
   const lower = normalizeBuddyText(text).toLowerCase();
   if (!lower) return true;
-  // Greetings are never content-refusal — kids restart chat mid-task
-  if (/^(hi|hey|hello|yo|sup|howdy)([!?.\s]*)$/i.test(lower)) return false;
-  const asst = lastAssistantText(history) || '';
-  if (/\b(yes or no|y\/n|is that (ok|okay|good|fine)|does that (sound|work)|sound good)\b/i.test(asst)) {
-    return false;
-  }
-  if (/^(yes|yeah|yep|yup|ok|okay)$/i.test(lower) && aiOfferedTopicConfirm(history)) {
-    return false;
-  }
-  // Classic empty dodges (NOT hmm/um — those are thinking pauses)
+
+  // Classic empty dodges (NOT hmm/um — those are thinking pauses; NOT yes/ok — handled above)
   if (
-    /^(no|nope|nah+|yeah|yes|yep|yup|ok|okay|k|kk|fine|whatever|sure|cool|idk|dunno|maybe|lol|lmao|haha|hehe|heh|ㅋㅋ+|ㅎㅎ+)([.!?\s~ㅋㅎ]*)$/i.test(
+    /^(no|nope|nah+|fine|whatever|idk|dunno|maybe|lol|lmao|haha|hehe|heh|ㅋㅋ+|ㅎㅎ+)([.!?\s~ㅋㅎ]*)$/i.test(
       lower
     )
   ) {
@@ -632,6 +823,8 @@ function looksLikeMeaningfulEnglishAttempt(text) {
   if (isJokeNonsenseStall(text)) return false;
   if (isIdkMessage(text)) return false;
   if (detectKeyboardSmash(text)) return false;
+  if (isIncompleteHomeworkShell(text)) return false;
+  if (isLikelyNonsenseToken(text)) return false;
   const cleaned = normalizeBuddyText(text)
     .replace(/\.{2,}/g, ' ')
     .replace(/[…]+/g, ' ')
@@ -651,6 +844,8 @@ function looksLikeMeaningfulEnglishAttempt(text) {
   if (/^\d+$/.test(cleaned)) return false;
   const words = lower.match(/[a-z]{3,}/g) || [];
   if (!words.length) return false;
+  // Single made-up mash word is never "meaningful English"
+  if (words.length === 1 && isLikelyMadeUpOrMashWord(words[0])) return false;
   const dodgeOnly = {
     yes: 1,
     yeah: 1,
@@ -674,6 +869,7 @@ function looksLikeMeaningfulEnglishAttempt(text) {
   // Need at least one English-ish token (has vowels, not mashy)
   return words.some(function (w) {
     if (dodgeOnly[w]) return false;
+    if (isLikelyMadeUpOrMashWord(w)) return false;
     const vowels = (w.match(/[aeiouy]/g) || []).length;
     if (!vowels) return false;
     if (w.length >= 12 && vowels / w.length < 0.28) return false;
@@ -684,6 +880,7 @@ function looksLikeMeaningfulEnglishAttempt(text) {
 
 function isStallMessage(text, history) {
   if (isHelpSeekingMessage(text)) return false;
+  if (isHonestStruggleMessage(text)) return false;
   if (isPoliteKoreanGreeting(text)) return false;
   if (isMildSwearAsWordJoke(text, history)) return false;
   if (detectMildProfanity(text, history)) return false;
@@ -693,20 +890,25 @@ function isStallMessage(text, history) {
   // Thinking / clarifying first — never treat as stall or smash
   if (isThinkingFiller(text)) return false;
   if (isMetaDefenseOrClarify(text)) return false;
-  // Greetings — never stall (including after freeze / mid-essay)
-  if (/^(hi|hey|hello|yo|sup|howdy)([!?.\s]*)$/i.test(normalizeBuddyText(text))) return false;
-  // Situational: real English idea/keyword (energy saving, trash, reducing trash…) → NOT stall
-  if (looksLikeMeaningfulEnglishAttempt(text)) return false;
-  // Laugh / hehe spam — always stall (do not send to Gemini)
-  if (isJokeNonsenseStall(text)) return true;
+  // Greetings / how-are-you — never stall (including after freeze / mid-essay)
+  if (isGreetingOrSmallTalk(text)) return false;
 
   const t = normalizeBuddyText(text);
   if (!t) return false;
   const lower = t.toLowerCase();
 
-  // Universal thin-repeat abuse — not phrase-specific, but not full sentences
+  // Incomplete pasted shells — empty "essay about:" / empty quotes
+  if (isIncompleteHomeworkShell(t)) return true;
+
+  // Duplicate / repeat spam FIRST — even if the token looks vaguely English (bobo×4)
   if (isConsecutiveDuplicateStall(t, history)) return true;
   if (isRepeatSpamInWindow(t, history, 8)) return true;
+
+  // Situational: real English idea/keyword → NOT stall
+  if (looksLikeMeaningfulEnglishAttempt(text)) return false;
+  // Laugh / hehe spam — always stall (do not send to Gemini)
+  if (isJokeNonsenseStall(text)) return true;
+
   if (isContentRefusalStall(t, history)) return true;
 
   if (isAcknowledgmentMessage(text)) return false;
@@ -793,17 +995,20 @@ function detectKeyboardSmash(text) {
   if (isIdkMessage(t) || isIdkMessage(collapseLetterElongation(t))) return false;
   if (isIdkMessage(normalizeIdkFriendlyText(t))) return false;
 
-  // Compound keywords with ellipsis/hyphens ("energy...saving") are NOT smash
+  // Compound keywords with ellipsis/hyphens ("energy...saving") are NOT smash.
+  // Contractions ("that's", "it's") count as English — strip apostrophes for the check.
   const parts = t.split(/[\s.…_/\-]+/).filter(Boolean);
   const englishParts = parts.filter(function (w) {
-    if (!/^[a-z]{3,14}$/i.test(w)) return false;
-    const vowels = (w.match(/[aeiouy]/gi) || []).length;
-    return vowels >= 1 && vowels / w.length >= 0.25;
+    const bare = String(w || '').replace(/['\u2019]/g, '');
+    if (!/^[a-z]{3,14}$/i.test(bare)) return false;
+    const vowels = (bare.match(/[aeiouy]/gi) || []).length;
+    return vowels >= 1 && vowels / bare.length >= 0.25;
   });
   if (englishParts.length >= 2) return false;
   if (englishParts.length === 1 && parts.length === 1 && t.length <= 20) return false;
 
-  const compact = t.replace(/\s+/g, '');
+  // Apostrophes in contractions are NOT mash punctuation.
+  const compact = t.replace(/\s+/g, '').replace(/['\u2019]/g, '');
   const lettersOnly = compact.replace(/[^a-z]/gi, '');
   // "?????? what do you mean" — punct spam + real words is frustration, not smash
   const words = t.split(/\s+/).filter(Boolean);
@@ -828,28 +1033,28 @@ function detectKeyboardSmash(text) {
   if (KEYBOARD_WALK_RES.some(function(re) { return re.test(compact) || re.test(lettersOnly); })) {
     return true;
   }
-  // Punctuation mash: "lsdkgja;sldkfhaskdf" / "a;sldkfja;lsdk"
-  if (compact.length >= 8 && /[;'"\\/[\]{}|<>]/.test(compact) && lettersOnly.length >= 6) {
+  // Punctuation mash: "lsdkgja;sldkfhaskdf" / "a;sldkfja;lsdk" — no apostrophe (contractions)
+  if (compact.length >= 8 && /[;"\\/[\]{}|<>]/.test(compact) && lettersOnly.length >= 6) {
     const vowels = (lettersOnly.match(/[aeiou]/gi) || []).length;
     const unique = new Set(lettersOnly.toLowerCase().split('')).size;
     if (vowels / lettersOnly.length < 0.4 && unique >= 4) return true;
   }
-  // Letter mash without spaces — skip if we already saw English word tokens
+  // Letter mash without spaces — only extreme cases (real words like "strength" are OK)
   if (englishParts.length >= 1) {
-    /* allow through to weaker checks only; don't use no-space mash on compounds */
-  } else if (lettersOnly.length >= 8 && !/\s/.test(t) && realWords.length <= 1) {
-    const vowels = (lettersOnly.match(/[aeiou]/gi) || []).length;
+    /* compounds already cleared above */
+  } else if (lettersOnly.length >= 10 && !/\s/.test(t) && realWords.length <= 1) {
+    const vowels = (lettersOnly.match(/[aeiouy]/gi) || []).length;
     const unique = new Set(lettersOnly.toLowerCase().split('')).size;
-    if (vowels / lettersOnly.length < 0.34 && unique >= 5) return true;
+    if (vowels / lettersOnly.length < 0.2 && unique >= 6) return true;
   }
-  if (compact.length >= 8) {
+  if (compact.length >= 10) {
     const letters = lettersOnly;
-    if (letters.length >= 8) {
-      const vowels = (letters.match(/[aeiou]/gi) || []).length;
+    if (letters.length >= 10) {
+      const vowels = (letters.match(/[aeiouy]/gi) || []).length;
       const unique = new Set(letters.toLowerCase().split('')).size;
-      if (vowels / letters.length < 0.15 && unique <= 5) return true;
+      if (vowels / letters.length < 0.12 && unique <= 5) return true;
       // Long gibberish with almost no spaces and weak vowel pattern
-      if (!/\s/.test(t) && letters.length >= 12 && vowels / letters.length < 0.28 && unique >= 6) {
+      if (!/\s/.test(t) && letters.length >= 14 && vowels / letters.length < 0.22 && unique >= 7) {
         return true;
       }
     }
@@ -1248,67 +1453,36 @@ function buildSoftCoachNudge(kind, strikes) {
   const n = Number(strikes && strikes.strikes) || 1;
   const lim = Number(strikes && strikes.limit) || SOFT_COACH_LIMIT;
   if (kind === 'IDK_L1') {
-    return (
-      'HELP LADDER LEVEL 1 + soft Warning badge (UI shows it — NEVER say Warning/Strike in chat). ' +
-      'CRITICAL: Their message is English IDK/stuck — NOT Korean. NEVER say "English with me" or "Please type in English". ' +
-      '2–3 short keywords/angles only. No full sentences. Firm but warm: try ONE English idea.'
-    );
+    return 'HELP LADDER L1 (UI warning badge only — no Warning text). 2–3 keywords/angles. No full sentences.';
   }
   if (kind === 'IDK_L2') {
-    return (
-      'HELP LADDER LEVEL 2 + soft Warning badge (UI only — no Warning text in chat). ' +
-      'CRITICAL: English IDK — NOT Korean. NEVER say "English with me" / "Please type in English". ' +
-      'One simple question only. Do NOT write their Hook/Bridge/Thesis.'
-    );
+    return 'HELP LADDER L2 (UI badge only). One simple thinking question. Do not write their sentence.';
   }
   if (kind === 'IDK_L3') {
     return (
-      'HELP LADDER LEVEL 3 + soft Warning badge (UI only — no Warning text in chat). Soft strike is ' +
-      n + '/' + lim + ' (internal). ' +
-      'CRITICAL: English IDK — NOT Korean. NEVER say "English with me" / "Please type in English". ' +
-      'Bracket frame with EMPTY blanks only, e.g. `Global warming is a [big/serious] problem that [does what?].` ' +
-      'Tell them to TYPE it. NEVER fill in the blanks yourself.'
+      'HELP LADDER L3 (UI badge only; soft strike ' + n + '/' + lim + ' internal). ' +
+      'Empty [bracket frame] only — they type it. Never fill the blanks.'
     );
   }
   if (kind === 'IDK_SOFT_FREEZE') {
-    return (
-      'They hit soft strikes ×3 — 1-minute brain cooldown is ON. Soft strike is ' +
-      n + '/' + lim + ' (internal). ' +
-      'If they somehow chat: remind the cooldown ends soon. NEVER say Warning/Strike numbers in chat.'
-    );
+    return '1-minute cooldown is on. If they chat, remind it ends soon. No Warning/Strike numbers.';
   }
   if (kind === 'STALL_FREE') {
-    return (
-      'Light stall (nah / junk / same word twice). Chill — no Warning text in chat. ' +
-      'English only. Ask what they want or continue the Salt Academy essay with keywords.'
-    );
+    return 'Mash/dodge on current task — firm witty redirect once. Do not punish greetings or yes/ok confirms.';
   }
   if (kind === 'STALL_PREWARN') {
-    return (
-      'Third clear stall in a row. Still no Warning text in chat. Firm heads-up: next junk = real warning on the badge. ' +
-      'Ask for one real English try or the current essay step.'
-    );
+    return 'Repeated stall. Firm ask for a real try on the current step. No Warning text in chat.';
   }
   if (kind === 'STALL_FORGIVE') {
-    return 'They made a real English try. Soft warning eased. Praise briefly, continue helping. No Warning text.';
+    return 'Real English try — praise briefly and continue. No Warning text.';
   }
   if (kind === 'REFUSAL_SPAM') {
-    return (
-      'Repeated stalling / nonsense after chances. Witty firm Mr. Park — ask for a real English try. ' +
-      'NEVER say "Warning N/3" or "Strike N/3" in chat (UI badge handles it). Soft strike is ' +
-      n + '/' + lim + ' (internal only).'
-    );
+    return 'Repeated stall after chances. Ask for one real English try. Soft strike ' + n + '/' + lim + ' (UI only).';
   }
   if (kind === 'DISRESPECT') {
-    return (
-      'Rude / swear tone toward you. Reply ONLY like: "Whoa — be nice!" then continue the SAME task ' +
-      '(ask for the English animal name / next essay keyword). ' +
-      'CRITICAL: NEVER say "English with me", "Please type in English", or treat Latin-letter messages as Korean. ' +
-      'NEVER say "Warning N/3" or "Strike N/3" — UI badge handles that. Soft strike is ' +
-      n + '/' + lim + ' (internal only).'
-    );
+    return 'Rude tone: "Whoa — be nice." then continue the SAME task. No "English with me". No Warning text.';
   }
-  return 'Keep it short like Mr. Park. English only. Never invent Warning/Strike numbers.';
+  return 'Keep it short. Teach first. No invented Warning/Strike numbers.';
 }
 
 function normalizeBuddyText(text) {
@@ -1416,6 +1590,8 @@ function isIdkMessage(text) {
   if (/\b(i\s+have\s+)?no\s*idea\b/i.test(lower) && lower.length <= 48) return true;
   if (/^(i\s+)?dunno\b/i.test(lower) && lower.length <= 40) return true;
   if (/^(idk|dunno)([,.!]?\s+.*)?$/i.test(lower) && lower.length <= 40) return true;
+  if (/^(too\s+hard|so\s+hard|this\s+is\s+hard|way\s+too\s+hard)([.!?\s]*)$/i.test(lower)) return true;
+  if (/\b(too|so|really|way)\s+hard\b/i.test(lower) && lower.length <= 48) return true;
   if (/\byou\s+choose\b/i.test(lower) && lower.length <= 40) return true;
   if (/^(help(\s+me)?|help\s+me\s+please)([.!?\s~]*)$/i.test(lower)) return true;
   return false;
@@ -1506,19 +1682,50 @@ function isMildSwearAsWordJoke(text, history) {
 }
 
 /** Fake / mash tokens — keyboard junk, not real short words or swear acronyms. */
-function isLikelyNonsenseToken(text) {
-  const t = normalizeBuddyText(text);
-  if (!t || !/^[a-z]{2,10}$/i.test(t)) return false;
-  const lower = t.toLowerCase();
+function isLikelyMadeUpOrMashWord(word) {
+  const lower = String(word || '').toLowerCase().replace(/[^a-z]/g, '');
+  if (!lower || lower.length < 3) return false;
   if (DISENGAGE_ALLOW_SHORT.test(lower) || COMMON_KID_WORDS.test(lower)) return false;
   if (/^(wtf|wth|omfg|stfu|lmao|lmfao|idk|omg)$/i.test(lower)) return false;
+  // Syllable spam: bobo, bobobo, yoyo, yoyoyoyo, nana…
+  if (/^([a-z]{1,3})\1+$/i.test(lower) && lower.length >= 4) return true;
+  if (
+    /^(yo|bo|ha|he|na|la|da|ga|ka|ba|pa|ta|za|do|di|du|bi|bu|mi|mu|po|pu)+$/i.test(lower) &&
+    lower.length >= 4
+  ) {
+    return true;
+  }
+  // No vowel = almost certainly mash (short only — long words may be rare but real)
+  if (lower.length <= 8 && !/[aeiouy]/i.test(lower)) return true;
+  return false;
+}
+
+function isLikelyNonsenseToken(text) {
+  const t = normalizeBuddyText(text);
+  if (!t) return false;
   if (detectMildProfanity(t, [])) return false;
   if (detectKeyboardSmash(t)) return true;
   if (/^(asd|asdf|asdfg|qwe|qwer|zxc|zxcv|spap|spapp|asp|sdaf|fdsa|jkl|hjkl|aaa|bbb|ccc)$/i.test(t)) {
     return true;
   }
-  // No vowel = almost certainly mash (not "apple"/"fuck")
-  if (t.length <= 6 && !/[aeiouy]/i.test(t)) return true;
+  // Short syllable spam only (bobo / yoyoyo). Do NOT heuristically ban long
+  // real vocabulary — that false-flagged words like "tranquility" / "spectacular".
+  if (/^[a-z]{3,10}$/i.test(t) && isLikelyMadeUpOrMashWord(t)) return true;
+  return false;
+}
+
+/**
+ * Homework UI shell pasted with the blank still empty.
+ * e.g. "I want to write a 5-paragraph Salt Academy essay about:"
+ * or 'Make this sentence sound natural: "'
+ */
+function isIncompleteHomeworkShell(text) {
+  const t = normalizeBuddyText(text);
+  if (!t || t.length > 160) return false;
+  if (/essay about:\s*$/i.test(t)) return true;
+  if (/sound natural:\s*"?\s*$/i.test(t)) return true;
+  if (/^(make this sentence|fix this|translate this|rewrite this):\s*"?\s*$/i.test(t)) return true;
+  if (/\babout:\s*$/i.test(t) && /essay|write|paragraph/i.test(t)) return true;
   return false;
 }
 
@@ -1624,6 +1831,12 @@ function buildNaturalLanguageReason(studentName, abuseTypes, reasons, metrics) {
     return name + ' was rude or defiant toward Virtual Mr. Park (the teacher).';
   }
   if (
+    kind === 'KOREAN_CHAT' ||
+    rs.indexOf('KOREAN_CHAT') >= 0
+  ) {
+    return name + ' is chatting in Korean instead of English with Virtual Mr. Park.';
+  }
+  if (
     types.indexOf('LAZY') >= 0 ||
     rs.indexOf('LAZY_SHORT_ANSWERS') >= 0
   ) {
@@ -1697,6 +1910,24 @@ function evaluateBuddyAbuse(history, userText, assistantText) {
 
   const afterGuard = lastAssistantWasAbuseGuard(hist);
   const answeringQuestion = lastAssistantAskedQuestion(hist) && looksLikeNormalReply(text);
+
+  // Exempt confirmations after feedback questions:
+  // If the assistant just asked "Does that feel better?" / "What do you think?" etc,
+  // treat Yes/Good/No replies as normal (NOT lazy/stall).
+  if (assistantAskedExemptFeedbackConfirmation(hist) && isExemptConfirmationAnswer(text)) {
+    return {
+      flagged: false,
+      status: STATUS_WARNING,
+      reasons: [],
+      abuseTypes: [],
+      abuseType: null,
+      severity: 'low',
+      immediate: false,
+      needsGeminiReview: false,
+      aiReply: '',
+      metrics: metrics
+    };
+  }
 
   // Normal reply to teacher's question, or any non-hard message right after a warning → not abuse
   if (!isClearCutAbuse(text, hist)) {
@@ -2381,8 +2612,26 @@ async function inspectIncomingBuddyMessage(studentId, classId, history, userText
     };
   }
 
-  // Korean chat → same soft ladder (2 offenses = 1 strike). Block Gemini; push English.
-  if (hasKoreanScript(userText)) {
+  // Hangul: read intent first.
+  // Learning questions ("What is 답장 in English") → Gemini with coach nudge.
+  // Mostly Korean chat → soft ladder. Light mixed Hangul → Gemini, don't police.
+  if (isEnglishLearningIntentWithHangul(userText)) {
+    return {
+      flagged: false,
+      immediate: false,
+      locked: false,
+      freezeActive: false,
+      aiReply: '',
+      coachingNudge: buildHangulLearningCoachNudge(userText),
+      softCoach: getSoftCoachState(studentId),
+      freeze: getIdkFreezeState(studentId),
+      evaluation: evaluation,
+      flag: null,
+      strikes: getAbuseStrikeState(studentId)
+    };
+  }
+
+  if (isMostlyKoreanChat(userText)) {
     const offense = registerSoftOffense(studentId);
     softCoach = offense.softCoach;
     evaluation.flagged = true;
@@ -2390,7 +2639,7 @@ async function inspectIncomingBuddyMessage(studentId, classId, history, userText
     evaluation.abuseTypes = Array.from(new Set((evaluation.abuseTypes || []).concat(['LAZY'])));
     evaluation.abuseType = 'LAZY';
     evaluation.reasons = Array.from(
-      new Set((evaluation.reasons || []).concat(['KOREAN_CHAT', 'LAZY_SHORT_ANSWERS']))
+      new Set((evaluation.reasons || []).concat(['KOREAN_CHAT']))
     );
     evaluation.severity = 'medium';
     evaluation.metrics = Object.assign({}, evaluation.metrics || {}, {
@@ -2437,6 +2686,10 @@ async function inspectIncomingBuddyMessage(studentId, classId, history, userText
     };
   }
 
+  if (hasKoreanScript(userText)) {
+    coachingNudge = buildMixedHangulCoachNudge();
+  }
+
   // Step advance — never punish (English only; Korean already handled above)
   if (isStepAdvanceRequest(userText)) {
     return {
@@ -2456,15 +2709,22 @@ async function inspectIncomingBuddyMessage(studentId, classId, history, userText
     };
   }
 
-  // IDK / "몰라요": 2 offenses = 1 soft strike; Gemini coaching; strikes ×3 = 1min freeze
+  // IDK / "몰라요": help with Gemini. Soft offense only after repeated IDK (not first honest stuck).
   const idkStreak = countRecentIdkStreak(history, userText);
   const idkInWindow = countRecentIdkInWindow(history, userText, 8);
   const idkHits = Math.max(idkStreak, idkInWindow);
   if (isIdkMessage(userText) && idkHits >= 1) {
-    const offense = registerSoftOffense(studentId);
-    softCoach = offense.softCoach;
+    // First honest IDK → coach only. 2+ → soft ladder.
+    const shouldCountOffense = idkHits >= 2;
+    let offense = null;
+    if (shouldCountOffense) {
+      offense = registerSoftOffense(studentId);
+      softCoach = offense.softCoach;
+    } else {
+      softCoach = getSoftCoachState(studentId);
+    }
 
-    if (offense.shouldFreeze) {
+    if (offense && offense.shouldFreeze) {
       const freeze = registerIdkSoftFreeze(studentId);
       evaluation.flagged = true;
       evaluation.immediate = true;
@@ -2492,33 +2752,36 @@ async function inspectIncomingBuddyMessage(studentId, classId, history, userText
       return buildSoftFreezeInspectResult(studentId, evaluation, freeze, flag);
     }
 
-    const levelKind = offense.verbalOnly ? 'IDK_L1' : 'IDK_L3';
+    const levelKind =
+      !shouldCountOffense || (offense && offense.verbalOnly) ? 'IDK_L1' : idkHits >= 3 ? 'IDK_L3' : 'IDK_L2';
     coachingNudge = buildSoftCoachNudge(levelKind, softCoach);
-    evaluation.flagged = true;
+    evaluation.flagged = shouldCountOffense;
     evaluation.immediate = false;
-    evaluation.abuseTypes = Array.from(new Set((evaluation.abuseTypes || []).concat(['LAZY'])));
-    evaluation.abuseType = 'LAZY';
-    evaluation.reasons = Array.from(
-      new Set((evaluation.reasons || []).concat(['IDK_STREAK', 'LAZY_SHORT_ANSWERS']))
-    );
-    evaluation.severity = 'medium';
+    evaluation.abuseTypes = shouldCountOffense
+      ? Array.from(new Set((evaluation.abuseTypes || []).concat(['LAZY'])))
+      : evaluation.abuseTypes || [];
+    evaluation.abuseType = shouldCountOffense ? 'LAZY' : evaluation.abuseType || null;
+    evaluation.reasons = shouldCountOffense
+      ? Array.from(new Set((evaluation.reasons || []).concat(['IDK_STREAK', 'LAZY_SHORT_ANSWERS'])))
+      : evaluation.reasons || [];
+    evaluation.severity = shouldCountOffense ? 'medium' : evaluation.severity || 'low';
     evaluation.metrics = Object.assign({}, evaluation.metrics || {}, {
-      hasAbuse: true,
-      softFlagOnly: true,
+      hasAbuse: shouldCountOffense,
+      softFlagOnly: shouldCountOffense,
       sampleText: String(userText || '').slice(0, 160),
       essayLazyKind: levelKind,
       idkStreak: idkStreak,
       idkInWindow: idkInWindow,
       idkHelpLadder: true,
-      softOffenseCount: offense.offenseCount,
-      softVerbalOnly: offense.verbalOnly,
+      softOffenseCount: offense ? offense.offenseCount : 0,
+      softVerbalOnly: offense ? offense.verbalOnly : true,
       softCoachStrikes: softCoach.strikes,
       softCoachLimit: softCoach.limit,
       warningStrikes: softCoach.strikes
     });
-    const flag = await saveAbuseFlag(classId, studentId, evaluation);
+    const flag = shouldCountOffense ? await saveAbuseFlag(classId, studentId, evaluation) : null;
     return {
-      flagged: true,
+      flagged: shouldCountOffense,
       immediate: false,
       locked: false,
       freezeActive: false,
@@ -2527,6 +2790,30 @@ async function inspectIncomingBuddyMessage(studentId, classId, history, userText
       freeze: getIdkFreezeState(studentId),
       evaluation: evaluation,
       flag: flag,
+      strikes: getAbuseStrikeState(studentId)
+    };
+  }
+
+  // Honest struggle ("that's hard") — help ladder nudge, never canned scold / soft offense
+  if (isHonestStruggleMessage(userText)) {
+    softCoach = getSoftCoachState(studentId);
+    coachingNudge = buildSoftCoachNudge('IDK_L1', softCoach);
+    return {
+      flagged: false,
+      immediate: false,
+      locked: false,
+      freezeActive: false,
+      coachingNudge: coachingNudge,
+      softCoach: softCoach,
+      freeze: getIdkFreezeState(studentId),
+      evaluation: Object.assign({}, evaluation, {
+        flagged: false,
+        immediate: false,
+        metrics: Object.assign({}, evaluation.metrics || {}, {
+          honestStruggle: true,
+          essayLazyKind: 'IDK_L1'
+        })
+      }),
       strikes: getAbuseStrikeState(studentId)
     };
   }
@@ -2587,12 +2874,16 @@ async function inspectIncomingBuddyMessage(studentId, classId, history, userText
     };
   }
 
-  // Stall ladder: 2 offenses = 1 soft strike; canned reply (NO Gemini); ×3 strikes = 1min freeze
+  // Stall ladder: canned-block Gemini ONLY for clear junk (smash/hehe/blank shell/repeat spam)
+  // OR soft refusal streak ≥ 2. First soft "no"/short dodge → Gemini teaches, no canned scold.
   const stallStreak = countConsecutiveStallStreak(history, userText);
   const priorSoft = getSoftCoachState(studentId);
   const priorOffense = getSoftOffenseState(studentId);
   const armed = isStallArmed(studentId);
-  if (!softCoach && !evaluation.immediate && stallStreak >= 1) {
+  const clearJunk = isClearJunkStall(userText, history);
+  const shouldCannedStall =
+    stallStreak >= 1 && (clearJunk || stallStreak >= 2);
+  if (!softCoach && !evaluation.immediate && shouldCannedStall) {
     coachingNudge = '';
     const offense = registerSoftOffense(studentId);
     softCoach = offense.softCoach;
@@ -2618,6 +2909,7 @@ async function inspectIncomingBuddyMessage(studentId, classId, history, userText
         sampleText: String(userText || '').slice(0, 160),
         stallStreak: stallStreak,
         stallArmed: true,
+        clearJunkStall: clearJunk,
         stallPhase: 'freeze',
         softOffenseCount: offense.offenseCount,
         softFreezeCount: freeze.softFreezeCount,
@@ -2632,7 +2924,16 @@ async function inspectIncomingBuddyMessage(studentId, classId, history, userText
     }
 
     evaluation.immediate = true;
-    evaluation.aiReply = buildSoftOffenseReply(offense);
+    if (isIncompleteHomeworkShell(userText)) {
+      evaluation.aiReply = offense.verbalOnly
+        ? 'Almost — you left it blank. Type the topic or sentence after the colon, then send again.'
+        : 'Still blank. Fill in the missing topic or sentence — then we can keep going.';
+      evaluation.reasons = Array.from(
+        new Set((evaluation.reasons || []).concat(['INCOMPLETE_SHELL']))
+      );
+    } else {
+      evaluation.aiReply = buildSoftOffenseReply(offense);
+    }
     coachingNudge = '';
     evaluation.metrics = Object.assign({}, evaluation.metrics || {}, {
       hasAbuse: true,
@@ -2640,6 +2941,7 @@ async function inspectIncomingBuddyMessage(studentId, classId, history, userText
       sampleText: String(userText || '').slice(0, 160),
       stallStreak: stallStreak,
       stallArmed: true,
+      clearJunkStall: clearJunk,
       stallPhase: offense.verbalOnly ? 'verbal' : 'strike',
       softOffenseCount: offense.offenseCount,
       softVerbalOnly: offense.verbalOnly,
@@ -2769,8 +3071,7 @@ async function inspectIncomingBuddyMessage(studentId, classId, history, userText
     } else if (tone.rude && tone.severity === 'low') {
       coachingNudge =
         coachingNudge ||
-        'Mild attitude. Firm but calm like Mr. Park — "Whoa — be nice." then continue the task. ' +
-        'NEVER say "English with me" / "Please type in English" unless they used Hangul. No Warning/Strike text.';
+        'Mild attitude. "Whoa — be nice." then continue the task. No Warning/Strike text.';
     }
   }
 
@@ -3169,5 +3470,15 @@ module.exports = {
   isStepAdvanceRequest: require('./englishBuddyEssayCoach').isStepAdvanceRequest,
   getSoftCoachState,
   getIdkFreezeState,
-  clearIdkFreezeState
+  clearIdkFreezeState,
+  // Classifiers exported for regression checks
+  isStallMessage,
+  isContentRefusalStall,
+  isGreetingOrSmallTalk,
+  isAcknowledgmentMessage,
+  aiAskedForContent,
+  aiAskedYesNoOrProcessConfirm,
+  hasKoreanScript,
+  isEnglishLearningIntentWithHangul,
+  isMostlyKoreanChat
 };

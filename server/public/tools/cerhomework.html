@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CER Homework</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,620&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+  <style>
+    :root { --ink:#1c1b19; --muted:#5e584e; --line:#e2dcd2; --sea:#1f4f86; --paper:#f7f4ef; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body { margin:0; color:var(--ink); font-family:Nunito, sans-serif; background:#ebe6de; }
+    button, input, select, textarea { font:inherit; color:inherit; }
+    button { cursor:pointer; }
+    .app { height:100%; display:grid; grid-template-columns:320px minmax(0,1fr); }
+    h1 { font-family:Fraunces, serif; font-size:1.55rem; margin:0 0 .2rem; }
+    h2 { font-family:Fraunces, serif; margin:0; font-size:1.45rem; }
+    .kicker { margin:0; color:var(--sea); font-weight:800; letter-spacing:.04em; text-transform:uppercase; font-size:.72rem; }
+    .card { background:transparent; border:0; padding:0; }
+    aside.card { background:#fff; border-right:1px solid var(--line); padding:1.1rem 1rem 1.4rem; overflow:auto; }
+    main.stack { overflow:auto; padding:1.4rem 1.6rem 2.5rem; background:#f7f4ef; }
+    .stack { display:flex; flex-direction:column; gap:.75rem; }
+    label { font-weight:800; font-size:.82rem; }
+    input[type=text], input[type=number], select, textarea { width:100%; border:1px solid var(--line); border-radius:6px; padding:.55rem .7rem; background:#fff; }
+    textarea { min-height:4.2rem; line-height:1.45; }
+    .passage textarea { min-height:12rem; font-family:Georgia, "Iowan Old Style", serif; font-size:1.05rem; line-height:1.6; }
+    .keys { display:grid; grid-template-columns:1fr 1fr 1fr; gap:.7rem; }
+    .btn { border:0; border-radius:6px; padding:.55rem .9rem; font-weight:800; background:var(--sea); color:#fff; }
+    .btn.secondary { background:#efeae2; color:var(--ink); }
+    .btn.danger { background:#f3e4df; color:#8d3328; }
+    .btn:disabled { opacity:.55; cursor:wait; }
+    .note { color:var(--muted); font-size:.88rem; min-height:1.2em; }
+    #setList { display:flex; flex-direction:column; gap:.4rem; }
+    .set { text-align:left; border:1px solid var(--line); background:#fff; border-radius:8px; padding:.6rem .7rem; }
+    .set.active { border-color:var(--sea); background:#f3f7fb; }
+    .item { border-top:1px solid var(--line); padding:1.15rem 0 1.3rem; background:transparent; }
+    .row { display:flex; gap:.5rem; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+    .pill { font-size:.75rem; font-weight:800; border-radius:999px; padding:.15rem .5rem; background:#efeae2; }
+    .pill.assigned { background:#e5f2ea; color:#1d6b45; }
+    .pill.draft { background:#f6edd8; color:#7a5a12; }
+    [hidden] { display: none !important; }
+    .stage-empty { max-width: 36rem; padding-top: 2.5rem; }
+    .read { margin: .3rem 0 .2rem; max-width: 44rem; font-family: Georgia, "Iowan Old Style", serif; font-size: 1.08rem; line-height: 1.65; }
+    .stage-empty h2 { font-size:2rem; }
+    table { width:100%; border-collapse:collapse; font-size:.92rem; background:#fff; }
+    th, td { text-align:left; padding:.45rem .5rem; border-bottom:1px solid var(--line); vertical-align:top; }
+    .detail { margin-top:.6rem; background:#fff; border:1px solid var(--line); border-radius:8px; padding:.8rem; }
+    .mini { border:0; background:transparent; color:var(--sea); font-weight:800; padding:0; }
+    .part { margin-top:.45rem; display:block; }
+    .score { width:4.2rem; }
+    @media (max-width:980px) {
+      .app { grid-template-columns:1fr; height:auto; }
+      html, body { height:auto; }
+      .keys { grid-template-columns:1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="card stack">
+      <div>
+        <p class="kicker">Admin</p>
+        <h1>CER Homework</h1>
+      </div>
+      <label for="classPick">Class</label>
+      <select id="classPick"></select>
+      <label for="count">How many passages</label>
+      <input id="count" type="number" min="1" max="6" value="3">
+      <label for="topic">Topic, if you want one</label>
+      <input id="topic" type="text" placeholder="ocean animals">
+      <button class="btn" id="writeBtn" type="button">Write passages</button>
+      <p class="note" id="sideNote">One paragraph each. Students write Claim, Evidence, and Reasoning.</p>
+      <div id="setList"></div>
+    </aside>
+    <main class="stack">
+      <section class="stage-empty" id="stageEmpty">
+        <p class="kicker">Workspace</p>
+        <h2>The passage sits here.</h2>
+        <p class="note">Write a new set, or open one from the list. The paragraph, the question, and the answer key fill this side.</p>
+      </section>
+      <section class="card" id="editor" hidden>
+        <div class="row">
+          <h2 id="setTitle">CER</h2>
+          <span class="pill" id="setStatus">draft</span>
+        </div>
+        <p class="note" id="editorNote"></p>
+        <div id="items"></div>
+        <div class="row">
+          <button class="btn" id="assignBtn" type="button">Assign to this class</button>
+          <button class="btn danger" id="deleteBtn" type="button">Delete</button>
+        </div>
+      </section>
+      <section class="card" id="progressCard" hidden>
+        <div class="row">
+          <h2 style="font-size:1.15rem">Who finished</h2>
+          <span class="note" id="progressNote"></span>
+        </div>
+        <div id="progress"></div>
+        <div id="response"></div>
+      </section>
+    </main>
+  </div>
+  <script>
+    var params = new URLSearchParams(location.search);
+    var current = null;
+    var busy = false;
+    var autoOpened = false;
+
+    function note(id, text) {
+      var el = document.getElementById(id);
+      if (el) el.textContent = text || '';
+    }
+    function escapeHtml(value) {
+      return String(value || '').replace(/[&<>"']/g, function(ch) {
+        return ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[ch];
+      });
+    }
+    async function api(path, options) {
+      var opts = options || {};
+      var res = await fetch('/api' + path, {
+        method: opts.method || 'GET',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        credentials: 'same-origin',
+        body: opts.body ? JSON.stringify(opts.body) : undefined
+      });
+      var data = {};
+      try { data = await res.json(); } catch (e) { data = {}; }
+      if (res.status === 401) throw new Error('Log in on the teacher page, then open CER Homework from Admin.');
+      if (!res.ok) throw new Error(data.error || 'Request failed.');
+      return data;
+    }
+
+    async function loadClasses() {
+      var data = await api('/classes');
+      var pick = document.getElementById('classPick');
+      var wanted = params.get('classId') || '';
+      pick.innerHTML = (data.classes || []).map(function(cls) {
+        return '<option value="' + escapeHtml(cls.id) + '"' + (cls.id === wanted ? ' selected' : '') + '>' +
+          escapeHtml(cls.name) + '</option>';
+      }).join('');
+      if (!pick.innerHTML) pick.innerHTML = '<option value="">No classes</option>';
+    }
+
+    async function loadSets() {
+      var data = await api('/cer-homework/sets');
+      var box = document.getElementById('setList');
+      box.innerHTML = (data.sets || []).map(function(set) {
+        return '<button type="button" class="set' + (current && current.id === set.id ? ' active' : '') + '" data-id="' + escapeHtml(set.id) + '"><strong>' +
+          escapeHtml(set.title) + '</strong><br><span class="note">' + escapeHtml(set.className) + ' · ' + escapeHtml(set.status) + '</span></button>';
+      }).join('');
+      box.querySelectorAll('.set').forEach(function(button) {
+        button.addEventListener('click', function() { openSet(button.getAttribute('data-id')); });
+      });
+      if (!autoOpened && !current && data.sets && data.sets[0]) {
+        autoOpened = true;
+        openSet(data.sets[0].id);
+      }
+    }
+
+    function field(label, name, value, locked) {
+      if (locked) {
+        return '<div class="part"><span class="kicker">' + escapeHtml(label) + '</span><p class="read">' + escapeHtml(value) + '</p></div>';
+      }
+      return '<label class="part">' + escapeHtml(label) +
+        '<textarea data-field="' + name + '">' + escapeHtml(value) + '</textarea></label>';
+    }
+
+    function renderSet() {
+      var editor = document.getElementById('editor');
+      var progressCard = document.getElementById('progressCard');
+      var empty = document.getElementById('stageEmpty');
+      if (!current) {
+        editor.hidden = true;
+        progressCard.hidden = true;
+        if (empty) empty.hidden = false;
+        return;
+      }
+      if (empty) empty.hidden = true;
+      editor.hidden = false;
+      var locked = current.status !== 'draft';
+      document.getElementById('setTitle').textContent = current.title;
+      var pill = document.getElementById('setStatus');
+      pill.textContent = current.status;
+      pill.className = 'pill ' + current.status;
+      note('editorNote', locked
+        ? 'Assigned to ' + current.className + '. Passages stay as they are.'
+        : 'Read these before the class sees them. Evidence in the answer key is copied from the paragraph.');
+      document.getElementById('assignBtn').hidden = locked;
+      document.getElementById('items').innerHTML = (current.items || []).map(function(item, index) {
+        return '<article class="item" data-id="' + escapeHtml(item.id) + '"><div class="row"><strong>Passage ' + (index + 1) + '</strong>' +
+          (locked ? '' : '<button type="button" class="btn secondary regen" data-id="' + escapeHtml(item.id) + '">Rewrite this one</button>') +
+          '</div>' +
+          '<div class="passage">' + field('Paragraph', 'passage', item.passage, locked) + '</div>' +
+          field('Question', 'prompt', item.prompt, locked) +
+          '<div class="keys">' +
+          field('Claim', 'claim', item.claim, locked) +
+          field('Evidence', 'evidence', item.evidence, locked) +
+          field('Reasoning', 'reasoning', item.reasoning, locked) +
+          '</div>' +
+          (locked ? '' : '<button type="button" class="btn secondary save-item" data-id="' + escapeHtml(item.id) + '">Save edits</button>') +
+          '</article>';
+      }).join('');
+      document.querySelectorAll('.regen').forEach(function(button) {
+        button.addEventListener('click', function() { rewriteItem(button.getAttribute('data-id')); });
+      });
+      document.querySelectorAll('.save-item').forEach(function(button) {
+        button.addEventListener('click', function() { saveItem(button.getAttribute('data-id')); });
+      });
+      progressCard.hidden = current.status !== 'assigned';
+      if (current.status === 'assigned') loadProgress();
+    }
+
+    async function openSet(id) {
+      current = await api('/cer-homework/sets/' + encodeURIComponent(id));
+      renderSet();
+      loadSets();
+    }
+
+    async function writePassages() {
+      if (busy) return;
+      var classId = document.getElementById('classPick').value;
+      if (!classId) { note('sideNote', 'Choose a class.'); return; }
+      busy = true;
+      document.getElementById('writeBtn').disabled = true;
+      note('sideNote', 'Writing passages…');
+      try {
+        current = await api('/cer-homework/generate', {
+          method: 'POST',
+          body: {
+            classId: classId,
+            count: Number(document.getElementById('count').value) || 3,
+            topic: document.getElementById('topic').value
+          }
+        });
+        note('sideNote', 'Read them, then assign.');
+        renderSet();
+        await loadSets();
+      } catch (error) {
+        note('sideNote', error.message);
+      } finally {
+        busy = false;
+        document.getElementById('writeBtn').disabled = false;
+      }
+    }
+
+    function itemBody(id) {
+      var article = document.querySelector('.item[data-id="' + id + '"]');
+      var body = {};
+      article.querySelectorAll('textarea').forEach(function(box) {
+        body[box.getAttribute('data-field')] = box.value;
+      });
+      return body;
+    }
+
+    async function saveItem(id) {
+      note('editorNote', 'Saving…');
+      try {
+        current = await api('/cer-homework/sets/' + encodeURIComponent(current.id) + '/items/' + encodeURIComponent(id), {
+          method: 'PUT',
+          body: itemBody(id)
+        });
+        renderSet();
+        note('editorNote', 'Saved.');
+      } catch (error) {
+        note('editorNote', error.message);
+      }
+    }
+
+    async function rewriteItem(id) {
+      if (busy) return;
+      busy = true;
+      note('editorNote', 'Rewriting that passage…');
+      try {
+        current = await api('/cer-homework/sets/' + encodeURIComponent(current.id) + '/items/' + encodeURIComponent(id) + '/regenerate', { method: 'POST' });
+        renderSet();
+      } catch (error) {
+        note('editorNote', error.message);
+      } finally {
+        busy = false;
+      }
+    }
+
+    async function assignCurrent() {
+      if (!current || busy) return;
+      if (!window.confirm('Give this CER homework to every student in ' + current.className + '?')) return;
+      busy = true;
+      document.getElementById('assignBtn').disabled = true;
+      note('editorNote', 'Assigning…');
+      try {
+        current = await api('/cer-homework/sets/' + encodeURIComponent(current.id) + '/assign', { method: 'POST' });
+        renderSet();
+        await loadSets();
+      } catch (error) {
+        note('editorNote', error.message);
+        document.getElementById('assignBtn').disabled = false;
+      } finally {
+        busy = false;
+      }
+    }
+
+    async function deleteCurrent() {
+      if (!current) return;
+      if (!window.confirm('Delete this CER homework and its student answers?')) return;
+      try {
+        await api('/cer-homework/sets/' + encodeURIComponent(current.id), { method: 'DELETE' });
+        current = null;
+        renderSet();
+        await loadSets();
+        note('sideNote', 'Deleted.');
+      } catch (error) {
+        note('editorNote', error.message);
+      }
+    }
+
+    async function closeBanners(ids) {
+      if (!ids.length) return;
+      if (!window.confirm('완료하면 그 학생 화면의 배너가 사라집니다.')) return;
+      try {
+        var data = await api('/cer-homework/submissions/close', { method: 'POST', body: { submissionIds: ids } });
+        note('progressNote', data.closed + ' banner(s) hidden.');
+        await loadProgress();
+      } catch (error) {
+        note('progressNote', error.message);
+      }
+    }
+
+    async function loadProgress() {
+      var data = await api('/cer-homework/sets/' + encodeURIComponent(current.id) + '/progress');
+      note('progressNote', data.submitted + ' submitted · ' + data.waiting + ' not yet');
+      var closable = (data.students || []).filter(function(student) {
+        return student.status === 'graded' && !student.closed;
+      });
+      document.getElementById('progress').innerHTML =
+        (closable.length ? '<p><button type="button" class="btn secondary" id="closeAllBtn">완료 — 제출한 학생 배너 닫기</button></p>' : '') +
+        '<table><thead><tr><th>Student</th><th>Status</th><th>Score</th></tr></thead><tbody>' +
+        (data.students || []).map(function(student) {
+          var status = student.closed ? '배너 닫힘' : (student.status === 'graded' ? 'Submitted' : 'Not yet');
+          var score = student.status === 'graded' ? (student.score + ' / ' + student.maxScore) : '—';
+          var open = student.status === 'graded'
+            ? '<button type="button" class="mini open-response" data-id="' + escapeHtml(student.submissionId) + '">Read</button>'
+            : '';
+          var done = student.status === 'graded' && !student.closed
+            ? ' <button type="button" class="mini close-one" data-id="' + escapeHtml(student.submissionId) + '">완료</button>'
+            : '';
+          return '<tr><td>' + escapeHtml(student.name) + '</td><td>' + status + done + '</td><td>' + score + ' ' + open + '</td></tr>';
+        }).join('') + '</tbody></table>';
+      document.querySelectorAll('.open-response').forEach(function(button) {
+        button.addEventListener('click', function() { openResponse(button.getAttribute('data-id')); });
+      });
+      document.querySelectorAll('.close-one').forEach(function(button) {
+        button.addEventListener('click', function() { closeBanners([button.getAttribute('data-id')]); });
+      });
+      var closeAll = document.getElementById('closeAllBtn');
+      if (closeAll) closeAll.addEventListener('click', function() {
+        closeBanners(closable.map(function(student) { return student.submissionId; }));
+      });
+    }
+
+    function scoreSelect(name, value) {
+      var html = '<select class="score" data-part="' + name + '">';
+      [0, 1, 2].forEach(function(n) {
+        html += '<option value="' + n + '"' + (Number(value) === n ? ' selected' : '') + '>' + n + '</option>';
+      });
+      return html + '</select>';
+    }
+
+    async function openResponse(id) {
+      var data = await api('/cer-homework/submissions/' + encodeURIComponent(id));
+      document.getElementById('response').innerHTML = '<div class="detail"><strong>' + escapeHtml(data.studentName) + '</strong> · ' +
+        data.score + ' / ' + data.maxScore +
+        (data.items || []).map(function(item, index) {
+          var response = item.response || {};
+          var scores = item.scores || {};
+          var feedback = item.feedback || {};
+          return '<div class="item" data-submission="' + escapeHtml(data.id) + '" data-item="' + escapeHtml(item.id) + '"><strong>' +
+            (index + 1) + '. ' + escapeHtml(item.prompt) + '</strong><p>' + escapeHtml(item.passage) + '</p>' +
+            '<p><b>Claim</b> ' + scoreSelect('claim', scores.claim) + ' ' + escapeHtml(response.claim) + '<br><span class="note">' + escapeHtml(feedback.claim) + '</span></p>' +
+            '<p><b>Evidence</b> ' + scoreSelect('evidence', scores.evidence) + ' ' + escapeHtml(response.evidence) + '<br><span class="note">' + escapeHtml(feedback.evidence) + '</span></p>' +
+            '<p><b>Reasoning</b> ' + scoreSelect('reasoning', scores.reasoning) + ' ' + escapeHtml(response.reasoning) + '<br><span class="note">' + escapeHtml(feedback.reasoning) + '</span></p>' +
+            '<button type="button" class="btn secondary save-score">Save score</button></div>';
+        }).join('') + '</div>';
+      document.querySelectorAll('.save-score').forEach(function(button) {
+        button.addEventListener('click', function() { saveScore(button.closest('.item')); });
+      });
+    }
+
+    async function saveScore(block) {
+      var scores = {};
+      block.querySelectorAll('select').forEach(function(box) { scores[box.getAttribute('data-part')] = Number(box.value); });
+      try {
+        var data = await api('/cer-homework/submissions/' + encodeURIComponent(block.getAttribute('data-submission')) + '/scores', {
+          method: 'POST',
+          body: {
+            itemId: block.getAttribute('data-item'),
+            claimScore: scores.claim,
+            evidenceScore: scores.evidence,
+            reasoningScore: scores.reasoning
+          }
+        });
+        await loadProgress();
+        await openResponse(data.id);
+      } catch (error) {
+        note('progressNote', error.message);
+      }
+    }
+
+    document.getElementById('writeBtn').addEventListener('click', writePassages);
+    document.getElementById('assignBtn').addEventListener('click', assignCurrent);
+    document.getElementById('deleteBtn').addEventListener('click', deleteCurrent);
+    loadClasses().then(loadSets).catch(function(error) { note('sideNote', error.message); });
+  </script>
+</body>
+</html>

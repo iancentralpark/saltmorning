@@ -430,13 +430,38 @@ async function submitAnswer(sessionId, studentId, rawText, source) {
       s.endedAt = Date.now();
     }
     await persist(s);
-    if (s.status === 'completed') scheduleAutoGrade(s.id);
+    if (s.status === 'completed') {
+      scheduleAutoGrade(s.id);
+      notifyTeacherDebriefDone(s);
+    }
     return {
       session: await publicSessionWithHost(s),
       reply: decision.reply,
       done: s.status === 'completed'
     };
   });
+}
+
+function notifyTeacherDebriefDone(session) {
+  try {
+    const { notifyDebriefCompleted } = require('./mrparkTeacherNotify');
+    sessionExtras(session.bookId).then((extras) => {
+      notifyDebriefCompleted({
+        studentName: session.studentName,
+        studentId: session.studentId,
+        classId: session.classId,
+        bookTitle: (extras && extras.bookTitle) || ''
+      });
+    }).catch(() => {
+      notifyDebriefCompleted({
+        studentName: session.studentName,
+        studentId: session.studentId,
+        classId: session.classId
+      });
+    });
+  } catch (e) {
+    console.warn('[debrief] teacher notify setup', e.message || e);
+  }
 }
 
 async function endSession(sessionId, studentId) {
@@ -456,6 +481,7 @@ async function endSession(sessionId, studentId) {
     s.endedAt = Date.now();
     await persist(s);
     scheduleAutoGrade(s.id);
+    notifyTeacherDebriefDone(s);
     return publicSessionWithHost(s);
   });
 }

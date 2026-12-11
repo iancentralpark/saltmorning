@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#3b9edd">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
-    <title>Mr. Park's Class</title>
+    <title>Mr. Park Portal</title>
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=3">
     <link rel="apple-touch-icon-precomposed" sizes="180x180" href="/apple-touch-icon.png?v=3">
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=3">
@@ -41,208 +41,317 @@
             justify-content: center;
             padding: max(1.25rem, env(safe-area-inset-top)) 1rem max(1.5rem, env(safe-area-inset-bottom));
         }
-        .wrap {
-            width: min(440px, 100%);
+        .card {
+            width: min(400px, 100%);
+            background: rgba(255, 255, 255, 0.94);
+            border: 3px solid rgba(59, 158, 221, 0.28);
+            border-radius: 24px;
+            box-shadow: var(--shadow);
+            padding: 1.75rem 1.5rem 1.5rem;
             text-align: center;
         }
-        .brand-icon {
-            width: 88px;
-            height: 88px;
+        .icon {
+            width: 72px;
+            height: 72px;
             margin: 0 auto 1rem;
-            border-radius: 28px;
+            border-radius: 22px;
             background: linear-gradient(135deg, #fff, #e8f6ff);
             border: 3px solid rgba(59, 158, 221, 0.35);
-            box-shadow: var(--shadow);
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 2.4rem;
+            font-size: 2rem;
             color: var(--primary-dark);
         }
         h1 {
             font-family: 'Fredoka', sans-serif;
-            font-size: clamp(1.75rem, 6vw, 2.15rem);
+            font-size: 1.65rem;
             margin: 0 0 0.35rem;
             color: var(--primary-dark);
         }
         .sub {
-            margin: 0 0 2rem;
+            margin: 0 0 1.25rem;
             color: var(--muted);
-            font-size: 0.95rem;
+            font-size: 0.92rem;
             line-height: 1.45;
         }
-        .choice-grid {
-            display: grid;
-            gap: 0.85rem;
-        }
-        .choice-btn {
-            display: flex;
-            align-items: center;
-            gap: 1rem;
-            width: 100%;
+        .field-label {
+            display: block;
             text-align: left;
-            border: none;
-            border-radius: 22px;
-            padding: 1.1rem 1.15rem;
-            cursor: pointer;
+            font-size: 0.82rem;
+            font-weight: 800;
+            color: var(--muted);
+            margin: 0 0 0.35rem 0.15rem;
+        }
+        .field-input {
+            width: 100%;
+            border: 2px solid rgba(59, 158, 221, 0.25);
+            border-radius: 14px;
+            padding: 0.85rem 1rem;
+            font-size: 16px;
             font-family: inherit;
-            box-shadow: var(--shadow);
-            transition: transform 0.15s ease, box-shadow 0.15s ease;
+            margin-bottom: 0.75rem;
         }
-        .choice-btn:hover { transform: translateY(-2px); }
-        .choice-btn:active { transform: translateY(1px); }
-        .choice-btn-student {
-            background: linear-gradient(135deg, #ffffff, #e8f6ff);
-            border: 2px solid rgba(59, 158, 221, 0.35);
-            color: var(--primary-dark);
+        .field-input:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(59, 158, 221, 0.18);
         }
-        .choice-btn-teacher {
-            background: linear-gradient(135deg, #fff8e7, #ffe8cc);
-            border: 2px solid rgba(255, 159, 67, 0.45);
-            color: #c05621;
+        .pw-wrap {
+            position: relative;
+            margin-bottom: 0.75rem;
         }
-        .choice-icon {
-            width: 52px;
-            height: 52px;
-            border-radius: 16px;
-            display: flex;
+        .pw-wrap .field-input {
+            margin-bottom: 0;
+            padding-right: 2.85rem;
+        }
+        .pw-toggle {
+            position: absolute;
+            right: 0.45rem;
+            top: 50%;
+            transform: translateY(-50%);
+            border: none;
+            background: transparent;
+            color: var(--muted);
+            width: 2.4rem;
+            height: 2.4rem;
+            border-radius: 10px;
+            cursor: pointer;
+            display: inline-flex;
             align-items: center;
             justify-content: center;
-            font-size: 1.35rem;
+            font-size: 1rem;
+        }
+        .pw-toggle:hover { color: var(--primary-dark); background: rgba(59, 158, 221, 0.1); }
+        .opts {
+            display: flex;
+            flex-direction: column;
+            gap: 0.45rem;
+            text-align: left;
+            margin: 0.15rem 0 0.85rem;
+        }
+        .opt {
+            display: flex;
+            align-items: center;
+            gap: 0.55rem;
+            font-size: 0.88rem;
+            font-weight: 700;
+            color: var(--text);
+            cursor: pointer;
+            user-select: none;
+        }
+        .opt input {
+            width: 1.05rem;
+            height: 1.05rem;
+            accent-color: var(--primary);
+            margin: 0;
             flex-shrink: 0;
         }
-        .choice-btn-student .choice-icon {
-            background: rgba(59, 158, 221, 0.12);
-            color: var(--primary-dark);
-        }
-        .choice-btn-teacher .choice-icon {
-            background: rgba(255, 159, 67, 0.18);
-            color: #e67e22;
-        }
-        .choice-label {
-            font-family: 'Fredoka', sans-serif;
-            font-size: 1.2rem;
-            font-weight: 600;
-            line-height: 1.2;
-        }
-        .choice-hint {
-            display: block;
-            font-size: 0.78rem;
-            font-weight: 700;
-            opacity: 0.75;
-            margin-top: 0.2rem;
-        }
-        .modal-backdrop {
-            position: fixed;
-            inset: 0;
-            background: rgba(45, 52, 54, 0.45);
-            display: none;
-            align-items: center;
-            justify-content: center;
-            padding: 1rem;
-            z-index: 100;
-        }
-        .modal-backdrop.open { display: flex; }
-        .modal-card {
-            width: min(380px, 100%);
-            background: #fff;
-            border-radius: 24px;
-            padding: 1.35rem 1.25rem 1.25rem;
-            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.2);
-            border: 2px solid rgba(255, 159, 67, 0.35);
-        }
-        .modal-card h2 {
-            font-family: 'Fredoka', sans-serif;
-            margin: 0 0 0.35rem;
-            font-size: 1.25rem;
-            color: #c05621;
-        }
-        .modal-card p {
-            margin: 0 0 1rem;
-            color: var(--muted);
+        .error {
+            min-height: 1.25rem;
+            color: #d63031;
             font-size: 0.88rem;
-        }
-        .modal-card input {
-            width: 100%;
-            font-size: 16px;
-            padding: 0.85rem 1rem;
-            border: 2px solid rgba(255, 159, 67, 0.35);
-            border-radius: 14px;
-            margin-bottom: 0.75rem;
-            font-family: inherit;
-        }
-        .modal-error {
-            color: #c0392b;
-            font-size: 0.85rem;
             font-weight: 700;
-            min-height: 1.2rem;
             margin-bottom: 0.5rem;
         }
-        .modal-actions {
-            display: flex;
-            gap: 0.5rem;
-        }
         .btn {
-            flex: 1;
+            width: 100%;
             border: none;
             border-radius: 14px;
-            padding: 0.85rem 1rem;
+            padding: 0.9rem 1rem;
             font-family: 'Fredoka', sans-serif;
-            font-size: 1rem;
+            font-size: 1.05rem;
             font-weight: 600;
             cursor: pointer;
-        }
-        .btn-primary {
             background: linear-gradient(135deg, #ff9f43, #ffb347);
             color: #fff;
             box-shadow: 0 4px 0 #e67e22;
         }
-        .btn-primary:disabled { opacity: 0.65; cursor: wait; }
-        .btn-ghost {
-            background: #f1f3f5;
+        .btn:disabled { opacity: 0.65; cursor: wait; }
+        .hint {
+            margin-top: 1rem;
+            font-size: 0.78rem;
             color: var(--muted);
+            line-height: 1.4;
         }
     </style>
 </head>
 <body>
-<div class="wrap">
-    <div class="brand-icon" aria-hidden="true"><i class="fa-solid fa-seedling"></i></div>
-    <h1>Mr. Park's Class</h1>
-    <p class="sub">Welcome! Choose how you're signing in.</p>
-    <div class="choice-grid">
-        <button type="button" class="choice-btn choice-btn-student" id="btnStudent">
-            <span class="choice-icon"><i class="fa-solid fa-graduation-cap"></i></span>
-            <span>
-                <span class="choice-label">I'm a student</span>
-                <span class="choice-hint">Homework, scores &amp; messages</span>
-            </span>
-        </button>
-        <button type="button" class="choice-btn choice-btn-teacher" id="btnTeacher">
-            <span class="choice-icon"><i class="fa-solid fa-chalkboard-user"></i></span>
-            <span>
-                <span class="choice-label">I'm Mr. Park</span>
-                <span class="choice-hint">Teacher attendance &amp; class tools</span>
-            </span>
-        </button>
+    <div class="card">
+        <div class="icon" aria-hidden="true"><i class="fa-solid fa-seedling"></i></div>
+        <h1>Mr. Park Portal</h1>
+        <p class="sub">One login for students and teacher.</p>
+        <form id="loginForm" autocomplete="on">
+            <label class="field-label" for="loginId">Login ID</label>
+            <input class="field-input" type="text" id="loginId" name="loginId" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Your login ID" required>
+
+            <label class="field-label" for="password">Password</label>
+            <div class="pw-wrap">
+                <input class="field-input" type="password" id="password" name="password" autocomplete="current-password" placeholder="Password" required>
+                <button type="button" class="pw-toggle" id="pwToggle" aria-label="Show password" title="Show password">
+                    <i class="fa-solid fa-eye" id="pwToggleIcon" aria-hidden="true"></i>
+                </button>
+            </div>
+
+            <div class="opts">
+                <label class="opt">
+                    <input type="checkbox" id="stayLoggedIn" checked>
+                    <span>Stay logged in</span>
+                </label>
+                <label class="opt">
+                    <input type="checkbox" id="savePassword">
+                    <span>Save password</span>
+                </label>
+            </div>
+
+            <div class="error" id="error" aria-live="polite"></div>
+            <button type="submit" class="btn" id="submitBtn">Sign in</button>
+        </form>
+        <p class="hint">Students use the ID from your teacher.<br>Mr. Park uses the teacher portal ID.</p>
     </div>
-</div>
+    <script>
+    (function() {
+        var TEACHER_TOKEN_KEY = 'mrpark_teacher_token';
+        var STUDENT_TOKEN_KEY = 'mrpark_student_token';
+        var STUDENT_KEY = 'mrpark_student_profile';
+        var LEGACY_STUDENT_KEY = 'mrpark_student';
+        var PREFS_KEY = 'mrpark_portal_prefs';
+        var SAVED_KEY = 'mrpark_portal_saved';
+        var params = new URLSearchParams(location.search);
+        var next = params.get('next') || '';
 
-<script>
-(function() {
-    function $(id) { return document.getElementById(id); }
+        function safeNext(url, fallback) {
+            if (!url || url.charAt(0) !== '/' || url.indexOf('//') === 0) return fallback;
+            if (url.indexOf('/teacher-login') === 0) return fallback;
+            return url;
+        }
 
-    $('btnStudent').addEventListener('click', function() {
-        location.href = '/student';
-    });
+        function readJson(key) {
+            try {
+                var raw = localStorage.getItem(key);
+                return raw ? JSON.parse(raw) : null;
+            } catch (e) {
+                return null;
+            }
+        }
 
-    $('btnTeacher').addEventListener('click', function() {
-        location.href = '/class';
-    });
+        function writeJson(key, value) {
+            try {
+                if (value == null) localStorage.removeItem(key);
+                else localStorage.setItem(key, JSON.stringify(value));
+            } catch (e) { /* ignore */ }
+        }
 
-    if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('/sw.js').catch(function() {});
-    }
-})();
-</script>
+        function tokenStore(stay) {
+            return stay ? localStorage : sessionStorage;
+        }
+
+        function clearTokenKeys() {
+            try {
+                localStorage.removeItem(TEACHER_TOKEN_KEY);
+                localStorage.removeItem(STUDENT_TOKEN_KEY);
+                localStorage.removeItem(STUDENT_KEY);
+                localStorage.removeItem(LEGACY_STUDENT_KEY);
+                sessionStorage.removeItem(TEACHER_TOKEN_KEY);
+                sessionStorage.removeItem(STUDENT_TOKEN_KEY);
+                sessionStorage.removeItem(STUDENT_KEY);
+                sessionStorage.removeItem(LEGACY_STUDENT_KEY);
+            } catch (e) { /* ignore */ }
+        }
+
+        // Restore prefs + saved credentials
+        (function restore() {
+            var prefs = readJson(PREFS_KEY) || {};
+            var stayEl = document.getElementById('stayLoggedIn');
+            var saveEl = document.getElementById('savePassword');
+            if (typeof prefs.stayLoggedIn === 'boolean') stayEl.checked = prefs.stayLoggedIn;
+            if (typeof prefs.savePassword === 'boolean') saveEl.checked = prefs.savePassword;
+            if (saveEl.checked) {
+                var saved = readJson(SAVED_KEY) || {};
+                if (saved.loginId) document.getElementById('loginId').value = String(saved.loginId);
+                if (saved.password) document.getElementById('password').value = String(saved.password);
+            }
+        })();
+
+        document.getElementById('pwToggle').addEventListener('click', function() {
+            var input = document.getElementById('password');
+            var icon = document.getElementById('pwToggleIcon');
+            var show = input.type === 'password';
+            input.type = show ? 'text' : 'password';
+            icon.className = show ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye';
+            this.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+            this.setAttribute('title', show ? 'Hide password' : 'Show password');
+        });
+
+        document.getElementById('loginForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            var loginId = document.getElementById('loginId').value.trim();
+            var password = document.getElementById('password').value;
+            var stay = document.getElementById('stayLoggedIn').checked;
+            var savePw = document.getElementById('savePassword').checked;
+            var btn = document.getElementById('submitBtn');
+            var err = document.getElementById('error');
+            err.textContent = '';
+            if (!loginId || !password) {
+                err.textContent = 'Enter login ID and password.';
+                return;
+            }
+            btn.disabled = true;
+            fetch(location.origin + '/api/portal/login', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                body: JSON.stringify({
+                    loginId: loginId,
+                    password: password,
+                    rememberMe: stay,
+                    stayLoggedIn: stay
+                })
+            }).then(function(res) {
+                return res.text().then(function(text) {
+                    var data = {};
+                    try { data = text ? JSON.parse(text) : {}; } catch (ex) { /* ignore */ }
+                    if (!res.ok) throw new Error(data.error || 'Incorrect login ID or password.');
+                    if (!data.token) throw new Error('Login failed. Please try again.');
+
+                    writeJson(PREFS_KEY, { stayLoggedIn: stay, savePassword: savePw });
+                    if (savePw) writeJson(SAVED_KEY, { loginId: loginId, password: password });
+                    else writeJson(SAVED_KEY, null);
+
+                    clearTokenKeys();
+                    var store = tokenStore(stay);
+
+                    if (data.role === 'teacher') {
+                        try { store.setItem(TEACHER_TOKEN_KEY, data.token); } catch (ex) { /* ignore */ }
+                        location.replace(safeNext(next, data.home || '/class'));
+                        return;
+                    }
+
+                    try {
+                        store.setItem(STUDENT_TOKEN_KEY, data.token);
+                        if (data.student) {
+                            store.setItem(STUDENT_KEY, JSON.stringify({
+                                studentId: data.student.studentId || data.student.id,
+                                id: data.student.studentId || data.student.id,
+                                name: data.student.name,
+                                classId: data.student.classId,
+                                className: data.student.className
+                            }));
+                        }
+                    } catch (ex) { /* ignore */ }
+                    location.replace(safeNext(next, '/student'));
+                });
+            }).catch(function(ex) {
+                err.textContent = ex.message || 'Could not sign in.';
+            }).finally(function() {
+                btn.disabled = false;
+            });
+        });
+
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('/sw.js').catch(function() {});
+        }
+    })();
+    </script>
 </body>
 </html>

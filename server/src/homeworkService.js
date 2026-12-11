@@ -26,6 +26,11 @@ const {
   setManualPendingFixNote,
   getManualPendingCountsByClass
 } = require('./manualHomeworkService');
+const {
+  UNCHECKED_AUTO_DAYS,
+  uncheckedAutoCutoff,
+  isUncheckedLeftover
+} = require('./homeworkUnchecked');
 
 const classroomHomeworkCache = new Map();
 const CLASSROOM_HW_CACHE_MS = 5 * 60 * 1000;
@@ -69,7 +74,111 @@ function getLastHomeworkFromLog(rows, excludeDateStr) {
   return last;
 }
 
+const HOMEWORK_PERSONA_ORDER = ['mrpark', 'brooks'];
+const HOMEWORK_SECTION_DIVIDER = '────────';
+
+function homeworkPersona(value) {
+  return String(value || '').trim().toLowerCase() === 'brooks' ? 'brooks' : 'mrpark';
+}
+
+function homeworkTeacherLabel(persona) {
+  return homeworkPersona(persona) === 'brooks' ? 'Ms. Brooks' : 'Mr. Park';
+}
+
+function homeworkPersonaRank(persona) {
+  const p = String(persona || '').trim().toLowerCase();
+  if (p === 'brooks') return 1;
+  if (p === 'mrpark') return 0;
+  return 2;
+}
+
+function parseHomeworkLogRow(row) {
+  return {
+    homeworkId: String(row[0]),
+    classId: row[1],
+    assignedDate: parseHomeworkDate(row[2]),
+    title: String(row[3] || ''),
+    description: String(row[4] || ''),
+    classroomWorkId: String(row[5] || ''),
+    postedAt: row[6] ? String(row[6]) : '',
+    persona: homeworkPersona(row[7])
+  };
+}
+
+function buildCombinedHomeworkDescription(sections, nameById) {
+  const blocks = [];
+  sectionsInTeacherOrder(sections).forEach(function(sec) {
+    const body = buildClassroomDescriptionFromItems(sec.items || [], nameById);
+    if (!body) return;
+    blocks.push(sec.label + '\n' + body);
+  });
+  return blocks.join('\n\n' + HOMEWORK_SECTION_DIVIDER + '\n\n');
+}
+
+function buildCombinedClassLogHomework(sections, nameById) {
+  const blocks = [];
+  sectionsInTeacherOrder(sections).forEach(function(sec) {
+    const body = formatHomeworkForClassLog(sec.items || [], nameById);
+    if (!body) return;
+    blocks.push(sec.label + '\n' + body);
+  });
+  return blocks.join('\n' + HOMEWORK_SECTION_DIVIDER + '\n');
+}
+
+function commonHomeworkRank(title) {
+  if (isChambitHomeworkTitle(title)) return 0;
+  if (isVocabBoosterHomeworkTitle(title)) return 1;
+  return 2;
+}
+
+function sectionsInTeacherOrder(sections) {
+  const seenAuto = {};
+  const commonItems = [];
+  const out = [];
+  HOMEWORK_PERSONA_ORDER.forEach(function(persona) {
+    const sec = (sections || []).find(function(s) { return homeworkPersona(s.persona) === persona; });
+    if (!sec) return;
+    const items = [];
+    (sec.items || []).forEach(function(it) {
+      if (!isAutoTrackedHomeworkTitle(it.title)) {
+        items.push(it);
+        return;
+      }
+      const key = String(it.title || '').trim();
+      if (seenAuto[key]) return;
+      seenAuto[key] = true;
+      commonItems.push(it);
+    });
+    if (!items.length) return;
+    out.push({
+      persona: persona,
+      label: sec.label || homeworkTeacherLabel(persona),
+      homeworkId: sec.homeworkId || '',
+      title: sec.title || '',
+      assignedDate: sec.assignedDate || '',
+      items: items
+    });
+  });
+  commonItems.sort(function(a, b) {
+    return commonHomeworkRank(a.title) - commonHomeworkRank(b.title);
+  });
+  if (commonItems.length) {
+    out.push({
+      persona: 'common',
+      label: '공통숙제',
+      homeworkId: '',
+      title: '공통숙제',
+      assignedDate: (out[0] && out[0].assignedDate) || ((sections || [])[0] && sections[0].assignedDate) || '',
+      items: commonItems
+    });
+  }
+  return out;
+}
+
 const CHAMBIT_HOMEWORK_TITLE = '1 Chambit';
+const VOCAB_BOOSTER_HOMEWORK_TITLE = '2 Vocab Boosters, 1 Reading Booster';
+// Older homework rows were saved with this title — keep treating them as auto-tracked.
+const LEGACY_VOCAB_BOOSTER_HOMEWORK_TITLES = ['1 Vocab Booster'];
 
 function homeworkStudentFirstName(fullName) {
   const n = String(fullName || '').trim();
@@ -85,6 +194,16 @@ function isChambitHomeworkTitle(title) {
   return String(title || '').trim() === CHAMBIT_HOMEWORK_TITLE;
 }
 
+function isVocabBoosterHomeworkTitle(title) {
+  const t = String(title || '').trim();
+  return t === VOCAB_BOOSTER_HOMEWORK_TITLE || LEGACY_VOCAB_BOOSTER_HOMEWORK_TITLES.indexOf(t) >= 0;
+}
+
+/** Auto-appended daily items tracked outside normal homework completion. */
+function isAutoTrackedHomeworkTitle(title) {
+  return isChambitHomeworkTitle(title) || isVocabBoosterHomeworkTitle(title);
+}
+
 function formatHomeworkItemDisplayTitle(item, nameById) {
   const base = String((item && item.title) || '').trim();
   const ids = (item && item.targetStudentIds) || [];
@@ -96,13 +215,14 @@ function formatHomeworkItemDisplayTitle(item, nameById) {
   return names.join(', ') + ': ' + base;
 }
 
-function normalizeHomeworkItems(raw) {
-  if (!Array.isArray(raw) || !raw.length) {
-    throw new Error('Add at least one homework item.');
-  }
+function normalizeHomeworkItems(raw, options) {
+  options = options || {};
+  const includeChambit = options.includeChambit !== false;
+  const includeVocabBooster = options.includeVocabBooster !== false;
+  const rawList = Array.isArray(raw) ? raw : [];
   const items = [];
-  for (let i = 0; i < raw.length; i++) {
-    const item = raw[i] || {};
+  for (let i = 0; i < rawList.length; i++) {
+    const item = rawList[i] || {};
     const title = String(item.title || item || '').trim();
     const description = String(item.description || '').trim();
     if (!title) continue;
@@ -123,9 +243,7 @@ function normalizeHomeworkItems(raw) {
       targetStudentIds
     });
   }
-  if (!items.length) throw new Error('Each homework item needs a title.');
-  const hasChambit = items.some(it => isChambitHomeworkTitle(it.title));
-  if (!hasChambit) {
+  if (includeChambit && !items.some(it => isChambitHomeworkTitle(it.title))) {
     items.push({
       title: CHAMBIT_HOMEWORK_TITLE,
       description: '',
@@ -133,6 +251,15 @@ function normalizeHomeworkItems(raw) {
       targetStudentIds: []
     });
   }
+  if (includeVocabBooster && !items.some(it => isVocabBoosterHomeworkTitle(it.title))) {
+    items.push({
+      title: VOCAB_BOOSTER_HOMEWORK_TITLE,
+      description: '',
+      sortOrder: items.length + 1,
+      targetStudentIds: []
+    });
+  }
+  if (!items.length) throw new Error('Add at least one homework item.');
   return items;
 }
 
@@ -156,6 +283,29 @@ function formatHomeworkForClassLog(items, nameById) {
     if (desc && !title.includes(desc)) return title + ' ' + desc;
     return title;
   }).filter(Boolean).join('\n');
+}
+
+function classLogTextsFromItems(ownItems, siblingItems, nameById) {
+  const own = [];
+  const common = [];
+  const seen = {};
+  function takeCommon(it) {
+    if (!isAutoTrackedHomeworkTitle(it && it.title)) return false;
+    const key = String(it.title || '').trim();
+    if (!key || seen[key]) return true;
+    seen[key] = true;
+    common.push(it);
+    return true;
+  }
+  (ownItems || []).forEach(function(it) {
+    if (!takeCommon(it)) own.push(it);
+  });
+  (siblingItems || []).forEach(function(it) { takeCommon(it); });
+  common.sort(function(a, b) { return commonHomeworkRank(a.title) - commonHomeworkRank(b.title); });
+  return {
+    ownText: formatHomeworkForClassLog(own, nameById),
+    commonText: formatHomeworkForClassLog(common, nameById)
+  };
 }
 
 /** Parse Classroom assignment description back into display items (keeps "Name: task" prefixes). */
@@ -249,14 +399,18 @@ async function ensureCompletionFixNoteColumn() {
   }
   if (!data.length) {
     await appendRows(HOMEWORK_SHEETS.COMPLETION, [[
-      'ItemID', 'StudentID', 'Completed', 'CompletedAt', 'FixNote'
+      'ItemID', 'StudentID', 'Completed', 'CompletedAt', 'FixNote', 'CheckOutcome'
     ]]);
     return;
   }
   const header = (data[0] || []).map(c => String(c || '').trim());
-  if (header.length >= 5 && header[4] === 'FixNote') return;
   if (header[0] !== 'ItemID') return;
-  await updateRange(HOMEWORK_SHEETS.COMPLETION, 'E1', [['FixNote']]);
+  if (header.length < 5 || header[4] !== 'FixNote') {
+    await updateRange(HOMEWORK_SHEETS.COMPLETION, 'E1', [['FixNote']]);
+  }
+  if (header.length < 6 || header[5] !== 'CheckOutcome') {
+    await updateRange(HOMEWORK_SHEETS.COMPLETION, 'F1', [['CheckOutcome']]);
+  }
 }
 
 async function ensureHomeworkTargetStudentColumn() {
@@ -328,18 +482,12 @@ async function readHomeworkLogForClass(classId) {
   const rows = [];
   for (let i = 1; i < data.length; i++) {
     if (data[i][1] !== classId) continue;
-    rows.push({
-      homeworkId: String(data[i][0]),
-      classId: data[i][1],
-      assignedDate: parseHomeworkDate(data[i][2]),
-      title: String(data[i][3] || ''),
-      description: String(data[i][4] || ''),
-      classroomWorkId: String(data[i][5] || ''),
-      postedAt: data[i][6] ? String(data[i][6]) : ''
-    });
+    rows.push(parseHomeworkLogRow(data[i]));
   }
   rows.sort((a, b) => {
     if (a.assignedDate !== b.assignedDate) return a.assignedDate < b.assignedDate ? 1 : -1;
+    const pr = homeworkPersonaRank(a.persona) - homeworkPersonaRank(b.persona);
+    if (pr) return pr;
     return a.homeworkId < b.homeworkId ? 1 : -1;
   });
   return rows;
@@ -415,7 +563,7 @@ async function migrateLegacyHomework() {
 
     for (let j = 1; j < comp.length; j++) {
       if (String(comp[j][0]) !== homeworkId) continue;
-      compAppends.push([itemId, comp[j][1], comp[j][2], comp[j][3] || '', '']);
+      compAppends.push([itemId, comp[j][1], comp[j][2], comp[j][3] || '', '', '']);
       compDeletes.push(j + 1);
     }
     hwWithItems[homeworkId] = true;
@@ -467,7 +615,7 @@ async function saveHomeworkItems(homeworkId, classId, items, dateStr) {
     : await getAllActiveLeavesByClass(classId);
   const compAppends = [];
   for (const row of rows) {
-    if (isChambitHomeworkTitle(row[3])) continue;
+    if (isAutoTrackedHomeworkTitle(row[3])) continue;
     const itemId = row[0];
     const targetRaw = String(row[5] || '').trim();
     const targetIds = (targetRaw
@@ -475,7 +623,7 @@ async function saveHomeworkItems(homeworkId, classId, items, dateStr) {
       : students.map(s => String(s.id))
     ).filter(sid => !leaveMap[String(sid)]);
     for (const sid of targetIds) {
-      compAppends.push([itemId, sid, false, '', '']);
+      compAppends.push([itemId, sid, false, '', '', '']);
     }
   }
   if (compAppends.length) await appendRows(HOMEWORK_SHEETS.COMPLETION, compAppends);
@@ -489,9 +637,31 @@ async function findHomeworkRow(homeworkId) {
   return -1;
 }
 
-async function findHomeworkByClassDate(classId, dateStr) {
+async function findHomeworkByClassDate(classId, dateStr, persona) {
   const rows = await readHomeworkLogForClass(classId);
-  return rows.find(r => r.assignedDate === dateStr) || null;
+  const want = homeworkPersona(persona);
+  return rows.find(r => r.assignedDate === dateStr && r.persona === want) || null;
+}
+
+async function rememberClassroomWorkId(classId, dateStr, workId) {
+  workId = String(workId || '').trim();
+  if (!workId) return;
+  const rows = await readHomeworkLogForClass(classId);
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (row.assignedDate !== dateStr) continue;
+    if (row.classroomWorkId === workId) continue;
+    const sheetRow = await findHomeworkRow(row.homeworkId);
+    if (sheetRow > 0) {
+      await updateRange(HOMEWORK_SHEETS.LOG, 'F' + sheetRow, [[workId]]);
+    }
+  }
+}
+
+function classroomTitleForDay(ownTitle, existing, sibling) {
+  if (sibling && sibling.classroomWorkId) return '';
+  if (existing && existing.classroomWorkId && existing.title) return existing.title;
+  return String(ownTitle || '').trim() || 'Homework';
 }
 
 async function postHomeworkToClassroom(courseId, title, description) {
@@ -602,9 +772,11 @@ async function getLatestClassroomHomework(courseId, excludeDateStr) {
   }
 }
 
-async function buildClassHomeworkFromCtx(ctx, dateStr) {
+async function buildClassHomeworkFromCtx(ctx, dateStr, options) {
+  options = options || {};
   await migrateLegacyHomeworkOnce();
   const classId = ctx.classId;
+  const personaFilter = options.persona ? homeworkPersona(options.persona) : '';
   const mapRows = await ctx.sheetRows(HOMEWORK_SHEETS.MAP);
   let map = null;
   for (let i = 1; i < mapRows.length; i++) {
@@ -621,32 +793,52 @@ async function buildClassHomeworkFromCtx(ctx, dateStr) {
   const rows = [];
   for (let i = 1; i < logRows.length; i++) {
     if (logRows[i][1] !== classId) continue;
-    rows.push({
-      homeworkId: String(logRows[i][0]),
-      classId: logRows[i][1],
-      assignedDate: parseHomeworkDate(logRows[i][2]),
-      title: String(logRows[i][3] || ''),
-      description: String(logRows[i][4] || ''),
-      classroomWorkId: String(logRows[i][5] || ''),
-      postedAt: logRows[i][6] ? String(logRows[i][6]) : ''
-    });
+    rows.push(parseHomeworkLogRow(logRows[i]));
   }
   rows.sort((a, b) => {
     if (a.assignedDate !== b.assignedDate) return a.assignedDate < b.assignedDate ? 1 : -1;
+    const pr = homeworkPersonaRank(a.persona) - homeworkPersonaRank(b.persona);
+    if (pr) return pr;
     return a.homeworkId < b.homeworkId ? 1 : -1;
   });
 
   const itemsByHw = await readItemsMapFromCtx(ctx, classId);
-  const todayHw = rows.find(r => r.assignedDate === dateStr) || null;
+  const dayRows = rows.filter(r => r.assignedDate === dateStr);
+  const todayHw = personaFilter
+    ? (dayRows.find(r => r.persona === personaFilter) || null)
+    : (dayRows.find(r => r.persona === 'mrpark') || dayRows[0] || null);
+  const students = await getEnrolledStudents(classId, ctx);
+  const nameById = {};
+  students.forEach(s => { nameById[String(s.id)] = s.name; });
+
+  let todayHomework = null;
+  if (todayHw) {
+    let todayRawItems = itemsByHw[todayHw.homeworkId] || [];
+    if (todayRawItems.length) {
+      todayRawItems = enrichHomeworkItemsForDisplay(todayRawItems, nameById);
+    }
+    todayHomework = {
+      homeworkId: todayHw.homeworkId,
+      title: todayHw.title,
+      assignedDate: todayHw.assignedDate,
+      description: todayHw.description || '',
+      items: todayRawItems
+    };
+  }
+
   const todayItems = todayHw ? (itemsByHw[todayHw.homeworkId] || []).map(it => ({
+    itemId: it.itemId,
+    sortOrder: it.sortOrder,
     title: it.title,
     description: it.description,
     targetType: (it.targetStudentIds && it.targetStudentIds.length) ? 'individual' : 'all',
     studentIds: it.targetStudentIds || [],
-    isChambit: isChambitHomeworkTitle(it.title)
+    isChambit: isChambitHomeworkTitle(it.title),
+    isVocabBooster: isVocabBoosterHomeworkTitle(it.title)
   })) : [];
 
-  const lastFromLog = getLastHomeworkFromLog(rows, dateStr);
+  const historyRows = personaFilter ? rows.filter(r => r.persona === personaFilter) : rows;
+  const lastFromLog = getLastHomeworkFromLog(historyRows, dateStr);
   if (lastFromLog && itemsByHw[lastFromLog.homeworkId]) {
     lastFromLog.items = itemsByHw[lastFromLog.homeworkId];
   }
@@ -666,9 +858,6 @@ async function buildClassHomeworkFromCtx(ctx, dateStr) {
   if (last && last.sortTime) delete last.sortTime;
 
   if (last) {
-    const students = await getEnrolledStudents(classId, ctx);
-    const nameById = {};
-    students.forEach(s => { nameById[String(s.id)] = s.name; });
     if (last.items && last.items.length) {
       last.items = enrichHomeworkItemsForDisplay(last.items, nameById);
     } else if (last.description) {
@@ -676,23 +865,61 @@ async function buildClassHomeworkFromCtx(ctx, dateStr) {
     }
   }
 
+  function sectionsForDate(assignedDate) {
+    const raw = rows.filter(r => r.assignedDate === assignedDate).map(function(row) {
+      return {
+        persona: row.persona,
+        label: homeworkTeacherLabel(row.persona),
+        homeworkId: row.homeworkId,
+        title: row.title,
+        assignedDate: row.assignedDate,
+        items: itemsByHw[row.homeworkId] || []
+      };
+    });
+    return sectionsInTeacherOrder(raw).map(function(sec) {
+      return {
+        persona: sec.persona,
+        label: sec.label,
+        homeworkId: sec.homeworkId,
+        title: sec.title,
+        assignedDate: sec.assignedDate,
+        items: enrichHomeworkItemsForDisplay(sec.items, nameById)
+      };
+    });
+  }
+
+  const daySections = sectionsForDate(dateStr);
+  let lastDate = '';
+  rows.forEach(function(row) {
+    if (!row.assignedDate || row.assignedDate === dateStr) return;
+    if (!lastDate || row.assignedDate > lastDate) lastDate = row.assignedDate;
+  });
+  const lastDaySections = lastDate ? sectionsForDate(lastDate) : [];
+
   return {
     classroomLinked: !!(map && map.courseId),
     courseName: map ? map.courseName : '',
     courseId: map ? map.courseId : '',
     lastHomework: last,
+    todayHomework,
     todayItems,
-    todayHomeworkId: todayHw ? todayHw.homeworkId : ''
+    todayHomeworkId: todayHw ? todayHw.homeworkId : '',
+    daySections: daySections,
+    lastDaySections: lastDaySections
   };
 }
 
 async function buildPendingHomeworkCountsFromCtx(ctx, classId) {
   await migrateLegacyHomeworkOnce();
+  const today = formatDateInTz(new Date(), TIMEZONE);
   const logRows = await ctx.sheetRows(HOMEWORK_SHEETS.LOG);
   const hwIds = {};
+  const hwAssignedDate = {};
   for (let i = 1; i < logRows.length; i++) {
     if (logRows[i][1] !== classId) continue;
-    hwIds[String(logRows[i][0])] = true;
+    const hid = String(logRows[i][0]);
+    hwIds[hid] = true;
+    hwAssignedDate[hid] = String(logRows[i][2] || '');
   }
 
   const counts = {};
@@ -702,7 +929,9 @@ async function buildPendingHomeworkCountsFromCtx(ctx, classId) {
     for (let i = 1; i < itemRows.length; i++) {
       const hid = String(itemRows[i][1]);
       if (!hwIds[hid]) continue;
-      if (isChambitHomeworkTitle(itemRows[i][3])) continue;
+      if (isAutoTrackedHomeworkTitle(itemRows[i][3])) continue;
+      // Today's assignment is due next class — do not count as pending yet.
+      if (hwAssignedDate[hid] === today) continue;
       validKeys[String(itemRows[i][0])] = true;
     }
 
@@ -777,25 +1006,38 @@ async function saveAndPostHomework(classId, dateStr, title, items, options) {
   const students = await getEnrolledStudents(classId);
   const nameById = {};
   students.forEach(s => { nameById[String(s.id)] = s.name; });
-  const normalized = normalizeHomeworkItems(items);
+  const normalized = normalizeHomeworkItems(items, {
+    includeChambit: options.includeChambit !== false,
+    includeVocabBooster: options.includeVocabBooster !== false
+  });
   title = String(title || '').trim();
   if (!title) throw new Error('Homework title is required.');
 
   const description = buildClassroomDescriptionFromItems(normalized, nameById);
-  const existing = await findHomeworkByClassDate(classId, dateStr);
+  const persona = homeworkPersona(options.persona);
+  const existing = await findHomeworkByClassDate(classId, dateStr, persona);
+  const dayLogs = (await readHomeworkLogForClass(classId)).filter(function(r) {
+    return r.assignedDate === dateStr;
+  });
+  const sibling = dayLogs.find(function(r) { return r.persona !== persona; }) || null;
   const now = formatDateTimeNow(TIMEZONE);
   let homeworkId;
-  let classroomWorkId = '';
+  let classroomWorkId = (existing && existing.classroomWorkId) || (sibling && sibling.classroomWorkId) || '';
   let classroomMsg = '';
 
   const classroomOnNode = process.env.CLASSROOM_ON_NODE === 'true' && options.skipClassroom !== true;
   const map = await getClassroomMap(classId);
   if (classroomOnNode && map && map.courseId) {
+    const itemsByHw = await readItemsMapForClass(classId);
+    const combined = buildCombinedHomeworkDescription([
+      { persona: persona, items: normalized },
+      sibling ? { persona: sibling.persona, items: itemsByHw[sibling.homeworkId] || [] } : null
+    ].filter(Boolean), nameById);
     const synced = await syncHomeworkToClassroom(
       map.courseId,
-      title,
-      description,
-      existing ? existing.classroomWorkId : ''
+      classroomTitleForDay(title, existing, sibling),
+      combined,
+      classroomWorkId
     );
     if (synced.ok) {
       classroomWorkId = synced.workId;
@@ -828,8 +1070,10 @@ async function saveAndPostHomework(classId, dateStr, title, items, options) {
     }
   } else {
     homeworkId = 'HW_' + classId + '_' + Date.now();
-    await appendRows(HOMEWORK_SHEETS.LOG, [[homeworkId, classId, dateStr, title, description, classroomWorkId, now]]);
+    await appendRows(HOMEWORK_SHEETS.LOG, [[homeworkId, classId, dateStr, title, description, classroomWorkId, now, persona]]);
   }
+
+  if (classroomWorkId) await rememberClassroomWorkId(classId, dateStr, classroomWorkId);
 
   await saveHomeworkItems(homeworkId, classId, normalized, dateStr);
   invalidateWorkCache(classId);
@@ -839,9 +1083,15 @@ async function saveAndPostHomework(classId, dateStr, title, items, options) {
   const { saveClassLogEntry, getTabConfig } = require('./classLogService');
   if (getTabConfig(classId)) {
     try {
-      const hwLogText = formatHomeworkForClassLog(normalized, nameById);
-      if (hwLogText) {
-        await saveClassLogEntry(classId, dateStr, '', hwLogText, '');
+      const siblingItems = sibling
+        ? ((await readItemsMapForClass(classId))[sibling.homeworkId] || [])
+        : [];
+      const logTexts = classLogTextsFromItems(normalized, siblingItems, nameById);
+      if (logTexts.ownText || logTexts.commonText) {
+        await saveClassLogEntry(classId, dateStr, '', logTexts.ownText, '', {
+          persona: persona,
+          commonHomework: logTexts.commonText
+        });
         classLogMsg = ' Class log homework updated.';
       }
     } catch (e) {
@@ -859,7 +1109,8 @@ async function saveAndPostHomework(classId, dateStr, title, items, options) {
 async function syncHomeworkClassroomForClassDate(classId, dateStr, options) {
   options = options || {};
   await migrateLegacyHomeworkOnce();
-  const existing = await findHomeworkByClassDate(classId, dateStr);
+  const persona = homeworkPersona(options.persona);
+  const existing = await findHomeworkByClassDate(classId, dateStr, persona);
   if (!existing) {
     return { ok: false, error: 'No homework saved for this date.' };
   }
@@ -875,29 +1126,31 @@ async function syncHomeworkClassroomForClassDate(classId, dateStr, options) {
   const nameById = {};
   students.forEach(s => { nameById[String(s.id)] = s.name; });
 
-  let title = String(options.title || existing.title || '').trim();
-  let description = '';
+  const dayLogs = (await readHomeworkLogForClass(classId)).filter(function(r) {
+    return r.assignedDate === dateStr;
+  });
+  const sibling = dayLogs.find(function(r) { return r.persona !== persona; }) || null;
+  const itemsByHw = await readItemsMapForClass(classId);
+  let ownItems = itemsByHw[existing.homeworkId] || [];
   if (Array.isArray(options.items) && options.items.length) {
-    description = buildClassroomDescriptionFromItems(
-      normalizeHomeworkItems(options.items),
-      nameById
-    );
-  } else if (options.description != null && String(options.description).trim()) {
-    description = String(options.description);
-  } else {
-    const itemsByHw = await readItemsMapForClass(classId);
-    const items = itemsByHw[existing.homeworkId] || [];
-    description = items.length
-      ? buildClassroomDescriptionFromItems(items, nameById)
-      : String(existing.description || '');
+    ownItems = normalizeHomeworkItems(options.items, {
+      includeChambit: options.includeChambit !== false,
+      includeVocabBooster: options.includeVocabBooster !== false
+    });
   }
-  if (!title) title = existing.title || 'Homework';
+  const combined = buildCombinedHomeworkDescription([
+    { persona: persona, items: ownItems },
+    sibling ? { persona: sibling.persona, items: itemsByHw[sibling.homeworkId] || [] } : null
+  ].filter(Boolean), nameById);
+  const ownTitle = String(options.title || existing.title || '').trim() || existing.title || 'Homework';
+  const title = classroomTitleForDay(ownTitle, existing, sibling);
+  const workId = existing.classroomWorkId || (sibling && sibling.classroomWorkId) || '';
 
   const synced = await syncHomeworkToClassroom(
     map.courseId,
     title,
-    description,
-    existing.classroomWorkId
+    combined,
+    workId
   );
   if (!synced.ok) {
     const err = String(synced.error || '');
@@ -914,23 +1167,49 @@ async function syncHomeworkClassroomForClassDate(classId, dateStr, options) {
     return { ok: false, error: err };
   }
   invalidateClassroomHomeworkCache(map.courseId);
+  const savedWorkId = synced.workId || workId || existing.classroomWorkId;
   const row = await findHomeworkRow(existing.homeworkId);
   if (row > 0) {
-    const workId = synced.workId || existing.classroomWorkId;
     const now = formatDateTimeNow(TIMEZONE);
+    const ownDescription = buildClassroomDescriptionFromItems(ownItems, nameById);
     await updateRange(HOMEWORK_SHEETS.LOG, `D${row}:G${row}`, [[
-      title,
-      description,
-      workId,
+      ownTitle,
+      ownDescription,
+      savedWorkId,
       now
     ]]);
   }
+  await rememberClassroomWorkId(classId, dateStr, savedWorkId);
   cacheDeletePrefix('sidebar_v1_');
   return {
     ok: true,
     workId: synced.workId,
     updated: !!synced.updated,
     message: synced.updated ? 'Updated on Google Classroom.' : 'Posted to Google Classroom.'
+  };
+}
+
+function normalizeCheckOutcome(value) {
+  const s = String(value == null ? '' : value).trim().toLowerCase();
+  if (s === 'done' || s === 'not_done') return s;
+  return '';
+}
+
+/** Monthly-report / check-day done rule for one completion row. */
+function itemCountsAsHomeworkDone(st) {
+  if (!st) return false;
+  const outcome = normalizeCheckOutcome(st.checkOutcome);
+  if (outcome === 'not_done') return false;
+  if (outcome === 'done') return true;
+  return !!st.completed;
+}
+
+function completionFieldsFromRow(row) {
+  return {
+    completed: isCompletedCell(row[2]),
+    completedAt: row[3] ? String(row[3]) : '',
+    fixNote: row[4] ? String(row[4]) : '',
+    checkOutcome: normalizeCheckOutcome(row[5])
   };
 }
 
@@ -944,7 +1223,10 @@ async function getStudentHomeworkStatus(classId, studentId) {
   logs.forEach(r => { hwById[r.homeworkId] = r; });
 
   const itemsByHw = await readItemsMapForClass(classId);
-  const data = await getSheetRows(HOMEWORK_SHEETS.COMPLETION);
+  // Class-scoped completion read (same path as attendance badge) — avoids
+  // silent truncation of other classes' rows past Supabase's 1000-row default.
+  const ctx = await buildRequestContext(classId, { supabaseFilter: true });
+  const data = await ctx.sheetRows(HOMEWORK_SHEETS.COMPLETION);
   const pending = [];
   const completed = [];
 
@@ -962,8 +1244,9 @@ async function getStudentHomeworkStatus(classId, studentId) {
       }
     }
     if (!itemMeta || !hw) continue;
-    if (isChambitHomeworkTitle(itemMeta.title)) continue;
+    if (isAutoTrackedHomeworkTitle(itemMeta.title)) continue;
 
+    const fields = completionFieldsFromRow(data[i]);
     const entry = {
       itemId,
       homeworkId: itemMeta.homeworkId,
@@ -972,38 +1255,213 @@ async function getStudentHomeworkStatus(classId, studentId) {
       description: itemMeta.description,
       bundleTitle: hw.title,
       assignedDate: hw.assignedDate,
-      completed: isCompletedCell(data[i][2]),
-      completedAt: data[i][3] ? String(data[i][3]) : '',
-      fixNote: data[i][4] ? String(data[i][4]) : ''
+      persona: hw.persona,
+      teacherLabel: homeworkTeacherLabel(hw.persona),
+      completed: fields.completed,
+      completedAt: fields.completedAt,
+      fixNote: fields.fixNote,
+      checkOutcome: fields.checkOutcome
     };
     if (entry.completed) completed.push(entry);
     else pending.push(entry);
   }
 
-  pending.sort((a, b) => {
+  function statusSort(a, b) {
     if (a.assignedDate !== b.assignedDate) return a.assignedDate < b.assignedDate ? 1 : -1;
-    return a.sortOrder - b.sortOrder;
-  });
-  completed.sort((a, b) => {
-    if (a.assignedDate !== b.assignedDate) return a.assignedDate < b.assignedDate ? 1 : -1;
-    return a.sortOrder - b.sortOrder;
-  });
+    const pr = homeworkPersonaRank(a.persona) - homeworkPersonaRank(b.persona);
+    if (pr) return pr;
+    return (a.sortOrder || 0) - (b.sortOrder || 0);
+  }
+  pending.sort(statusSort);
+  completed.sort(statusSort);
 
   const manualByStudent = await readManualPendingForClass(classId);
   const manualItems = manualByStudent[studentId] || [];
   manualItems.forEach(entry => pending.push(entry));
-  pending.sort((a, b) => {
-    if (a.assignedDate !== b.assignedDate) return a.assignedDate < b.assignedDate ? 1 : -1;
-    return (a.sortOrder || 0) - (b.sortOrder || 0);
-  });
+  pending.sort(statusSort);
 
   return { pending, completed };
+}
+
+function itemAppliesToStudent(item, studentId) {
+  const ids = (item && item.targetStudentIds) || [];
+  if (!ids.length) return true;
+  const sid = String(studentId);
+  return ids.some(function (id) { return String(id) === sid; });
+}
+
+function buildCompletionLookupFromRows(compRows, studentId) {
+  const map = {};
+  const sid = String(studentId);
+  for (let i = 1; i < (compRows || []).length; i++) {
+    if (String(compRows[i][1]) !== sid) continue;
+    map[String(compRows[i][0])] = completionFieldsFromRow(compRows[i]);
+  }
+  return map;
+}
+
+/**
+ * Past homework dates for the class (newest first), excluding today.
+ * Used so teachers can re-check an older assignment via date picker.
+ */
+function listPastHomeworkAssignments(logs, excludeDateStr) {
+  const seen = {};
+  const out = [];
+  for (let i = 0; i < (logs || []).length; i++) {
+    const row = logs[i];
+    const dateStr = String(row.assignedDate || '');
+    if (!dateStr || dateStr === excludeDateStr) continue;
+    if (seen[dateStr]) continue;
+    seen[dateStr] = true;
+    out.push({
+      homeworkId: row.homeworkId,
+      assignedDate: dateStr,
+      title: row.title || 'Homework'
+    });
+  }
+  return out;
+}
+
+function findHomeworkForDate(logs, dateStr) {
+  const want = String(dateStr || '');
+  if (!want) return null;
+  for (let i = 0; i < (logs || []).length; i++) {
+    if (String(logs[i].assignedDate || '') === want) return logs[i];
+  }
+  return null;
+}
+
+/**
+ * Teacher check modal payload: selected past assignment + unchecked leftovers + pending.
+ * Today's assignment is excluded from pending/unchecked (due next class).
+ * Optional assignedDate lets teachers check older homework, not only the latest.
+ */
+async function getStudentHomeworkCheck(classId, studentId, assignedDate) {
+  try {
+    await autoCheckStaleUncheckedForClass(classId);
+  } catch (e) {
+    console.error('[homework-autocheck] student check', e.message || e);
+  }
+  await migrateLegacyHomeworkOnce();
+  classId = String(classId);
+  studentId = String(studentId);
+  const today = formatDateInTz(new Date(), TIMEZONE);
+  const students = await getEnrolledStudents(classId);
+  const nameById = {};
+  let studentName = '';
+  students.forEach(function (s) {
+    nameById[String(s.id)] = s.name;
+    if (String(s.id) === studentId) studentName = s.name;
+  });
+
+  const logs = await readHomeworkLogForClass(classId);
+  const pastAssignments = listPastHomeworkAssignments(logs, today);
+  const requestedDate = String(assignedDate || '').trim();
+  let selectedHw = null;
+  if (requestedDate && requestedDate !== today) {
+    selectedHw = findHomeworkForDate(logs, requestedDate);
+  }
+  if (!selectedHw) {
+    selectedHw = getLastHomeworkFromLog(logs, today);
+  }
+
+  const itemsByHw = await readItemsMapForClass(classId);
+  const ctx = await buildRequestContext(classId, { supabaseFilter: true });
+  const compRows = await ctx.sheetRows(HOMEWORK_SHEETS.COMPLETION);
+  const completionByItem = buildCompletionLookupFromRows(compRows, studentId);
+
+  let lastAssigned = null;
+  const lastItemIds = {};
+  if (selectedHw) {
+    const dayLogs = logs.filter(function (row) {
+      return String(row.assignedDate || '') === String(selectedHw.assignedDate || '');
+    }).sort(function (a, b) {
+      return homeworkPersonaRank(a.persona) - homeworkPersonaRank(b.persona);
+    });
+    const items = [];
+    dayLogs.forEach(function (log) {
+      const rawItems = (itemsByHw[log.homeworkId] || []).filter(function (it) {
+        return !isAutoTrackedHomeworkTitle(it.title) && itemAppliesToStudent(it, studentId);
+      });
+      rawItems.forEach(function (it) {
+        const st = completionByItem[it.itemId] || {
+          completed: false, completedAt: '', fixNote: '', checkOutcome: ''
+        };
+        lastItemIds[it.itemId] = true;
+        items.push({
+          itemId: it.itemId,
+          homeworkId: it.homeworkId,
+          sortOrder: it.sortOrder,
+          title: formatHomeworkItemDisplayTitle(it, nameById),
+          description: it.description || '',
+          persona: log.persona,
+          teacherLabel: homeworkTeacherLabel(log.persona),
+          completed: !!st.completed,
+          completedAt: st.completedAt || '',
+          fixNote: st.fixNote || '',
+          checkOutcome: normalizeCheckOutcome(st.checkOutcome)
+        });
+      });
+    });
+    lastAssigned = {
+      homeworkId: selectedHw.homeworkId,
+      assignedDate: selectedHw.assignedDate,
+      title: dayLogs.length > 1 ? 'Homework' : (selectedHw.title || 'Homework'),
+      description: selectedHw.description || '',
+      items: items
+    };
+  }
+
+  // Most recent past date — items older than this (and not the selected one) go under Unchecked.
+  const newestPast = pastAssignments.length ? pastAssignments[0] : null;
+  const newestPastDate = newestPast ? String(newestPast.assignedDate || '') : '';
+
+  const status = await getStudentHomeworkStatus(classId, studentId);
+  const unchecked = [];
+  const pending = [];
+  const selectedDate = lastAssigned ? String(lastAssigned.assignedDate || '') : '';
+
+  (status.pending || []).forEach(function (entry) {
+    if (String(entry.assignedDate || '') === today) return; // due next class
+
+    if (entry.isManual || isManualPendingId(entry.itemId)) {
+      pending.push(entry);
+      return;
+    }
+
+    const outcome = normalizeCheckOutcome(entry.checkOutcome);
+    if (outcome === 'not_done' || (entry.fixNote && !entry.completed)) {
+      pending.push(entry);
+      return;
+    }
+
+    // Unchecked leftovers from assignments older than the newest past class,
+    // excluding whatever is currently shown in the date-selected check panel.
+    if (isUncheckedLeftover(entry, today, newestPastDate)) {
+      if (lastItemIds[entry.itemId]) return;
+      unchecked.push(entry);
+    }
+  });
+
+  const pendingMap = await buildPendingHomeworkCountsFromCtx(ctx, classId);
+  return {
+    studentId: studentId,
+    studentName: studentName,
+    selectedDate: selectedDate,
+    pastAssignments: pastAssignments,
+    lastAssigned: lastAssigned,
+    unchecked: unchecked,
+    pending: pending,
+    pendingCount: pendingMap[studentId] || 0
+  };
 }
 
 function sortPendingEntries(list) {
   list.sort((a, b) => {
     if (a.assignedDate !== b.assignedDate) return a.assignedDate < b.assignedDate ? 1 : -1;
-    return a.sortOrder - b.sortOrder;
+    const pr = homeworkPersonaRank(a.persona) - homeworkPersonaRank(b.persona);
+    if (pr) return pr;
+    return (a.sortOrder || 0) - (b.sortOrder || 0);
   });
   return list;
 }
@@ -1034,6 +1492,7 @@ async function getClassPendingHomework(classId) {
   const pendingByStudent = {};
   students.forEach(s => { pendingByStudent[s.id] = []; });
 
+  const today = formatDateInTz(new Date(), TIMEZONE);
   for (let i = 1; i < data.length; i++) {
     if (isCompletedCell(data[i][2])) continue;
     const studentId = String(data[i][1]);
@@ -1042,7 +1501,8 @@ async function getClassPendingHomework(classId) {
     const lookup = itemMetaById[itemId];
     if (!lookup) continue;
     const { itemMeta, hw } = lookup;
-    if (isChambitHomeworkTitle(itemMeta.title)) continue;
+    if (isAutoTrackedHomeworkTitle(itemMeta.title)) continue;
+    if (String(hw.assignedDate || '') === today) continue;
     pendingByStudent[studentId].push({
       itemId,
       homeworkId: itemMeta.homeworkId,
@@ -1051,7 +1511,10 @@ async function getClassPendingHomework(classId) {
       description: itemMeta.description,
       bundleTitle: hw.title,
       assignedDate: hw.assignedDate,
-      fixNote: data[i][4] ? String(data[i][4]) : ''
+      persona: hw.persona,
+      teacherLabel: homeworkTeacherLabel(hw.persona),
+      fixNote: data[i][4] ? String(data[i][4]) : '',
+      checkOutcome: normalizeCheckOutcome(data[i][5])
     });
   }
 
@@ -1094,7 +1557,7 @@ async function afterHomeworkWrite(classId) {
   } catch (e) { /* ignore */ }
 }
 
-async function upsertHomeworkCompletionSupabase(itemId, studentId, done, completedAt, fixNote) {
+async function upsertHomeworkCompletionSupabase(itemId, studentId, done, completedAt, fixNote, checkOutcome) {
   const db = getSupabase();
   const payload = {
     item_id: String(itemId),
@@ -1104,13 +1567,16 @@ async function upsertHomeworkCompletionSupabase(itemId, studentId, done, complet
   };
   if (fixNote !== undefined) payload.fix_note = String(fixNote);
   else if (done) payload.fix_note = '';
+  if (checkOutcome !== undefined) payload.check_outcome = normalizeCheckOutcome(checkOutcome);
+  else if (done) payload.check_outcome = 'done';
   const { error } = await db.from('homework_completion').upsert(payload, {
     onConflict: 'item_id,student_id'
   });
   if (error) throw new Error(error.message);
 }
 
-async function setHomeworkCompletion(itemId, studentId, completed, classId) {
+async function setHomeworkCompletion(itemId, studentId, completed, classId, options) {
+  options = options || {};
   if (isManualPendingId(itemId)) {
     if (!completed) {
       return {
@@ -1129,36 +1595,79 @@ async function setHomeworkCompletion(itemId, studentId, completed, classId) {
   await migrateLegacyHomeworkOnce();
   const done = !!completed;
   const at = done ? formatDateTimeNow(TIMEZONE) : '';
+  let outcome;
+  if (options.checkOutcome !== undefined) {
+    outcome = normalizeCheckOutcome(options.checkOutcome);
+  } else {
+    outcome = done ? 'done' : 'not_done';
+  }
   if (isSupabaseEnabled()) {
-    await upsertHomeworkCompletionSupabase(itemId, studentId, done, at);
+    await upsertHomeworkCompletionSupabase(itemId, studentId, done, at, done ? '' : undefined, outcome);
     await afterHomeworkWrite(classId);
     const pendingCount = classId
       ? await countPendingItemsForStudent(classId, studentId)
       : null;
     return {
-      message: done ? 'Marked complete.' : 'Marked pending.',
+      message: done ? 'Marked complete.' : (outcome === 'not_done' ? 'Marked incomplete.' : 'Marked unchecked.'),
       studentId: String(studentId),
-      pendingCount
+      pendingCount,
+      checkOutcome: outcome
     };
   }
   const found = await findCompletionRow(itemId, studentId);
+  let existingFix = '';
   if (found > 0) {
-    if (done) {
-      await updateRange(HOMEWORK_SHEETS.COMPLETION, `C${found}:E${found}`, [[done, at, '']]);
-    } else {
-      await updateRange(HOMEWORK_SHEETS.COMPLETION, `C${found}:D${found}`, [[done, at]]);
-    }
+    const data = await getSheetRows(HOMEWORK_SHEETS.COMPLETION);
+    existingFix = done ? '' : String((data[found - 1] || [])[4] || '');
+    await updateRange(HOMEWORK_SHEETS.COMPLETION, `C${found}:F${found}`, [[done, at, existingFix, outcome]]);
   } else {
-    await appendRows(HOMEWORK_SHEETS.COMPLETION, [[itemId, studentId, done, at, '']]);
+    await appendRows(HOMEWORK_SHEETS.COMPLETION, [[itemId, studentId, done, at, '', outcome]]);
   }
   await afterHomeworkWrite(classId);
   const pendingCount = classId
     ? await countPendingItemsForStudent(classId, studentId)
     : null;
   return {
-    message: done ? 'Marked complete.' : 'Marked pending.',
+    message: done ? 'Marked complete.' : (outcome === 'not_done' ? 'Marked incomplete.' : 'Marked unchecked.'),
     studentId: String(studentId),
-    pendingCount
+    pendingCount,
+    checkOutcome: outcome
+  };
+}
+
+const HOMEWORK_BULK_MAX = 100;
+
+/** Mark many of one student's homework items Completed in one request. */
+async function setHomeworkCompletionBulk(itemIds, studentId, classId) {
+  const ids = Array.from(new Set((Array.isArray(itemIds) ? itemIds : [])
+    .map(function(id) { return String(id || '').trim(); })
+    .filter(Boolean)));
+  if (!ids.length) throw new Error('No homework items selected.');
+  if (ids.length > HOMEWORK_BULK_MAX) {
+    throw new Error('Too many items at once (max ' + HOMEWORK_BULK_MAX + ').');
+  }
+  let updated = 0;
+  const failed = [];
+  for (const id of ids) {
+    try {
+      if (isManualPendingId(id)) {
+        await completeManualPending(id, classId);
+      } else {
+        // classId omitted so each write skips the per-item pending recount.
+        await setHomeworkCompletion(id, studentId, true, null, { checkOutcome: 'done' });
+      }
+      updated++;
+    } catch (e) {
+      failed.push({ itemId: id, error: e.message || String(e) });
+    }
+  }
+  await afterHomeworkWrite(classId);
+  return {
+    message: 'Marked ' + updated + ' item' + (updated === 1 ? '' : 's') + ' complete.',
+    studentId: String(studentId),
+    updated,
+    failed,
+    pendingCount: classId ? await countPendingItemsForStudent(classId, studentId) : null
   };
 }
 
@@ -1172,8 +1681,9 @@ async function setHomeworkFixNote(itemId, studentId, fixNote, classId) {
   }
   await migrateLegacyHomeworkOnce();
   fixNote = String(fixNote || '').trim();
+  const outcome = fixNote ? 'not_done' : 'not_done';
   if (isSupabaseEnabled()) {
-    await upsertHomeworkCompletionSupabase(itemId, studentId, false, null, fixNote);
+    await upsertHomeworkCompletionSupabase(itemId, studentId, false, null, fixNote, outcome);
     await afterHomeworkWrite(classId);
     return {
       message: fixNote ? 'Fix note saved.' : 'Fix note cleared.',
@@ -1185,9 +1695,9 @@ async function setHomeworkFixNote(itemId, studentId, fixNote, classId) {
   }
   const found = await findCompletionRow(itemId, studentId);
   if (found > 0) {
-    await updateRange(HOMEWORK_SHEETS.COMPLETION, `E${found}`, [[fixNote]]);
+    await updateRange(HOMEWORK_SHEETS.COMPLETION, `C${found}:F${found}`, [[false, '', fixNote, outcome]]);
   } else {
-    await appendRows(HOMEWORK_SHEETS.COMPLETION, [[itemId, studentId, false, '', fixNote]]);
+    await appendRows(HOMEWORK_SHEETS.COMPLETION, [[itemId, studentId, false, '', fixNote, outcome]]);
   }
   await afterHomeworkWrite(classId);
   return {
@@ -1208,9 +1718,338 @@ async function countPendingItemsForStudent(classId, studentId) {
     const { MANUAL_PENDING_SHEET } = require('./config');
     invalidateSheetRowsCache(MANUAL_PENDING_SHEET);
   } catch (e) { /* ignore */ }
-  const ctx = await buildRequestContext(classId);
+  const ctx = await buildRequestContext(classId, { supabaseFilter: true });
   const pendingMap = await buildPendingHomeworkCountsFromCtx(ctx, classId);
   return pendingMap[String(studentId)] || 0;
+}
+
+async function loadHomeworkCheckOverrides(classId, monthPrefix) {
+  if (!isSupabaseEnabled()) return {};
+  const db = getSupabase();
+  const start = String(monthPrefix) + '-01';
+  const endMonth = Number(String(monthPrefix).slice(5, 7));
+  const endYear = Number(String(monthPrefix).slice(0, 4));
+  const nextMonth = endMonth === 12 ? 1 : endMonth + 1;
+  const nextYear = endMonth === 12 ? endYear + 1 : endYear;
+  const end = nextYear + '-' + String(nextMonth).padStart(2, '0') + '-01';
+  const { data, error } = await db
+    .from('homework_check_override')
+    .select('student_id, check_date, done, total')
+    .eq('class_id', String(classId))
+    .gte('check_date', start)
+    .lt('check_date', end);
+  if (error) {
+    console.error('loadHomeworkCheckOverrides', error.message);
+    return {};
+  }
+  const map = {};
+  (data || []).forEach(function (r) {
+    const sid = String(r.student_id);
+    const d = String(r.check_date).slice(0, 10);
+    if (!map[sid]) map[sid] = {};
+    const total = Number(r.total) || 0;
+    const done = Number(r.done) || 0;
+    map[sid][d] = {
+      done: done,
+      total: total,
+      complete: total > 0 && done >= total,
+      override: true
+    };
+  });
+  return map;
+}
+
+async function setHomeworkCheckOverride(classId, studentId, checkDate, payload) {
+  payload = payload || {};
+  classId = String(classId);
+  studentId = String(studentId);
+  checkDate = String(checkDate || '').slice(0, 10);
+  if (!classId || !studentId || !/^\d{4}-\d{2}-\d{2}$/.test(checkDate)) {
+    throw new Error('classId, studentId, and checkDate (YYYY-MM-DD) are required');
+  }
+  if (!isSupabaseEnabled()) {
+    throw new Error('Homework overrides require Supabase.');
+  }
+  const db = getSupabase();
+  if (payload.clear) {
+    const { error } = await db.from('homework_check_override').delete().match({
+      class_id: classId,
+      student_id: studentId,
+      check_date: checkDate
+    });
+    if (error) throw new Error(error.message);
+    return { message: 'Override cleared.', cleared: true, checkDate: checkDate, studentId: studentId };
+  }
+  const total = Math.max(0, Number(payload.total) || 0);
+  const done = Math.max(0, Math.min(total, Number(payload.done) || 0));
+  const { error } = await db.from('homework_check_override').upsert({
+    class_id: classId,
+    student_id: studentId,
+    check_date: checkDate,
+    done: done,
+    total: total,
+    updated_at: new Date().toISOString()
+  }, { onConflict: 'class_id,student_id,check_date' });
+  if (error) throw new Error(error.message);
+  return {
+    message: 'Override saved.',
+    checkDate: checkDate,
+    studentId: studentId,
+    done: done,
+    total: total,
+    complete: total > 0 && done >= total,
+    override: true
+  };
+}
+
+async function loadUncheckedForClass(classId, options) {
+  options = options || {};
+  await migrateLegacyHomeworkOnce();
+  classId = String(classId);
+  const today = options.today || formatDateInTz(options.now || new Date(), TIMEZONE);
+  const students = await getEnrolledStudents(classId);
+  const nameById = {};
+  const enrolled = {};
+  students.forEach(function (s) {
+    nameById[String(s.id)] = s.name;
+    enrolled[String(s.id)] = true;
+  });
+  const logs = await readHomeworkLogForClass(classId);
+  const pastAssignments = listPastHomeworkAssignments(logs, today);
+  const newestPastDate = pastAssignments.length ? String(pastAssignments[0].assignedDate || '') : '';
+  const hwById = {};
+  logs.forEach(function (r) { hwById[r.homeworkId] = r; });
+  const itemsByHw = await readItemsMapForClass(classId);
+  const itemMetaById = buildItemMetaLookup(itemsByHw, hwById);
+  const ctx = await buildRequestContext(classId, { supabaseFilter: true });
+  const data = await ctx.sheetRows(HOMEWORK_SHEETS.COMPLETION);
+  const byStudent = {};
+  students.forEach(function (s) { byStudent[String(s.id)] = []; });
+  const items = [];
+
+  for (let i = 1; i < data.length; i++) {
+    const studentId = String(data[i][1]);
+    if (!enrolled[studentId]) continue;
+    const itemId = String(data[i][0]);
+    const lookup = itemMetaById[itemId];
+    if (!lookup) continue;
+    const itemMeta = lookup.itemMeta;
+    const hw = lookup.hw;
+    if (isAutoTrackedHomeworkTitle(itemMeta.title)) continue;
+    const fields = completionFieldsFromRow(data[i]);
+    const entry = {
+      itemId: itemId,
+      studentId: studentId,
+      studentName: nameById[studentId] || '',
+      homeworkId: itemMeta.homeworkId,
+      sortOrder: itemMeta.sortOrder,
+      title: formatHomeworkItemDisplayTitle(itemMeta, nameById),
+      assignedDate: String(hw.assignedDate || ''),
+      completed: fields.completed,
+      fixNote: fields.fixNote,
+      checkOutcome: fields.checkOutcome
+    };
+    if (!isUncheckedLeftover(entry, today, newestPastDate)) continue;
+    byStudent[studentId].push(entry);
+    items.push(entry);
+  }
+
+  const studentGroups = students.map(function (s) {
+    const list = byStudent[String(s.id)] || [];
+    return {
+      studentId: String(s.id),
+      name: s.name,
+      count: list.length
+    };
+  }).filter(function (group) { return group.count > 0; });
+
+  return {
+    classId: classId,
+    today: today,
+    newestPastDate: newestPastDate,
+    items: items,
+    students: studentGroups
+  };
+}
+
+async function markHomeworkPairsDone(pairs, classId) {
+  const seen = {};
+  const unique = [];
+  (pairs || []).forEach(function (pair) {
+    const itemId = String((pair && pair.itemId) || '').trim();
+    const studentId = String((pair && pair.studentId) || '').trim();
+    if (!itemId || !studentId || isManualPendingId(itemId)) return;
+    const key = itemId + '\n' + studentId;
+    if (seen[key]) return;
+    seen[key] = true;
+    unique.push({ itemId: itemId, studentId: studentId });
+  });
+  if (!unique.length) return { updated: 0 };
+  if (unique.length > 2000) throw new Error('Too many homework items at once (max 2000).');
+
+  const at = formatDateTimeNow(TIMEZONE);
+  if (isSupabaseEnabled()) {
+    const db = getSupabase();
+    const completedAt = new Date(at).toISOString();
+    const chunkSize = 200;
+    for (let i = 0; i < unique.length; i += chunkSize) {
+      const rows = unique.slice(i, i + chunkSize).map(function (pair) {
+        return {
+          item_id: pair.itemId,
+          student_id: pair.studentId,
+          completed: true,
+          completed_at: completedAt,
+          fix_note: '',
+          check_outcome: 'done'
+        };
+      });
+      const { error } = await db.from('homework_completion').upsert(rows, {
+        onConflict: 'item_id,student_id'
+      });
+      if (error) throw new Error(error.message);
+    }
+  } else {
+    for (let i = 0; i < unique.length; i++) {
+      await setHomeworkCompletion(unique[i].itemId, unique[i].studentId, true, null, {
+        checkOutcome: 'done'
+      });
+    }
+  }
+  await afterHomeworkWrite(classId);
+  return { updated: unique.length };
+}
+
+async function pendingCountsForEnrolledClass(classId) {
+  const ctx = await buildRequestContext(classId, { supabaseFilter: true });
+  const counts = await buildPendingHomeworkCountsFromCtx(ctx, classId);
+  const students = await getEnrolledStudents(classId);
+  const out = {};
+  students.forEach(function (s) {
+    out[String(s.id)] = counts[String(s.id)] || 0;
+  });
+  return out;
+}
+
+async function autoCheckStaleUncheckedForClass(classId, options) {
+  options = options || {};
+  const today = options.today || formatDateInTz(options.now || new Date(), TIMEZONE);
+  const cutoff = uncheckedAutoCutoff(today, options.days);
+  const bundle = await loadUncheckedForClass(classId, { today: today });
+  const stale = bundle.items.filter(function (item) {
+    return String(item.assignedDate || '') <= cutoff;
+  });
+  if (!stale.length) {
+    return { updated: 0, cutoff: cutoff, today: today, classId: String(classId) };
+  }
+  const marked = await markHomeworkPairsDone(stale, classId);
+  return {
+    updated: marked.updated,
+    cutoff: cutoff,
+    today: today,
+    classId: String(classId)
+  };
+}
+
+async function listHomeworkClassIds() {
+  if (isSupabaseEnabled()) {
+    const db = getSupabase();
+    const ids = [];
+    const seen = {};
+    const pageSize = 1000;
+    for (let from = 0; ; from += pageSize) {
+      const { data, error } = await db.from('homework_log')
+        .select('class_id')
+        .range(from, from + pageSize - 1);
+      if (error) throw new Error(error.message);
+      (data || []).forEach(function (row) {
+        const id = String(row.class_id || '');
+        if (!id || seen[id]) return;
+        seen[id] = true;
+        ids.push(id);
+      });
+      if (!data || data.length < pageSize) break;
+    }
+    return ids;
+  }
+  const rows = await getSheetRows(HOMEWORK_SHEETS.LOG);
+  const ids = [];
+  const seen = {};
+  for (let i = 1; i < rows.length; i++) {
+    const id = String(rows[i][1] || '');
+    if (!id || seen[id]) continue;
+    seen[id] = true;
+    ids.push(id);
+  }
+  return ids;
+}
+
+async function autoCheckStaleUncheckedAll(options) {
+  const ids = await listHomeworkClassIds();
+  let updated = 0;
+  const classes = [];
+  for (let i = 0; i < ids.length; i++) {
+    const result = await autoCheckStaleUncheckedForClass(ids[i], options);
+    updated += result.updated;
+    if (result.updated) classes.push({ classId: ids[i], updated: result.updated });
+  }
+  const today = (options && options.today) || formatDateInTz((options && options.now) || new Date(), TIMEZONE);
+  return {
+    updated: updated,
+    classes: classes,
+    cutoff: uncheckedAutoCutoff(today, options && options.days)
+  };
+}
+
+let uncheckedAutoCheckRunning = false;
+
+function startUncheckedHomeworkScheduler() {
+  async function tick() {
+    if (uncheckedAutoCheckRunning) return;
+    uncheckedAutoCheckRunning = true;
+    try {
+      const result = await autoCheckStaleUncheckedAll();
+      if (result.updated) {
+        console.log('[homework-autocheck] marked ' + result.updated + ' item(s) done (assigned on or before ' + result.cutoff + ')');
+      }
+    } catch (e) {
+      console.error('[homework-autocheck]', e.message || e);
+    } finally {
+      uncheckedAutoCheckRunning = false;
+    }
+  }
+  setTimeout(tick, 20 * 1000);
+  setInterval(tick, 60 * 60 * 1000);
+  console.log('[homework-autocheck] scheduler armed (unchecked homework older than ' + UNCHECKED_AUTO_DAYS + ' days)');
+}
+
+async function getClassUncheckedHomework(classId) {
+  if (!classId) throw new Error('classId is required');
+  const swept = await autoCheckStaleUncheckedForClass(classId);
+  const bundle = await loadUncheckedForClass(classId, { today: swept.today });
+  const pendingCounts = await pendingCountsForEnrolledClass(classId);
+  return {
+    classId: String(classId),
+    count: bundle.items.length,
+    autoChecked: swept.updated,
+    autoCheckDays: UNCHECKED_AUTO_DAYS,
+    cutoff: swept.cutoff,
+    students: bundle.students,
+    pendingCounts: pendingCounts
+  };
+}
+
+async function checkClassUncheckedHomework(classId) {
+  if (!classId) throw new Error('classId is required');
+  const bundle = await loadUncheckedForClass(classId);
+  const marked = await markHomeworkPairsDone(bundle.items, classId);
+  const pendingCounts = await pendingCountsForEnrolledClass(classId);
+  const n = marked.updated;
+  return {
+    message: 'Marked ' + n + ' unchecked item' + (n === 1 ? '' : 's') + ' complete.',
+    updated: n,
+    classId: String(classId),
+    pendingCounts: pendingCounts
+  };
 }
 
 module.exports = {
@@ -1221,14 +2060,33 @@ module.exports = {
   saveAndPostHomework,
   syncHomeworkClassroomForClassDate,
   getStudentHomeworkStatus,
+  getStudentHomeworkCheck,
   getClassPendingHomework,
   setHomeworkCompletion,
+  setHomeworkCompletionBulk,
+  getClassUncheckedHomework,
+  checkClassUncheckedHomework,
+  autoCheckStaleUncheckedForClass,
+  autoCheckStaleUncheckedAll,
+  startUncheckedHomeworkScheduler,
   setHomeworkFixNote,
+  setHomeworkCheckOverride,
+  loadHomeworkCheckOverrides,
+  itemCountsAsHomeworkDone,
+  normalizeCheckOutcome,
   isClassroomConfigured,
   migrateLegacyHomework,
   readHomeworkLogForClass,
+  readItemsMapForClass,
   getEnrolledStudents,
   formatHomeworkForClassLog,
   parseClassroomDescriptionToItems,
-  formatHomeworkItemDisplayTitle
+  formatHomeworkItemDisplayTitle,
+  itemAppliesToStudent,
+  isChambitHomeworkTitle,
+  isVocabBoosterHomeworkTitle,
+  isAutoTrackedHomeworkTitle,
+  isCompletedCell,
+  CHAMBIT_HOMEWORK_TITLE,
+  VOCAB_BOOSTER_HOMEWORK_TITLE
 };

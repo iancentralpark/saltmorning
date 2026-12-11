@@ -117,6 +117,8 @@
       background: #fff;
     }
     textarea { min-height: 90px; resize: vertical; }
+    .inline-check { display: flex; gap: 0.4rem; align-items: center; font-size: 0.88rem; }
+    .inline-check input { width: auto; }
     .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
     @media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } }
     .form-card {
@@ -161,10 +163,10 @@
   <header>
     <div>
       <h1>Vocab Platform</h1>
-      <p class="sub">Tenants · word bank · curriculum packs</p>
+      <p class="sub">Classes · learners · tenants · word bank · packs</p>
     </div>
     <div class="actions">
-      <a class="btn ghost" href="/vocab-embed-demo.html" target="_blank" rel="noopener">Embed demo</a>
+      <a class="btn ghost" href="/vocab-embed-demo.html" target="_blank" rel="noopener" title="How other school apps embed Vocab Booster via /api/vocab/v1">Embed demo</a>
       <button type="button" class="ghost" id="logoutBtn">Sign out</button>
     </div>
   </header>
@@ -172,6 +174,7 @@
   <main>
     <div class="tabs" role="tablist">
       <button type="button" class="active" data-tab="overview">Overview</button>
+      <button type="button" data-tab="classes">Classes</button>
       <button type="button" data-tab="learners">Learners</button>
       <button type="button" data-tab="tenants">Tenants</button>
       <button type="button" data-tab="packs">Packs</button>
@@ -192,6 +195,81 @@
         </thead>
         <tbody id="overviewBody"></tbody>
       </table>
+    </section>
+
+    <section class="panel" id="panel-classes">
+      <p class="muted" style="margin-top:0">
+        Classroom Vocab LMS (same controls as Mr.Park Teacher → Vocab Booster):
+        daily settings, roster, <strong>+1 / +3</strong> extra sets today, edit ladder, reset Placement, grant Lucky ticket.
+      </p>
+      <div class="grid2">
+        <div>
+          <label for="classTenant">Tenant</label>
+          <select id="classTenant"></select>
+        </div>
+        <div>
+          <label for="classSelect">Class</label>
+          <div style="display:flex;gap:0.5rem">
+            <select id="classSelect"></select>
+            <button type="button" id="classLoadBtn">Load</button>
+          </div>
+        </div>
+      </div>
+      <div class="form-card" id="classSettingsCard" style="display:none">
+        <h3 style="margin:0;font-family:Fraunces,Georgia,serif;">Class settings</h3>
+        <div class="grid2">
+          <div>
+            <label for="classDailyTarget">Words per set</label>
+            <input type="number" id="classDailyTarget" min="3" max="60" value="10">
+          </div>
+          <div>
+            <label for="classPassThreshold">Pass threshold %</label>
+            <input type="number" id="classPassThreshold" min="30" max="100" value="100">
+          </div>
+        </div>
+        <div class="grid2">
+          <div>
+            <label for="classMaxSessions">Base sets / day</label>
+            <input type="number" id="classMaxSessions" min="1" max="5" value="3">
+          </div>
+          <div style="display:flex;align-items:flex-end;gap:0.5rem">
+            <button type="button" id="classSaveSettingsBtn">Save settings</button>
+            <button type="button" class="ghost" id="classRefreshBtn">Refresh roster</button>
+          </div>
+        </div>
+        <label class="inline-check" style="margin-top:0.75rem"><input type="checkbox" id="classReadingEnabled">
+          📖 Reading Booster for this class — students can spend daily sets on Vocab or Reading (shared cap)</label>
+        <label class="inline-check" style="margin-top:0.35rem"><input type="checkbox" id="classReadingRequired" checked>
+          At least 1 Reading set per day — the last set is Reading-only until one is cleared (Vocab reopens after 2 failed Reading tries)</label>
+        <label class="inline-check" style="margin-top:0.35rem"><input type="checkbox" id="classGameEnabled">
+          🪄 Magic Academy (Mr.Park only) — students spend dollars on room decor and duel classmates for trophies</label>
+      </div>
+      <table style="margin-top:0.85rem">
+        <thead>
+          <tr>
+            <th>Student</th>
+            <th>Tier</th>
+            <th>Promo</th>
+            <th>Streak</th>
+            <th>Sets today</th>
+            <th>Words</th>
+            <th>Test</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="classRosterBody"></tbody>
+      </table>
+      <p class="muted" id="classRosterMeta"></p>
+      <div class="form-card" id="classDetailCard" style="display:none">
+        <div style="display:flex;justify-content:space-between;gap:0.75rem;align-items:flex-start">
+          <div>
+            <h3 style="margin:0;font-family:Fraunces,Georgia,serif;" id="classDetailTitle">Student detail</h3>
+            <p class="muted" id="classDetailMeta" style="margin:0.25rem 0 0"></p>
+          </div>
+          <button type="button" class="ghost" id="classDetailCloseBtn">Close</button>
+        </div>
+        <div id="classDetailBody" style="margin-top:0.75rem"></div>
+      </div>
     </section>
 
     <section class="panel" id="panel-learners">
@@ -258,6 +336,30 @@
         <label><input type="checkbox" id="newLuckyDraw"> Enable Lucky Draw</label>
         <div style="margin-top:0.75rem">
           <button type="button" id="createTenantBtn">Create + mint secret</button>
+        </div>
+      </div>
+
+      <div class="form-card" id="tenantSettingsCard" style="display:none">
+        <h3 style="margin:0;font-family:Fraunces,Georgia,serif;">School settings — <span id="settingsTenantLabel"></span></h3>
+        <label class="inline-check"><input type="checkbox" id="setSharedRanking"> 공유 랭킹 참여 (Hall of Fame · Weekly league)</label>
+        <p class="muted" style="margin:0.15rem 0 0.5rem">켜진 학교끼리 한 랭킹으로 합쳐지고, 이름 옆에 학교 이름이 표시됩니다. 꺼진 학교는 자기 학교 랭킹만 봅니다.</p>
+        <label for="setRankingLabel">랭킹에 표시할 학교 이름</label>
+        <input id="setRankingLabel" placeholder="비우면 tenant 이름 사용" maxlength="40">
+        <div id="luckySettingsBlock" style="margin-top:0.85rem">
+          <label class="inline-check"><input type="checkbox" id="setLuckyDraw"> Lucky Draw 켜기</label>
+          <p class="muted" style="margin:0.15rem 0 0.5rem">
+            세트 통과(1–2회차)·Reading·Sunday Dungeon 클리어 때 티켓이 나오고, 상품이 바로 뽑힙니다.
+            학교 선생님 화면에서 “지급 완료”로 체크합니다.
+          </p>
+          <label for="setLuckyPrizes">상품표 — 한 줄에 하나: <code>등급 | 확률 가중치 | 상품1, 상품2, …</code></label>
+          <textarea id="setLuckyPrizes" placeholder="Common | 70 | Candy, Sticker&#10;Rare | 25 | Snack, Pencil&#10;Epic | 5 | Gift card"></textarea>
+          <p class="muted" id="luckyPrizeHint" style="margin:0.25rem 0 0"></p>
+        </div>
+        <p class="muted" id="hostLuckyNote" style="display:none;margin-top:0.85rem">
+          Mr. Park App은 자체 Lucky Draw(선생님 앱 상품 설정)를 그대로 사용합니다.
+        </p>
+        <div style="margin-top:0.75rem">
+          <button type="button" id="saveTenantSettingsBtn">Save settings</button>
         </div>
       </div>
 
@@ -331,6 +433,12 @@
           <button type="button" class="ghost" id="wordRefreshBtn">Refresh stats</button>
         </div>
       </div>
+      <table style="margin-top:0.75rem" id="wordTierTable">
+        <thead>
+          <tr><th>Grade / Tier</th><th>Words</th><th>Quiz-ready</th><th>Missing quiz</th></tr>
+        </thead>
+        <tbody id="wordTierBody"></tbody>
+      </table>
       <table style="margin-top:0.75rem">
         <thead>
           <tr>
@@ -343,6 +451,15 @@
         <tbody id="wordsBody"></tbody>
       </table>
       <p class="muted" id="wordsMeta"></p>
+      <div class="form-card">
+        <h3 style="margin:0;font-family:Fraunces,Georgia,serif;">Bulk import JSON</h3>
+        <p class="muted">Paste a JSON array of word objects (same format as Teacher Vocab LMS).</p>
+        <textarea id="wordBulkInput" placeholder='[{"word":"resilient","grade_level":7,"tier_name":"Emerald","simple_definition":"…","korean_meaning":"…","example_sentence":"…"}]'></textarea>
+        <div style="margin-top:0.65rem;display:flex;gap:0.5rem;align-items:center">
+          <button type="button" id="wordBulkBtn">Import</button>
+          <span class="muted" id="wordBulkStatus"></span>
+        </div>
+      </div>
     </section>
   </main>
 
@@ -370,6 +487,73 @@
         </table>
       </div>
       <p class="muted" id="learnerBoxMeta"></p>
+    </div>
+  </div>
+
+  <div id="ladderModal" class="modal" hidden>
+    <div class="modal-backdrop" data-ladder-close="1"></div>
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <div>
+          <h2>Edit ladder</h2>
+          <p class="muted" id="ladderStudentName" style="margin:0.2rem 0 0"></p>
+        </div>
+        <button type="button" class="ghost" data-ladder-close="1">Close</button>
+      </div>
+      <input type="hidden" id="ladderStudentId">
+      <h4 style="margin:0.25rem 0 0.4rem;font-size:0.85rem">Skill levels</h4>
+      <div class="grid2">
+        <div>
+          <label for="skillVocabLevel">Vocab level (1.0–12.9)</label>
+          <input type="number" id="skillVocabLevel" min="1" max="12.9" step="0.1">
+        </div>
+        <div>
+          <label for="skillReadingLevel">Reading level (1.0–12.9)</label>
+          <input type="number" id="skillReadingLevel" min="1" max="12.9" step="0.1">
+        </div>
+      </div>
+      <div class="check-list" style="margin-top:0.5rem">
+        <label><input type="checkbox" id="skillMatchTier" checked> Move tier to match (tier = average, rounded down)</label>
+      </div>
+      <p class="muted" id="skillHint" style="margin:0.35rem 0 0"></p>
+      <div class="row-actions" style="margin-top:0.5rem">
+        <button type="button" id="skillSaveBtn">Save levels</button>
+      </div>
+      <h4 style="margin:1rem 0 0.4rem;font-size:0.85rem;border-top:1px solid var(--line);padding-top:0.75rem">Ladder (manual)</h4>
+      <div class="grid2">
+        <div>
+          <label for="ladderGrade">Grade / tier level (1–12)</label>
+          <input type="number" id="ladderGrade" min="1" max="12" value="6">
+        </div>
+        <div>
+          <label for="ladderScore">Promotion score</label>
+          <input type="number" id="ladderScore" min="0" max="400" step="0.1" value="0">
+        </div>
+      </div>
+      <div class="grid2">
+        <div>
+          <label for="ladderShield">Shields</label>
+          <input type="number" id="ladderShield" min="0" max="9" value="0">
+        </div>
+        <div>
+          <label for="ladderTestStatus">Promotion test</label>
+          <select id="ladderTestStatus">
+            <option value="LOCKED">Locked</option>
+            <option value="AVAILABLE">Available</option>
+            <option value="IN_PROGRESS">In progress</option>
+          </select>
+        </div>
+      </div>
+      <div class="check-list" style="margin-top:0.75rem">
+        <label><input type="checkbox" id="ladderResetWl"> Reset W/L</label>
+        <label><input type="checkbox" id="ladderNotifyUnlock"> Notify unlock</label>
+        <label><input type="checkbox" id="ladderTouchActive" checked> Touch last active</label>
+      </div>
+      <div class="row-actions" style="margin-top:0.75rem">
+        <button type="button" class="ghost" id="ladderPreset360">Preset 360</button>
+        <button type="button" class="ghost" id="ladderPreset400">Preset 400 + unlock</button>
+        <button type="button" id="ladderSaveBtn">Save ladder</button>
+      </div>
     </div>
   </div>
 
@@ -438,7 +622,15 @@
     (function () {
       var token = '';
       try { token = localStorage.getItem('vocab_platform_token') || ''; } catch (e) {}
-      var state = { tenants: [], packs: [], assignTenantId: null };
+      var state = {
+        tenants: [],
+        packs: [],
+        assignTenantId: null,
+        classes: [],
+        classId: '',
+        classTenantId: '',
+        roster: []
+      };
 
       function toast(msg, isWarn) {
         var el = document.getElementById('toast');
@@ -478,6 +670,12 @@
         document.querySelectorAll('.panel').forEach(function (p) {
           p.classList.toggle('active', p.id === 'panel-' + name);
         });
+        if (name === 'classes') {
+          fillClassTenantSelect();
+          if (!document.getElementById('classSelect').options.length) {
+            loadClassList().catch(function (e) { toast(e.message, true); });
+          }
+        }
       }
 
       document.querySelectorAll('.tabs button').forEach(function (b) {
@@ -525,8 +723,11 @@
         state.tenants = tenants || [];
         document.getElementById('tenantsBody').innerHTML = state.tenants.map(function (t) {
           var feats = [];
-          if (t.features && t.features.luckyDraw) feats.push('Lucky Draw');
-          if (t.features && t.features.dollarsMode) feats.push('$' + t.features.dollarsMode);
+          var f = t.features || {};
+          var prizeTiers = Array.isArray(f.luckyPrizes) ? f.luckyPrizes.length : 0;
+          if (f.luckyDraw) feats.push(t.id === 'mrpark' || prizeTiers ? 'Lucky Draw' : 'Lucky Draw (no prizes)');
+          if (f.sharedRanking) feats.push('Shared ranking');
+          if (f.dollarsMode) feats.push('$' + f.dollarsMode);
           return '<tr>' +
             '<td><strong>' + esc(t.name) + '</strong><div class="muted">' + esc(t.id) + '</div></td>' +
             '<td><code>' + esc(t.publicKey) + '</code></td>' +
@@ -534,8 +735,10 @@
             '<td><span class="pill' + (t.active ? '' : ' off') + '">' + (t.active ? 'active' : 'off') + '</span>' +
               (t.hasSecret ? '' : ' <span class="pill off">no secret</span>') + '</td>' +
             '<td><div class="row-actions">' +
+              '<button type="button" class="ghost" data-act="classes" data-id="' + esc(t.id) + '">Classes</button>' +
               '<button type="button" class="ghost" data-act="learners" data-id="' + esc(t.id) + '">Learners</button>' +
               '<button type="button" class="ghost" data-act="packs" data-id="' + esc(t.id) + '">Packs</button>' +
+              '<button type="button" class="ghost" data-act="settings" data-id="' + esc(t.id) + '">Settings</button>' +
               '<button type="button" class="ghost" data-act="toggle" data-id="' + esc(t.id) + '" data-active="' + (t.active ? '1' : '0') + '">' +
                 (t.active ? 'Disable' : 'Enable') + '</button>' +
               '<button type="button" data-act="rotate" data-id="' + esc(t.id) + '" title="Issue a new API secret; update the school host env">Rotate secret</button>' +
@@ -559,6 +762,84 @@
         }).join('') || '<tr><td colspan="5" class="muted">No packs — tenants use the full word bank</td></tr>';
       }
 
+      function prizesToText(prizes) {
+        return (Array.isArray(prizes) ? prizes : []).map(function (p) {
+          return [p.tier || 'Prize', p.weight || 0, (p.items || []).join(', ')].join(' | ');
+        }).join('\n');
+      }
+
+      function parsePrizeText(text) {
+        var errors = [];
+        var prizes = String(text || '').split('\n').map(function (line, i) {
+          line = line.trim();
+          if (!line) return null;
+          var parts = line.split('|').map(function (s) { return s.trim(); });
+          var weight = Number(parts[1]);
+          var items = String(parts[2] || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+          if (parts.length < 3 || !(weight > 0) || !items.length) {
+            errors.push((i + 1) + '번째 줄: "등급 | 가중치 | 상품, …" 형식이 아닙니다');
+            return null;
+          }
+          return { tier: parts[0] || 'Prize', weight: weight, items: items };
+        }).filter(Boolean);
+        return { prizes: prizes, errors: errors };
+      }
+
+      function updatePrizeHint() {
+        var parsed = parsePrizeText(document.getElementById('setLuckyPrizes').value);
+        var total = parsed.prizes.reduce(function (s, p) { return s + p.weight; }, 0);
+        var hint = parsed.prizes.map(function (p) {
+          return p.tier + ' ' + Math.round((p.weight / total) * 1000) / 10 + '%';
+        }).join(' · ');
+        document.getElementById('luckyPrizeHint').textContent =
+          parsed.errors.length ? parsed.errors.join(' / ') : (hint ? '확률: ' + hint : '상품이 없으면 Lucky Draw가 켜져도 티켓이 나오지 않습니다.');
+      }
+
+      function openTenantSettings(tenantId) {
+        var t = (state.tenants || []).find(function (x) { return x.id === tenantId; });
+        if (!t) return;
+        var f = t.features || {};
+        var isHost = t.id === 'mrpark';
+        state.settingsTenantId = tenantId;
+        document.getElementById('tenantSettingsCard').style.display = 'block';
+        document.getElementById('settingsTenantLabel').textContent = t.name + ' (' + t.id + ')';
+        document.getElementById('setSharedRanking').checked = !!f.sharedRanking;
+        document.getElementById('setRankingLabel').value = f.rankingLabel || '';
+        document.getElementById('luckySettingsBlock').style.display = isHost ? 'none' : '';
+        document.getElementById('hostLuckyNote').style.display = isHost ? '' : 'none';
+        document.getElementById('setLuckyDraw').checked = !!f.luckyDraw;
+        document.getElementById('setLuckyPrizes').value = prizesToText(f.luckyPrizes);
+        updatePrizeHint();
+        document.getElementById('tenantSettingsCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+
+      document.getElementById('setLuckyPrizes').addEventListener('input', updatePrizeHint);
+
+      document.getElementById('saveTenantSettingsBtn').addEventListener('click', async function () {
+        var id = state.settingsTenantId;
+        if (!id) return;
+        var features = {
+          sharedRanking: document.getElementById('setSharedRanking').checked,
+          rankingLabel: document.getElementById('setRankingLabel').value.trim()
+        };
+        if (id !== 'mrpark') {
+          var parsed = parsePrizeText(document.getElementById('setLuckyPrizes').value);
+          if (parsed.errors.length) return toast(parsed.errors.join('\n'), true);
+          features.luckyDraw = document.getElementById('setLuckyDraw').checked;
+          features.luckyPrizes = parsed.prizes;
+          if (features.luckyDraw && !parsed.prizes.length) {
+            return toast('Lucky Draw를 켜려면 상품을 1개 이상 입력하세요.', true);
+          }
+        }
+        try {
+          await api('/tenants/' + encodeURIComponent(id), { method: 'PATCH', body: { features: features } });
+          toast('Settings saved for ' + id);
+          await loadTenants();
+        } catch (err) {
+          toast(err.message || String(err), true);
+        }
+      });
+
       async function openAssignPacks(tenantId) {
         state.assignTenantId = tenantId;
         document.getElementById('tenantPacksCard').style.display = 'block';
@@ -578,12 +859,18 @@
         var id = btn.getAttribute('data-id');
         var act = btn.getAttribute('data-act');
         try {
+          if (act === 'classes') {
+            document.getElementById('classTenant').value = id;
+            setTab('classes');
+            return loadClassList().then(function () { return loadClassRoster(); });
+          }
           if (act === 'learners') {
             document.getElementById('learnerTenant').value = id;
             setTab('learners');
             return loadLearners();
           }
           if (act === 'packs') return openAssignPacks(id);
+          if (act === 'settings') return openTenantSettings(id);
           if (act === 'toggle') {
             await api('/tenants/' + encodeURIComponent(id), {
               method: 'PATCH',
@@ -835,6 +1122,10 @@
           statHtml(s.activeCount || 0, 'Active') +
           statHtml(s.withQuizTotal || 0, 'Quiz-ready') +
           statHtml(s.missingQuizTotal || 0, 'Missing quiz');
+        document.getElementById('wordTierBody').innerHTML = (s.byTier || []).map(function (t) {
+          return '<tr><td>G' + esc(t.gradeLevel) + ' · ' + esc(t.tierName) + '</td><td>' +
+            (t.words || 0) + '</td><td>' + (t.withQuiz || 0) + '</td><td>' + (t.missingQuiz || 0) + '</td></tr>';
+        }).join('') || '<tr><td colspan="4" class="muted">No tier stats</td></tr>';
       }
 
       document.getElementById('wordSearchBtn').addEventListener('click', function () {
@@ -846,6 +1137,360 @@
         Promise.all([loadWordStats(), loadWords(document.getElementById('wordSearch').value.trim())])
           .catch(function (e) { toast(e.message, true); });
       });
+      document.getElementById('wordBulkBtn').addEventListener('click', async function () {
+        var status = document.getElementById('wordBulkStatus');
+        var btn = document.getElementById('wordBulkBtn');
+        try {
+          var words = JSON.parse(document.getElementById('wordBulkInput').value);
+          if (!Array.isArray(words)) throw new Error('Expected a JSON array');
+          btn.disabled = true;
+          status.textContent = 'Uploading ' + words.length + '…';
+          var res = await api('/words/bulk', { method: 'POST', body: { words: words } });
+          status.textContent = 'Imported ' + (res.upserted != null ? res.upserted : words.length);
+          document.getElementById('wordBulkInput').value = '';
+          toast('Imported words');
+          await Promise.all([loadWordStats(), loadWords('')]);
+        } catch (err) {
+          status.textContent = err.message || String(err);
+          toast(err.message || String(err), true);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      function classBasePath() {
+        var tid = state.classTenantId || document.getElementById('classTenant').value;
+        var cid = state.classId || document.getElementById('classSelect').value;
+        if (!tid || !cid) return null;
+        return '/tenants/' + encodeURIComponent(tid) + '/classes/' + encodeURIComponent(cid);
+      }
+
+      function fillClassTenantSelect() {
+        var sel = document.getElementById('classTenant');
+        var cur = sel.value || 'mrpark';
+        sel.innerHTML = (state.tenants || []).map(function (t) {
+          return '<option value="' + esc(t.id) + '">' + esc(t.name) + ' (' + esc(t.id) + ')</option>';
+        }).join('');
+        if ([].some.call(sel.options, function (o) { return o.value === cur; })) sel.value = cur;
+        else if (sel.options.length) sel.selectedIndex = 0;
+      }
+
+      async function loadClassList() {
+        fillClassTenantSelect();
+        var tid = document.getElementById('classTenant').value;
+        state.classTenantId = tid;
+        if (!tid) return;
+        var data = await api('/tenants/' + encodeURIComponent(tid) + '/classes');
+        state.classes = data.classes || [];
+        var sel = document.getElementById('classSelect');
+        var prev = sel.value;
+        sel.innerHTML = state.classes.map(function (c) {
+          return '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>';
+        }).join('') || '<option value="">No classes</option>';
+        if (prev && [].some.call(sel.options, function (o) { return o.value === prev; })) sel.value = prev;
+        state.classId = sel.value || '';
+      }
+
+      function renderClassRoster(payload) {
+        state.roster = (payload && payload.students) || [];
+        var settings = (payload && payload.settings) || {};
+        document.getElementById('classSettingsCard').style.display = 'block';
+        document.getElementById('classDailyTarget').value = settings.daily_target != null ? settings.daily_target : 10;
+        document.getElementById('classPassThreshold').value = settings.pass_threshold != null ? settings.pass_threshold : 100;
+        document.getElementById('classMaxSessions').value = settings.max_daily_sessions != null ? settings.max_daily_sessions : 3;
+        document.getElementById('classReadingEnabled').checked = !!settings.reading_enabled;
+        document.getElementById('classReadingRequired').checked = settings.reading_required !== false;
+        document.getElementById('classGameEnabled').checked = !!settings.game_enabled;
+        document.getElementById('classRosterBody').innerHTML = state.roster.map(function (s) {
+          var done = s.sessionsCompleted != null ? s.sessionsCompleted : 0;
+          var max = s.maxSessions != null ? s.maxSessions : 3;
+          var left = s.remainingSets != null ? s.remainingSets : Math.max(0, max - done);
+          var extra = s.extraSessionsGranted != null ? s.extraSessionsGranted : 0;
+          var pts = String(s.promotionTestStatus || '').toUpperCase();
+          var promoBadge = !s.tierName ? '' :
+            (pts === 'AVAILABLE' ? ' <span class="pill">test</span>' :
+              pts === 'IN_PROGRESS' ? ' <span class="pill">in test</span>' : '');
+          var testBadge = s.todayTestPassed
+            ? ('Passed' + (s.todayTestScore != null ? ' ' + s.todayTestScore + '%' : ''))
+            : 'Not yet';
+          return '<tr>' +
+            '<td><button type="button" class="ghost" data-cact="detail" data-id="' + esc(s.studentId) + '" data-name="' + esc(s.name || s.studentId) + '" style="padding:0.2rem 0.4rem">' +
+            esc(s.name || s.studentId) + '</button></td>' +
+            '<td>' + esc(s.tierLabel || s.tierName || '—') +
+              (s.gradeLevel ? '<div class="muted">G' + esc(s.gradeLevel) +
+                (s.vocabLevel != null ? ' · V ' + esc(Number(s.vocabLevel).toFixed(1)) : '') +
+                (s.readingLevel != null ? ' · R ' + esc(Number(s.readingLevel).toFixed(1)) : '') + '</div>' : '') + '</td>' +
+            '<td>' + (s.tierName
+              ? (esc(Math.round((Number(s.promotionScore) || 0) * 10) / 10) + ' / ' + esc(s.promotionScoreMax || 400) + promoBadge)
+              : '—') + '</td>' +
+            '<td>' + (Number(s.streakDays) || 0) + ' 🔥</td>' +
+            '<td>' + done + ' / ' + max +
+              (left > 0 ? ' · ' + left + ' left' : ' · done') +
+              (extra > 0 ? '<div class="muted">+' + extra + ' grant</div>' : '') + '</td>' +
+            '<td>' + (s.todayStudied || 0) + ' / ' + (s.todayTarget || '—') + '</td>' +
+            '<td>' + esc(testBadge) + '</td>' +
+            '<td><div class="row-actions">' +
+              '<button type="button" data-cact="extra" data-id="' + esc(s.studentId) + '" data-n="1">+1</button>' +
+              '<button type="button" data-cact="extra" data-id="' + esc(s.studentId) + '" data-n="3">+3</button>' +
+              '<button type="button" class="ghost" data-cact="ladder" data-id="' + esc(s.studentId) + '">Ladder</button>' +
+              '<button type="button" class="ghost" data-cact="reset" data-id="' + esc(s.studentId) + '">Reset</button>' +
+              '<button type="button" class="ghost" data-cact="gift" data-id="' + esc(s.studentId) + '">Gift</button>' +
+            '</div></td></tr>';
+        }).join('') || '<tr><td colspan="8" class="muted">No enrolled / profiled students in this class</td></tr>';
+        document.getElementById('classRosterMeta').textContent =
+          state.roster.length + ' student(s) · tenant ' + (state.classTenantId || '') +
+          ' · class ' + (state.classId || '');
+      }
+
+      async function loadClassRoster() {
+        var base = classBasePath();
+        if (!base) {
+          toast('Pick a tenant and class', true);
+          return;
+        }
+        state.classTenantId = document.getElementById('classTenant').value;
+        state.classId = document.getElementById('classSelect').value;
+        renderClassRoster(await api(base + '/overview'));
+      }
+
+      function findRosterStudent(id) {
+        for (var i = 0; i < state.roster.length; i++) {
+          if (String(state.roster[i].studentId) === String(id)) return state.roster[i];
+        }
+        return null;
+      }
+
+      function openLadderModal(studentId) {
+        var s = findRosterStudent(studentId);
+        if (!s || !s.tierName) {
+          toast('Student has not finished Placement yet.', true);
+          return;
+        }
+        document.getElementById('ladderStudentId').value = studentId;
+        document.getElementById('ladderStudentName').textContent = s.name || studentId;
+        document.getElementById('ladderGrade').value = String(s.gradeLevel || 6);
+        document.getElementById('ladderScore').value = Math.round((Number(s.promotionScore) || 0) * 10) / 10;
+        document.getElementById('ladderShield').value = Math.max(0, Math.round(Number(s.shieldCount) || 0));
+        var pts = String(s.promotionTestStatus || 'LOCKED').toUpperCase();
+        document.getElementById('ladderTestStatus').value =
+          (pts === 'AVAILABLE' || pts === 'IN_PROGRESS') ? pts : 'LOCKED';
+        document.getElementById('ladderResetWl').checked = false;
+        document.getElementById('ladderNotifyUnlock').checked = false;
+        document.getElementById('ladderTouchActive').checked = true;
+        document.getElementById('skillVocabLevel').value = s.vocabLevel != null ? Number(s.vocabLevel).toFixed(1) : '';
+        document.getElementById('skillReadingLevel').value = s.readingLevel != null ? Number(s.readingLevel).toFixed(1) : '';
+        document.getElementById('skillMatchTier').checked = true;
+        updateSkillHint();
+        document.getElementById('ladderModal').hidden = false;
+      }
+
+      var TIER_NAMES = ['', 'Rookie', 'Iron', 'Bronze', 'Silver', 'Gold', 'Platinum', 'Emerald', 'Diamond', 'Ascendant', 'Master', 'Grandmaster', 'Legend'];
+      function updateSkillHint() {
+        var v = parseFloat(document.getElementById('skillVocabLevel').value);
+        var r = parseFloat(document.getElementById('skillReadingLevel').value);
+        if (!isFinite(v) && !isFinite(r)) { document.getElementById('skillHint').textContent = ''; return; }
+        if (!isFinite(v)) v = r;
+        if (!isFinite(r)) r = v;
+        var avg = (v + r) / 2;
+        var g = Math.max(1, Math.min(12, Math.floor(avg)));
+        document.getElementById('skillHint').textContent = 'Average ' + avg.toFixed(2) +
+          (document.getElementById('skillMatchTier').checked
+            ? ' → tier ' + (TIER_NAMES[g] || ('G' + g)) + ' (G' + g + '), ' + Math.round((avg - g) * 100) + '% into the tier'
+            : ' · tier unchanged now; Reading-ON classes still follow levels over time');
+      }
+      ['skillVocabLevel', 'skillReadingLevel', 'skillMatchTier'].forEach(function (id) {
+        document.getElementById(id).addEventListener('input', updateSkillHint);
+        document.getElementById(id).addEventListener('change', updateSkillHint);
+      });
+      document.getElementById('skillSaveBtn').addEventListener('click', async function () {
+        var base = classBasePath();
+        var studentId = document.getElementById('ladderStudentId').value;
+        if (!base || !studentId) return;
+        var btn = document.getElementById('skillSaveBtn');
+        btn.disabled = true;
+        try {
+          var res = await api(base + '/students/' + encodeURIComponent(studentId) + '/skills', {
+            method: 'POST',
+            body: {
+              vocabLevel: document.getElementById('skillVocabLevel').value,
+              readingLevel: document.getElementById('skillReadingLevel').value,
+              matchTier: document.getElementById('skillMatchTier').checked
+            }
+          });
+          toast('Levels saved · V ' + Number(res.vocabLevel).toFixed(1) + ' · R ' + Number(res.readingLevel).toFixed(1) +
+            ' · ' + (res.tierName || '') + (res.ladderMoved ? ' (G' + res.ladderMoved.from + ' → G' + res.ladderMoved.to + ')' : ''));
+          document.getElementById('ladderModal').hidden = true;
+          await loadClassRoster();
+        } catch (err) {
+          toast(err.message || String(err), true);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      async function showClassStudentDetail(studentId, name) {
+        var base = classBasePath();
+        if (!base) return;
+        document.getElementById('classDetailCard').style.display = 'block';
+        document.getElementById('classDetailTitle').textContent = (name || studentId) + ' — Vocab log';
+        document.getElementById('classDetailMeta').textContent = 'Loading…';
+        document.getElementById('classDetailBody').innerHTML = '';
+        try {
+          var res = await api(base + '/students/' + encodeURIComponent(studentId) + '/detail?days=30');
+          var totals = res.totals || {};
+          document.getElementById('classDetailMeta').textContent =
+            (res.placed
+              ? ((res.tierLabel || res.tierName || '—') + (res.gradeLevel != null ? ' · Grade ' + res.gradeLevel : ''))
+              : 'Placement not done') +
+            ' · ✓' + (totals.correct || 0) + ' / ✗' + (totals.wrong || 0) +
+            ' · ' + (totals.wordsTouched || 0) + ' words';
+          var daily = Array.isArray(res.daily) ? res.daily : [];
+          var words = Array.isArray(res.words) ? res.words : [];
+          var dailyHtml = daily.length
+            ? daily.map(function (d) {
+                return '<div style="border:1px solid var(--line);border-radius:10px;padding:0.55rem 0.65rem;margin-bottom:0.45rem">' +
+                  '<strong>' + esc(d.date) + '</strong> · studied ' + (d.studiedCount || 0) + '/' + (d.targetCount || '—') +
+                  ' · sets ' + (d.sessionsCompleted || 0) +
+                  ' · score ' + (d.testScore != null ? d.testScore + '%' : '—') +
+                  (d.testPassed ? ' ✓' : '') + '</div>';
+              }).join('')
+            : '<p class="muted">No daily history</p>';
+          var wordsHtml = words.length
+            ? '<table><thead><tr><th>Word</th><th>✓</th><th>✗</th></tr></thead><tbody>' +
+              words.map(function (w) {
+                return '<tr><td>' + esc(w.word || '') + '</td><td>' + (w.correctCount || 0) +
+                  '</td><td>' + (w.wrongCount || 0) + '</td></tr>';
+              }).join('') + '</tbody></table>'
+            : '<p class="muted">No word attempts</p>';
+          document.getElementById('classDetailBody').innerHTML =
+            '<div class="grid2"><div><h4 style="margin:0 0 0.4rem;font-size:0.85rem">Daily (30d)</h4>' + dailyHtml +
+            '</div><div><h4 style="margin:0 0 0.4rem;font-size:0.85rem">Words</h4>' + wordsHtml + '</div></div>';
+        } catch (err) {
+          document.getElementById('classDetailMeta').textContent = err.message || String(err);
+        }
+      }
+
+      document.getElementById('classTenant').addEventListener('change', function () {
+        loadClassList().catch(function (e) { toast(e.message, true); });
+      });
+      document.getElementById('classLoadBtn').addEventListener('click', function () {
+        loadClassRoster().catch(function (e) { toast(e.message, true); });
+      });
+      document.getElementById('classRefreshBtn').addEventListener('click', function () {
+        loadClassRoster().catch(function (e) { toast(e.message, true); });
+      });
+      document.getElementById('classSaveSettingsBtn').addEventListener('click', async function () {
+        var base = classBasePath();
+        if (!base) return;
+        try {
+          await api(base + '/settings', {
+            method: 'POST',
+            body: {
+              dailyTarget: Number(document.getElementById('classDailyTarget').value),
+              passThreshold: Number(document.getElementById('classPassThreshold').value),
+              maxDailySessions: Number(document.getElementById('classMaxSessions').value),
+              readingEnabled: document.getElementById('classReadingEnabled').checked,
+              readingRequired: document.getElementById('classReadingRequired').checked,
+              gameEnabled: document.getElementById('classGameEnabled').checked
+            }
+          });
+          toast('Class settings saved' + (document.getElementById('classReadingEnabled').checked ? ' · Reading ON' : ''));
+          await loadClassRoster();
+        } catch (err) {
+          toast(err.message || String(err), true);
+        }
+      });
+      document.getElementById('classDetailCloseBtn').addEventListener('click', function () {
+        document.getElementById('classDetailCard').style.display = 'none';
+      });
+      document.getElementById('classRosterBody').addEventListener('click', async function (e) {
+        var btn = e.target.closest('button[data-cact]');
+        if (!btn) return;
+        var act = btn.getAttribute('data-cact');
+        var id = btn.getAttribute('data-id');
+        var base = classBasePath();
+        if (!base || !id) return;
+        try {
+          if (act === 'detail') return showClassStudentDetail(id, btn.getAttribute('data-name'));
+          if (act === 'ladder') return openLadderModal(id);
+          if (act === 'extra') {
+            btn.disabled = true;
+            var out = await api(base + '/students/' + encodeURIComponent(id) + '/extra-sets', {
+              method: 'POST',
+              body: { addCount: Number(btn.getAttribute('data-n') || 1) }
+            });
+            toast('Granted +' + (out.granted || 1) + ' · cap ' + out.maxSessions + ' · ' + out.remainingSets + ' left');
+            await loadClassRoster();
+            return;
+          }
+          if (act === 'reset') {
+            if (!confirm('Reset Placement for this student?')) return;
+            await api(base + '/students/' + encodeURIComponent(id) + '/override', {
+              method: 'POST',
+              body: { resetPlacement: true }
+            });
+            toast('Placement reset');
+            await loadClassRoster();
+            return;
+          }
+          if (act === 'gift') {
+            var gift = await api(base + '/students/' + encodeURIComponent(id) + '/grant-reward', { method: 'POST' });
+            toast('Lucky: ' + (gift.tier || '') + ' — ' + (gift.prizeText || ''));
+          }
+        } catch (err) {
+          toast(err.message || String(err), true);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      document.getElementById('ladderModal').addEventListener('click', function (e) {
+        if (e.target.getAttribute('data-ladder-close')) {
+          document.getElementById('ladderModal').hidden = true;
+        }
+      });
+      document.getElementById('ladderPreset360').addEventListener('click', function () {
+        document.getElementById('ladderScore').value = 360;
+        document.getElementById('ladderTestStatus').value = 'LOCKED';
+        document.getElementById('ladderNotifyUnlock').checked = false;
+      });
+      document.getElementById('ladderPreset400').addEventListener('click', function () {
+        document.getElementById('ladderScore').value = 400;
+        document.getElementById('ladderTestStatus').value = 'AVAILABLE';
+        document.getElementById('ladderNotifyUnlock').checked = true;
+      });
+      document.getElementById('ladderSaveBtn').addEventListener('click', async function () {
+        var base = classBasePath();
+        var studentId = document.getElementById('ladderStudentId').value;
+        if (!base || !studentId) return;
+        var btn = document.getElementById('ladderSaveBtn');
+        btn.disabled = true;
+        try {
+          var body = {
+            gradeLevel: Number(document.getElementById('ladderGrade').value),
+            promotionScore: Number(document.getElementById('ladderScore').value),
+            shieldCount: Number(document.getElementById('ladderShield').value),
+            promotionTestStatus: document.getElementById('ladderTestStatus').value,
+            resetTestRecord: !!document.getElementById('ladderResetWl').checked,
+            touchLastActive: !!document.getElementById('ladderTouchActive').checked
+          };
+          if (document.getElementById('ladderNotifyUnlock').checked) body.notifyUnlock = true;
+          var res = await api(base + '/students/' + encodeURIComponent(studentId) + '/ladder', {
+            method: 'POST',
+            body: body
+          });
+          var after = (res && res.after) || {};
+          toast('Ladder: ' + (after.tierLabel || after.tierName || '') + ' · ' +
+            (after.promotionScore != null ? after.promotionScore : '') + ' · ' +
+            (after.promotionTestStatus || ''));
+          document.getElementById('ladderModal').hidden = true;
+          await loadClassRoster();
+        } catch (err) {
+          toast(err.message || String(err), true);
+        } finally {
+          btn.disabled = false;
+        }
+      });
 
       async function loadOverview() {
         renderOverview(await api('/analytics'));
@@ -853,6 +1498,7 @@
       async function loadTenants() {
         renderTenants((await api('/tenants')).tenants);
         fillLearnerTenantSelect();
+        fillClassTenantSelect();
       }
       async function loadPacks() {
         renderPacks((await api('/packs')).packs);
@@ -860,7 +1506,12 @@
 
       api('/session').then(function () {
         return Promise.all([loadOverview(), loadTenants(), loadPacks(), loadWordStats(), loadWords('')])
-          .then(function () { return loadLearners(); });
+          .then(function () {
+            return loadLearners();
+          })
+          .then(function () {
+            return loadClassList();
+          });
       }).catch(function (e) {
         toast(e.message || String(e), true);
       });

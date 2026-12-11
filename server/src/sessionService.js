@@ -24,7 +24,7 @@ const {
 const { cacheGet, cacheSet } = require('./cache');
 const { buildRequestContext } = require('./sheets');
 const { runBatched } = require('./supabaseBatch');
-const { isSupabaseEnabled } = require('./supabaseClient');
+const { isSupabaseEnabled, getSupabase } = require('./supabaseClient');
 const { getHolidayName, getHolidaysForMonth } = require('./holiday');
 const { buildPendingHomeworkCountsFromCtx } = require('./homeworkService');
 const { isLuckyTicketExpired } = require('./luckyDrawService');
@@ -358,7 +358,7 @@ async function buildClassAttendanceFromCtx(ctx, dateStr) {
   for (let i = 1; i < balancesData.length; i++) {
     const sid = balancesData[i][0];
     if (!sid) continue;
-    balanceMap[sid] = Number(balancesData[i][1]) || 0;
+    balanceMap[sid] = Math.round((Number(balancesData[i][1]) || 0) * 10) / 10;
   }
 
   const existingMap = {};
@@ -416,7 +416,7 @@ async function buildClassAttendanceFromCtx(ctx, dateStr) {
   const weekRequiredCount = weekRequired.length;
   const weekReadMap = buildChambitWeekReadMap(dailyRows, classId, weekMonday, chambitWeekSunday(weekMonday));
 
-  return students.map(student => {
+  const roster = students.map(student => {
     const sid = String(student.id);
     const readSet = weekReadMap[sid] || {};
     let weekRead = 0;
@@ -468,6 +468,68 @@ async function buildClassAttendanceFromCtx(ctx, dateStr) {
       ...baseStudent
     };
   });
+
+  return attachVocabTiersToStudents(roster);
+}
+
+async function attachVocabTiersToStudents(students) {
+  if (!students || !students.length) return students || [];
+  if (!isSupabaseEnabled()) {
+    return students.map(function(s) {
+      return Object.assign({}, s, {
+        vocabTierName: null,
+        vocabTierLevel: null,
+        vocabTierLabel: null,
+        vocabPromotionScore: null,
+        vocabPromotionScoreMax: null,
+        vocabGradeLevel: null,
+        vocabPlaced: false
+      });
+    });
+  }
+  try {
+    const db = getSupabase();
+    const { tierLevelFromPromotionScore, formatTierLabel, promoteAtForTierName } = require('./vocabPromotionService');
+    const ids = students.map(function(s) { return String(s.id); });
+    const { data, error } = await db.from('vocab_student_state')
+      .select('student_id, tier_name, grade_level, placement_at, promotion_score')
+      .eq('tenant_id', require('./vocabTenant').VOCAB_TENANT_ID)
+      .in('student_id', ids);
+    if (error) throw new Error(error.message);
+    const map = {};
+    (data || []).forEach(function(r) {
+      map[String(r.student_id)] = r;
+    });
+    return students.map(function(s) {
+      const st = map[String(s.id)];
+      const placed = !!(st && st.placement_at);
+      const score = placed ? Math.max(0, Number(st.promotion_score) || 0) : null;
+      const tierName = placed ? (st.tier_name || null) : null;
+      const promoMax = placed ? promoteAtForTierName(tierName) : null;
+      return Object.assign({}, s, {
+        vocabTierName: tierName,
+        vocabTierLevel: placed ? tierLevelFromPromotionScore(score, promoMax) : null,
+        vocabTierLabel: placed ? formatTierLabel(tierName, score) : null,
+        vocabPromotionScore: score,
+        vocabPromotionScoreMax: promoMax,
+        vocabGradeLevel: placed && st.grade_level != null ? Number(st.grade_level) : null,
+        vocabPlaced: placed
+      });
+    });
+  } catch (e) {
+    console.error('attachVocabTiersToStudents', e.message || e);
+    return students.map(function(s) {
+      return Object.assign({}, s, {
+        vocabTierName: null,
+        vocabTierLevel: null,
+        vocabTierLabel: null,
+        vocabPromotionScore: null,
+        vocabPromotionScoreMax: null,
+        vocabGradeLevel: null,
+        vocabPlaced: false
+      });
+    });
+  }
 }
 
 async function buildClassTextbookFromCtx(ctx, dateStr) {
@@ -548,12 +610,14 @@ async function buildClassTextbookFromCtx(ctx, dateStr) {
   return { textbooks: result, queue };
 }
 
-async function getClassWorkData(classId, dateStr) {
+async function getClassWorkData(classId, dateStr, options) {
   classId = String(classId || '').trim();
   dateStr = String(dateStr || '').trim();
   if (!classId || !dateStr) throw new Error('Class and date are required.');
+  options = options || {};
+  const persona = options.persona ? String(options.persona) : '';
 
-  const cached = getWorkCache(classId, dateStr);
+  const cached = getWorkCache(classId, dateStr, persona);
   if (cached) return cached;
 
   const holidayName = await getHolidayName(dateStr);
@@ -562,17 +626,19 @@ async function getClassWorkData(classId, dateStr) {
   const [students, textbook, homework] = await Promise.all([
     buildClassAttendanceFromCtx(ctx, dateStr),
     buildClassTextbookFromCtx(ctx, dateStr),
-    buildClassHomeworkFromCtx(ctx, dateStr)
+    buildClassHomeworkFromCtx(ctx, dateStr, persona ? { persona: persona } : {})
   ]);
   const result = { holidayName, students, textbook, homework };
-  setWorkCache(classId, dateStr, result);
+  setWorkCache(classId, dateStr, result, persona);
   return result;
 }
 
-async function getClassSessionData(classId, dateStr) {
+async function getClassSessionData(classId, dateStr, options) {
   classId = String(classId || '').trim();
   dateStr = String(dateStr || '').trim();
   if (!classId) throw new Error('Class is required.');
+  options = options || {};
+  const persona = options.persona ? String(options.persona) : '';
 
   if (!dateStr) {
     return {
@@ -584,7 +650,7 @@ async function getClassSessionData(classId, dateStr) {
 
   const sidebarCacheKey = 'sidebar_v1_' + classId;
   const cachedSidebar = cacheGet(sidebarCacheKey);
-  const cachedWork = getWorkCache(classId, dateStr);
+  const cachedWork = getWorkCache(classId, dateStr, persona);
 
   if (cachedSidebar && cachedWork) {
     return {
@@ -609,10 +675,10 @@ async function getClassSessionData(classId, dateStr) {
     const [students, textbook, homework] = await Promise.all([
       buildClassAttendanceFromCtx(ctx, dateStr),
       buildClassTextbookFromCtx(ctx, dateStr),
-      buildClassHomeworkFromCtx(ctx, dateStr)
+      buildClassHomeworkFromCtx(ctx, dateStr, persona ? { persona: persona } : {})
     ]);
     work = { holidayName, students, textbook, homework };
-    setWorkCache(classId, dateStr, work);
+    setWorkCache(classId, dateStr, work, persona);
   }
 
   return {

@@ -12,14 +12,16 @@ const { formatSheetDate, formatDateInTz, chambitWeekMonday, chambitWeekSunday, c
 const { getHolidaysForMonth } = require('./holiday');
 const { getStudentHistory } = require('./studentService');
 const { getMakeupLessons } = require('./makeupService');
-const { getStudentHomeworkStatus, buildClassHomeworkFromCtx, getEnrolledStudents } = require('./homeworkService');
+const { getStudentHomeworkStatus, buildClassHomeworkFromCtx, getEnrolledStudents, isAutoTrackedHomeworkTitle } = require('./homeworkService');
 const { buildRequestContext } = require('./sheets');
 const { signStudentToken } = require('./studentAuth');
 const {
   listStudentLuckyTickets,
   groupLuckyTickets,
   listFusionRecipes,
-  getStudentLuckySpinStatus
+  listTicketSellPrices,
+  getStudentLuckySpinStatus,
+  listThiefVictimNotices
 } = require('./luckyDrawService');
 const { isSupabaseEnabled } = require('./supabaseClient');
 const supabaseStudent = require('./supabaseStudentService');
@@ -66,9 +68,8 @@ async function findStudentByLogin(loginId, password) {
     const rowLogin = String(data[i][LOGIN_ID_COL] || '').trim();
     const rowPw = String(data[i][LOGIN_PW_COL] || '').trim();
     if (rowLogin !== loginId || rowPw !== password) continue;
-    if (String(data[i][3] || '').trim() !== 'Enrolled') {
-      throw new Error('This account is not active.');
-    }
+    const { assertStudentPortalAccess } = require('./studentPortalAccess');
+    await assertStudentPortalAccess(String(data[i][0]), String(data[i][2] || ''));
     return {
       studentId: String(data[i][0]),
       name: String(data[i][1] || ''),
@@ -190,18 +191,152 @@ async function getStudentDollars(studentId) {
 
 function filterHomeworkItemsForStudent(items, studentId) {
   studentId = String(studentId);
+  // Display list: 1 Chambit / 1 Vocab Booster stay visible (pending counts exclude them elsewhere).
   return (items || []).filter(it => {
-    if (it.isChambit) return false;
     const ids = it.studentIds || [];
     if (!ids.length) return true;
     return ids.map(String).includes(studentId);
   });
 }
 
-async function studentLogin(loginId, password) {
+function mapHomeworkItemsForStudent(rawItems, hwMeta, studentId) {
+  hwMeta = hwMeta || {};
+  return filterHomeworkItemsForStudent(
+    (rawItems || []).map(it => ({
+      itemId: String(it.itemId || ''),
+      sortOrder: Number(it.sortOrder) || 0,
+      title: it.displayTitle || it.title || '',
+      description: it.description || '',
+      studentIds: it.targetStudentIds || it.studentIds || [],
+      assignedDate: hwMeta.assignedDate || '',
+      bundleTitle: hwMeta.title || 'Homework',
+      homeworkId: hwMeta.homeworkId || '',
+      isAutoTracked: isAutoTrackedHomeworkTitle(it.title || it.displayTitle || '')
+    })),
+    studentId
+  ).sort((a, b) => {
+    if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+    return String(a.itemId).localeCompare(String(b.itemId));
+  });
+}
+
+function sectionsForStudent(sections, studentId) {
+  return (sections || []).map(function(sec) {
+    const items = mapHomeworkItemsForStudent(sec.items, {
+      assignedDate: sec.assignedDate,
+      title: sec.title,
+      homeworkId: sec.homeworkId
+    }, studentId).map(function(it) {
+      it.teacherLabel = sec.label || '';
+      it.persona = sec.persona || '';
+      return it;
+    });
+    return {
+      persona: sec.persona || '',
+      label: sec.label || '',
+      title: sec.title || '',
+      homeworkId: sec.homeworkId || '',
+      assignedDate: sec.assignedDate || '',
+      items: items
+    };
+  }).filter(function(sec) { return sec.items.length; });
+}
+
+function homeworkFromSections(source, sections, fallbackDate) {
+  const items = [];
+  sections.forEach(function(sec) {
+    sec.items.forEach(function(it) { items.push(it); });
+  });
+  return {
+    source: source,
+    homeworkId: sections[0].homeworkId || '',
+    title: sections.length > 1 ? 'Homework' : (sections[0].title || 'Homework'),
+    date: sections[0].assignedDate || fallbackDate || '',
+    items: items,
+    sections: sections
+  };
+}
+
+function buildCurrentHomeworkForStudent(today, hwPanel, studentId) {
+  const todaySections = sectionsForStudent(hwPanel.daySections, studentId);
+  if (todaySections.length) return homeworkFromSections('today', todaySections, today);
+
+  const lastSections = sectionsForStudent(hwPanel.lastDaySections, studentId);
+  if (lastSections.length) return homeworkFromSections('last', lastSections, '');
+
+  const todayHw = hwPanel.todayHomework || null;
+  const lastHw = hwPanel.lastHomework || null;
+  const todayItems = todayHw
+    ? mapHomeworkItemsForStudent(todayHw.items, todayHw, studentId)
+    : mapHomeworkItemsForStudent(
+      (hwPanel.todayItems || []).map(it => ({
+        ...it,
+        displayTitle: it.title
+      })),
+      { homeworkId: hwPanel.todayHomeworkId || '', title: 'Homework', assignedDate: today },
+      studentId
+    );
+  const lastItems = lastHw
+    ? mapHomeworkItemsForStudent(lastHw.items, lastHw, studentId)
+    : [];
+
+  if (todayHw) {
+    return {
+      source: 'today',
+      homeworkId: todayHw.homeworkId || '',
+      title: todayHw.title || 'Homework',
+      date: todayHw.assignedDate || today,
+      items: todayItems,
+      sections: []
+    };
+  }
+  if (lastHw) {
+    return {
+      source: 'last',
+      homeworkId: lastHw.homeworkId || '',
+      title: lastHw.title || '',
+      date: lastHw.assignedDate || '',
+      items: lastItems,
+      sections: []
+    };
+  }
+  return {
+    source: 'none',
+    homeworkId: '',
+    title: '',
+    date: '',
+    items: [],
+    sections: []
+  };
+}
+
+async function studentLogin(loginId, password, opts) {
+  opts = opts || {};
   const student = await findStudentByLogin(loginId, password);
   const classNames = await getClassNameMap();
-  const token = signStudentToken(student);
+  const token = signStudentToken(student, {
+    rememberMe: opts.rememberMe,
+    remember: opts.remember,
+    stayLoggedIn: opts.stayLoggedIn
+  });
+  let decayWarning = false;
+  try {
+    const { shouldWarnDecay } = require('./vocabPromotionService');
+    const { getSupabase, isSupabaseEnabled } = require('./supabaseClient');
+    if (isSupabaseEnabled()) {
+      const { data } = await getSupabase()
+        .from('vocab_student_state')
+        .select('placement_at, last_active_at')
+        .eq('tenant_id', require('./vocabTenant').VOCAB_TENANT_ID)
+        .eq('student_id', String(student.studentId))
+        .maybeSingle();
+      if (data && data.placement_at) {
+        decayWarning = shouldWarnDecay(data.last_active_at);
+      }
+    }
+  } catch (e) {
+    console.warn('studentLogin decay_warning', e.message || e);
+  }
   return {
     token,
     student: {
@@ -209,7 +344,9 @@ async function studentLogin(loginId, password) {
       name: student.name,
       classId: student.classId,
       className: classNames[student.classId] || student.classId
-    }
+    },
+    decay_warning: decayWarning,
+    decayWarning: decayWarning
   };
 }
 
@@ -233,7 +370,7 @@ async function getStudentDashboard(studentId, classId) {
     }
   }
 
-  const [attendance, homeworkStatus, chambit, dollars, makeup, luckyTicketsRaw, classmatesRaw, spinStatus] =
+  const [attendance, homeworkStatus, chambit, dollars, makeup, luckyTicketsRaw, classmatesRaw, spinStatus, thiefNotices] =
     await Promise.all([
       getStudentHistory(classId, studentId),
       getStudentHomeworkStatus(classId, studentId),
@@ -242,7 +379,11 @@ async function getStudentDashboard(studentId, classId) {
       getMakeupLessons(classId, studentId),
       listStudentLuckyTickets(classId, studentId),
       getEnrolledStudents(classId),
-      getStudentLuckySpinStatus(classId, studentId)
+      getStudentLuckySpinStatus(classId, studentId),
+      listThiefVictimNotices(classId, studentId).catch(function(e) {
+        console.warn('listThiefVictimNotices', e.message || e);
+        return [];
+      })
     ]);
   const classmates = (classmatesRaw || [])
     .filter(function(s) { return String(s.id) !== String(studentId); })
@@ -251,36 +392,24 @@ async function getStudentDashboard(studentId, classId) {
     totalCount: luckyTicketsRaw.length,
     tickets: groupLuckyTickets(luckyTicketsRaw),
     recipes: listFusionRecipes(),
+    sellPrices: listTicketSellPrices(),
     classmates: classmates,
-    spin: spinStatus
+    spin: spinStatus,
+    thiefNotices: thiefNotices || []
   };
 
   const ctx = await buildRequestContext(classId);
   const hwPanel = await buildClassHomeworkFromCtx(ctx, today);
-  const todayItems = filterHomeworkItemsForStudent(hwPanel.todayItems || [], studentId);
+  const todayHw = hwPanel.todayHomework || null;
   const lastHw = hwPanel.lastHomework || null;
-  const lastItems = lastHw && lastHw.items
-    ? filterHomeworkItemsForStudent(
-      lastHw.items.map(it => ({
-        title: it.displayTitle || it.title,
-        description: it.description,
-        studentIds: it.targetStudentIds || [],
-        isChambit: false
-      })),
-      studentId
-    )
+  const currentHomework = buildCurrentHomeworkForStudent(today, hwPanel, studentId);
+  const todayItems = todayHw
+    ? mapHomeworkItemsForStudent(todayHw.items, todayHw, studentId)
+    : filterHomeworkItemsForStudent(hwPanel.todayItems || [], studentId);
+  const lastItems = lastHw
+    ? mapHomeworkItemsForStudent(lastHw.items, lastHw, studentId)
     : [];
-
-  let todayTitle = '';
-  const logRows = await ctx.sheetRows('Homework_Log');
-  for (let i = 1; i < logRows.length; i++) {
-    if (String(logRows[i][1]) !== classId) continue;
-    const d = formatSheetDate(logRows[i][2]);
-    if (d === today) {
-      todayTitle = String(logRows[i][3] || '');
-      break;
-    }
-  }
+  const todayTitle = todayHw ? (todayHw.title || '') : '';
 
   let attend = 0; let tardy = 0; let absent = 0;
   let sum = 0; let scoreCount = 0;
@@ -293,6 +422,25 @@ async function getStudentDashboard(studentId, classId) {
       scoreCount++;
     }
   });
+
+  let decayWarning = false;
+  try {
+    const { shouldWarnDecay } = require('./vocabPromotionService');
+    const { getSupabase, isSupabaseEnabled } = require('./supabaseClient');
+    if (isSupabaseEnabled()) {
+      const { data } = await getSupabase()
+        .from('vocab_student_state')
+        .select('placement_at, last_active_at')
+        .eq('tenant_id', require('./vocabTenant').VOCAB_TENANT_ID)
+        .eq('student_id', studentId)
+        .maybeSingle();
+      if (data && data.placement_at) {
+        decayWarning = shouldWarnDecay(data.last_active_at);
+      }
+    }
+  } catch (e) {
+    console.warn('getStudentDashboard decay_warning', e.message || e);
+  }
 
   return {
     profile: {
@@ -312,6 +460,7 @@ async function getStudentDashboard(studentId, classId) {
     },
     attendance,
     homework: {
+      current: currentHomework,
       todayTitle,
       todayDate: today,
       todayItems,
@@ -324,7 +473,9 @@ async function getStudentDashboard(studentId, classId) {
     chambit,
     dollars,
     makeup,
-    luckyDraw
+    luckyDraw,
+    decay_warning: decayWarning,
+    decayWarning: decayWarning
   };
 }
 
@@ -348,9 +499,8 @@ async function changeStudentPassword(studentId, currentPassword, newPassword) {
   const data = await getSheetRows(STUDENT_LIST_SHEET, { skipCache: true });
   for (let i = 1; i < data.length; i++) {
     if (String(data[i][0]) !== String(studentId)) continue;
-    if (String(data[i][3] || '').trim() !== 'Enrolled') {
-      throw new Error('This account is not active.');
-    }
+    const { assertStudentPortalAccess } = require('./studentPortalAccess');
+    await assertStudentPortalAccess(studentId, String(data[i][2] || ''));
     const rowPw = String(data[i][LOGIN_PW_COL] || '').trim();
     if (rowPw !== currentPassword) {
       throw new Error('Current password is incorrect.');

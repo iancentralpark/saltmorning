@@ -35,6 +35,7 @@ function initRealtime(httpServer) {
     const s = socket.session || {};
     if (s.role === 'teacher') {
       socket.join('role:teacher');
+      socket.join('role:teacher:' + (s.persona === 'brooks' ? 'brooks' : 'mrpark'));
     } else if (s.role === 'student' && s.studentId) {
       socket.join('role:student');
       socket.join('user:student:' + s.studentId);
@@ -42,6 +43,8 @@ function initRealtime(httpServer) {
         socket.join('class:' + s.classId);
       }
     }
+
+    require('./gameRealtime').attach(io, socket);
 
     socket.on('messenger:join', (threadId) => {
       if (threadId) socket.join(threadRoom(threadId));
@@ -59,40 +62,50 @@ function emitToThread(threadId, event, payload) {
   io.to(threadRoom(threadId)).emit(event, payload);
 }
 
-function broadcastThreadsChanged() {
+function teacherPersonaRoom(persona) {
+  return 'role:teacher:' + (persona === 'brooks' ? 'brooks' : 'mrpark');
+}
+
+function broadcastThreadsChanged(persona) {
   if (!io) return;
-  io.to('role:teacher').emit('messenger:threads-changed');
+  io.to(teacherPersonaRoom(persona)).emit('messenger:threads-changed');
 }
 
-function notifyNewMessage(classId, studentId, message) {
+function notifyNewMessage(classId, studentId, message, persona) {
+  if (!io) return;
+  const who = persona === 'brooks' ? 'brooks' : 'mrpark';
   const threadId = String(classId) + '|' + String(studentId);
-  emitToThread(threadId, 'messenger:message', { threadId, message });
-  io.to('user:student:' + String(studentId)).emit('messenger:message', { threadId, message });
-  io.to('role:teacher').emit('messenger:message', { threadId, message });
-  broadcastThreadsChanged();
+  const payload = { threadId: threadId, message: message, teacherPersona: who };
+  emitToThread(threadId, 'messenger:message', payload);
+  io.to('user:student:' + String(studentId)).emit('messenger:message', payload);
+  io.to(teacherPersonaRoom(who)).emit('messenger:message', payload);
+  broadcastThreadsChanged(who);
 }
 
-function notifyThreadRead(classId, studentId, role) {
+function notifyThreadRead(classId, studentId, role, persona) {
+  const who = persona === 'brooks' ? 'brooks' : 'mrpark';
   const threadId = String(classId) + '|' + String(studentId);
-  const payload = { threadId: threadId, role: role };
+  const payload = { threadId: threadId, role: role, teacherPersona: who };
   emitToThread(threadId, 'messenger:read', payload);
-  io.to('role:teacher').emit('messenger:read', payload);
+  io.to(teacherPersonaRoom(who)).emit('messenger:read', payload);
   io.to('user:student:' + String(studentId)).emit('messenger:read', payload);
-  broadcastThreadsChanged();
+  broadcastThreadsChanged(who);
 }
 
-function notifyThreadCleared(classId, studentId) {
+function notifyThreadCleared(classId, studentId, persona) {
   if (!io) return;
+  const who = persona === 'brooks' ? 'brooks' : 'mrpark';
   const threadId = String(classId) + '|' + String(studentId);
   const payload = {
     threadId: threadId,
     classId: String(classId),
-    studentId: String(studentId)
+    studentId: String(studentId),
+    teacherPersona: who
   };
   emitToThread(threadId, 'messenger:thread-cleared', payload);
   io.to('user:student:' + String(studentId)).emit('messenger:thread-cleared', payload);
-  io.to('role:teacher').emit('messenger:thread-cleared', payload);
-  broadcastThreadsChanged();
+  io.to(teacherPersonaRoom(who)).emit('messenger:thread-cleared', payload);
+  broadcastThreadsChanged(who);
 }
 
 function isRealtimeEnabled() {

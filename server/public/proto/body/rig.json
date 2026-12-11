@@ -1,0 +1,183 @@
+{
+ "bodySize": [
+  664,
+  830
+ ],
+ "neck": [
+  330,
+  48
+ ],
+ "parts": {
+  "torso": {
+   "file": "parts/base/torso.png",
+   "pivot": [
+    240,
+    490
+   ],
+   "joint": [
+    343,
+    490
+   ],
+   "w": 481,
+   "h": 498
+  },
+  "armLUpper": {
+   "file": "parts/base/armLUpper.png",
+   "pivot": [
+    101,
+    10
+   ],
+   "joint": [
+    101,
+    231
+   ],
+   "w": 202,
+   "h": 150
+  },
+  "armLLower": {
+   "file": "parts/base/armLLower.png",
+   "pivot": [
+    101,
+    14
+   ],
+   "joint": [
+    101,
+    349
+   ],
+   "w": 202,
+   "h": 163
+  },
+  "armRUpper": {
+   "file": "parts/base/armRUpper.png",
+   "pivot": [
+    97,
+    10
+   ],
+   "joint": [
+    566,
+    241
+   ],
+   "w": 195,
+   "h": 145
+  },
+  "armRLower": {
+   "file": "parts/base/armRLower.png",
+   "pivot": [
+    97,
+    14
+   ],
+   "joint": [
+    566,
+    354
+   ],
+   "w": 195,
+   "h": 146
+  },
+  "legLThigh": {
+   "file": "parts/base/legLThigh.png",
+   "pivot": [
+    95,
+    8
+   ],
+   "joint": [
+    207,
+    506
+   ],
+   "w": 190,
+   "h": 160
+  },
+  "legLShin": {
+   "file": "parts/base/legLShin.png",
+   "pivot": [
+    95,
+    10
+   ],
+   "joint": [
+    207,
+    636
+   ],
+   "w": 190,
+   "h": 146
+  },
+  "legLFoot": {
+   "file": "parts/base/legLFoot.png",
+   "pivot": [
+    95,
+    8
+   ],
+   "joint": [
+    207,
+    768
+   ],
+   "w": 190,
+   "h": 52
+  },
+  "legRThigh": {
+   "file": "parts/base/legRThigh.png",
+   "pivot": [
+    100,
+    8
+   ],
+   "joint": [
+    409,
+    506
+   ],
+   "w": 200,
+   "h": 168
+  },
+  "legRShin": {
+   "file": "parts/base/legRShin.png",
+   "pivot": [
+    100,
+    10
+   ],
+   "joint": [
+    409,
+    644
+   ],
+   "w": 200,
+   "h": 154
+  },
+  "legRFoot": {
+   "file": "parts/base/legRFoot.png",
+   "pivot": [
+    100,
+    8
+   ],
+   "joint": [
+    409,
+    784
+   ],
+   "w": 200,
+   "h": 54
+  }
+ },
+ "heads": {
+  "blaze": {
+   "file": "heads/blaze.png",
+   "w": 173,
+   "h": 152,
+   "scale": 2.05
+  },
+  "luna": {
+   "file": "heads/luna.png",
+   "w": 177,
+   "h": 170,
+   "scale": 1.85
+  }
+ },
+ "hoodieFiles": {
+  "torso": "parts/hoodie/torso.png",
+  "armLUpper": "parts/hoodie/armLUpper.png",
+  "armLLower": "parts/hoodie/armLLower.png",
+  "armRUpper": "parts/hoodie/armRUpper.png",
+  "armRLower": "parts/hoodie/armRLower.png",
+  "legLThigh": "parts/hoodie/legLThigh.png",
+  "legLShin": "parts/hoodie/legLShin.png",
+  "legLFoot": "parts/hoodie/legLFoot.png",
+  "legRThigh": "parts/hoodie/legRThigh.png",
+  "legRShin": "parts/hoodie/legRShin.png",
+  "legRFoot": "parts/hoodie/legRFoot.png",
+  "hood": "parts/hoodie/hood.png"
+ }
+}
