@@ -546,13 +546,14 @@ function styles() {
     --gold:#F0C836; --gold-deep:#C59B1B; --ink:#1A202C; --muted:#68768A; --line:#E2E8F0; --rule:#CBD5E1;
     --teacher:#A63A3A;
     --font-title: Pretendard, "Noto Sans KR", sans-serif;
-    --font-body: "IBM Plex Sans KR", Pretendard, "Noto Sans KR", sans-serif;
+    --font-body: Pretendard, "Noto Sans KR", sans-serif;
     --font-en: "Source Serif 4", "Source Serif Pro", Georgia, "Times New Roman", serif;
     --q-pad: 0px;
+    --q-gap: 0px;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
-  body { font-family: var(--font-body); color: var(--ink); font-size: 12px; font-weight: 400; line-height: 1.55; letter-spacing: -0.015em; background: #DCE3EC; }
+  body { font-family: var(--font-body); color: var(--ink); font-size: 13px; font-weight: 400; line-height: 1.55; letter-spacing: -0.012em; background: #DCE3EC; }
   .a4-sheet { width: 210mm; height: 297mm; padding: 12mm 15mm 12mm 15mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
   .running-header, .sheet-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-size: 9.5px; flex: 0 0 auto; }
   .running-header { border-bottom: 1px solid var(--rule); padding-bottom: 5px; margin-bottom: 7px; font-family: var(--font-title); }
@@ -566,13 +567,11 @@ function styles() {
   .run-badge.answer { border-color: #2C6E5F; color: #2C6E5F; background: #F3FAF7; }
   .sheet-foot { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 8px; }
   .page-pill { color: var(--blue); font-weight: 800; letter-spacing: 0.05em; background: transparent; }
-  .sheet-body { flex: 1 1 auto; min-height: 0; }
-  .sheet-body.spread { display: flex; flex-direction: column; justify-content: space-between; }
-  .sheet-body.spread > .flow-row, .sheet-body.spread > .q-row { flex: 0 0 auto; }
+  .sheet-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: flex-start; }
   .sheet-body.has-anchor { display: flex; flex-direction: column; }
   .flow-row.anchor { margin-top: auto; }
   .flow-row + .flow-row, .flow-row + .q-row, .q-row + .flow-row { margin-top: 6px; }
-  .q-row + .q-row { margin-top: 0; }
+  .q-row + .q-row { margin-top: var(--q-gap, 0px); }
   .q-row { display: grid; grid-template-columns: 1fr 1fr; column-gap: 5mm; align-items: stretch; background-image: linear-gradient(var(--blue-line), var(--blue-line)); background-size: 1px 100%; background-repeat: no-repeat; background-position: center; }
   .unit-hero { display: flex; align-items: stretch; gap: 12px; padding-bottom: 7px; margin-bottom: 7px; border-bottom: 2.5px solid var(--blue); position: relative; font-family: var(--font-title); }
   .unit-hero::after { content: ""; position: absolute; right: 0; bottom: -2.5px; width: 92px; height: 4px; background: var(--gold); }
@@ -587,7 +586,7 @@ function styles() {
   .sec-head h2 { font-family: var(--font-title); font-size: 14.5px; margin: 0; color: var(--ink); font-weight: 700; letter-spacing: -0.02em; }
   .note-coach-card { background: var(--blue-tint); border: 1.5px solid var(--blue-line); border-left: 5px solid var(--blue); padding: 8px 12px; }
   .note-coach-title { font-family: var(--font-title); font-size: 13px; font-weight: 700; color: var(--blue); margin-bottom: 5px; padding-bottom: 4px; border-bottom: 1.5px solid var(--blue-line); }
-  .note-line { font-size: 11.5px; line-height: 1.5; font-weight: 400; }
+  .note-line { font-size: 13px; line-height: 1.55; font-weight: 400; }
   mark.hl { background: #FFF099; color: inherit; padding: 0 1px; font-weight: 700; }
   .blank-line { display: inline-block; border-bottom: 1.4px solid var(--blue); line-height: 1; vertical-align: baseline; min-width: 4.2em; }
   .blank-answer { border-bottom: 1.4px solid var(--teacher); color: var(--teacher); font-weight: 800; }
@@ -603,7 +602,7 @@ function styles() {
   .sym-hold, .ghost, .cue-quiet { visibility: hidden; }
   .concept-card { border-top: 1.5px solid #1E293B; padding-top: 4px; }
   .concept-heading { margin: 0 0 3px; font-size: 13px; color: var(--blue); font-weight: 700; font-family: var(--font-title); }
-  .concept-sentence { margin: 0; font-size: 11.3px; line-height: 1.5; }
+  .concept-sentence { margin: 0; font-size: 13px; line-height: 1.55; }
   .concept-sentence + .concept-sentence { margin-top: 3px; }
   .teacher-cue { margin: 4px 0; padding: 3px 6px; background: #FDF5F5; border-left: 2.5px solid var(--teacher); color: var(--teacher); font-size: 10px; line-height: 1.4; }
   .cue-quiet { background: transparent; border-left-color: transparent; }
@@ -612,7 +611,7 @@ function styles() {
   .ex-row:last-child { border-bottom: 0; padding-bottom: 0; }
   .ex-label { font-family: var(--font-title); font-size: 10.5px; font-weight: 700; color: var(--blue); }
   .ex-tag { display: block; color: var(--teacher); font-size: 8px; }
-  .ex-en { font-family: var(--font-en); font-weight: 500; font-size: 12px; letter-spacing: 0; line-height: 1.4; }
+  .ex-en { font-family: var(--font-en); font-weight: 500; font-size: 13.5px; letter-spacing: 0; line-height: 1.45; }
   .ex-ko { color: var(--muted); font-size: 10.2px; }
   .dictation { border-bottom: 1px solid #94A3B8; min-height: 14px; font-family: var(--font-en); }
   .self-box { border: 1px solid var(--blue-line); border-top: 3px solid var(--blue); background: #fff; padding: 10px 12px; }
@@ -632,7 +631,7 @@ function styles() {
   .q-num { font-family: var(--font-title); font-weight: 700; color: var(--blue); font-size: 11px; }
   .q-inst { display: block; font-weight: 500; font-size: 10.6px; color: #3D4856; line-height: 1.45; }
   .q-prompt, .q-raw, .mc-opt, .csat-passage { font-family: var(--font-en); letter-spacing: 0; }
-  .q-prompt, .q-raw { white-space: pre-wrap; font-size: 11.6px; margin-top: 3px; font-weight: 500; line-height: 1.45; }
+  .q-prompt, .q-raw { white-space: pre-wrap; font-size: 13px; margin-top: 3px; font-weight: 500; line-height: 1.45; }
   .mc-inline, .mc-stack { margin-top: 4px; }
   .mc-inline { display: flex; flex-wrap: wrap; gap: 5px 16px; }
   .mc-stack { display: flex; flex-direction: column; gap: 5px; padding-left: 2px; }
@@ -711,17 +710,20 @@ function sheetHtml(unit, edition, rows, page, total) {
       + '<div class="sheet-body"></div>' + chromeFooter(unit, page, total) + '</section>';
   }
   const anchor = rows.some((row) => row.role === 'anchor');
-  const spread = rows.some((row) => row.spread);
   const pad = rows.reduce((max, row) => Math.max(max, row.qPad || 0), 0);
+  const gap = rows.reduce((max, row) => Math.max(max, row.qGap || 0), 0);
   const inner = rows.map((row) => {
     const html = row.blocks.map((b) => b.html).join('');
     if (row.blocks.length === 2) return '<div class="q-row">' + html + '</div>';
     const cls = row.role === 'anchor' ? 'flow-row anchor' : 'flow-row';
     return '<div class="' + cls + '">' + html + '</div>';
   }).join('');
-  const style = pad ? ' style="--q-pad:' + pad + 'px"' : '';
+  const vars = [];
+  if (pad) vars.push('--q-pad:' + pad + 'px');
+  if (gap) vars.push('--q-gap:' + gap + 'px');
+  const style = vars.length ? ' style="' + vars.join(';') + '"' : '';
   return '<section class="a4-sheet"' + style + '>' + chromeHeader(unit, edition)
-    + '<div class="sheet-body' + (anchor ? ' has-anchor' : '') + (spread ? ' spread' : '') + '">' + inner + '</div>'
+    + '<div class="sheet-body' + (anchor ? ' has-anchor' : '') + '">' + inner + '</div>'
     + chromeFooter(unit, page, total) + '</section>';
 }
 
@@ -741,7 +743,7 @@ function extractSheets(html) {
 
 function fontLinks() {
   return '<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">'
-    + '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap">';
+    + '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap">';
 }
 
 function renumberSheet(sheet, page, total) {
@@ -861,17 +863,9 @@ function packRows(rows, budget) {
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     const next = rows[i + 1];
-    if (cur.length && row.step && cur[0].step && row.step !== cur[0].step) {
-      pages.push(cur);
-      cur = [];
-    }
-    if (row.role === 'break' && cur.length) {
-      pages.push(cur);
-      cur = [];
-    }
     if (cur.length) {
       const withRow = usedOf(cur.concat([row]));
-      const headNeedsNext = (row.role === 'head' || row.role === 'break') && next && next.step === row.step;
+      const headNeedsNext = (row.role === 'head' || row.role === 'break') && next;
       const withNext = headNeedsNext ? usedOf(cur.concat([row, next])) : withRow;
       if ((headNeedsNext ? withNext : withRow) > budget) {
         pages.push(cur);
@@ -902,9 +896,39 @@ function stickHeads(pages, budget) {
   return out.filter((p) => p.length);
 }
 
-function evenPad(pages) {
-  if (pages.length % 2 === 0) return pages;
-  return pages.concat([[{ role: 'pad', h: 0, blocks: [], step: 'pad', qPad: 0 }]]);
+function pullForward(pages, budget) {
+  const out = pages.map((page) => page.slice());
+  for (let i = 0; i < out.length - 1; i++) {
+    while (out[i + 1] && out[i + 1].length) {
+      const next = out[i + 1];
+      const row = next[0];
+      const follow = (row.role === 'head' || row.role === 'break') && next[1] ? next[1] : null;
+      const count = follow ? 2 : 1;
+      if (usedOf(out[i].concat(next.slice(0, count))) > budget) break;
+      out[i].push.apply(out[i], next.splice(0, count));
+      if (!next.length) out.splice(i + 1, 1);
+    }
+  }
+  return out.filter((page) => page.length);
+}
+
+function balanceShortPages(pages, budget) {
+  for (let i = 1; i < pages.length; i++) {
+    const page = pages[i];
+    const prev = pages[i - 1];
+    if (!page.length || !prev || prev.length < 2) continue;
+    while (usedOf(page) / budget < 0.7 && prev.length > 1) {
+      const kept = prev.slice(0, -1);
+      const tail = kept[kept.length - 1];
+      if (!tail || tail.role === 'head' || tail.role === 'break' || tail.role === 'hero') break;
+      const moving = prev[prev.length - 1];
+      if (moving.role === 'hero' || moving.role === 'head' || moving.role === 'break') break;
+      if (usedOf(kept) / budget < 0.72) break;
+      if (usedOf([moving].concat(page)) > budget) break;
+      page.unshift(prev.pop());
+    }
+  }
+  return pages.filter((page) => page.length);
 }
 
 function absorbReserve(pages, poolBlocks, budget) {
@@ -957,14 +981,17 @@ function absorbReserve(pages, poolBlocks, budget) {
   return pages;
 }
 
-function loosenQuestions(pages, budget) {
+function easeQuestionGaps(pages, budget) {
   pages.forEach((page) => {
-    const step = page[0] && page[0].step;
-    if (step !== 's3' && step !== 's4' && step !== 's5') return;
-    const qRows = page.filter((row) => row.role === 'q').length;
-    if (qRows < 2) return;
-    if (budget - usedOf(page) < budget * 0.12) return;
-    page.forEach((row) => { row.spread = true; });
+    const qRows = page.filter((row) => row.role === 'q');
+    const spare = budget - usedOf(page);
+    const ratio = budget ? spare / budget : 0;
+    // A few pixels of air when a page is almost full. A large hole means the
+    // next block did not fit; stretching the questions would look sparse.
+    const gap = qRows.length >= 3 && ratio >= 0.06 && ratio <= 0.2
+      ? Math.min(8, spare / (qRows.length * 3))
+      : 0;
+    page.forEach((row) => { row.qGap = Math.round(gap); });
   });
   return pages;
 }
@@ -1008,9 +1035,11 @@ function answerBlocksFor(all, ids) {
 
 function finalizeBook(blocks, pool, budget) {
   let pages = stickHeads(packRows(rowsFrom(blocks), budget), budget);
+  pages = pullForward(pages, budget);
   pages = absorbReserve(pages, pool, budget);
-  pages = loosenQuestions(pages, budget);
-  return evenPad(pages);
+  pages = pullForward(pages, budget);
+  pages = balanceShortPages(pages, budget);
+  return easeQuestionGaps(pages, budget);
 }
 
 function makeEven(pages, budget) {
@@ -1093,7 +1122,13 @@ async function readFit(page, html) {
     const pages = [...document.querySelectorAll('.a4-sheet')].map((sheet, index) => {
       const body = sheet.querySelector('.sheet-body');
       const overflow = body ? Math.max(0, body.scrollHeight - body.clientHeight) : 0;
-      return { page: index + 1, overflow: Math.round(overflow * 10) / 10 };
+      const cap = body ? body.clientHeight : 0;
+    const used = body ? body.scrollHeight : 0;
+    return {
+      page: index + 1,
+      overflow: Math.round(overflow * 10) / 10,
+      fill: cap ? Math.round((used / cap) * 1000) / 1000 : 0
+    };
     });
     return {
       pages,
@@ -1164,7 +1199,7 @@ async function buildUnit(doc) {
       return pages.map((rows) => rows.map((row) => ({
         role: row.role,
         qPad: row.qPad || 0,
-        spread: !!row.spread,
+        qGap: row.qGap || 0,
         h: row.h,
         blocks: row.blocks.map((b) => ({
           html: edition === 'teacher' ? b.teacherHtml : (edition === 'answer' ? b.html : b.studentHtml)
@@ -1191,7 +1226,10 @@ async function buildUnit(doc) {
     stampQuestions(bookPages);
 
     function layAnswers(limit) {
-      return evenPad(stickHeads(packRows(rowsFrom(answerBlocksFor(answerBlocks, placedIds)), limit), limit));
+      return easeQuestionGaps(
+        pullForward(stickHeads(packRows(rowsFrom(answerBlocksFor(answerBlocks, placedIds)), limit), limit), limit),
+        limit
+      );
     }
 
     let answerPages = layAnswers(budget);
