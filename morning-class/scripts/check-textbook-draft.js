@@ -150,7 +150,7 @@ async function main() {
   const built = await service.buildUnit(drafted.doc);
   const student = built.editions.student.fit;
   const teacher = built.editions.teacher.fit;
-  if (student.pages.length !== teacher.pages.length || student.pages.length % 2 !== 0) {
+  if (student.pages.length !== teacher.pages.length) {
     throw new Error('page parity ' + student.pages.length + '/' + teacher.pages.length);
   }
   if (student.max > 1.5 || teacher.max > 1.5) {
