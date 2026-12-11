@@ -176,7 +176,15 @@ function inline(src, edition) {
     last = match.index + match[0].length;
   }
   out += escapeHtml(text.slice(last));
-  return out;
+  return stampChoiceNums(out);
+}
+
+function stampChoiceNums(html) {
+  return String(html || '').replace(/[①②③④⑤⑥⑦⑧⑨⑩❶❷❸❹❺]/g, (ch) => {
+    const marks = '①②③④⑤⑥⑦⑧⑨⑩❶❷❸❹❺';
+    const n = (marks.indexOf(ch) % 10) + 1;
+    return '<span class="choice-num">' + n + '</span>';
+  });
 }
 
 function parseQuestion(question) {
@@ -269,7 +277,7 @@ function responseLines(q, edition) {
 }
 
 function keyHtml(answer, edition) {
-  const text = escapeHtml(answer || '');
+  const text = stampChoiceNums(escapeHtml(answer || ''));
   if (edition === 'teacher') return '<div class="q-key">' + text + '</div>';
   return '<div class="q-key q-key-blank"><span class="ghost">' + text + '</span></div>';
 }
@@ -298,7 +306,7 @@ function choiceBody(option, edition) {
   const mark = raw.match(/^([①②③④⑤])\s*/);
   const n = mark ? '①②③④⑤'.indexOf(mark[1]) + 1 : 0;
   const rest = mark ? raw.slice(mark[0].length) : raw;
-  const badge = n ? '<span class="choice-no">' + n + '</span>' : '';
+  const badge = n ? '<span class="choice-num">' + n + '</span>' : '';
   return badge + decorateBlanks(inline(rest, edition));
 }
 
@@ -337,6 +345,33 @@ function questionHtml(q, edition, hideInstruction) {
   return '<article class="q-item' + (wide ? ' q-wide' : '') + '" data-qid="' + escapeHtml(q.id || '')
     + '"><div class="q-meta"><span class="q-num">{{QNUM}}</span></div><div class="q-body">'
     + body + key + '</div></article>';
+}
+
+function beFormulaUnit(unit) {
+  const title = String(unit.title || '');
+  return /be\s*동사|be동사/.test(title) && /긍정|부정|의문/.test(title);
+}
+
+function formulaCell(edition, text) {
+  if (edition === 'teacher') return '<td><span class="formula-answer">' + escapeHtml(text) + '</span></td>';
+  return '<td><span class="formula-blank"></span></td>';
+}
+
+function beFormulaHtml(edition) {
+  const row = (label, cells) => '<tr><th>' + label + '</th>' + cells.map((text) => formulaCell(edition, text)).join('') + '</tr>';
+  return '<p class="table-kicker">주어별 be동사 짝 &amp; 줄임형</p>'
+    + '<table class="formula"><thead><tr><th>구분</th><th>I</th><th>3인칭 단수</th><th>복수</th></tr></thead><tbody>'
+    + row('be동사', ['am', 'is', 'are'])
+    + row('줄임', ["I'm", "he's / she's", "we're / they're"])
+    + row('부정 줄임', ["I'm not", "isn't", "aren't"])
+    + '</tbody></table>'
+    + '<p class="table-kicker">문장 구조 공식</p>'
+    + '<table class="formula"><thead><tr><th>긍정문</th><th>부정문</th><th>의문문</th><th>대답</th></tr></thead><tbody><tr>'
+    + formulaCell(edition, '주어 + be + 보어')
+    + formulaCell(edition, '주어 + be + not + 보어')
+    + formulaCell(edition, 'Be + 주어 + 보어?')
+    + formulaCell(edition, 'Yes, 주어 + be. / No, 주어 + be + not.')
+    + '</tr></tbody></table>';
 }
 
 function noteHtml(lines, edition) {
@@ -441,9 +476,11 @@ function bookSpecs(unit) {
     step: 's1',
     html: function (edition) {
       const review = unit.unit_kind === 'review';
+      const formula = beFormulaUnit(unit);
+      const notes = formula ? beFormulaHtml(edition) : noteHtml(unit.note_example.lines || [], edition);
       return '<div class="sec-head"><span class="step-tag">STEP 1</span><h2>'
         + (review ? '이달의 핵심 정리' : '한눈에 보는 구조화 노트') + '</h2></div>'
-        + '<section class="note-block">' + noteHtml(unit.note_example.lines || [], edition) + '</section>';
+        + '<section class="note-block' + (formula ? ' note-plain' : '') + '">' + notes + '</section>';
     }
   });
   specs.push({
@@ -470,7 +507,7 @@ function bookSpecs(unit) {
         const no = String(index + 1).padStart(2, '0');
         const title = String(concept.subtitle || '').replace(/^\s*\d+\s*[.)]\s*/, '');
         return '<article class="concept"><h3 class="concept-heading"><span class="concept-no">' + no
-          + '</span>' + escapeHtml(title) + '</h3>'
+          + '</span>' + stampChoiceNums(escapeHtml(title)) + '</h3>'
           + '<div class="concept-desc">' + sentences + '</div>'
           + (concept.teacher_cue ? cueHtml(concept.teacher_cue, edition) : '')
           + examples + '</article>';
@@ -491,8 +528,8 @@ function bookSpecs(unit) {
         ? '<p class="criteria"><strong>채점</strong> ' + escapeHtml(box.grading_criteria) + '</p>'
         : '';
       const review = unit.unit_kind === 'review';
-      return '<div class="sec-head"><span class="step-tag">'
-        + (review ? 'FIX' : 'WRITE') + '</span><h2>'
+      return '<div class="sec-head"><span class="step-tag write-mark">'
+        + (review ? 'FIX' : 'WRITE') + '</span><h2 class="write-title">'
         + (review ? '틀린 문장 다시 쓰기' : '나만의 예문 만들기') + '</h2>'
         + '<span class="write-check">선생님 확인</span></div>'
         + '<section class="write-block"><p class="self-inst">' + inline(box.instruction || '', edition) + '</p>'
@@ -531,7 +568,8 @@ function bookSpecs(unit) {
       role: 'break',
       step: group.stepId,
       html: function () {
-        return '<div class="sec-head"><span class="step-tag">' + group.step
+        const badge = String(group.step).replace(/STEP\s+(\d)/, function (_, n) { return 'STEP 0' + n; });
+        return '<div class="sec-head gate-head"><span class="step-badge">' + badge
           + '</span><h2>' + escapeHtml(group.title) + '</h2></div>';
       }
     });
@@ -548,10 +586,10 @@ function bookSpecs(unit) {
           ? '<div class="q-key">' + escapeHtml(csat.answer || '') + '</div>'
           : '<div class="write-line"></div><div class="write-line"></div>';
         return '<article class="csat" data-qid="' + escapeHtml(csat.id || 'csat_1')
-          + '"><div class="csat-top"><span class="csat-pill">수능 맛보기 {{QNUM}}</span><span class="csat-source">'
+          + '"><div class="csat-top"><span class="csat-label">수능 유형 맛보기 {{QNUM}}</span><span class="csat-source">'
           + escapeHtml(csat.source_note || '') + '</span></div>'
           + '<div class="csat-passage">' + inline(csat.passage || '', edition) + '</div>'
-          + '<div class="q-raw">' + inline(csat.question || '', edition) + '</div>'
+          + '<div class="csat-ask">' + inline(csat.question || '', edition) + '</div>'
           + key + '</article>';
       }
     });
@@ -561,7 +599,7 @@ function bookSpecs(unit) {
 
 function answerRow(q) {
   return '<article class="ans-row" data-qid="' + escapeHtml(q.id || '') + '"><div class="ans-badge">{{QNUM}}</div><div><div class="ans-key">정답 '
-    + escapeHtml(q.answer || '') + '</div><div class="ans-exp">' + escapeHtml(q.explanation || '') + '</div>'
+    + stampChoiceNums(escapeHtml(q.answer || '')) + '</div><div class="ans-exp">' + escapeHtml(q.explanation || '') + '</div>'
     + (q.wrong_note_guide ? '<div class="wrong-note">' + escapeHtml(q.wrong_note_guide) + '</div>' : '')
     + '</div></article>';
 }
@@ -615,9 +653,11 @@ function answerSpecs(unit) {
 }
 
 function heroHtml(tag, code, kicker, title) {
-  return '<header class="unit-hero"><div class="hero-kicker"><span class="hero-unit">'
-    + escapeHtml(tag) + ' ' + escapeHtml(code) + '</span><span class="hero-part">'
-    + escapeHtml(kicker) + '</span></div><h1 class="hero-title">' + escapeHtml(title) + '</h1></header>';
+  return '<header class="unit-hero"><div class="hero-num">' + stampChoiceNums(escapeHtml(code)) + '</div>'
+    + '<div class="hero-split"></div><div class="hero-copy"><div class="hero-part">'
+    + stampChoiceNums(escapeHtml(kicker)) + '</div><h1 class="hero-title">'
+    + stampChoiceNums(escapeHtml(title)) + '</h1></div><div class="hero-brand">'
+    + escapeHtml(tag === 'VOL' ? 'VOLUME' : 'SALT ACADEMY') + '</div></header>';
 }
 
 function styles() {
@@ -634,6 +674,7 @@ function styles() {
   html, body { margin: 0; padding: 0; }
   body { font-family: var(--font-ko); color: var(--ink); font-size: 9.5pt; font-weight: 400; line-height: 1.55; letter-spacing: -0.03em; background: #EEF2F6; }
   .a4-sheet { width: 210mm; height: 297mm; padding: 11mm 13mm 11mm 13mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
+  .a4-sheet.sheet-open { padding-top: 0; }
   .running-header, .sheet-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-family: var(--font-label); font-size: 8pt; letter-spacing: 0.04em; flex: 0 0 auto; }
   .running-header { border-bottom: 1.5px solid var(--navy); padding-bottom: 4px; margin-bottom: 8px; }
   .run-left { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--navy); }
@@ -651,21 +692,33 @@ function styles() {
   .q-row { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; align-items: stretch; position: relative; }
   .q-row::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--line); }
   .sheet-fit { display: flex; flex-direction: column; }
-  .unit-hero { margin: 0 0 10px; padding-bottom: 6px; border-bottom: 2px solid var(--navy); position: relative; }
-  .unit-hero::after { content: ""; position: absolute; left: 0; bottom: -2px; width: 42px; height: 2px; background: var(--gold); }
-  .hero-kicker { display: flex; gap: 10px; align-items: baseline; }
-  .hero-unit { font-family: var(--font-label); font-weight: 700; font-size: 11pt; letter-spacing: 0.08em; color: var(--navy); }
-  .hero-part { font-family: var(--font-ko); font-size: 8.5pt; color: var(--muted); letter-spacing: -0.02em; }
-  .hero-title, h1.hero-title { font-family: var(--font-ko); font-size: 13.5pt; line-height: 1.35; margin: 3px 0 0; letter-spacing: -0.03em; font-weight: 700; color: var(--ink); }
+  .unit-hero { display: flex; align-items: center; gap: 14px; margin: 0 0 12px; padding: 14px 16px 16px; background: #1B365D; color: #fff; }
+  .sheet-open .unit-hero { margin: 0 -13mm 12px; padding: 16px 13mm 18px; }
+  .hero-num { font-family: var(--font-label); font-weight: 800; font-size: 44pt; line-height: 0.9; letter-spacing: -0.03em; color: #F59E0B; flex: 0 0 auto; }
+  .hero-split { width: 1px; align-self: stretch; background: rgba(255,255,255,.35); flex: 0 0 auto; }
+  .hero-copy { min-width: 0; flex: 1 1 auto; }
+  .hero-part { font-family: var(--font-ko); font-size: 9pt; line-height: 1.4; letter-spacing: -0.02em; color: rgba(255,255,255,.78); }
+  .hero-title, h1.hero-title { font-family: var(--font-ko); font-size: 22pt; line-height: 1.25; margin: 2px 0 0; letter-spacing: -0.03em; font-weight: 700; color: #fff; }
+  .hero-brand { margin-left: auto; align-self: flex-start; font-family: var(--font-label); font-weight: 700; font-size: 8pt; letter-spacing: 0.14em; color: rgba(255,255,255,.72); }
   .sec-head { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; }
-  .step-tag { font-family: var(--font-label); font-size: 8pt; font-weight: 700; letter-spacing: 0.08em; color: var(--gold); }
+  .gate-head { align-items: center; border-bottom: 2px solid #1B365D; padding-bottom: 4px; margin-bottom: 8px; }
+  .step-tag { font-family: var(--font-label); font-size: 8pt; font-weight: 700; letter-spacing: 0.08em; color: #D97706; }
+  .step-badge { display: inline-flex; align-items: center; justify-content: center; background: #1B365D; color: #fff; border-radius: 999px; padding: 2px 8px; font-family: var(--font-label); font-weight: 800; font-size: 8pt; letter-spacing: 0.06em; line-height: 1.2; }
   .sec-head h2 { font-family: var(--font-ko); font-size: 11.5pt; margin: 0; color: var(--navy); font-weight: 700; letter-spacing: -0.03em; }
+  .write-mark, .write-title { color: #D97706; }
   .note-block { background: var(--tint); padding: 8px 10px 4px; margin-bottom: 12px; }
+  .note-plain { background: transparent; padding: 0; }
   .note-line { margin: 0 0 3px; font-size: 9.5pt; line-height: 1.55; }
   table.rule { width: 100%; border-collapse: collapse; margin: 4px 0 8px; font-size: 9pt; letter-spacing: -0.02em; border-top: 1.5px solid var(--navy); border-bottom: 1.5px solid var(--navy); }
   table.rule td { border-top: 1px solid var(--line); padding: 4px 8px; vertical-align: top; }
-  table.rule thead td { font-weight: 700; color: var(--navy); border-top: 0; background: var(--tint); }
+  table.rule thead td, table.formula thead th { font-weight: 700; color: #fff; border-top: 0; background: #1B365D; text-align: left; }
   table.rule tbody tr:first-child td { border-top: 0; }
+  .table-kicker { margin: 2px 0 4px; font-family: var(--font-label); font-weight: 700; font-size: 8.5pt; letter-spacing: 0.04em; color: #1B365D; }
+  table.formula { width: 100%; border-collapse: collapse; margin: 0 0 10px; font-size: 9pt; letter-spacing: -0.02em; }
+  table.formula th, table.formula td { border: 1px solid #E2E8F0; padding: 5px 8px; vertical-align: middle; }
+  table.formula tbody th { background: #E2E8F0; color: #1B365D; font-weight: 700; text-align: left; width: 72px; }
+  .formula-blank { display: block; height: 16px; border-bottom: 1.5px solid #1B365D; }
+  .formula-answer { font-weight: 700; color: #1B365D; }
   mark.hl { background: none; color: inherit; font-weight: 700; box-shadow: inset 0 -2px 0 var(--gold); }
   .blank-line { display: inline-block; border-bottom: 1px solid #334155; min-width: 48px; line-height: 1; }
   .blank-answer { border-bottom: 1px solid var(--teacher); color: var(--teacher); font-weight: 700; }
@@ -676,7 +729,7 @@ function styles() {
   .sym-hold, .ghost, .cue-quiet { visibility: hidden; }
   .concept { margin: 0 0 18px; padding-bottom: 6px; border-bottom: 1px solid var(--line); break-inside: avoid; }
   .concept-heading { display: flex; align-items: baseline; gap: 8px; margin: 0 0 6px; padding-bottom: 3px; border-bottom: 1.5px solid var(--navy); font-family: var(--font-ko); font-size: 11pt; font-weight: 700; color: var(--navy); letter-spacing: -0.03em; }
-  .concept-no { font-family: var(--font-label); font-weight: 700; color: var(--gold); letter-spacing: 0; }
+  .concept-no { font-family: var(--font-label); font-weight: 700; color: #D97706; letter-spacing: 0; }
   .concept-sentence { margin: 0; font-size: 9.5pt; line-height: 1.55; }
   .concept-sentence + .concept-sentence { margin-top: 3px; }
   .teacher-cue { margin: 4px 0 0; font-size: 8.5pt; line-height: 1.45; color: var(--teacher); }
@@ -692,28 +745,29 @@ function styles() {
   .write-line { height: 22px; border-bottom: 1px solid #94A3B8; }
   .write-line + .write-line { margin-top: 2px; }
   .criteria { margin: 6px 0 0; font-size: 8.5pt; color: var(--muted); }
-  .q-lead { display: flex; gap: 8px; align-items: baseline; margin: 2px 0 6px; color: var(--navy); font-weight: 700; font-size: 9.5pt; }
-  .q-range { font-family: var(--font-label); letter-spacing: 0.02em; color: var(--gold); flex: 0 0 auto; }
-  .q-item { display: grid; grid-template-columns: 22px 1fr; column-gap: 4px; break-inside: avoid; page-break-inside: avoid; background: transparent; border: 0; padding: 0 0 8px; min-width: 0; }
-  .q-num { font-family: var(--font-label); font-weight: 700; color: var(--navy); font-size: 9pt; letter-spacing: 0; }
+  .q-lead { display: flex; gap: 8px; align-items: baseline; margin: 3px 0 6px; padding: 3px 8px; background: #F1F5F9; border-left: 3.5px solid #1B365D; color: var(--navy); font-weight: 700; font-size: 9.5pt; }
+  .q-range { font-family: var(--font-label); letter-spacing: 0.02em; color: #D97706; flex: 0 0 auto; }
+  .q-item { display: grid; grid-template-columns: 24px 1fr; column-gap: 4px; break-inside: avoid; page-break-inside: avoid; background: transparent; border: 0; padding: 0 0 6px; min-width: 0; }
+  .q-num { font-family: var(--font-label); font-weight: 700; color: #1B365D; font-size: 10pt; letter-spacing: 0; }
   .q-inst, .q-ko { font-family: var(--font-ko); font-size: 9.5pt; font-weight: 400; line-height: 1.55; letter-spacing: -0.03em; color: var(--ink); }
   .q-en, .mc-opt, .csat-passage { font-family: var(--font-en); font-size: 10pt; font-weight: 400; line-height: 1.5; letter-spacing: 0; color: var(--ink); }
   .q-en { margin-top: 1px; }
   .mc-inline, .mc-stack { margin-top: 3px; }
   .mc-inline { display: flex; flex-wrap: wrap; gap: 2px 12px; }
   .mc-stack { display: flex; flex-direction: column; gap: 2px; }
-  .choice-no { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; margin-right: 3px; border: 1px solid var(--navy); border-radius: 50%; font-family: var(--font-label); font-size: 6.5pt; font-weight: 700; color: var(--navy); line-height: 1; vertical-align: 1px; }
+  .choice-num { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; margin-right: 3px; border: 1px solid #475569; border-radius: 50%; font-family: "Noto Sans KR", sans-serif; font-size: 8pt; font-weight: 600; line-height: 1; color: #1E293B; vertical-align: -2px; flex: 0 0 14px; }
   .mc-key { color: var(--teacher); font-weight: 700; }
-  .mc-key .choice-no { border-color: var(--teacher); color: var(--teacher); }
+  .mc-key .choice-num { border-color: var(--teacher); color: var(--teacher); }
   .gap { display: inline-block; width: 48px; border-bottom: 1px solid #334155; height: 0.85em; vertical-align: baseline; }
   .gap.wide { display: block; width: 100%; height: 22px; border-bottom: 1px solid #94A3B8; }
   .q-key { margin-top: 2px; font-size: 8.5pt; line-height: 1.4; color: var(--teacher); font-weight: 700; }
   .q-key-blank { border-bottom: 1px solid #E2E8F0; color: transparent; min-height: 14px; }
-  .csat { margin-top: 8px; padding-top: 6px; border-top: 1.5px solid var(--navy); break-inside: avoid; }
-  .csat-top { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
-  .csat-pill { font-family: var(--font-label); font-size: 8pt; font-weight: 700; letter-spacing: 0.04em; color: var(--navy); }
+  .csat { margin-top: 10px; break-inside: avoid; }
+  .csat-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .csat-label { display: inline-block; background: #1B365D; color: #fff; font-family: var(--font-label); font-size: 8pt; font-weight: 700; letter-spacing: 0.04em; padding: 3px 8px; }
   .csat-source { font-size: 8pt; color: var(--muted); font-family: var(--font-ko); letter-spacing: -0.02em; }
-  .csat-passage { margin: 0 0 4px; }
+  .csat-passage { margin: 0 0 6px; padding: 8px 10px; background: #F8FAFC; border-top: 1px solid #94A3B8; border-bottom: 1px solid #94A3B8; }
+  .csat-ask { margin: 0 0 4px; font-size: 9.5pt; line-height: 1.55; }
   .ans-row { display: grid; grid-template-columns: 28px 1fr; gap: 6px; padding: 3px 0; border-bottom: 1px solid var(--line); break-inside: avoid; }
   .ans-badge { font-family: var(--font-label); font-weight: 700; color: var(--navy); }
   .ans-key { font-weight: 700; font-size: 9.5pt; }
@@ -748,14 +802,15 @@ function chromeHeader(unit, edition) {
     ? 'TEACHER EDITION'
     : (edition === 'answer' ? 'ANSWER KEY' : 'STUDENT WORKBOOK');
   const cls = edition === 'teacher' ? 'teacher' : (edition === 'answer' ? 'answer' : '');
+  const code = String(unit.unit_number).padStart(3, '0');
   return '<div class="running-header"><div class="run-left"><img class="run-emblem" alt="" src="' + SALT_EMBLEM
-    + '"><span class="run-brand">SALT ACADEMY</span><span class="run-sep">|</span><span class="run-series">중등 영문법 마스터 · '
-    + escapeHtml(unit.part_title) + '</span></div><span class="run-badge ' + cls + '">' + badge + '</span></div>';
+    + '"><span class="run-brand">SALT ACADEMY</span><span class="run-sep">|</span><span class="run-series">UNIT '
+    + code + ' · ' + stampChoiceNums(escapeHtml(unit.title)) + '</span></div><span class="run-badge ' + cls + '">' + badge + '</span></div>';
 }
 
 function chromeFooter(unit, page, total) {
   const code = String(unit.unit_number).padStart(3, '0');
-  return '<div class="sheet-foot"><div>UNIT ' + code + ' · ' + escapeHtml(unit.title) + '</div><span class="page-pill">PAGE '
+  return '<div class="sheet-foot"><div>UNIT ' + code + ' · ' + stampChoiceNums(escapeHtml(unit.title)) + '</div><span class="page-pill">PAGE '
     + page + ' / ' + total + '</span></div>';
 }
 
@@ -793,7 +848,9 @@ function sheetHtml(unit, edition, rows, page, total) {
   if (gap) vars.push('--q-gap:' + gap + 'px');
   const style = vars.length ? ' style="' + vars.join(';') + '"' : '';
   const zoom = rows.squeeze && rows.squeeze < 0.995 ? ' style="zoom:' + rows.squeeze + '"' : '';
-  return '<section class="a4-sheet"' + style + '>' + chromeHeader(unit, edition)
+  const opener = rows.some((row) => row.role === 'hero');
+  return '<section class="a4-sheet' + (opener ? ' sheet-open' : '') + '"' + style + '>'
+    + (opener ? '' : chromeHeader(unit, edition))
     + '<div class="sheet-body' + (anchor ? ' has-anchor' : '') + '"><div class="sheet-fit"' + zoom + '>' + inner + '</div></div>'
     + chromeFooter(unit, page, total) + '</section>';
 }
@@ -813,7 +870,7 @@ function extractSheets(html) {
 }
 
 function fontLinks() {
-  return '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700&family=Noto+Sans+KR:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">';
+  return '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800&family=Noto+Sans+KR:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">';
 }
 
 function renumberSheet(sheet, page, total) {
