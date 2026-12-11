@@ -38,6 +38,15 @@ const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTe
   if (/gate-tracker|통과 기준|q-type|\{\{/.test(html)) throw new Error('student page still shows gates, types, or raw tokens');
   if (html.includes('오답노트')) throw new Error('clinic page was inserted into the unit');
   if (!html.includes('class="target"') || !html.includes('blank-line')) throw new Error('tokens were not rendered');
+  const note = html.slice(html.indexOf('class="note-block'), html.indexOf('</section>'));
+  const noteBlanks = (note.match(/class="blank-line"/g) || []).length;
+  if (noteBlanks < 6) throw new Error('important-note blanks ' + noteBlanks);
+  html.split('<article class="concept">').slice(1).forEach((chunk, index) => {
+    const desc = chunk.slice(0, chunk.indexOf('</article>'));
+    const blanks = (desc.match(/class="blank-line"/g) || []).length;
+    if (blanks < 3) throw new Error('concept ' + (index + 1) + ' has ' + blanks + ' blanks');
+  });
+  if (!built.editions.teacher.html.includes('class="hl"')) throw new Error('teacher page lost highlighted terms');
   if (!html.includes('수능 맛보기') || !html.includes('기출 변형')) throw new Error('csat source missing');
   if (html.includes('<조건>') || html.includes('조건> 1')) throw new Error('writing prompt still lists conditions');
   if (!html.includes('라는 문장을')) throw new Error('writing prompt was not shortened');
