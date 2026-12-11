@@ -1120,10 +1120,12 @@ async function readFit(page, html) {
   await preparePage(page, html);
   return page.evaluate(() => {
     const pages = [...document.querySelectorAll('.a4-sheet')].map((sheet, index) => {
-      const body = sheet.querySelector('.sheet-body');
-      const overflow = body ? Math.max(0, body.scrollHeight - body.clientHeight) : 0;
-      const cap = body ? body.clientHeight : 0;
-    const used = body ? body.scrollHeight : 0;
+    const body = sheet.querySelector('.sheet-body');
+    const overflow = body ? Math.max(0, body.scrollHeight - body.clientHeight) : 0;
+    const cap = body ? body.clientHeight : 0;
+    const used = body ? [...body.children].reduce((sum, el) => {
+      return sum + el.getBoundingClientRect().height + (parseFloat(getComputedStyle(el).marginTop) || 0);
+    }, 0) : 0;
     return {
       page: index + 1,
       overflow: Math.round(overflow * 10) / 10,
