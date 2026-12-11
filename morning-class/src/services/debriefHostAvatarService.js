@@ -18,17 +18,21 @@ const { isOpsDbEnabled, query, table } = require('../db/pool');
 const higgs = require('./higgsfieldClient');
 
 /**
- * Compact Salt Morning buddy style — keep SHORT.
- * Long laundry-list style bibles + hyper-detailed appearance cues fight each other
- * and produce mushy / unrecognizable characters on SOUL.
+ * Keep SHORT. "Sticker", "thick outlines", and "big head / big eyes" make SOUL
+ * draw a die-cut paper doll with a white halo and bead eyes.
  */
 const STYLE_BIBLE =
-  'Cute elementary kids-book mascot sticker: big head, big friendly eyes, soft pastel colors, ' +
-  'thick clean outlines, simple full-body pose facing camera. School-safe. Not anime, not realistic, not 3D.';
+  'Charming picture-book character, softly painted with gentle volume and the costume colors from the book. ' +
+  'Storybook proportions: head about one fifth of the height, not a bobblehead. ' +
+  'Lively eyes with small highlights, not huge solid black discs. ' +
+  'Relaxed standing pose, weight on one leg, arms slightly away from the sides. ' +
+  'Painted edges only. No sticker, no die-cut, no white halo, no thick marker outline, no paper-doll cutout. ' +
+  'School-safe. Not anime, not photoreal, not plastic 3D.';
 
 /** Must win over Claude appearance / Higgsfield prompt enhance. */
 const BG_LOCK =
-  'Solid pure white background only (#FFFFFF). No ground, sky, room, or scenery.';
+  'Solid pure white background only (#FFFFFF). No ground, sky, room, or scenery. ' +
+  'The character colors meet the white directly — no white outline and no sticker border.';
 
 const MOOD_BG_LOCK =
   'CRITICAL: keep or replace the backdrop with solid pure white only. ' +
@@ -43,9 +47,10 @@ const MOODS = ['talking'];
 
 const MOOD_PROMPTS = {
   talking:
-    MOOD_BG_LOCK + ' Locked camera. The same cartoon character talks to the viewer: ' +
+    MOOD_BG_LOCK + ' Locked camera. The same picture-book character talks to the viewer: ' +
     'mouth opens and closes in a clear speaking loop, slight head bob, subtle hand gesture. ' +
-    'Keep the exact same character design and costume colors. No text. Loop-friendly motion.'
+    'Keep the exact same character design, proportions, and costume colors. ' +
+    'Do not add a sticker border or white outline. No text. Loop-friendly motion.'
 };
 
 /** @deprecated alias kept for any older callers */
@@ -121,7 +126,7 @@ function buildStillPrompt(book) {
 
   return [
     'Draw ' + shortAsk + '.',
-    'Make them adorable and instantly recognizable to a child who read "' + title + '".',
+    'Make them warm and instantly recognizable to a child who read "' + title + '".',
     STYLE_BIBLE,
     BG_LOCK,
     'Original stylization only — not a movie or TV likeness.'

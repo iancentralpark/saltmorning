@@ -146,7 +146,7 @@ function buildProfilePrompt({ title, author, gradeBand, text }) {
     '- Rubric anchors must be book-specific, not generic.',
     '- Keep questions speakable aloud (short stems).',
     '- host: pick ONE character students will love hearing from (main protagonist OR a symbolic/iconic figure). Prefer distinctive personality over a bland narrator.',
-    '- host.appearancePrompt: ONE short childlike ask, e.g. "cute baby dragon from My Father\'s Dragon". Must match characters[] for that name. Max ~20 words. No trait dump, no setting/room. Avatar is a white-background elementary buddy (not film likeness).',
+    '- host.appearancePrompt: ONE short ask a child would recognize, e.g. "baby dragon from My Father\'s Dragon" or "boy with freckles and a red baseball cap from Wonder". Must match characters[] for that name. Max ~20 words. No trait dump, no setting/room, and do not say sticker, paper doll, chibi, or bobblehead. The avatar is a painted picture-book character on white (not a film likeness).',
     '- host.voice: match gender/age; pick OpenAI + Gemini voice ids from the allowed lists only.',
     '- interviewOpening / interviewClosing: written in the host\'s first-person voice.',
     '',
@@ -836,7 +836,7 @@ function buildHostRegenPrompt(book, preferredName) {
       interviewClosing: 'How the host wraps up warmly'
     }, null, 2),
     'Requirements:',
-    '- host.appearancePrompt: ONE short childlike ask (e.g. "cute baby dragon from My Father\'s Dragon"). Must match the chosen characters[] entry. Max ~20 words. No trait dump / landscape / room.',
+    '- host.appearancePrompt: ONE short ask a child would recognize (e.g. "baby dragon from My Father\'s Dragon"). Must match the chosen characters[] entry. Max ~20 words. No trait dump, no landscape/room, and do not say sticker, paper doll, chibi, or bobblehead.',
     '- host.voice: OpenAI + Gemini ids from the schema allowlists only.',
     '- interviewOpening / interviewClosing in the host\'s first-person voice.'
   ].join('\n');
