@@ -38,6 +38,21 @@ const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTe
   if (html.includes('오답노트')) throw new Error('clinic page was inserted into the unit');
   if (!html.includes('class="target"') || !html.includes('blank-line')) throw new Error('tokens were not rendered');
   if (!html.includes('수능 맛보기') || !html.includes('기출 변형')) throw new Error('csat source missing');
+  if (html.includes('<조건>') || html.includes('조건> 1')) throw new Error('writing prompt still lists conditions');
+  if (!html.includes('라는 문장을')) throw new Error('writing prompt was not shortened');
+  const sheets = html.split('<section class="a4-sheet"').slice(1);
+  sheets.forEach((sheet, index) => {
+    const body = (sheet.split('sheet-fit')[1] || '').split('</section>')[0];
+    const tagAt = body.indexOf('class="step-tag"');
+    if (tagAt < 0) return;
+    const before = body.slice(0, tagAt);
+    if (/class="q-item"|class="self-box"|class="concept-card"|class="note-coach|class="csat-card"/.test(before)) {
+      throw new Error('step starts mid-page ' + (index + 1));
+    }
+  });
+  const csatAt = html.lastIndexOf('csat-card');
+  const lastQ = html.lastIndexOf('class="q-item"');
+  if (csatAt >= 0 && lastQ > csatAt) throw new Error('a question is numbered after the csat preview');
   function sparse(fit, label) {
     fit.pages.forEach((page, index) => {
       const last = index === fit.pages.length - 1;

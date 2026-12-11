@@ -183,7 +183,7 @@ function problemsPrompt(ctx, bucket, count, subpoints, opts) {
   opts = opts || {};
   const extra = bucket === 'advanced'
     ? (opts.csat
-      ? 'items ' + count + '개에 더해 csat_preview 1개와 reserve 4개를 반드시 넣어라. csat_preview를 null로 두지 마라. source_note에는 연도, 시험 이름, 변형인지 원문인지를 밝혀라. 예: 2024학년도 수능 변형, 2023년 9월 모의고사 원문. 유형 연계라는 말은 쓰지 마라.'
+      ? 'items ' + count + '개에 더해 csat_preview 1개와 reserve 4개를 반드시 넣어라. csat_preview를 null로 두지 마라. 수능 맛보기는 이 단원에서 가장 어려운 문항이다. passage는 영어 5~8문장, 한 문단이다. 한 문장짜리 빈칸은 쓰지 마라. 지문을 읽고 어법이나 문장 구조를 묻는 문제다. 기출의 연도, 시험 이름, 문항 번호를 정확히 기억할 때만 source_note에 그 세 가지를 적어라. 기억나지 않으면 지문을 직접 쓰고 source_note는 "수능 유형 연습 지문"으로 둬라. 없는 연도와 문항 번호를 만들지 마라. 유형 연계라는 말은 쓰지 마라.'
       : 'items ' + count + '개와 reserve 4개만 넣어라. csat_preview는 null로 둬라.')
     : 'items ' + count + '개만 넣어라.';
   return [
@@ -191,13 +191,14 @@ function problemsPrompt(ctx, bucket, count, subpoints, opts) {
     extra,
     '각 문항 필드: type, question, answer, explanation, wrong_note_guide.',
     '유형 이름은 학생에게 보여 주지 않는다. type은 내부 분류로만 적어라.',
-    '문항 형식을 섞어라. 객관식, 단답, 빈칸, 조건 영작. advanced에는 오류가 있는 문장이나 조건 영작을 포함하라.',
+    '문항 형식을 섞어라. 객관식, 단답, 빈칸, 영작. advanced에는 오류가 있는 문장이나 영작을 포함하라.',
+    '영작 문항은 조건1, 조건2, <조건>으로 나누지 마라. 한국어 문장 하나와 쓸 문법만 한 문장으로 지시하라. 예: \'우리는 지금 교실에 있나요?\'라는 문장을 올바른 be 동사를 사용하여 영작하시오.',
     '하위 항목: ' + JSON.stringify(subpoints.map((s) => s.text || s.keywords)),
     lessonBrief(ctx),
     '배제: ' + JSON.stringify(ctx.later),
     '',
     '스키마: {"items":[],"reserve":[],"csat_preview":null}',
-    '3차 관문이면 csat_preview는 null이 아니라 객체다. source_note 예: 2024학년도 수능 변형.'
+    '3차 관문이면 csat_preview는 null이 아니라 객체다. passage는 한 문단이다. source_note는 확인된 기출이거나 "수능 유형 연습 지문"이다.'
   ].join('\n');
 }
 
@@ -498,7 +499,7 @@ async function ensureCsat(ask, system, prompt, current) {
   if (csatReady(current)) return current;
   const again = await ask('problems', {
     system,
-    prompt: prompt + '\n직전 응답에 수능 맛보기가 없다. 기존 items는 유지하고 csat_preview 객체를 넣어라. source_note는 연도, 수능 또는 모의고사, 변형 또는 원문을 적는다.',
+    prompt: prompt + '\n직전 응답에 수능 맛보기가 없다. 기존 items는 유지하고 csat_preview 객체를 넣어라. passage는 영어 5~8문장의 한 문단이고, 이 단원에서 가장 어려운 문항이다. 기출을 정확히 기억하면 연도·시험·문항 번호를 적고, 아니면 source_note를 "수능 유형 연습 지문"으로 둬라.',
     bucket: 'advanced',
     count: 1
   });

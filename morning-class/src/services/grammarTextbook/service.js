@@ -197,14 +197,38 @@ function parseQuestion(question) {
   return { instruction: inst.join('\n'), prompt: prompt.join('\n'), options };
 }
 
+function tidyWritingQuestion(raw) {
+  const text = String(raw || '');
+  if (!/<조건>|\[조건\]|조건\s*[0-9０-９]/.test(text)) return text;
+  const quoted = text.match(/["“”'「]([^"“”'」]*[가-힣][^"“”'」]*)["“”'」]/);
+  const ko = quoted ? quoted[1].trim() : '';
+  if (!ko) return text;
+  let focus = '';
+  if (/be\s*동사|be동사/.test(text)) focus = '올바른 be 동사를 사용하여 ';
+  else if (/현재완료/.test(text)) focus = '현재완료를 사용하여 ';
+  else if (/과거완료/.test(text)) focus = '과거완료를 사용하여 ';
+  else if (/과거/.test(text)) focus = '알맞은 과거 시제를 사용하여 ';
+  else if (/수동/.test(text)) focus = '수동태로 ';
+  else if (/관계대명사/.test(text)) focus = '관계대명사를 사용하여 ';
+  else if (/to부정사|부정사/.test(text)) focus = 'to부정사를 사용하여 ';
+  else if (/동명사/.test(text)) focus = '동명사를 사용하여 ';
+  else if (/비교/.test(text)) focus = '비교 구문으로 ';
+  else if (/가정/.test(text)) focus = '가정법으로 ';
+  return "'" + ko + "'라는 문장을 " + focus + '영작하시오.';
+}
+
 function spanFor(q) {
   const type = String(q.type || '');
-  const raw = String(q.question || '');
-  if (/오류|영작|서술|배열/.test(type)) return 'full';
-  if (/<보기>/.test(raw) || raw.split('\n').length >= 6) return 'full';
+  const raw = tidyWritingQuestion(q.question);
+  if (/문단|지문|삽입/.test(type) || /<보기>/.test(raw)) return 'full';
   const parsed = parseQuestion(raw);
-  if (parsed.options.some((o) => o.length > 42)) return 'full';
-  if (!parsed.options.length && raw.length > 160) return 'full';
+  if (parsed.options.length) {
+    const stem = [parsed.instruction, parsed.prompt].filter(Boolean).join('\n');
+    if (parsed.options.some((o) => o.length > 48)) return 'full';
+    if (stem.length > 240) return 'full';
+    return 'half';
+  }
+  if ((/오류|영작|서술|배열/.test(type) && raw.length > 160) || raw.length > 200) return 'full';
   return 'half';
 }
 
@@ -268,7 +292,8 @@ function optionsHtml(options, answer, edition, forceStack) {
 }
 
 function questionHtml(q, edition) {
-  const parsed = parseQuestion(q.question);
+  const question = tidyWritingQuestion(q.question);
+  const parsed = parseQuestion(question);
   let body;
   const wide = spanFor(q) === 'full';
   if (parsed.options.length) {
@@ -276,7 +301,7 @@ function questionHtml(q, edition) {
       + (parsed.prompt ? '<div class="q-prompt">' + inline(parsed.prompt, edition) + '</div>' : '')
       + optionsHtml(parsed.options, q.answer, edition, wide);
   } else {
-    body = '<div class="q-raw">' + inline(q.question || '', edition) + '</div>';
+    body = '<div class="q-raw">' + inline(question, edition) + '</div>';
   }
   const key = parsed.options.length ? '' : keyHtml(q.answer, edition);
   return '<article class="q-item' + (wide ? ' q-wide' : '') + '" data-qid="' + escapeHtml(q.id || '')
@@ -388,7 +413,7 @@ function bookSpecs(unit) {
       key: 'advanced',
       step: 'STEP 5',
       stepId: 's5',
-      title: review ? '혼합 실전' : '3차 관문: 실전 & 수능 맛보기',
+      title: review ? '혼합 실전' : '3차 관문: 실전문제',
       items: adv
     }
   ];
@@ -539,7 +564,8 @@ function styles() {
   .flow-row.anchor { margin-top: auto; }
   .flow-row + .flow-row, .flow-row + .q-row, .q-row + .flow-row { margin-top: 6px; }
   .q-row + .q-row { margin-top: var(--q-gap, 0px); }
-  .q-row { display: grid; grid-template-columns: 1fr 1fr; column-gap: 5mm; align-items: stretch; background-image: linear-gradient(var(--blue-line), var(--blue-line)); background-size: 1px 100%; background-repeat: no-repeat; background-position: center; }
+  .q-row { display: grid; grid-template-columns: 1fr 1fr; column-gap: 4mm; align-items: stretch; }
+  .sheet-fit { display: flex; flex-direction: column; }
   .unit-hero { display: flex; align-items: stretch; gap: 12px; padding-bottom: 7px; margin-bottom: 7px; border-bottom: 2.5px solid var(--blue); position: relative; font-family: var(--font-title); }
   .unit-hero::after { content: ""; position: absolute; right: 0; bottom: -2.5px; width: 92px; height: 4px; background: var(--gold); }
   .hero-unit-box { background: var(--blue); color: #fff; min-width: 68px; padding: 7px 10px 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; border-bottom: 4px solid var(--gold); }
@@ -587,8 +613,7 @@ function styles() {
   .write-prompt { margin-top: 4px; font-size: 10.5px; font-weight: 700; }
   .write-line { height: 18px; border-bottom: 1px dashed #94A3B8; background: #FAFBFD; }
   .criteria { margin: 6px 0 0; font-size: 10px; }
-  .q-item { break-inside: avoid; border-bottom: 1px solid var(--line); padding: calc(5px + var(--q-pad)) 2px calc(6px + var(--q-pad)); min-width: 0; }
-  .q-item.q-wide { background: #FAFBFD; border: 1px solid var(--rule); border-left: 3px solid var(--gold-deep); padding: calc(7px + var(--q-pad)) 10px; margin-top: 4px; }
+  .q-item, .q-item.q-wide { break-inside: avoid; border: 1px solid var(--blue-line); border-left: 3px solid var(--blue); background: #fff; padding: calc(6px + var(--q-pad)) 8px calc(7px + var(--q-pad)); min-width: 0; height: 100%; }
   .q-meta { display: flex; gap: 6px; align-items: baseline; margin-bottom: 2px; }
   .q-num { font-family: var(--font-title); font-weight: 700; color: var(--blue); font-size: 11px; }
   .q-inst { display: block; font-weight: 500; font-size: 10.6px; color: #3D4856; line-height: 1.45; }
@@ -676,7 +701,7 @@ function sheetHtml(unit, edition, rows, page, total) {
   const gap = rows.reduce((max, row) => Math.max(max, row.qGap || 0), 0);
   const inner = rows.map((row) => {
     const html = row.blocks.map((b) => b.html).join('');
-    if (row.blocks.length === 2) return '<div class="q-row">' + html + '</div>';
+    if (row.blocks.length === 2 || row.singleHalf) return '<div class="q-row">' + html + '</div>';
     const cls = row.role === 'anchor' ? 'flow-row anchor' : 'flow-row';
     return '<div class="' + cls + '">' + html + '</div>';
   }).join('');
@@ -684,8 +709,9 @@ function sheetHtml(unit, edition, rows, page, total) {
   if (pad) vars.push('--q-pad:' + pad + 'px');
   if (gap) vars.push('--q-gap:' + gap + 'px');
   const style = vars.length ? ' style="' + vars.join(';') + '"' : '';
+  const zoom = rows.squeeze && rows.squeeze < 0.995 ? ' style="zoom:' + rows.squeeze + '"' : '';
   return '<section class="a4-sheet"' + style + '>' + chromeHeader(unit, edition)
-    + '<div class="sheet-body' + (anchor ? ' has-anchor' : '') + '">' + inner + '</div>'
+    + '<div class="sheet-body' + (anchor ? ' has-anchor' : '') + '"><div class="sheet-fit"' + zoom + '>' + inner + '</div></div>'
     + chromeFooter(unit, page, total) + '</section>';
 }
 
@@ -864,6 +890,8 @@ function pullForward(pages, budget) {
     while (out[i + 1] && out[i + 1].length) {
       const next = out[i + 1];
       const row = next[0];
+      const here = out[i].length ? out[i][out[i].length - 1].step : '';
+      if (isSectionOpener(row) && row.step && here && row.step !== here) break;
       const follow = (row.role === 'head' || row.role === 'break') && next[1] ? next[1] : null;
       const count = follow ? 2 : 1;
       if (usedOf(out[i].concat(next.slice(0, count))) > budget) break;
@@ -915,7 +943,9 @@ function absorbReserve(pages, poolBlocks, budget) {
       qPad: 0
     };
     if (usedOf(page.concat([row])) > budget) return false;
-    page.push(row);
+    const csatAt = page.findIndex((existing) => existing.blocks.some((block) => block.id === 'csat'));
+    if (csatAt < 0) page.push(row);
+    else page.splice(csatAt, 0, row);
     return true;
   }
   while (pool.length) {
@@ -940,6 +970,73 @@ function absorbReserve(pages, poolBlocks, budget) {
     }
     if (!placed) break;
   }
+  return pages;
+}
+
+function isSectionOpener(row) {
+  return !!(row && (row.role === 'head' || row.role === 'break'));
+}
+
+function splitAtSectionHeads(pages, budget) {
+  const out = [];
+  pages.forEach((page) => {
+    let cur = [];
+    page.forEach((row) => {
+      const before = cur.length ? cur[cur.length - 1] : null;
+      const opener = before && isSectionOpener(row) && row.step && before.step && before.step !== row.step;
+      const prev = out[out.length - 1];
+      const continues = opener && prev && prev.length && prev[prev.length - 1].step === before.step;
+      const filled = opener && budget && usedOf(cur) / budget >= 0.5;
+      if (opener && (continues || filled)) {
+        out.push(cur);
+        cur = [];
+      }
+      cur.push(row);
+    });
+    if (cur.length) out.push(cur);
+  });
+  return out;
+}
+
+function reclaimSectionTails(pages, budget) {
+  const minZoom = 0.84;
+  for (let i = 1; i < pages.length; i++) {
+    const page = pages[i];
+    const prev = pages[i - 1];
+    if (!page.length || !prev.length) continue;
+    const prevStep = prev[prev.length - 1].step;
+    if (!prevStep) continue;
+    const tail = [];
+    while (page[0] && page[0].step === prevStep && !isSectionOpener(page[0]) && page[0].role !== 'hero') {
+      tail.push(page.shift());
+    }
+    if (!tail.length) continue;
+    const combined = usedOf(prev.concat(tail));
+    const zoom = combined <= budget ? 1 : budget / combined;
+    if (zoom + 1e-6 >= minZoom) {
+      prev.push.apply(prev, tail);
+      if (zoom < 0.995) prev.squeeze = Math.round(zoom * 1000) / 1000;
+      if (!page.length) {
+        pages.splice(i, 1);
+        i -= 1;
+      }
+    } else {
+      for (let k = tail.length - 1; k >= 0; k--) page.unshift(tail[k]);
+    }
+  }
+  return pages.filter((page) => page.length);
+}
+
+function applySqueeze(pages, budget) {
+  pages.forEach((page) => {
+    const used = usedOf(page);
+    if (!budget || used <= budget - 1) {
+      delete page.squeeze;
+      return;
+    }
+    const zoom = (budget - 2) / used;
+    if (zoom >= 0.84) page.squeeze = Math.round(zoom * 1000) / 1000;
+  });
   return pages;
 }
 
@@ -998,10 +1095,13 @@ function answerBlocksFor(all, ids) {
 function finalizeBook(blocks, pool, budget) {
   let pages = stickHeads(packRows(rowsFrom(blocks), budget), budget);
   pages = pullForward(pages, budget);
+  pages = balanceShortPages(pages, budget);
+  pages = splitAtSectionHeads(pages, budget);
+  pages = reclaimSectionTails(pages, budget);
   pages = absorbReserve(pages, pool, budget);
   pages = pullForward(pages, budget);
-  pages = balanceShortPages(pages, budget);
-  return easeQuestionGaps(pages, budget);
+  pages = reclaimSectionTails(pages, budget);
+  return applySqueeze(easeQuestionGaps(pages, budget), budget);
 }
 
 function makeEven(pages, budget) {
@@ -1085,9 +1185,12 @@ async function readFit(page, html) {
     const body = sheet.querySelector('.sheet-body');
     const overflow = body ? Math.max(0, body.scrollHeight - body.clientHeight) : 0;
     const cap = body ? body.clientHeight : 0;
-    const used = body ? [...body.children].reduce((sum, el) => {
-      return sum + el.getBoundingClientRect().height + (parseFloat(getComputedStyle(el).marginTop) || 0);
-    }, 0) : 0;
+    const fit = body && body.querySelector('.sheet-fit');
+    const used = fit
+      ? fit.getBoundingClientRect().height
+      : (body ? [...body.children].reduce((sum, el) => {
+        return sum + el.getBoundingClientRect().height + (parseFloat(getComputedStyle(el).marginTop) || 0);
+      }, 0) : 0);
     return {
       page: index + 1,
       overflow: Math.round(overflow * 10) / 10,
@@ -1160,15 +1263,20 @@ async function buildUnit(doc) {
     }));
 
     function shapePages(pages, edition) {
-      return pages.map((rows) => rows.map((row) => ({
-        role: row.role,
-        qPad: row.qPad || 0,
-        qGap: row.qGap || 0,
-        h: row.h,
-        blocks: row.blocks.map((b) => ({
-          html: edition === 'teacher' ? b.teacherHtml : (edition === 'answer' ? b.html : b.studentHtml)
-        }))
-      })));
+      return pages.map((page) => {
+        const shaped = page.map((row) => ({
+          role: row.role,
+          qPad: row.qPad || 0,
+          qGap: row.qGap || 0,
+          h: row.h,
+          singleHalf: row.blocks.length === 1 && row.blocks[0].span === 'half',
+          blocks: row.blocks.map((b) => ({
+            html: edition === 'teacher' ? b.teacherHtml : (edition === 'answer' ? b.html : b.studentHtml)
+          }))
+        }));
+        if (page.squeeze) shaped.squeeze = page.squeeze;
+        return shaped;
+      });
     }
 
     async function fitEdition(edition, pages) {
