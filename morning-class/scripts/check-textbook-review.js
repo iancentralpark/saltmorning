@@ -29,10 +29,10 @@ function items(n) {
     .filter((u) => u.part === 1 && u.kind === 'concept')
     .map((u) => ({ code: u.code, title: u.title, points: u.points }));
   const counts = draft.reviewCounts(record);
-  if (counts.total !== 36) throw new Error('unit 8 should be a standard review');
+  if (counts.total !== 40) throw new Error('unit 8 should be a standard review');
   if (draft.reviewCounts({ number: 100 }).total !== 56) throw new Error('unit 100 should be heavier');
   if (draft.reviewCounts({ number: 32 }).total !== 56) throw new Error('cycle final should be heavier');
-  if (draft.reviewCounts({ number: 50 }).total !== 36) throw new Error('unit 50 is no longer a heavy review');
+  if (draft.reviewCounts({ number: 50 }).total !== 40) throw new Error('unit 50 is no longer a heavy review');
   if (curriculum.units.find((u) => u.number === 50).kind !== 'concept') throw new Error('unit 50 should be a concept');
 
   const stages = [];

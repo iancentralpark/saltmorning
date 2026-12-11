@@ -457,6 +457,37 @@ function pushQuestionGroup(specs, group) {
   });
 }
 
+function practiceSet(unit) {
+  const gate1 = [].concat(unit.problems.concept_check || []).concat(unit.problems.basic || []);
+  const advanced = [].concat(unit.problems.advanced || []);
+  const have = gate1.length + advanced.length;
+  const extra = have >= 40 ? [] : (unit.problems.reserve || []).slice(0, 40 - have);
+  return { gate1: gate1, gate2: advanced.concat(extra) };
+}
+
+function csatHtml(csat, edition) {
+  const parsed = parseQuestion(csat.question || '');
+  const mc = parsed.options.length > 0;
+  let ask = '';
+  if (mc) {
+    ask = (parsed.instruction ? '<p class="csat-ask">' + inline(parsed.instruction, edition) + '</p>' : '')
+      + (parsed.prompt ? lineBlocks(parsed.prompt, edition) : '')
+      + optionsHtml(parsed.options, csat.answer, edition, true);
+  } else if (csat.question) {
+    ask = '<div class="csat-ask">' + inline(csat.question, edition) + '</div>';
+  }
+  const key = edition === 'teacher'
+    ? '<div class="q-key">' + stampChoiceNums(escapeHtml(csat.answer || '')) + '</div>'
+    : (mc ? '' : '<div class="write-line"></div><div class="write-line"></div>');
+  const passage = csat.passage
+    ? '<div class="csat-passage">' + inline(csat.passage, edition) + '</div>'
+    : '';
+  return '<article class="csat" data-qid="' + escapeHtml(csat.id || 'csat_1')
+    + '"><div class="csat-top"><span class="csat-label">수능 유형 맛보기 {{QNUM}}</span><span class="csat-source">'
+    + escapeHtml(csat.source_note || '') + '</span></div>'
+    + passage + ask + key + '</article>';
+}
+
 function bookSpecs(unit) {
   const specs = [];
   specs.push({
@@ -538,11 +569,9 @@ function bookSpecs(unit) {
   });
 
   const review = unit.unit_kind === 'review';
-  const gate1 = []
-    .concat(unit.problems.concept_check || [])
-    .concat(unit.problems.basic || [])
-    .slice(0, 18);
-  const gate2 = (unit.problems.advanced || []).slice(0, 10);
+  const practice = practiceSet(unit);
+  const gate1 = practice.gate1;
+  const gate2 = practice.gate2;
   const csat = unit.problems.csat_preview;
   const groups = [
     {
@@ -582,15 +611,7 @@ function bookSpecs(unit) {
       role: 'body',
       step: 's4',
       html: function (edition) {
-        const key = edition === 'teacher'
-          ? '<div class="q-key">' + escapeHtml(csat.answer || '') + '</div>'
-          : '<div class="write-line"></div><div class="write-line"></div>';
-        return '<article class="csat" data-qid="' + escapeHtml(csat.id || 'csat_1')
-          + '"><div class="csat-top"><span class="csat-label">수능 유형 맛보기 {{QNUM}}</span><span class="csat-source">'
-          + escapeHtml(csat.source_note || '') + '</span></div>'
-          + '<div class="csat-passage">' + inline(csat.passage || '', edition) + '</div>'
-          + '<div class="csat-ask">' + inline(csat.question || '', edition) + '</div>'
-          + key + '</article>';
+        return csatHtml(csat, edition);
       }
     });
   }
@@ -625,12 +646,8 @@ function answerSpecs(unit) {
       return '<div class="sec-head"><span class="step-tag">KEY</span><h2>정답 및 해설</h2></div>';
     }
   });
-  []
-    .concat(unit.problems.concept_check || [])
-    .concat(unit.problems.basic || [])
-    .slice(0, 18)
-    .concat((unit.problems.advanced || []).slice(0, 10))
-    .forEach((q, index) => {
+  const practice = practiceSet(unit);
+  practice.gate1.concat(practice.gate2).forEach((q, index) => {
       specs.push({
         id: 'ans-' + (q.id || index),
         span: 'full',
@@ -767,7 +784,10 @@ function styles() {
   .csat-label { display: inline-block; background: #1B365D; color: #fff; font-family: var(--font-label); font-size: 8pt; font-weight: 700; letter-spacing: 0.04em; padding: 3px 8px; }
   .csat-source { font-size: 8pt; color: var(--muted); font-family: var(--font-ko); letter-spacing: -0.02em; }
   .csat-passage { margin: 0 0 6px; padding: 8px 10px; background: #F8FAFC; border-top: 1px solid #94A3B8; border-bottom: 1px solid #94A3B8; }
-  .csat-ask { margin: 0 0 4px; font-size: 9.5pt; line-height: 1.55; }
+  .csat-ask { margin: 7px 0 2px; font-size: 9.5pt; line-height: 1.55; font-weight: 700; }
+  .csat .mc-stack { margin-top: 6px; gap: 5px; }
+  .csat .mc-opt { display: grid; grid-template-columns: 18px 1fr; column-gap: 4px; align-items: start; }
+  .csat .choice-num { margin-right: 0; }
   .ans-row { display: grid; grid-template-columns: 28px 1fr; gap: 6px; padding: 3px 0; border-bottom: 1px solid var(--line); break-inside: avoid; }
   .ans-badge { font-family: var(--font-label); font-weight: 700; color: var(--navy); }
   .ans-key { font-weight: 700; font-size: 9.5pt; }
@@ -1139,7 +1159,7 @@ function splitAtSectionHeads(pages, budget) {
 }
 
 function reclaimSectionTails(pages, budget) {
-  const minZoom = 0.82;
+  const minZoom = 1;
   for (let i = 1; i < pages.length; i++) {
     const page = pages[i];
     const prev = pages[i - 1];
@@ -1147,7 +1167,7 @@ function reclaimSectionTails(pages, budget) {
     const prevStep = prev[prev.length - 1].step;
     if (!prevStep) continue;
     const tail = [];
-    while (page[0] && page[0].step === prevStep && !isSectionOpener(page[0]) && page[0].role !== 'hero') {
+    while (page[0] && page[0].step === prevStep && page[0].role !== 'break' && page[0].role !== 'hero') {
       tail.push(page.shift());
     }
     if (!tail.length) continue;
@@ -1170,12 +1190,15 @@ function reclaimSectionTails(pages, budget) {
 function applySqueeze(pages, budget) {
   pages.forEach((page) => {
     const used = usedOf(page);
-    if (!budget || used <= budget - 1) {
+    // Measured rows run a few pixels shorter than the printed sheet, so a
+    // page packed to the budget still clips. Shrink any page within 12px of
+    // full so that slack survives into print.
+    if (!budget || used <= budget - 12) {
       delete page.squeeze;
       return;
     }
-    const zoom = (budget - 2) / used;
-    if (zoom >= 0.82) page.squeeze = Math.round(zoom * 1000) / 1000;
+    const zoom = (budget - 8) / Math.max(used, 1);
+    if (zoom >= 0.96) page.squeeze = Math.round(Math.min(zoom, 0.992) * 1000) / 1000;
   });
   return pages;
 }
@@ -1239,6 +1262,51 @@ function answerBlocksFor(all, ids) {
     if (byId.has(id)) rows.push(byId.get(id));
   });
   return keep.concat(rows);
+}
+
+function shareRowsOntoShortPages(bookPages, studentFit, teacherFit, budget) {
+  const fillOf = (fit, index) => (fit.pages[index] && fit.pages[index].fill) || 0;
+  for (let i = 1; i < bookPages.length - 1; i++) {
+    const page = bookPages[i];
+    const prev = bookPages[i - 1];
+    if (!page || !page.length || !prev || prev.length < 3 || !budget) continue;
+    if (page[0].role === 'break' || page[0].role === 'hero') continue;
+    let fill = Math.max(fillOf(studentFit, i), fillOf(teacherFit, i));
+    if (fill >= 0.58) continue;
+    let prevFill = Math.max(fillOf(studentFit, i - 1), fillOf(teacherFit, i - 1));
+    while (fill < 0.58 && prev.length > 2) {
+      const moving = prev[prev.length - 1];
+      const stay = prev[prev.length - 2];
+      if (!moving || moving.role !== 'q') break;
+      if (stay && stay.role !== 'q') break;
+      if (moving.step !== page[0].step) break;
+      const delta = ((moving.h || 0) + GAP) / budget;
+      if (delta <= 0 || prevFill - delta < 0.62) break;
+      page.unshift(prev.pop());
+      fill += delta;
+      prevFill -= delta;
+    }
+  }
+}
+
+function absorbRenderedShortPages(bookPages, studentFit, teacherFit) {
+  const fillOf = (fit, index) => (fit.pages[index] && fit.pages[index].fill) || 0;
+  for (let i = bookPages.length - 2; i >= 1; i--) {
+    const page = bookPages[i];
+    const prev = bookPages[i - 1];
+    if (!page || !page.length || !prev || !prev.length) continue;
+    const fill = Math.max(fillOf(studentFit, i), fillOf(teacherFit, i));
+    if (fill >= 0.5) continue;
+    if (page[0].role === 'break' || page[0].role === 'hero') continue;
+    if (page[0].step !== prev[prev.length - 1].step) continue;
+    const prevFill = Math.max(fillOf(studentFit, i - 1), fillOf(teacherFit, i - 1));
+    const combined = prevFill + fill;
+    if (combined > 1.08) continue;
+    prev.push.apply(prev, page);
+    const zoom = 0.98 / combined;
+    if (zoom < 0.995) prev.squeeze = Math.round(Math.max(0.92, zoom) * 1000) / 1000;
+    bookPages.splice(i, 1);
+  }
 }
 
 function finalizeBook(blocks, pool, budget) {
@@ -1435,11 +1503,24 @@ async function buildUnit(doc) {
     let bookPages = finalizeBook(mainBlocks, poolBlocks, budget);
     let studentFit = await fitEdition('student', bookPages);
     let teacherFit = await fitEdition('teacher', bookPages);
-    for (let attempt = 1; attempt <= 4; attempt++) {
+    shareRowsOntoShortPages(bookPages, studentFit, teacherFit, budget);
+    absorbRenderedShortPages(bookPages, studentFit, teacherFit);
+    studentFit = await fitEdition('student', bookPages);
+    teacherFit = await fitEdition('teacher', bookPages);
+    // A page that still clips is tightened in place. Repacking onto a shorter
+    // budget strands a section tail on its own page, so the type only shrinks
+    // enough to clear the measured overflow.
+    for (let attempt = 1; attempt <= 3; attempt++) {
       const overflow = Math.max(studentFit.max, teacherFit.max);
       if (overflow <= 1.5) break;
-      const tighter = budget - attempt * (Math.ceil(overflow) + 8);
-      bookPages = finalizeBook(mainBlocks, poolBlocks, tighter);
+      [studentFit, teacherFit].forEach((fit) => {
+        fit.pages.forEach((info, index) => {
+          if (info.overflow <= 1.5 || !bookPages[index]) return;
+          const current = bookPages[index].squeeze || 1;
+          const next = current * budget / (budget + info.overflow + 6);
+          bookPages[index].squeeze = Math.round(Math.max(0.92, next) * 1000) / 1000;
+        });
+      });
       studentFit = await fitEdition('student', bookPages);
       teacherFit = await fitEdition('teacher', bookPages);
     }
@@ -1447,18 +1528,22 @@ async function buildUnit(doc) {
     stampQuestions(bookPages);
 
     function layAnswers(limit) {
-      return easeQuestionGaps(
+      return applySqueeze(easeQuestionGaps(
         pullForward(stickHeads(packRows(rowsFrom(answerBlocksFor(answerBlocks, placedIds)), limit), limit), limit),
         limit
-      );
+      ), limit);
     }
 
     let answerPages = layAnswers(budget);
     let answerFit = await fitEdition('answer', answerPages);
-    for (let attempt = 1; attempt <= 4; attempt++) {
+    for (let attempt = 1; attempt <= 3; attempt++) {
       if (answerFit.max <= 1.5) break;
-      const tighter = budget - attempt * (Math.ceil(answerFit.max) + 8);
-      answerPages = layAnswers(tighter);
+      answerFit.pages.forEach((info, index) => {
+        if (info.overflow <= 1.5 || !answerPages[index]) return;
+        const current = answerPages[index].squeeze || 1;
+        const next = current * budget / (budget + info.overflow + 6);
+        answerPages[index].squeeze = Math.round(Math.max(0.9, next) * 1000) / 1000;
+      });
       answerFit = await fitEdition('answer', answerPages);
     }
     stampQuestions(answerPages);

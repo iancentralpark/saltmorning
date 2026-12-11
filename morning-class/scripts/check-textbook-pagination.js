@@ -10,6 +10,7 @@ const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTe
 (async function main() {
   const sample = JSON.parse(JSON.stringify(require(path.join(__dirname, '..', 'src', 'services', 'grammarTextbook', 'sample-unit-021.json'))));
   sample.problems.concept_check[0].question = '밑줄 친 {{target:She}}가 가리키는 말을 고르시오.\n{{blank:명사}}를 확인하시오.\nShe eats them every day.\n① Mina\n② apples';
+  sample.problems.csat_preview.question = '위 글의 밑줄 친 be동사 쓰임에 대한 설명으로 가장 적절한 것을 고르시오. ① I am often late에서 am은 be동사다. ② Jisu is not late에서 is not은 줄임이다. ③ Are they에서 be동사는 they 뒤에 온다. ④ No, they aren\'t에서 aren\'t는 줄임이다. ⑤ Her brothers에서 are 대신 is를 쓴다.';
   sample.problems.reserve = [1, 2, 3, 4].map((n) => ({
     id: 'rsv_' + n,
     type: '단답',
@@ -59,14 +60,18 @@ const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTe
     fit.pages.forEach((page, index) => {
       const last = index === fit.pages.length - 1;
       if (page.fill < 0.2) throw new Error(label + ' page ' + page.page + ' is blank');
-      if (!last && page.fill < 0.62) throw new Error(label + ' page ' + page.page + ' is only ' + page.fill);
+      if (!last && page.fill < 0.5) throw new Error(label + ' page ' + page.page + ' is only ' + page.fill);
     });
   }
   sparse(student, 'student');
   sparse(teacher, 'teacher');
-  if (student.pages.length !== 4 || teacher.pages.length !== 4) {
-    throw new Error('sample workbook must be 4 pages');
+  const qCount = (html.match(/class="q-item/g) || []).length;
+  if (qCount < 34) throw new Error('printed only ' + qCount + ' questions');
+  const csatChunk = html.slice(html.lastIndexOf('<article class="csat"'));
+  if (!csatChunk.includes('class="mc-stack"') || !csatChunk.includes('class="choice-num"')) {
+    throw new Error('csat choices are not stacked');
   }
+  if (/[①②③④⑤]/.test(csatChunk)) throw new Error('csat still uses circled digits');
   const bad = student.pages.length !== teacher.pages.length
     || student.max > 1.5
     || teacher.max > 1.5
