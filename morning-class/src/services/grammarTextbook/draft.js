@@ -19,9 +19,9 @@ const BANNED = /인강|강의\s*시청|인강\s*필기|인강\s*받아쓰기|인
 
 function reviewCounts(unit) {
   const heavy = [32, 66, 82, 100].indexOf(Number(unit && unit.number)) >= 0;
-  const total = heavy ? 56 : 36;
+  const total = heavy ? 56 : 40;
   const conceptCheck = heavy ? 16 : 12;
-  const basic = heavy ? 22 : 14;
+  const basic = heavy ? 22 : 16;
   const advanced = total - conceptCheck - basic;
   return {
     concept_check: conceptCheck,
