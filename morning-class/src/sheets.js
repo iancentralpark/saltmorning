@@ -75,6 +75,32 @@ async function getSpreadsheetMeta(force) {
   return metaInFlight;
 }
 
+/**
+ * When Railway Postgres roster/sheets store is ready, do not call Google Sheets
+ * unless SHEETS_FALLBACK=true or options.forceGoogle (backfill scripts only).
+ */
+function sheetsFallbackEnabled() {
+  return String(process.env.SHEETS_FALLBACK || '').trim().toLowerCase() === 'true';
+}
+
+function isGoogleFallbackBlocked(options) {
+  if (options && options.forceGoogle) return false;
+  if (sheetsFallbackEnabled()) return false;
+  try {
+    const { isOpsSheetsStoreReady, isOpsRosterReady } = require('./db/boot');
+    return !!(isOpsSheetsStoreReady() || isOpsRosterReady());
+  } catch (_) {
+    return false;
+  }
+}
+
+function googleFallbackDisabledError(sheetName) {
+  return new Error(
+    'Google Sheets fallback disabled (Postgres ops ready). ' +
+      'Set SHEETS_FALLBACK=true to override. Sheet: ' + sheetName
+  );
+}
+
 async function ensureSheet(sheetName, headers) {
   // Roster + generic store sheets are virtualized in Postgres — skip Google create.
   if (shouldUseRosterBridge(sheetName)) return;
@@ -82,6 +108,17 @@ async function ensureSheet(sheetName, headers) {
     const { ensureTab } = require('./db/sheetStore');
     await ensureTab(sheetName, headers || []);
     return;
+  }
+  if (isGoogleFallbackBlocked()) {
+    try {
+      const { isOpsSheetsStoreReady } = require('./db/boot');
+      if (isOpsSheetsStoreReady()) {
+        const { ensureTab } = require('./db/sheetStore');
+        await ensureTab(sheetName, headers || []);
+        return;
+      }
+    } catch (_) { /* fall through to error */ }
+    throw googleFallbackDisabledError(sheetName);
   }
   if (knownSheets.has(sheetName)) return;
   const meta = await getSpreadsheetMeta();
@@ -163,7 +200,7 @@ async function shouldUseSheetsStoreAsync(sheetName, options) {
     const { isOpsSheetsStoreReady } = require('./db/boot');
     if (!isOpsSheetsStoreReady()) return false;
     const { hasStoredSheet } = require('./db/sheetStore');
-    return hasStoredSheet(sheetName);
+    return await hasStoredSheet(sheetName);
   } catch (_) {
     return false;
   }
@@ -177,6 +214,9 @@ async function getSheetRows(sheetName, options) {
   if (await shouldUseSheetsStoreAsync(sheetName, options)) {
     const { readSheet } = require('./db/sheetStore');
     return readSheet(sheetName);
+  }
+  if (isGoogleFallbackBlocked(options)) {
+    throw googleFallbackDisabledError(sheetName);
   }
 
   const skipCache = options && (options.skipCache || options.skipCache);
@@ -232,6 +272,9 @@ async function updateRange(sheetName, a1, values) {
     const { writeRange } = require('./db/sheetStore');
     return writeRange(sheetName, a1, values || []);
   }
+  if (isGoogleFallbackBlocked()) {
+    throw googleFallbackDisabledError(sheetName);
+  }
   return enqueueWrite(async () => {
     const sheets = await getSheetsApi();
     await withRetry(() => sheets.spreadsheets.values.update({
@@ -252,6 +295,9 @@ async function appendRows(sheetName, rows) {
   if (await shouldUseSheetsStoreAsync(sheetName)) {
     const { appendSheetRows } = require('./db/sheetStore');
     return appendSheetRows(sheetName, rows || []);
+  }
+  if (isGoogleFallbackBlocked()) {
+    throw googleFallbackDisabledError(sheetName);
   }
   return enqueueWrite(async () => {
     const sheets = await getSheetsApi();
@@ -274,7 +320,9 @@ async function batchUpdateRanges(updates) {
   for (const u of updates) {
     if (shouldUseRosterBridge(u.sheetName)) rosterUpdates.push(u);
     else if (await shouldUseSheetsStoreAsync(u.sheetName)) storeUpdates.push(u);
-    else sheetUpdates.push(u);
+    else if (isGoogleFallbackBlocked()) {
+      throw googleFallbackDisabledError(u.sheetName);
+    } else sheetUpdates.push(u);
   }
   for (const u of rosterUpdates) {
     const { writeRange } = require('./db/rosterBridge');
@@ -312,6 +360,9 @@ async function deleteRows(sheetName, rowIndices1Based) {
   if (await shouldUseSheetsStoreAsync(sheetName)) {
     const { deleteSheetRows } = require('./db/sheetStore');
     return deleteSheetRows(sheetName, rowIndices1Based);
+  }
+  if (isGoogleFallbackBlocked()) {
+    throw googleFallbackDisabledError(sheetName);
   }
   const indices = (rowIndices1Based || [])
     .map((n) => Number(n))
@@ -356,5 +407,7 @@ module.exports = {
   deleteRow,
   deleteRows,
   invalidateSheetRowsCache,
-  invalidateSheetIdCache
+  invalidateSheetIdCache,
+  sheetsFallbackEnabled,
+  isGoogleFallbackBlocked
 };

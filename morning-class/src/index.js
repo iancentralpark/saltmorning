@@ -40,6 +40,12 @@ app.get(VOCAB_UI_ASSETS, (req, res, next) => {
   res.redirect(302, origin + req.path + (qi >= 0 ? req.originalUrl.slice(qi) : ''));
 });
 
+const { uploadsRoot, isCustomUploadsRoot } = require('./uploadsPath');
+if (isCustomUploadsRoot()) {
+  // Volume or UPLOADS_ROOT outside public/ — still serve at /uploads/*
+  app.use('/uploads', express.static(uploadsRoot(), { maxAge: '7d', etag: true }));
+}
+
 app.use(express.static(path.join(__dirname, '..', 'public'), {
   maxAge: '7d',
   etag: true,

@@ -439,6 +439,27 @@ router.get('/health', async (req, res) => {
   } catch (e) {
     sheetsStorage = { mode: 'unknown', ready: false, reason: e.message || String(e) };
   }
+  let sheetsFallback = null;
+  try {
+    const sheets = require('./sheets');
+    sheetsFallback = {
+      enabled: sheets.sheetsFallbackEnabled(),
+      googleBlocked: sheets.isGoogleFallbackBlocked()
+    };
+  } catch (e) {
+    sheetsFallback = { enabled: false, googleBlocked: false, reason: e.message || String(e) };
+  }
+  let uploads = null;
+  try {
+    const up = require('./uploadsPath');
+    uploads = {
+      root: up.uploadsRoot(),
+      customRoot: up.isCustomUploadsRoot(),
+      env: String(process.env.UPLOADS_ROOT || '').trim() || null
+    };
+  } catch (e) {
+    uploads = { root: null, customRoot: false, reason: e.message || String(e) };
+  }
   const push = require('./services/pushService');
   let satImport = null;
   try {
@@ -466,6 +487,8 @@ router.get('/health', async (req, res) => {
     gradesStorage,
     rosterStorage,
     sheetsStorage,
+    sheetsFallback,
+    uploads,
     satImport,
     webPush: { enabled: push.isPushEnabled() },
     isolation: 'Salt Morning ops DB is separate from Mr.Park Supabase tables'

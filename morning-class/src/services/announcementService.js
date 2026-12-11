@@ -9,6 +9,7 @@ const {
 const {
   getSheetRows, appendRows, updateRange, ensureSheet, invalidateSheetRowsCache
 } = require('../sheets');
+const { uploadsDir, uploadsPublicUrl } = require('../uploadsPath');
 
 const HEADERS = [
   'AnnouncementID', 'Scope', 'Audience', 'ClassID', 'Title', 'Body',
@@ -16,7 +17,9 @@ const HEADERS = [
   'PostedAt', 'PostedBy', 'PostedByRole', 'Active'
 ];
 
-const UPLOAD_DIR = path.join(__dirname, '..', '..', 'public', 'uploads', 'announcements');
+function announcementUploadDir() {
+  return uploadsDir('announcements');
+}
 
 const IMAGE_MIME = {
   'image/jpeg': '.jpg',
@@ -39,7 +42,7 @@ function newId() {
 }
 
 function ensureUploadDir() {
-  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+  announcementUploadDir();
 }
 
 function normalizeAudience(raw) {
@@ -236,12 +239,12 @@ function saveUploadFile(announcementId, file, kind) {
       ? 'Image must be JPEG, PNG, WebP, or GIF.'
       : 'Attachment type not allowed.');
   }
-  ensureUploadDir();
+  const dir = announcementUploadDir();
   const safeId = String(announcementId).replace(/[^a-zA-Z0-9_-]/g, '');
   const filename = safeId + '_' + kind + '_' + Date.now() + ext;
-  fs.writeFileSync(path.join(UPLOAD_DIR, filename), file.buffer);
+  fs.writeFileSync(path.join(dir, filename), file.buffer);
   return {
-    path: '/uploads/announcements/' + filename,
+    path: uploadsPublicUrl('announcements', filename),
     name: String(file.originalname || filename).slice(0, 180)
   };
 }
