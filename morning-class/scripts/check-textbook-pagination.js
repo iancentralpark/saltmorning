@@ -45,12 +45,14 @@ const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTe
     const body = (sheet.split('sheet-fit')[1] || '').split('</section>')[0];
     const tagAt = body.indexOf('class="step-tag"');
     if (tagAt < 0) return;
+    const tag = body.slice(tagAt, tagAt + 90);
+    if (!/STEP [34]/.test(tag)) return;
     const before = body.slice(0, tagAt);
-    if (/class="q-item"|class="self-box"|class="concept-card"|class="note-coach|class="csat-card"/.test(before)) {
+    if (/class="q-item"|class="concept"|class="note-line"|class="write-block"|class="csat"/.test(before)) {
       throw new Error('step starts mid-page ' + (index + 1));
     }
   });
-  const csatAt = html.lastIndexOf('csat-card');
+  const csatAt = html.lastIndexOf('class="csat"');
   const lastQ = html.lastIndexOf('class="q-item"');
   if (csatAt >= 0 && lastQ > csatAt) throw new Error('a question is numbered after the csat preview');
   function sparse(fit, label) {
@@ -62,6 +64,9 @@ const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTe
   }
   sparse(student, 'student');
   sparse(teacher, 'teacher');
+  if (student.pages.length !== 4 || teacher.pages.length !== 4) {
+    throw new Error('sample workbook must be 4 pages');
+  }
   const bad = student.pages.length !== teacher.pages.length
     || student.max > 1.5
     || teacher.max > 1.5
