@@ -4405,7 +4405,8 @@ router.post('/grammar-clinic/textbook/volumes/:n/generate', requireRole('teacher
 router.get('/grammar-clinic/textbook/volumes/:n/book', requireRole('teacher', 'admin'), async (req, res) => {
   try {
     const clinicPages = Math.max(0, Math.min(12, Number(req.query.clinic) || 0));
-    const book = await grammarTextbook.renderVolume(req.params.n, req.query.edition, clinicPages);
+    const theme = req.query.theme === 'navy' ? 'navy' : 'light';
+    const book = await grammarTextbook.renderVolume(req.params.n, req.query.edition, clinicPages, theme);
     res.json(book);
   } catch (e) {
     res.status(e.statusCode || 500).json({ error: e.message || 'Could not build the monthly book.' });
