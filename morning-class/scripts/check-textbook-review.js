@@ -56,6 +56,31 @@ function items(n) {
       };
     }
     if (stage === 'problems') return { items: items(payload.count) };
+    if (stage === 'teach-fix') {
+      return {
+        note_example: {
+          title: 'Part 1 정리',
+          lines: ['001 {{blank:품사}}', '002 {{blank:문장 성분}}', '003 {{blank:구와 절}}', '004 {{blank:be동사}}']
+        },
+        concepts: [1, 2, 3, 4].map((n) => ({
+          subtitle: '00' + n + '강 복습',
+          explanation: '이미 배운 {{blank:품사}}와 {{blank:문장 성분}}을 다시 적는다. 수식은 {{blank:부사}}가 맡고, 서술의 핵은 {{blank:동사}}다.',
+          teacher_cue: '정리표만 가리킨다.',
+          examples: [{ type: 'printed', en: 'Dogs bark loudly.', ko: '개들이 크게 짖는다.' }]
+        })),
+        worked_examples: ['쉬움', '보통', '어려움'].map((level) => ({
+          level,
+          question: '품사를 쓰시오.\nquickly',
+          solution: level + '의 품사는 {{blank:부사}}다. 동사를 {{blank:수식}}한다. 형용사와 {{blank:구별}}한다.'
+        })),
+        self_sentence_prompt: {
+          instruction: '틀린 문장을 다시 쓰시오.',
+          prompts: ['1) 품사', '2) 성분', '3) 어순'],
+          grading_criteria: '배운 범위만 확인한다.'
+        }
+      };
+    }
+    if (stage === 'types') return { replacements: [] };
     if (stage === 'fact' || stage === 'lintfix') return { fixes: [] };
     if (stage === 'blind') {
       return {

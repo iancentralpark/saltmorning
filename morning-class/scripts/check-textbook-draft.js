@@ -33,19 +33,28 @@ function items(n, label) {
 function teach() {
   const concept = (n) => ({
     subtitle: n + '. 현재완료 경험',
-    explanation: '현재완료는 {{blank:have / has + p.p.}}이고, {{hl:경험}}은 ever, never와 함께 쓴다.',
+    explanation: '현재완료는 {{blank:have / has + p.p.}}이고, {{blank:경험}}은 {{blank:ever}}, {{blank:never}}와 함께 쓴다. 계속은 {{blank:for}}와 {{blank:since}}를 구분한다. {{symbol:trap}}',
     teacher_cue: '경험에 별표를 치라고 안내한다.',
     examples: [
       { type: 'printed', en: 'I {{target:have visited}} Jeju.', ko: '나는 제주에 가 본 적이 있다.' },
-      { type: 'lecture_only', en: 'She {{blank:has lived}} here since 2015.', ko: '그녀는 2015년부터 여기 살고 있다.' },
-      { type: 'lecture_only', en: 'He {{blank:has never seen}} snow.', ko: '그는 눈을 본 적이 없다.' }
+      { type: 'lecture_only', en: 'She {{blank:has lived}} here since 2015.', ko: '그녀는 2015년부터 여기 살고 있다.' }
     ]
   });
   return {
     note_example: {
       title: '현재완료 경험과 계속',
-      lines: ['1. 공식 {{hl:have / has + p.p.}}', '2. 경험 ever, never', '3. 계속 for, since']
+      lines: [
+        '1. 공식 {{blank:have / has + p.p.}} {{symbol:star}}',
+        '2. 경험 {{blank:ever}}, never',
+        '3. 계속 {{blank:for}}, since',
+        '4. 과거 부사 {{blank:yesterday}}'
+      ]
     },
+    worked_examples: ['쉬움', '보통', '어려움'].map((level) => ({
+      level,
+      question: '빈칸에 알맞은 말을 쓰시오.\nShe _______ Jeju once.',
+      solution: level + '은 {{blank:경험}}이다. once는 {{blank:횟수}}다. 형태는 {{blank:has visited}}이다.'
+    })),
     concepts: [concept(1), concept(2), concept(3)],
     self_sentence_prompt: {
       instruction: '경험과 계속으로 문장 3개를 쓰시오.',
@@ -64,6 +73,12 @@ async function main() {
   if (curriculum.units.filter((u) => u.kind === 'concept').length !== 88) throw new Error('concept count');
   if (curriculum.units[0].title.indexOf('be동사') !== 0) throw new Error('unit 1 title');
   if (!curriculum.units[29].preview) throw new Error('unit 30 should be a preview');
+  if (!draft.csatCitationOk('2024학년도 대학수학능력시험 영어 29번')) throw new Error('real csat citation rejected');
+  if (!draft.csatCitationOk('2023년 9월 고3 모의평가 29번')) throw new Error('mock citation rejected');
+  if (draft.csatCitationOk('2024학년도 수능 변형')) throw new Error('rewritten csat was accepted');
+  if (draft.csatCitationOk('고1 어법 기출 변형')) throw new Error('vague csat was accepted');
+  if (draft.canonicalType('Unscramble') !== '배열') throw new Error('unscramble type');
+  if (draft.canonicalType('직역하기') !== '직역') throw new Error('translation type');
   const record = curriculum.units.find((u) => u.number === 21);
   if (record.title.indexOf('빈도부사') < 0) throw new Error('unit 21 title ' + record.title);
   const volume = curriculum.volumes.find((v) => v.volume === record.volume);
@@ -118,6 +133,8 @@ async function main() {
         }))
       };
     }
+    if (stage === 'teach-fix') return teach();
+    if (stage === 'types') return { replacements: [] };
     throw new Error('unexpected stage ' + stage);
   }, () => {});
 
@@ -156,6 +173,10 @@ async function main() {
   if (student.max > 1.5 || teacher.max > 1.5) {
     throw new Error('overflow ' + student.max + '/' + teacher.max);
   }
+  const teacherHtml = built.editions.teacher.html;
+  if (teacherHtml.includes('⚡')) throw new Error('lightning mark remains');
+  if (!teacherHtml.includes('△') || !teacherHtml.includes('함께 풀어 보기')) throw new Error('triangle or worked examples missing');
+  if (/관문[^<]{0,24}문항/.test(teacherHtml)) throw new Error('gate title still shows an item count');
   console.log(JSON.stringify({
     stages,
     problems: counts,

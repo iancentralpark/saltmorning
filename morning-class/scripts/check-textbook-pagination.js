@@ -37,7 +37,10 @@ const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTe
   if (/gate-tracker|통과 기준|q-type|\{\{/.test(html)) throw new Error('student page still shows gates, types, or raw tokens');
   if (html.includes('오답노트')) throw new Error('clinic page was inserted into the unit');
   if (!html.includes('class="target"') || !html.includes('blank-line')) throw new Error('tokens were not rendered');
-  if (!html.includes('수능 맛보기') || !html.includes('기출 변형')) throw new Error('csat source missing');
+  if (!html.includes('수능 맛보기') || !html.includes('기출 원문')) throw new Error('csat source missing');
+  if (/관문[^<]{0,24}문항/.test(html)) throw new Error('gate title still shows an item count');
+  if (html.includes('⚡')) throw new Error('lightning mark remains');
+  if (!html.includes('△') || !html.includes('함께 풀어 보기')) throw new Error('worked examples or triangle missing');
   service.extractSheets(html).forEach((sheet) => {
     const steps = ['STEP 1', 'STEP 2', 'STEP 3', 'STEP 4', 'STEP 5'].filter((label) => sheet.includes(label));
     if (steps.length > 1) throw new Error('steps share a page: ' + steps.join(', '));

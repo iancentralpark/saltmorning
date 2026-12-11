@@ -143,6 +143,7 @@ function normalizeUnit(doc) {
 
 function tidySurface(text) {
   return String(text || '')
+    .replace(/⚡/g, '△')
     .replace(/\b[Pp]\s*\.\s*[Pp]\s*\./g, 'p.p.')
     .replace(/\bi\b/g, 'I')
     .replace(/(^|[.!?]\s+|\n\s*)(she|he|it)\b/g, function (all, pre, word) {
@@ -170,8 +171,7 @@ function inline(src, edition) {
       out += '<span class="target">' + escapeHtml(val) + '</span>';
     } else if (kind === 'symbol') {
       const star = String(val).indexOf('star') !== -1;
-      out += '<span class="sym ' + (star ? 'sym-star' : 'sym-trap')
-        + (edition === 'student' ? ' sym-hold' : '') + '">' + (star ? '★' : '⚡') + '</span>';
+      out += '<span class="sym ' + (star ? 'sym-star' : 'sym-trap') + '">' + (star ? '★' : '△') + '</span>';
     }
     last = match.index + match[0].length;
   }
@@ -200,7 +200,7 @@ function parseQuestion(question) {
 function spanFor(q) {
   const type = String(q.type || '');
   const raw = String(q.question || '');
-  if (/오류|영작|서술|배열/.test(type)) return 'full';
+  if (/오류|영작|서술|배열|고쳐|문단|삽입|네모/.test(type)) return 'full';
   if (/<보기>/.test(raw) || raw.split('\n').length >= 6) return 'full';
   const parsed = parseQuestion(raw);
   if (parsed.options.some((o) => o.length > 42)) return 'full';
@@ -284,6 +284,17 @@ function questionHtml(q, edition) {
     + body + key + '</div></article>';
 }
 
+function plainGateTitle(title) {
+  return String(title || '').replace(/\s*[（(][^)）]{0,16}문항[^)）]*[)）]/g, '').trim();
+}
+
+function workedBlock(item, edition) {
+  return '<article class="worked"><div class="worked-top"><span class="worked-level">'
+    + escapeHtml(item.level) + '</span><span class="worked-kicker">같이 읽는 풀이</span></div>'
+    + '<div class="q-raw">' + inline(item.question || '', edition) + '</div>'
+    + '<div class="worked-sol"><b>풀이</b> ' + inline(item.solution || '', edition) + '</div></article>';
+}
+
 function bookSpecs(unit) {
   const specs = [];
   specs.push({
@@ -340,6 +351,28 @@ function bookSpecs(unit) {
       }
     });
   });
+  const worked = Array.isArray(unit.worked_examples) ? unit.worked_examples : [];
+  if (worked.length) {
+    specs.push({
+      id: 'worked-head',
+      span: 'full',
+      role: 'break',
+      step: 'solve',
+      html: function () {
+        return '<div class="sec-head"><span class="step-tag">DEMO</span><h2>함께 풀어 보기</h2></div>'
+          + '<p class="self-inst">설명을 마친 뒤, 쉬움·보통·어려움을 한 문제씩 풀이와 함께 따라 적으시오.</p>';
+      }
+    });
+    worked.forEach((item, index) => {
+      specs.push({
+        id: 'worked-' + index,
+        span: 'full',
+        role: 'body',
+        step: 'solve',
+        html: function (edition) { return workedBlock(item, edition); }
+      });
+    });
+  }
   specs.push({
     id: 'writing',
     span: 'full',
@@ -374,21 +407,21 @@ function bookSpecs(unit) {
       key: 'concept_check',
       step: 'STEP 3',
       stepId: 's3',
-      title: review ? '이번 달 확인' : '1차 관문: 개념확인문제',
+      title: plainGateTitle(review ? '이번 달 확인' : '1차 관문: 개념확인문제'),
       items: cc
     },
     {
       key: 'basic',
       step: 'STEP 4',
       stepId: 's4',
-      title: review ? '앞 범위 누적' : '2차 관문: 기초문제',
+      title: plainGateTitle(review ? '앞 범위 누적' : '2차 관문: 기초문제'),
       items: basic
     },
     {
       key: 'advanced',
       step: 'STEP 5',
       stepId: 's5',
-      title: review ? '혼합 실전' : '3차 관문: 실전 & 수능 맛보기',
+      title: plainGateTitle(review ? '혼합 실전' : '3차 관문: 실전 & 수능 맛보기'),
       items: adv
     }
   ];
@@ -559,9 +592,14 @@ function styles() {
   .blank-line { display: inline-block; border-bottom: 1.4px solid var(--blue); line-height: 1; vertical-align: baseline; min-width: 4.2em; }
   .blank-answer { border-bottom: 1.4px solid var(--teacher); color: var(--teacher); font-weight: 800; }
   .target { text-decoration: underline; text-decoration-color: var(--blue); text-decoration-thickness: 1.6px; text-underline-offset: 2px; font-weight: 700; color: var(--blue); }
-  .sym { font-size: 11px; }
+  .sym { font-size: 12px; margin-left: 2px; }
   .sym-star { color: #D97706; }
   .sym-trap { color: #DC2626; }
+  .worked { border: 1px solid var(--blue-line); border-left: 4px solid var(--gold-deep); background: #fff; padding: 6px 8px; margin-top: 6px; }
+  .worked-top { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+  .worked-level { background: var(--blue); color: #fff; font-size: 9px; font-weight: 800; padding: 1px 6px; }
+  .worked-kicker { color: var(--blue); font-size: 10px; font-weight: 700; }
+  .worked-sol { margin-top: 4px; font-size: 11.2px; line-height: 1.6; }
   .sym-hold, .ghost, .cue-quiet { visibility: hidden; }
   .concept-card { border-top: 1.5px solid #1E293B; padding-top: 4px; }
   .concept-heading { margin: 0 0 3px; font-size: 13px; color: var(--blue); font-weight: 700; font-family: var(--font-title); }
@@ -605,7 +643,7 @@ function styles() {
   .csat-card { border: 1.5px solid var(--blue); padding: 8px 10px; background: #fff; }
   .csat-top { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
   .csat-pill { background: var(--blue); color: var(--gold); font-size: 9px; font-weight: 800; padding: 2px 6px; }
-  .csat-source { font-size: 9px; color: #3D4856; font-weight: 700; }
+  .csat-source { font-size: 10.5px; color: var(--ink); font-weight: 800; }
   .csat-passage { background: #fff; border: 1px solid #C7D7EE; padding: 6px 8px; font-size: 11.4px; line-height: 1.45; margin-bottom: 4px; font-weight: 500; }
   .ans-row { display: grid; grid-template-columns: 28px 1fr; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--line); }
   .ans-badge { font-weight: 800; color: var(--blue); }
