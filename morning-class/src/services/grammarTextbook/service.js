@@ -218,17 +218,8 @@ function tidyWritingQuestion(raw) {
 }
 
 function spanFor(q) {
-  const type = String(q.type || '');
   const raw = tidyWritingQuestion(q.question);
-  if (/문단|지문|삽입/.test(type) || /<보기>/.test(raw)) return 'full';
-  const parsed = parseQuestion(raw);
-  if (parsed.options.length) {
-    const stem = [parsed.instruction, parsed.prompt].filter(Boolean).join('\n');
-    if (parsed.options.some((o) => o.length > 48)) return 'full';
-    if (stem.length > 240) return 'full';
-    return 'half';
-  }
-  if ((/오류|영작|서술|배열/.test(type) && raw.length > 160) || raw.length > 200) return 'full';
+  if (/<보기>/.test(raw) || raw.length > 520) return 'full';
   return 'half';
 }
 
@@ -255,25 +246,26 @@ function groupParagraphs(text) {
 }
 
 function cueHtml(cue, edition) {
-  const body = escapeHtml(cue);
-  if (edition === 'teacher') {
-    return '<div class="teacher-cue"><strong>판서·표기 가이드</strong> ' + body + '</div>';
-  }
-  return '<div class="teacher-cue cue-quiet"><strong>판서·표기 가이드</strong> ' + body + '</div>';
+  if (edition !== 'teacher') return '';
+  return '<p class="teacher-cue">' + escapeHtml(cue) + '</p>';
 }
 
-function exampleHtml(ex, index, edition) {
-  const ko = '<div class="ex-ko">' + escapeHtml(ex.ko || '') + '</div>';
-  let en;
-  if (ex.type === 'lecture_only' && edition === 'student') {
-    en = '<div class="dictation"><div class="ghost">' + inline(ex.en || '', 'teacher') + '</div></div>';
-  } else {
-    en = '<div class="ex-en">' + inline(ex.en || '', edition) + '</div>';
-  }
-  const tag = edition === 'teacher' && ex.type === 'lecture_only'
-    ? '<span class="ex-tag">교사판서</span>' : '';
-  return '<div class="ex-row"><div class="ex-label">예문' + (index + 1) + tag + '</div><div class="ex-content">'
-    + en + ko + '</div></div>';
+function exampleHtml(ex, edition) {
+  const ko = '<p class="ex-ko">' + escapeHtml(ex.ko || '') + '</p>';
+  const en = ex.type === 'lecture_only' && edition === 'student'
+    ? '<p class="ex-en"><span class="gap wide"></span></p>'
+    : '<p class="ex-en">' + inline(ex.en || '', edition) + '</p>';
+  return '<div class="ex">' + en + ko + '</div>';
+}
+
+function responseLines(q, edition) {
+  if (edition === 'teacher') return keyHtml(q.answer, edition);
+  const raw = tidyWritingQuestion(q.question);
+  if (!/영작|고치|고쳐|설명하시오|이유를/.test(raw)) return keyHtml(q.answer, edition);
+  const count = /설명|이유|고치|고쳐/.test(raw) ? 2 : 1;
+  let lines = '';
+  for (let i = 0; i < count; i++) lines += '<div class="write-line"></div>';
+  return lines;
 }
 
 function keyHtml(answer, edition) {
@@ -288,11 +280,26 @@ function scriptOf(text) {
   return latin > hangul ? 'en' : 'ko';
 }
 
+function decorateBlanks(html) {
+  return String(html || '')
+    .replace(/_{2,}/g, '<span class="gap"></span>')
+    .replace(/\(\s*\)/g, '<span class="gap"></span>');
+}
+
 function lineBlocks(text, edition) {
   return String(text || '').split('\n').filter((line) => line.trim()).map((line) => {
     const cls = scriptOf(line) === 'en' ? 'q-en' : 'q-ko';
-    return '<div class="' + cls + '">' + inline(line, edition) + '</div>';
+    return '<div class="' + cls + '">' + decorateBlanks(inline(line, edition)) + '</div>';
   }).join('');
+}
+
+function choiceBody(option, edition) {
+  const raw = String(option || '');
+  const mark = raw.match(/^([①②③④⑤])\s*/);
+  const n = mark ? '①②③④⑤'.indexOf(mark[1]) + 1 : 0;
+  const rest = mark ? raw.slice(mark[0].length) : raw;
+  const badge = n ? '<span class="choice-no">' + n + '</span>' : '';
+  return badge + decorateBlanks(inline(rest, edition));
 }
 
 function optionsHtml(options, answer, edition, forceStack) {
@@ -301,26 +308,118 @@ function optionsHtml(options, answer, edition, forceStack) {
   return '<div class="' + cls + '">' + options.map((o) => {
     const picked = edition === 'teacher' && answer && o.indexOf(String(answer).trim()) === 0;
     const face = scriptOf(o) === 'ko' ? ' q-ko' : '';
-    return '<div class="mc-opt' + face + (picked ? ' mc-key' : '') + '">' + inline(o, edition) + '</div>';
+    return '<div class="mc-opt' + face + (picked ? ' mc-key' : '') + '">' + choiceBody(o, edition) + '</div>';
   }).join('') + '</div>';
 }
 
-function questionHtml(q, edition) {
+function questionHtml(q, edition, hideInstruction) {
   const question = tidyWritingQuestion(q.question);
   const parsed = parseQuestion(question);
   let body;
   const wide = spanFor(q) === 'full';
   if (parsed.options.length) {
-    body = (parsed.instruction ? '<div class="q-inst">' + inline(parsed.instruction, edition) + '</div>' : '')
+    body = (!hideInstruction && parsed.instruction ? '<div class="q-inst">' + inline(parsed.instruction, edition) + '</div>' : '')
       + (parsed.prompt ? lineBlocks(parsed.prompt, edition) : '')
       + optionsHtml(parsed.options, q.answer, edition, wide);
   } else {
-    body = '<div class="q-raw">' + lineBlocks(question, edition) + '</div>';
+    let rest = question.split('\n');
+    if (hideInstruction) {
+      const key = groupKey(q);
+      rest = rest.map((line, index) => {
+        if (index) return line;
+        return line.replace(key, '').replace(/^[\s:：→.\-]+/, '');
+      }).filter((line) => line.trim());
+      if (!rest.length) rest = question.split('\n').slice(1);
+    }
+    body = '<div class="q-raw">' + lineBlocks(rest.join('\n'), edition) + '</div>';
   }
-  const key = parsed.options.length ? '' : keyHtml(q.answer, edition);
+  const key = parsed.options.length ? '' : responseLines(q, edition);
   return '<article class="q-item' + (wide ? ' q-wide' : '') + '" data-qid="' + escapeHtml(q.id || '')
     + '"><div class="q-meta"><span class="q-num">{{QNUM}}</span></div><div class="q-body">'
     + body + key + '</div></article>';
+}
+
+function noteHtml(lines, edition) {
+  const html = [];
+  let table = [];
+  function flush() {
+    if (!table.length) return;
+    const rows = table.map((row) => '<tr>' + row.map((cell) => '<td>' + inline(cell, edition) + '</td>').join('') + '</tr>');
+    const head = table.length >= 2 ? '<thead>' + rows[0] + '</thead><tbody>' + rows.slice(1).join('') + '</tbody>' : '<tbody>' + rows.join('') + '</tbody>';
+    html.push('<table class="rule">' + head + '</table>');
+    table = [];
+  }
+  (lines || []).forEach((line) => {
+    const text = String(line || '').trim();
+    if (!text) return;
+    if (text.includes('|')) {
+      table.push(text.split('|').map((cell) => cell.trim()).filter(Boolean));
+      return;
+    }
+    const vs = text.split(/\s+vs\s+/i);
+    if (vs.length === 2 && vs.every((cell) => cell.trim().length > 0 && cell.length < 120)) {
+      table.push(vs.map((cell) => cell.replace(/^[\s•·]+/, '')));
+      return;
+    }
+    flush();
+    html.push('<p class="note-line">' + inline(text, edition) + '</p>');
+  });
+  flush();
+  return html.join('');
+}
+
+function groupKey(q) {
+  const text = tidyWritingQuestion(q.question);
+  const parsed = parseQuestion(text);
+  let inst = String(parsed.instruction || '').trim();
+  if (!inst) inst = String(text.split('\n').find((line) => /[가-힣]/.test(line)) || '').trim();
+  inst = inst.replace(/\s+/g, ' ');
+  const cut = inst.search(/[:：]|→/);
+  if (cut > 8) inst = inst.slice(0, cut).trim();
+  return inst;
+}
+
+function clustersOf(items) {
+  const out = [];
+  items.forEach((q) => {
+    const key = groupKey(q);
+    const last = out[out.length - 1];
+    if (last && key && last.key === key) last.items.push(q);
+    else out.push({ key: key, items: [q] });
+  });
+  return out;
+}
+
+function pushQuestionGroup(specs, group) {
+  const clusters = clustersOf(group.items || []);
+  let upcoming = 0;
+  clusters.forEach((cluster, index) => {
+    const shared = cluster.items.length >= 2 && cluster.key;
+    if (shared) {
+      const count = cluster.items.length;
+      specs.push({
+        id: 'lead-' + group.key + '-' + index,
+        span: 'full',
+        role: 'head',
+        step: group.stepId,
+        html: function () {
+          return '<div class="q-lead"><span class="q-range">{{LEAD:' + count + '}}</span><span>'
+            + escapeHtml(cluster.key) + '</span></div>';
+        }
+      });
+    }
+    cluster.items.forEach((q) => {
+      const hide = shared;
+      specs.push({
+        id: q.id || (group.key + '-' + upcoming),
+        span: spanFor(q),
+        role: 'q',
+        step: group.stepId,
+        html: function (edition) { return questionHtml(q, edition, hide); }
+      });
+      upcoming += 1;
+    });
+  });
 }
 
 function bookSpecs(unit) {
@@ -341,14 +440,10 @@ function bookSpecs(unit) {
     role: 'body',
     step: 's1',
     html: function (edition) {
-      const lines = (unit.note_example.lines || []).map((line) =>
-        '<div class="note-line">' + inline(line, edition) + '</div>'
-      ).join('');
       const review = unit.unit_kind === 'review';
-      return '<section class="sec-block"><div class="sec-head"><span class="step-tag">STEP 1</span><h2>'
-        + (review ? '이달의 핵심 정리' : '핵심 정리 &amp; 구조화 노트') + '</h2></div>'
-        + '<div class="note-coach-card"><div class="note-coach-title">' + escapeHtml(unit.note_example.display_title) + '</div>'
-        + '<div class="note-coach-body">' + lines + '</div></div></section>';
+      return '<div class="sec-head"><span class="step-tag">STEP 1</span><h2>'
+        + (review ? '이달의 핵심 정리' : '한눈에 보는 구조화 노트') + '</h2></div>'
+        + '<section class="note-block">' + noteHtml(unit.note_example.lines || [], edition) + '</section>';
     }
   });
   specs.push({
@@ -357,7 +452,7 @@ function bookSpecs(unit) {
     role: 'head',
     step: 's2',
     html: function () {
-      const title = unit.unit_kind === 'review' ? '이번 달 단원 정리' : '핵심 개념과 대표 예문';
+      const title = unit.unit_kind === 'review' ? '이번 달 단원 정리' : '핵심 개념 &amp; 대표 예문';
       return '<div class="sec-head"><span class="step-tag">STEP 2</span><h2>' + title + '</h2></div>';
     }
   });
@@ -371,11 +466,14 @@ function bookSpecs(unit) {
         const sentences = groupParagraphs(concept.explanation).map((s) =>
           '<p class="concept-sentence">' + inline(s, edition) + '</p>'
         ).join('');
-        const examples = (concept.examples || []).map((ex, i) => exampleHtml(ex, i, edition)).join('');
-        return '<article class="concept-card"><h3 class="concept-heading">' + escapeHtml(concept.subtitle || '') + '</h3>'
+        const examples = (concept.examples || []).map((ex) => exampleHtml(ex, edition)).join('');
+        const no = String(index + 1).padStart(2, '0');
+        const title = String(concept.subtitle || '').replace(/^\s*\d+\s*[.)]\s*/, '');
+        return '<article class="concept"><h3 class="concept-heading"><span class="concept-no">' + no
+          + '</span>' + escapeHtml(title) + '</h3>'
           + '<div class="concept-desc">' + sentences + '</div>'
           + (concept.teacher_cue ? cueHtml(concept.teacher_cue, edition) : '')
-          + '<div class="examples-panel">' + examples + '</div></article>';
+          + examples + '</article>';
       }
     });
   });
@@ -387,51 +485,46 @@ function bookSpecs(unit) {
     html: function (edition) {
       const box = unit.self_sentence_prompt || {};
       const prompts = (box.prompts || []).map((p) =>
-        '<div class="write-prompt"><div>' + inline(p, edition) + '</div><div class="write-line"></div></div>'
+        '<div class="write-prompt"><div>' + inline(p, edition) + '</div><div class="write-line"></div><div class="write-line"></div></div>'
       ).join('');
-      const criteria = box.grading_criteria
-        ? '<p class="criteria' + (edition === 'student' ? ' cue-quiet' : '') + '"><strong>채점</strong> '
-          + escapeHtml(box.grading_criteria) + '</p>'
+      const criteria = box.grading_criteria && edition === 'teacher'
+        ? '<p class="criteria"><strong>채점</strong> ' + escapeHtml(box.grading_criteria) + '</p>'
         : '';
       const review = unit.unit_kind === 'review';
-      return '<section class="self-box"><div class="self-top"><div class="self-title-group"><span class="self-pill">'
+      return '<div class="sec-head"><span class="step-tag">'
         + (review ? 'FIX' : 'WRITE') + '</span><h2>'
-        + (review ? '틀린 문장 다시 쓰기' : '나만의 예문 만들기') + '</h2></div>'
-        + '<div class="teacher-stamp-slot"><span class="stamp-circle"></span>선생님 확인</div></div>'
-        + '<p class="self-inst">' + inline(box.instruction || '', edition) + '</p>'
+        + (review ? '틀린 문장 다시 쓰기' : '나만의 예문 만들기') + '</h2>'
+        + '<span class="write-check">선생님 확인</span></div>'
+        + '<section class="write-block"><p class="self-inst">' + inline(box.instruction || '', edition) + '</p>'
         + prompts + criteria + '</section>';
     }
   });
 
-  const cc = unit.problems.concept_check;
-  const basic = unit.problems.basic;
-  const adv = unit.problems.advanced;
-  const csat = unit.problems.csat_preview;
   const review = unit.unit_kind === 'review';
+  const gate1 = []
+    .concat(unit.problems.concept_check || [])
+    .concat(unit.problems.basic || [])
+    .slice(0, 18);
+  const gate2 = (unit.problems.advanced || []).slice(0, 10);
+  const csat = unit.problems.csat_preview;
   const groups = [
     {
-      key: 'concept_check',
+      key: 'gate1',
       step: 'STEP 3',
       stepId: 's3',
-      title: review ? '이번 달 확인' : '1차 관문: 개념확인문제',
-      items: cc
+      title: review ? '이번 달 확인' : '1차 관문: 기초 & 유형 훈련',
+      items: gate1
     },
     {
-      key: 'basic',
+      key: 'gate2',
       step: 'STEP 4',
       stepId: 's4',
-      title: review ? '앞 범위 누적' : '2차 관문: 기초문제',
-      items: basic
-    },
-    {
-      key: 'advanced',
-      step: 'STEP 5',
-      stepId: 's5',
-      title: review ? '혼합 실전' : '3차 관문: 실전문제',
-      items: adv
+      title: review ? '혼합 실전' : '2차 관문: 서술형 & 수능 맛보기',
+      items: gate2
     }
   ];
   groups.forEach((group) => {
+    if (!group.items.length) return;
     specs.push({
       id: 'head-' + group.key,
       span: 'full',
@@ -442,27 +535,19 @@ function bookSpecs(unit) {
           + '</span><h2>' + escapeHtml(group.title) + '</h2></div>';
       }
     });
-    group.items.forEach((q, index) => {
-      specs.push({
-        id: q.id || (group.key + '-' + index),
-        span: spanFor(q),
-        role: 'q',
-        step: group.stepId,
-        html: function (edition) { return questionHtml(q, edition); }
-      });
-    });
+    pushQuestionGroup(specs, group);
   });
   if (csat && (csat.question || csat.passage)) {
     specs.push({
       id: 'csat',
       span: 'full',
       role: 'body',
-      step: 's5',
+      step: 's4',
       html: function (edition) {
         const key = edition === 'teacher'
           ? '<div class="q-key">' + escapeHtml(csat.answer || '') + '</div>'
-          : '<div class="q-key q-key-blank"><span class="ghost">' + escapeHtml(csat.answer || '') + '</span></div>';
-        return '<article class="csat-card" data-qid="' + escapeHtml(csat.id || 'csat_1')
+          : '<div class="write-line"></div><div class="write-line"></div>';
+        return '<article class="csat" data-qid="' + escapeHtml(csat.id || 'csat_1')
           + '"><div class="csat-top"><span class="csat-pill">수능 맛보기 {{QNUM}}</span><span class="csat-source">'
           + escapeHtml(csat.source_note || '') + '</span></div>'
           + '<div class="csat-passage">' + inline(csat.passage || '', edition) + '</div>'
@@ -471,16 +556,6 @@ function bookSpecs(unit) {
       }
     });
   }
-  (unit.problems.reserve || []).forEach((q, index) => {
-    specs.push({
-      id: q.id || ('rsv-' + index),
-      span: spanFor(q),
-      role: 'q',
-      step: 'pool',
-      optional: true,
-      html: function (edition) { return questionHtml(q, edition); }
-    });
-  });
   return specs;
 }
 
@@ -515,8 +590,8 @@ function answerSpecs(unit) {
   []
     .concat(unit.problems.concept_check || [])
     .concat(unit.problems.basic || [])
-    .concat(unit.problems.advanced || [])
-    .concat(unit.problems.reserve || [])
+    .slice(0, 18)
+    .concat((unit.problems.advanced || []).slice(0, 10))
     .forEach((q, index) => {
       specs.push({
         id: 'ans-' + (q.id || index),
@@ -540,139 +615,129 @@ function answerSpecs(unit) {
 }
 
 function heroHtml(tag, code, kicker, title) {
-  return '<header class="unit-hero"><div class="hero-unit-box"><div class="hero-unit-tag">' + escapeHtml(tag)
-    + '</div><div class="hero-unit-num">' + escapeHtml(code) + '</div></div><div class="hero-title-area"><div class="hero-kicker">'
-    + escapeHtml(kicker) + '</div><h1 class="hero-title">' + escapeHtml(title) + '</h1></div></header>';
+  return '<header class="unit-hero"><div class="hero-kicker"><span class="hero-unit">'
+    + escapeHtml(tag) + ' ' + escapeHtml(code) + '</span><span class="hero-part">'
+    + escapeHtml(kicker) + '</span></div><h1 class="hero-title">' + escapeHtml(title) + '</h1></header>';
 }
 
 function styles() {
   return `
   :root {
-    --blue:#1F4A98; --blue-deep:#163A7A; --blue-mid:#2855A0; --blue-tint:#F3F7FD; --blue-line:#C9D7F0;
-    --gold:#F0C836; --gold-deep:#C59B1B; --ink:#1A202C; --muted:#68768A; --line:#E2E8F0; --rule:#CBD5E1;
-    --teacher:#A63A3A;
-    --font-title: "Noto Sans KR", sans-serif;
-    --font-body: "Noto Serif KR", "Noto Serif", serif;
-    --font-ui: "Noto Sans KR", sans-serif;
-    --font-en: Tinos, "Times New Roman", "Liberation Serif", serif;
-    --read: 13px;
-    --q-pad: 0px;
-    --q-gap: 0px;
+    --navy:#1B365D; --gold:#D99B26; --ink:#1E293B; --muted:#64748B; --line:#E2E8F0; --rule:#CBD5E1;
+    --tint:#F8FAFC; --teacher:#C85A32;
+    --font-ko:"Noto Sans KR", sans-serif;
+    --font-en:"Source Serif 4", "Libre Baskerville", Georgia, serif;
+    --font-label:Montserrat, "Noto Sans KR", sans-serif;
+    --q-pad:0px; --q-gap:0px;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
-  body { font-family: var(--font-body); color: var(--ink); font-size: var(--read); font-weight: 400; line-height: 1.65; letter-spacing: 0; background: #DCE3EC; }
-  .a4-sheet { width: 210mm; height: 297mm; padding: 12mm 15mm 12mm 15mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
-  .running-header, .sheet-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-size: 10px; font-family: var(--font-ui); flex: 0 0 auto; }
-  .running-header { border-bottom: 1px solid var(--rule); padding-bottom: 5px; margin-bottom: 7px; font-family: var(--font-title); }
-  .run-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .run-emblem { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; flex: 0 0 auto; }
-  .run-brand { font-weight: 800; color: var(--blue); letter-spacing: 0.06em; }
-  .run-sep { color: var(--rule); }
-  .run-series { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .run-badge { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; padding: 2px 7px; border: 1px solid var(--blue); color: var(--blue); background: var(--blue-tint); white-space: nowrap; }
-  .run-badge.teacher { border-color: var(--teacher); color: var(--teacher); background: #FDF5F5; }
-  .run-badge.answer { border-color: #2C6E5F; color: #2C6E5F; background: #F3FAF7; }
-  .sheet-foot { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 8px; }
-  .page-pill { color: var(--blue); font-weight: 800; letter-spacing: 0.05em; background: transparent; }
-  .sheet-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: flex-start; }
-  .sheet-body.has-anchor { display: flex; flex-direction: column; }
-  .flow-row.anchor { margin-top: auto; }
-  .flow-row + .flow-row, .flow-row + .q-row, .q-row + .flow-row { margin-top: 6px; }
+  body { font-family: var(--font-ko); color: var(--ink); font-size: 9.5pt; font-weight: 400; line-height: 1.55; letter-spacing: -0.03em; background: #EEF2F6; }
+  .a4-sheet { width: 210mm; height: 297mm; padding: 11mm 13mm 11mm 13mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
+  .running-header, .sheet-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-family: var(--font-label); font-size: 8pt; letter-spacing: 0.04em; flex: 0 0 auto; }
+  .running-header { border-bottom: 1.5px solid var(--navy); padding-bottom: 4px; margin-bottom: 8px; }
+  .run-left { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--navy); }
+  .run-emblem { width: 14px; height: 14px; object-fit: cover; flex: 0 0 auto; }
+  .run-brand { font-weight: 700; }
+  .run-sep { color: var(--line); }
+  .run-series { font-family: var(--font-ko); font-weight: 400; letter-spacing: -0.03em; font-size: 8pt; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .run-badge { font-size: 7.5pt; font-weight: 700; letter-spacing: 0.08em; color: var(--navy); }
+  .run-badge.teacher, .run-badge.answer { color: var(--teacher); }
+  .sheet-foot { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 8px; font-family: var(--font-ko); letter-spacing: -0.02em; }
+  .page-pill { color: var(--navy); font-family: var(--font-label); font-weight: 700; letter-spacing: 0.06em; }
+  .sheet-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .flow-row + .flow-row, .flow-row + .q-row, .q-row + .flow-row { margin-top: 7px; }
   .q-row + .q-row { margin-top: var(--q-gap, 0px); }
-  .q-row { display: grid; grid-template-columns: 1fr 1fr; column-gap: 4mm; align-items: stretch; }
+  .q-row { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; align-items: stretch; position: relative; }
+  .q-row::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--line); }
   .sheet-fit { display: flex; flex-direction: column; }
-  .unit-hero { display: flex; align-items: stretch; gap: 12px; padding-bottom: 7px; margin-bottom: 7px; border-bottom: 2.5px solid var(--blue); position: relative; font-family: var(--font-title); }
-  .unit-hero::after { content: ""; position: absolute; right: 0; bottom: -2.5px; width: 92px; height: 4px; background: var(--gold); }
-  .hero-unit-box { background: var(--blue); color: #fff; min-width: 68px; padding: 7px 10px 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; border-bottom: 4px solid var(--gold); }
-  .hero-unit-tag { color: var(--gold); font-size: 10px; font-weight: 700; letter-spacing: 0.12em; }
-  .hero-unit-num { font-size: 24px; font-weight: 700; line-height: 1; letter-spacing: -0.03em; }
-  .hero-title-area { flex: 1; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
-  .hero-kicker { color: var(--blue-mid); font-size: 12px; font-weight: 700; }
-  .hero-title, h1.hero-title { font-family: var(--font-title); font-size: 18px; line-height: 1.35; margin: 2px 0 0; letter-spacing: -0.02em; font-weight: 700; text-wrap: pretty; }
-  .sec-head { display: flex; align-items: center; gap: 8px; margin: 0 0 5px; font-family: var(--font-title); }
-  .step-tag { background: var(--blue); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; padding: 3px 8px; font-family: var(--font-title); }
-  .sec-head h2 { font-family: var(--font-title); font-size: 15px; margin: 0; color: var(--ink); font-weight: 700; letter-spacing: -0.02em; }
-  .note-coach-card { background: var(--blue-tint); border: 1.5px solid var(--blue-line); border-left: 5px solid var(--blue); padding: 8px 12px; }
-  .note-coach-title { font-family: var(--font-title); font-size: 14px; font-weight: 700; color: var(--blue); margin-bottom: 5px; padding-bottom: 4px; border-bottom: 1.5px solid var(--blue-line); }
-  .note-line { font-size: var(--read); line-height: 1.6; font-weight: 400; }
-  mark.hl { background: #FFF099; color: inherit; padding: 0 1px; font-weight: 700; }
-  .blank-line { display: inline-block; border-bottom: 1.4px solid var(--blue); line-height: 1; vertical-align: baseline; min-width: 4.2em; }
-  .blank-answer { border-bottom: 1.4px solid var(--teacher); color: var(--teacher); font-weight: 800; }
-  .target { text-decoration: underline; text-decoration-color: var(--blue); text-decoration-thickness: 1.6px; text-underline-offset: 2px; font-weight: 700; color: var(--blue); }
-  .sym { font-size: var(--read); }
-  .sym-star { color: #D97706; }
-  .sym-trap { color: #DC2626; }
+  .unit-hero { margin: 0 0 10px; padding-bottom: 6px; border-bottom: 2px solid var(--navy); position: relative; }
+  .unit-hero::after { content: ""; position: absolute; left: 0; bottom: -2px; width: 42px; height: 2px; background: var(--gold); }
+  .hero-kicker { display: flex; gap: 10px; align-items: baseline; }
+  .hero-unit { font-family: var(--font-label); font-weight: 700; font-size: 11pt; letter-spacing: 0.08em; color: var(--navy); }
+  .hero-part { font-family: var(--font-ko); font-size: 8.5pt; color: var(--muted); letter-spacing: -0.02em; }
+  .hero-title, h1.hero-title { font-family: var(--font-ko); font-size: 13.5pt; line-height: 1.35; margin: 3px 0 0; letter-spacing: -0.03em; font-weight: 700; color: var(--ink); }
+  .sec-head { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; }
+  .step-tag { font-family: var(--font-label); font-size: 8pt; font-weight: 700; letter-spacing: 0.08em; color: var(--gold); }
+  .sec-head h2 { font-family: var(--font-ko); font-size: 11.5pt; margin: 0; color: var(--navy); font-weight: 700; letter-spacing: -0.03em; }
+  .note-block { background: var(--tint); padding: 8px 10px 4px; margin-bottom: 12px; }
+  .note-line { margin: 0 0 3px; font-size: 9.5pt; line-height: 1.55; }
+  table.rule { width: 100%; border-collapse: collapse; margin: 4px 0 8px; font-size: 9pt; letter-spacing: -0.02em; border-top: 1.5px solid var(--navy); border-bottom: 1.5px solid var(--navy); }
+  table.rule td { border-top: 1px solid var(--line); padding: 4px 8px; vertical-align: top; }
+  table.rule thead td { font-weight: 700; color: var(--navy); border-top: 0; background: var(--tint); }
+  table.rule tbody tr:first-child td { border-top: 0; }
+  mark.hl { background: none; color: inherit; font-weight: 700; box-shadow: inset 0 -2px 0 var(--gold); }
+  .blank-line { display: inline-block; border-bottom: 1px solid #334155; min-width: 48px; line-height: 1; }
+  .blank-answer { border-bottom: 1px solid var(--teacher); color: var(--teacher); font-weight: 700; }
+  .target { font-weight: 700; color: var(--navy); }
+  .sym { font-size: 9pt; }
+  .sym-star { color: var(--gold); }
+  .sym-trap { color: var(--teacher); }
   .sym-hold, .ghost, .cue-quiet { visibility: hidden; }
-  .concept-card { border-top: 1.5px solid #1E293B; padding-top: 4px; }
-  .concept-heading { margin: 0 0 3px; font-size: 14px; color: var(--blue); font-weight: 700; font-family: var(--font-title); }
-  .concept-sentence { margin: 0; font-size: var(--read); line-height: 1.6; }
+  .concept { margin: 0 0 18px; padding-bottom: 6px; border-bottom: 1px solid var(--line); break-inside: avoid; }
+  .concept-heading { display: flex; align-items: baseline; gap: 8px; margin: 0 0 6px; padding-bottom: 3px; border-bottom: 1.5px solid var(--navy); font-family: var(--font-ko); font-size: 11pt; font-weight: 700; color: var(--navy); letter-spacing: -0.03em; }
+  .concept-no { font-family: var(--font-label); font-weight: 700; color: var(--gold); letter-spacing: 0; }
+  .concept-sentence { margin: 0; font-size: 9.5pt; line-height: 1.55; }
   .concept-sentence + .concept-sentence { margin-top: 3px; }
-  .teacher-cue { margin: 4px 0; padding: 3px 6px; background: #FDF5F5; border-left: 2.5px solid var(--teacher); color: var(--teacher); font-size: var(--read); line-height: 1.55; font-family: var(--font-ui); }
-  .cue-quiet { background: transparent; border-left-color: transparent; }
-  .examples-panel { background: #FAFBFD; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 2px 8px; margin-top: 3px; }
-  .ex-row { display: grid; grid-template-columns: 64px 1fr; gap: 8px; padding: 2px 0; border-bottom: 1px dashed var(--line); }
-  .ex-row:last-child { border-bottom: 0; padding-bottom: 0; }
-  .ex-label { font-family: var(--font-title); font-size: var(--read); font-weight: 700; color: var(--blue); }
-  .ex-tag { display: block; color: var(--teacher); font-size: 10px; }
-  .ex-en { font-family: var(--font-en); font-weight: 400; font-style: italic; font-size: var(--read); letter-spacing: 0; line-height: 1.5; }
-  .ex-en .target, .ex-en mark { font-style: normal; font-weight: 700; }
-  .ex-ko { color: var(--muted); font-size: var(--read); font-family: var(--font-body); line-height: 1.6; }
-  .dictation { border-bottom: 1px solid #94A3B8; min-height: 14px; font-family: var(--font-en); }
-  .self-box { border: 1px solid var(--blue-line); border-top: 3px solid var(--blue); background: #fff; padding: 10px 12px; }
-  .self-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
-  .self-title-group { display: flex; align-items: center; gap: 8px; }
-  .self-title-group h2 { margin: 0; font-size: 14px; font-family: var(--font-title); font-weight: 700; }
-  .self-pill { background: var(--gold); color: var(--blue-deep); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; padding: 2px 7px; }
-  .teacher-stamp-slot { font-size: var(--read); font-weight: 700; color: var(--blue); display: flex; align-items: center; gap: 5px; font-family: var(--font-ui); }
-  .stamp-circle { width: 20px; height: 20px; border: 1px dashed var(--blue); border-radius: 50%; display: inline-block; }
-  .self-inst { margin: 0 0 4px; font-size: var(--read); color: var(--ink); font-family: var(--font-ui); line-height: 1.55; }
-  .write-prompt { margin-top: 4px; font-size: var(--read); font-weight: 400; font-family: var(--font-ui); line-height: 1.55; }
-  .write-line { height: 18px; border-bottom: 1px dashed #94A3B8; background: #FAFBFD; }
-  .criteria { margin: 6px 0 0; font-size: var(--read); font-family: var(--font-ui); line-height: 1.55; }
-  .q-item, .q-item.q-wide { break-inside: avoid; border: 1px solid var(--blue-line); border-left: 3px solid var(--blue); background: #fff; padding: calc(6px + var(--q-pad)) 8px calc(7px + var(--q-pad)); min-width: 0; height: 100%; }
-  .q-meta { display: flex; gap: 6px; align-items: baseline; margin-bottom: 2px; }
-  .q-num { font-family: var(--font-ui); font-weight: 700; color: var(--blue); font-size: var(--read); }
-  .q-inst, .q-ko { display: block; font-family: var(--font-ui); font-weight: 400; font-size: var(--read); color: var(--ink); line-height: 1.55; letter-spacing: 0; }
-  .q-en, .mc-opt, .csat-passage { font-family: var(--font-en); font-weight: 400; font-size: var(--read); color: var(--ink); letter-spacing: 0; line-height: 1.45; }
-  .q-en { margin-top: 2px; }
-  .q-raw .q-ko + .q-en, .q-raw .q-en + .q-ko { margin-top: 2px; }
-  .mc-inline, .mc-stack { margin-top: 4px; }
-  .mc-inline { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-  .mc-stack { display: flex; flex-direction: column; gap: 3px; padding-left: 2px; }
-  .mc-opt.q-ko { font-family: var(--font-ui); }
-  .mc-key { color: var(--teacher); font-weight: 800; }
-  .q-key { margin-top: 3px; font-size: var(--read); line-height: 1.45; color: var(--teacher); font-weight: 700; font-family: var(--font-ui); white-space: pre-wrap; }
-  .q-key-blank { border-bottom: 1px dashed #94A3B8; color: transparent; min-height: 16px; }
-  .csat-card { border: 1.5px solid var(--blue); padding: 8px 10px; background: #fff; }
+  .teacher-cue { margin: 4px 0 0; font-size: 8.5pt; line-height: 1.45; color: var(--teacher); }
+  .ex { margin-top: 6px; break-inside: avoid; }
+  .ex-en { margin: 0; font-family: var(--font-en); font-size: 10pt; font-weight: 400; letter-spacing: 0; line-height: 1.5; color: var(--ink); }
+  .ex-ko { margin: 1px 0 0; font-family: var(--font-ko); font-size: 8.5pt; line-height: 1.45; letter-spacing: -0.02em; color: var(--muted); }
+  .ex + .ex { margin-top: 5px; }
+  .dictation, .gap.wide { border-bottom: 1px dotted #CBD5E1; }
+  .write-block { margin-top: 4px; break-inside: avoid; }
+  .write-check { margin-left: auto; font-family: var(--font-ko); font-size: 8pt; color: var(--muted); letter-spacing: -0.02em; }
+  .self-inst { margin: 0 0 6px; font-size: 9.5pt; line-height: 1.55; }
+  .write-prompt { margin-top: 6px; font-size: 9.5pt; line-height: 1.45; }
+  .write-line { height: 22px; border-bottom: 1px solid #94A3B8; }
+  .write-line + .write-line { margin-top: 2px; }
+  .criteria { margin: 6px 0 0; font-size: 8.5pt; color: var(--muted); }
+  .q-lead { display: flex; gap: 8px; align-items: baseline; margin: 2px 0 6px; color: var(--navy); font-weight: 700; font-size: 9.5pt; }
+  .q-range { font-family: var(--font-label); letter-spacing: 0.02em; color: var(--gold); flex: 0 0 auto; }
+  .q-item { display: grid; grid-template-columns: 22px 1fr; column-gap: 4px; break-inside: avoid; page-break-inside: avoid; background: transparent; border: 0; padding: 0 0 8px; min-width: 0; }
+  .q-num { font-family: var(--font-label); font-weight: 700; color: var(--navy); font-size: 9pt; letter-spacing: 0; }
+  .q-inst, .q-ko { font-family: var(--font-ko); font-size: 9.5pt; font-weight: 400; line-height: 1.55; letter-spacing: -0.03em; color: var(--ink); }
+  .q-en, .mc-opt, .csat-passage { font-family: var(--font-en); font-size: 10pt; font-weight: 400; line-height: 1.5; letter-spacing: 0; color: var(--ink); }
+  .q-en { margin-top: 1px; }
+  .mc-inline, .mc-stack { margin-top: 3px; }
+  .mc-inline { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+  .mc-stack { display: flex; flex-direction: column; gap: 2px; }
+  .choice-no { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; margin-right: 3px; border: 1px solid var(--navy); border-radius: 50%; font-family: var(--font-label); font-size: 6.5pt; font-weight: 700; color: var(--navy); line-height: 1; vertical-align: 1px; }
+  .mc-key { color: var(--teacher); font-weight: 700; }
+  .mc-key .choice-no { border-color: var(--teacher); color: var(--teacher); }
+  .gap { display: inline-block; width: 48px; border-bottom: 1px solid #334155; height: 0.85em; vertical-align: baseline; }
+  .gap.wide { display: block; width: 100%; height: 22px; border-bottom: 1px solid #94A3B8; }
+  .q-key { margin-top: 2px; font-size: 8.5pt; line-height: 1.4; color: var(--teacher); font-weight: 700; }
+  .q-key-blank { border-bottom: 1px solid #E2E8F0; color: transparent; min-height: 14px; }
+  .csat { margin-top: 8px; padding-top: 6px; border-top: 1.5px solid var(--navy); break-inside: avoid; }
   .csat-top { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
-  .csat-pill { background: var(--blue); color: var(--gold); font-size: 11px; font-weight: 700; padding: 2px 6px; font-family: var(--font-ui); }
-  .csat-source { font-size: 11px; color: var(--ink); font-weight: 700; font-family: var(--font-ui); }
-  .csat-passage { background: #fff; border: 1px solid #C7D7EE; padding: 6px 8px; margin-bottom: 4px; }
-  .ans-row { display: grid; grid-template-columns: 28px 1fr; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--line); }
-  .ans-badge { font-weight: 800; color: var(--blue); }
-  .ans-type { font-size: 11px; color: var(--muted); font-weight: 700; font-family: var(--font-ui); }
-  .ans-key { font-weight: 700; font-size: var(--read); white-space: pre-wrap; font-family: var(--font-en); }
-  .ans-exp, .wrong-note { font-size: var(--read); color: var(--ink); white-space: pre-wrap; font-family: var(--font-ui); line-height: 1.55; }
+  .csat-pill { font-family: var(--font-label); font-size: 8pt; font-weight: 700; letter-spacing: 0.04em; color: var(--navy); }
+  .csat-source { font-size: 8pt; color: var(--muted); font-family: var(--font-ko); letter-spacing: -0.02em; }
+  .csat-passage { margin: 0 0 4px; }
+  .ans-row { display: grid; grid-template-columns: 28px 1fr; gap: 6px; padding: 3px 0; border-bottom: 1px solid var(--line); break-inside: avoid; }
+  .ans-badge { font-family: var(--font-label); font-weight: 700; color: var(--navy); }
+  .ans-key { font-weight: 700; font-size: 9.5pt; }
+  .ans-exp, .wrong-note { font-size: 8.5pt; color: var(--muted); line-height: 1.45; }
   .wrong-note { color: var(--teacher); }
-  .toc-row { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: var(--read); font-family: var(--font-ui); }
-  .toc-missing { margin-top: 8px; color: var(--teacher); font-size: var(--read); font-weight: 700; font-family: var(--font-ui); }
-  .clinic-lead { margin: 0 0 8px; font-size: var(--read); font-family: var(--font-ui); }
-  .clinic-table { width: 100%; border-collapse: collapse; font-size: var(--read); font-family: var(--font-ui); }
-  .clinic-table th { text-align: left; color: var(--blue); font-size: 12px; padding: 3px 4px; border-bottom: 1.5px solid var(--blue); }
-  .clinic-table td { height: 28px; border-bottom: 1px dashed #CBD5E1; vertical-align: bottom; }
-  .probe-full { width: 180mm; }
-  .probe-half { width: calc((180mm - 5mm) / 2); }
+  .toc-row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); font-size: 9.5pt; }
+  .toc-missing { margin-top: 8px; color: var(--teacher); font-size: 9pt; font-weight: 700; }
+  .clinic-lead { margin: 0 0 8px; font-size: 9.5pt; }
+  .clinic-table { width: 100%; border-collapse: collapse; font-size: 9pt; }
+  .clinic-table th { text-align: left; color: var(--navy); font-size: 8pt; padding: 3px 4px; border-bottom: 1.5px solid var(--navy); background: var(--tint); }
+  .clinic-table td { height: 24px; border-bottom: 1px solid var(--line); }
+  .probe-full { width: 184mm; }
+  .probe-half { width: calc((184mm - 28px) / 2); }
   .probe-full [data-bid], .probe-half [data-bid] { margin: 0; }
   @media screen {
     body { padding: 16px 0 32px; }
-    .a4-sheet { margin: 0 auto 16px; box-shadow: 0 8px 24px rgba(15,23,42,.16); }
+    .a4-sheet { margin: 0 auto 16px; }
   }
   @media print {
     body { background: #fff; padding: 0; }
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .a4-sheet { margin: 0; box-shadow: none; break-after: page; page-break-after: always; }
+    .a4-sheet { margin: 0; break-after: page; page-break-after: always; }
     .a4-sheet:last-child { break-after: auto; page-break-after: auto; }
+    .q-item, .concept, .ex, .write-block, .csat, .ans-row { break-inside: avoid; page-break-inside: avoid; }
   }
   @page { size: A4 portrait; margin: 0; }
   `;
@@ -748,7 +813,7 @@ function extractSheets(html) {
 }
 
 function fontLinks() {
-  return '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&family=Noto+Serif+KR:wght@400;700&family=Tinos:ital,wght@0,400;0,700;1,400;1,700&display=swap">';
+  return '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700&family=Noto+Sans+KR:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">';
 }
 
 function renumberSheet(sheet, page, total) {
@@ -1001,10 +1066,11 @@ function splitAtSectionHeads(pages, budget) {
     page.forEach((row) => {
       const before = cur.length ? cur[cur.length - 1] : null;
       const opener = before && isSectionOpener(row) && row.step && before.step && before.step !== row.step;
+      const gate = opener && /^s[3-9]$/.test(row.step);
       const prev = out[out.length - 1];
-      const continues = opener && prev && prev.length && prev[prev.length - 1].step === before.step;
-      const filled = opener && budget && usedOf(cur) / budget >= 0.5;
-      if (opener && (continues || filled)) {
+      const continues = gate && prev && prev.length && prev[prev.length - 1].step === before.step;
+      const filled = gate && budget && usedOf(cur) / budget >= 0.5;
+      if (gate && (continues || filled)) {
         out.push(cur);
         cur = [];
       }
@@ -1084,11 +1150,20 @@ function usedIds(pages) {
 
 function stampQuestions(pages) {
   let n = 0;
+  const pad = (value) => String(value).padStart(2, '0');
   pages.forEach((page) => page.forEach((row) => row.blocks.forEach((block) => {
+    ['studentHtml', 'teacherHtml', 'html'].forEach((key) => {
+      if (!block[key] || block[key].indexOf('{{LEAD:') < 0) return;
+      block[key] = block[key].replace(/\{\{LEAD:(\d+)\}\}/g, (_, count) => {
+        const from = n + 1;
+        const to = n + Number(count);
+        return pad(from) + '–' + pad(to);
+      });
+    });
     const html = block.studentHtml || block.html || '';
     if (html.indexOf('{{QNUM}}') < 0) return;
     n += 1;
-    const label = String(n).padStart(2, '0');
+    const label = pad(n);
     ['studentHtml', 'teacherHtml', 'html'].forEach((key) => {
       if (block[key]) block[key] = block[key].replaceAll('{{QNUM}}', label);
     });
