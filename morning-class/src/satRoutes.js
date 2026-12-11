@@ -533,7 +533,7 @@ router.post('/syntax/generate', requireAdminPortal, syntaxLabJobLimiter, async (
   try {
     const body = req.body || {};
     const started = await syntaxLab.startJob('lesson', userKey(req), (progress) => {
-      return syntaxLab.generateLessons({ ids: body.ids }, progress);
+      return syntaxLab.generateLessons({ ids: body.ids, force: body.force }, progress);
     });
     res.status(202).json(started);
   } catch (e) { fail(res, e, '강의안 생성을 시작하지 못했습니다.'); }

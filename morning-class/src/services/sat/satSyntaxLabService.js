@@ -24,7 +24,7 @@ const J = () => table('sat_syntax_jobs');
 
 const AI_KEEP_MIN = 6;
 const TAG_BATCH = 20;
-const LESSON_CHUNK = 5;
+const LESSON_CHUNK = 3;
 const LESSON_CAP = 20;
 const runningKinds = new Set();
 let swept = false;
@@ -365,7 +365,7 @@ async function askLesson(prompt) {
       model: DEFAULT_CLAUDE_MODEL,
       responseMimeType: 'application/json',
       jsonThinking: 'off',
-      maxOutputTokens: 8000,
+      maxOutputTokens: 12000,
       timeoutMs: 150000,
       noGeminiFallback: true
     });
@@ -376,7 +376,7 @@ async function askLesson(prompt) {
     model: CURRENT_FLASH_MODEL,
     responseMimeType: 'application/json',
     temperature: 0.3,
-    maxOutputTokens: 8000,
+    maxOutputTokens: 12000,
     timeoutMs: 150000
   });
 }
@@ -447,6 +447,16 @@ async function tagBatch(options, onProgress) {
   };
 }
 
+function contextSnippet(text, max) {
+  const clean = String(text || '')
+    .replace(/\[\[fig[^\]]*\]\]/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (clean.length <= max) return clean;
+  return clean.slice(0, max).trim() + '…';
+}
+
 function lessonPrompt(rows) {
   const payload = rows.map((row) => ({
     id: row.id,
@@ -454,37 +464,48 @@ function lessonPrompt(rows) {
     complexity: row.complexity,
     sentence: row.sentence,
     skeleton: row.core_skeleton_en,
-    trap: row.trap_summary_kr
+    trap: row.trap_summary_kr,
+    passage: contextSnippet(row.passage, 1600),
+    question: contextSnippet(row.stem, 500)
   }));
   return [
-    'You write a bilingual syntax lesson for one SAT sentence at a time, for a Korean teacher filming an online class.',
-    'Students are Korean high-schoolers: some studied English only in Korea (EFL), some grew up partly in English (heritage).',
-    'Return JSON only: {"items":[{"id":"","formula":"","board_sentence":"","steps":["","",""],"efl_note_kr":"","heritage_note_kr":"","takeaway_en":"","takeaway_kr":""}]}',
-    'formula is a board formula such as S + [ , Appositive , ] + V. Use the real pattern of this sentence.',
-    'board_sentence keeps the original words. Wrap modifiers in [ ]. Mark the core subject with «S» immediately before it and the core verb with «V» immediately before it.',
-    'steps has exactly 3 Korean strings: (1) strip or bracket modifiers, (2) read the skeleton straight through, (3) restore ellipsis or inversion to canonical order.',
-    'efl_note_kr is the trap for students who learned English only in Korea.',
-    'heritage_note_kr is the trap for students who already speak everyday English but miss written syntax.',
+    'You write a syntax lesson a Korean SAT teacher can read aloud while filming.',
+    'The class is high school. Some students learned English only in Korea. Some already speak everyday English.',
+    'Use the passage and the question so the explanation says what this sentence is doing in the item, not just how the grammar is named.',
+    'Write Korean the way a teacher talks. Short sentences. Concrete. Quote the actual English words you are pointing at.',
+    'If you use a grammar term (동격, 도치, 관계절, 분사), say in the next sentence which English words it is and what to do with them.',
+    'Return JSON only: {"items":[{"id":"","formula":"","board_sentence":"","gist_kr":"","steps":["","",""],"efl_note_kr":"","heritage_note_kr":"","takeaway_en":"","takeaway_kr":""}]}',
+    'formula is a board formula such as S + [ , Appositive , ] + V, using this sentence\'s real pattern.',
+    'board_sentence keeps the original words. Wrap modifiers in [ ]. Put «S» immediately before the core subject and «V» immediately before the core verb.',
+    'gist_kr is 4 to 6 spoken Korean sentences. Order: (1) what the sentence means in this passage, (2) the real subject and verb, quoted, (3) which chunk to skip or restore and why a student misreads it.',
+    'steps has exactly 3 Korean strings, each 3 to 5 sentences, not a slogan:',
+    '(1) separate the extra chunks and say which words they hang on,',
+    '(2) read only the skeleton straight through and give the plain Korean,',
+    '(3) put ellipsis or inversion back into ordinary order, quoting the words that moved.',
+    'efl_note_kr is at least 3 sentences for students who studied English only from textbooks. Name the exact phrase they will treat as the main verb or the main point.',
+    'heritage_note_kr is at least 3 sentences for students who speak everyday English. Name the written pattern that does not show up in speech.',
     'takeaway_en is one English sentence of at most 15 words, modifiers removed.',
-    'takeaway_kr is a natural Korean paraphrase of the whole sentence, one sentence.',
-    'Do not add commentary outside the JSON. One item per input id.',
+    'takeaway_kr is one natural Korean sentence for the whole highlighted sentence.',
+    'One item per input id. No text outside the JSON.',
     JSON.stringify(payload)
   ].join('\n');
 }
 
 function lessonFromItem(item) {
   if (!item) return null;
-  const steps = Array.isArray(item.steps) ? item.steps.map((s) => clip(s, 500)).filter(Boolean) : [];
+  const steps = Array.isArray(item.steps) ? item.steps.map((s) => clip(s, 900)).filter(Boolean) : [];
   const formula = clip(item.formula, 240);
-  const board = clip(item.board_sentence || item.boardSentence || '', 1200);
-  const efl = clip(item.efl_note_kr || item.eflNoteKr || '', 600);
-  const heritage = clip(item.heritage_note_kr || item.heritageNoteKr || '', 600);
+  const board = clip(item.board_sentence || item.boardSentence || '', 1400);
+  const gist = clip(item.gist_kr || item.gistKr || '', 1600);
+  const efl = clip(item.efl_note_kr || item.eflNoteKr || '', 900);
+  const heritage = clip(item.heritage_note_kr || item.heritageNoteKr || '', 900);
   const takeawayEn = limitWords(item.takeaway_en || item.takeawayEn || '', 15);
   const takeawayKr = clip(item.takeaway_kr || item.takeawayKr || '', 400);
-  if (!formula || !board || steps.length < 3 || !efl || !heritage || !takeawayEn || !takeawayKr) return null;
+  if (!formula || !board || !gist || steps.length < 3 || !efl || !heritage || !takeawayEn || !takeawayKr) return null;
   return {
     formula: formula,
     boardSentence: board,
+    gistKr: gist,
     steps: steps.slice(0, 3),
     eflNoteKr: efl,
     heritageNoteKr: heritage,
@@ -495,23 +516,25 @@ function lessonFromItem(item) {
 
 async function generateLessons(options, onProgress) {
   requireDb();
+  const force = !!(options && (options.force === true || options.force === 'true' || options.force === 1));
   const ids = Array.isArray(options && options.ids)
     ? options.ids.map((id) => String(id || '')).filter(Boolean).slice(0, LESSON_CAP)
     : [];
-  let rows;
+  const params = [];
+  let sql = 'SELECT s.id, s.sentence, s.primary_category, s.complexity, s.core_skeleton_en, s.trap_summary_kr,' +
+    ' q.passage, q.stem FROM ' + S() + ' s JOIN ' + Q() + ' q ON q.id = s.question_id' +
+    " WHERE s.status = 'selected'";
+  if (!force) sql += ' AND s.lesson IS NULL';
   if (ids.length) {
-    rows = await query(
-      'SELECT id, sentence, primary_category, complexity, core_skeleton_en, trap_summary_kr FROM ' + S() +
-        " WHERE status = 'selected' AND lesson IS NULL AND id = ANY($1::text[])",
-      [ids]
-    );
-  } else {
-    rows = await query(
-      'SELECT id, sentence, primary_category, complexity, core_skeleton_en, trap_summary_kr FROM ' + S() +
-        " WHERE status = 'selected' AND lesson IS NULL ORDER BY complexity DESC NULLS LAST, heuristic_score DESC LIMIT $1",
-      [LESSON_CAP]
-    );
+    params.push(ids);
+    sql += ' AND s.id = ANY($' + params.length + '::text[])';
   }
+  sql += ' ORDER BY s.complexity DESC NULLS LAST, s.heuristic_score DESC';
+  if (!ids.length) {
+    params.push(LESSON_CAP);
+    sql += ' LIMIT $' + params.length;
+  }
+  const rows = await query(sql, params);
   const list = rows.rows;
   if (!list.length) return { generated: 0, failed: 0, remaining: 0 };
   let generated = 0;
@@ -543,8 +566,8 @@ async function generateLessons(options, onProgress) {
       const updated = await query(
         'UPDATE ' + S() +
           ' SET lesson = $2::jsonb, lesson_model = $3, updated_at = now()' +
-          ' WHERE id = $1 AND status = $4 AND lesson IS NULL RETURNING id',
-        [chunk[i].id, JSON.stringify(lesson), model, 'selected']
+          ' WHERE id = $1 AND status = $4 AND ($5::boolean OR lesson IS NULL) RETURNING id',
+        [chunk[i].id, JSON.stringify(lesson), model, 'selected', force]
       );
       if (updated.rows[0]) generated += 1;
       else failed += 1;
@@ -598,7 +621,12 @@ function mapSentence(row, withLesson) {
     domain: row.domain || '',
     updatedAt: row.updated_at
   };
-  if (withLesson) out.lesson = row.lesson || null;
+  if (withLesson) {
+    out.lesson = row.lesson || null;
+    out.passage = row.passage || '';
+    out.stem = row.stem || '';
+    out.choices = row.choices || [];
+  }
   return out;
 }
 
@@ -652,7 +680,7 @@ async function workbook(filters) {
   requireDb();
   const f = filters || {};
   const params = [];
-  let sql = 'SELECT s.*, q.difficulty, q.domain, true AS has_lesson FROM ' + S() +
+  let sql = 'SELECT s.*, q.difficulty, q.domain, q.passage, q.stem, q.choices, true AS has_lesson FROM ' + S() +
     ' s JOIN ' + Q() + ' q ON q.id = s.question_id' +
     " WHERE s.status = 'selected' AND s.lesson IS NOT NULL";
   const ids = Array.isArray(f.ids) ? f.ids.map((id) => String(id || '')).filter(Boolean).slice(0, 200) : [];
