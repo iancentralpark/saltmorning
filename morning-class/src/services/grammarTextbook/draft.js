@@ -179,6 +179,55 @@ function teachPrompt(ctx, subpoints, counts) {
   ].join('\n');
 }
 
+function chapterFocus(unit) {
+  const u = unit || {};
+  if (u.preview) return 'preview';
+  if (u.kind === 'review') return 'review';
+  const title = String(u.title || '');
+  if (/오류|틀린|어법/.test(title)) return 'error';
+  if (/변환|전환|수동|간접의문|도치/.test(title)) return 'transform';
+  if (/구별|대조/.test(title)) return 'contrast';
+  return 'form';
+}
+
+const FORMAT = {
+  form: {
+    concept_check: '이 관문은 객관식 4지선다 한 가지만 쓴다. 지시문은 "다음 중 알맞은 것을 고르시오."로 통일한다. 선지는 짧은 영어다. 빈칸 서술, 배열, OX, 영작, 고쳐쓰기, 대화, 삽입, 개수 세기를 넣지 마라.',
+    basic: '이 관문은 한 칸 빈칸 한 가지만 쓴다. 지시문은 "빈칸에 알맞은 말을 쓰시오."로 통일한다. 영어 문장에 빈칸은 하나고 선지는 없다. 객관식, 배열, OX, 영작, 고쳐쓰기를 넣지 마라.',
+    advanced: '이 관문은 영작 한 가지만 쓴다. 한국어 문장 하나와 쓸 문법만 한 문장으로 지시한다. 객관식, 배열, OX, 고쳐쓰기를 넣지 마라. 수능 맛보기만 한 문단이다.'
+  },
+  contrast: {
+    concept_check: '이 관문은 객관식 4지선다 한 가지만 쓴다. 이 단원에서 구별하는 표현 중 알맞은 것을 고르게 하고, 지시문을 한 문장으로 통일한다. 다른 형식을 섞지 마라.',
+    basic: '이 관문은 괄호 안 둘 중 고르기 한 가지만 쓴다. 문장 안에 ( A / B )만 둔다. ①② 선지, 영작, 배열, 고쳐쓰기를 넣지 마라.',
+    advanced: '이 관문은 영작 한 가지만 쓴다. 구별한 표현으로 문장을 쓰게 한다. 수능 맛보기만 한 문단이다.'
+  },
+  transform: {
+    concept_check: '이 관문은 객관식 4지선다 한 가지만 쓴다. 바르게 바꾼 문장을 고르게 하고, 지시문을 한 문장으로 통일한다. 다른 형식을 섞지 마라.',
+    basic: '이 관문은 문장 전환 한 가지만 쓴다. 이 단원이 다루는 변환으로 지시문을 통일한다. 예: 다음 문장을 의문문으로 바꾸어 쓰시오. 객관식, 배열, OX를 섞지 마라.',
+    advanced: '이 관문은 영작 한 가지만 쓴다. 수능 맛보기만 한 문단이다.'
+  },
+  error: {
+    concept_check: '이 관문은 객관식 4지선다 한 가지만 쓴다. 바른 문장을 고르게 하고, 지시문을 한 문장으로 통일한다. 다른 형식을 섞지 마라.',
+    basic: '이 관문은 틀린 곳 하나 고치기만 쓴다. 지시문은 "다음 문장에서 틀린 곳 하나를 찾아 바르게 고치시오."로 통일한다. 개수 세기, 문장 삽입, 네모 짝짓기, 영작을 넣지 마라.',
+    advanced: '이 관문은 영작 한 가지만 쓴다. 수능 맛보기는 한 문단을 읽고 어법을 묻는 문항이다.'
+  },
+  review: {
+    concept_check: '이 관문은 객관식 4지선다 한 가지만 쓴다. 이번 범위에서 고르게 하고, 지시문을 통일한다. 다른 형식을 섞지 마라.',
+    basic: '이 관문은 한 칸 빈칸 한 가지만 쓴다. 지시문을 통일한다. 객관식, 배열, 영작을 섞지 마라.',
+    advanced: '이 관문은 영작 한 가지만 쓴다. 수능 맛보기만 한 문단이다.'
+  },
+  preview: {
+    concept_check: '이 관문은 객관식 4지선다 한 가지만 쓴다. 형태를 보여 주는 짧은 문항이다. 영작과 고쳐쓰기를 넣지 마라.',
+    basic: '이 관문은 객관식 4지선다 한 가지만 쓴다. 1차 관문과 같은 모양이다.',
+    advanced: '이 관문은 객관식 4지선다 한 가지만 쓴다. 수능 문단을 넣지 마라.'
+  }
+};
+
+function formatPlan(unit, bucket) {
+  const row = FORMAT[chapterFocus(unit)] || FORMAT.form;
+  return row[bucket] || row.concept_check;
+}
+
 function problemsPrompt(ctx, bucket, count, subpoints, opts) {
   opts = opts || {};
   const extra = bucket === 'advanced'
@@ -191,7 +240,8 @@ function problemsPrompt(ctx, bucket, count, subpoints, opts) {
     extra,
     '각 문항 필드: type, question, answer, explanation, wrong_note_guide.',
     '유형 이름은 학생에게 보여 주지 않는다. type은 내부 분류로만 적어라.',
-    '문항 형식을 섞어라. 객관식, 단답, 빈칸, 영작. advanced에는 오류가 있는 문장이나 영작을 포함하라.',
+    '한 관문 안의 문항은 같은 모양이다. 문항마다 지시문과 줄 구성을 바꾸지 마라.',
+    formatPlan(ctx.unit, bucket),
     '영작 문항은 조건1, 조건2, <조건>으로 나누지 마라. 한국어 문장 하나와 쓸 문법만 한 문장으로 지시하라. 예: \'우리는 지금 교실에 있나요?\'라는 문장을 올바른 be 동사를 사용하여 영작하시오.',
     '하위 항목: ' + JSON.stringify(subpoints.map((s) => s.text || s.keywords)),
     lessonBrief(ctx),
@@ -215,6 +265,7 @@ function rewritePrompt(items) {
   return [
     '아래 문항은 출제 정답과 다시 푼 정답이 달랐다. 문항을 새로 써라. id는 유지하라.',
     '새 정답이 하나만 되게 하고, 정답을 문항 안에 노출하지 마라.',
+    '원래 문항의 형식을 유지하라. 객관식은 객관식, 빈칸은 빈칸, 영작은 영작으로 다시 쓴다.',
     JSON.stringify({ items }),
     '스키마: {"items":[{"id":"","type":"","question":"","answer":"","explanation":"","wrong_note_guide":""}]}'
   ].join('\n');
@@ -685,6 +736,9 @@ async function runReviewDraft(ctx, ask, onProgress) {
 module.exports = {
   BANNED,
   targetCounts,
+  chapterFocus,
+  formatPlan,
+  problemsPrompt,
   buildContext,
   attachNeighbors,
   extractJson,
