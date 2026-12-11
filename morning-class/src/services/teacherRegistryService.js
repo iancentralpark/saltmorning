@@ -41,7 +41,10 @@ const PROFILE_HEADERS = [
   'Title', 'HireDate', 'Education', 'Notes', 'UpdatedAt', 'PreferredName'
 ];
 
-const UPLOAD_DIR = path.join(__dirname, '..', '..', 'public', 'uploads', 'teachers');
+const { uploadsDir, uploadsPublicUrl } = require('../uploadsPath');
+function teacherUploadDir() {
+  return uploadsDir('teachers');
+}
 
 function isoNow() {
   return new Date().toISOString();
@@ -198,17 +201,15 @@ async function upsertTeacherProfile(teacherId, profilePayload, opts) {
 }
 
 function ensureUploadDir() {
-  if (!fs.existsSync(UPLOAD_DIR)) {
-    fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-  }
+  teacherUploadDir();
 }
 
 function photoPathFor(teacherId, ext) {
-  return '/uploads/teachers/' + teacherId + ext;
+  return uploadsPublicUrl('teachers', teacherId + ext);
 }
 
 function localPhotoPath(teacherId, ext) {
-  return path.join(UPLOAD_DIR, teacherId + ext);
+  return path.join(teacherUploadDir(), teacherId + ext);
 }
 
 async function assertTeacherExists(teacherId) {

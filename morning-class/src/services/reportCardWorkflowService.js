@@ -33,8 +33,11 @@ const WORKFLOW_HEADERS = [
 
 const SIG_HEADERS = ['PersonID', 'MimeType', 'Base64', 'UpdatedAt'];
 
-/** Local cache only — Railway disk is ephemeral; durable copy lives in Sheets. */
-const SIG_DIR = path.join(__dirname, '../../public/uploads/signatures');
+/** Local cache for previews; durable copy lives in the sheet store / Postgres. */
+const { uploadsDir } = require('../uploadsPath');
+function signatureUploadDir() {
+  return uploadsDir('signatures');
+}
 const MAX_SIG_BASE64 = 48000;
 
 function newId(prefix) {
@@ -48,7 +51,7 @@ function isoNow() {
 async function ensureWorkflowSheet() {
   await ensureSheet(REPORT_CARD_WORKFLOW_SHEET, WORKFLOW_HEADERS);
   await ensureSheet(REPORT_CARD_SIGNATURES_SHEET, SIG_HEADERS);
-  if (!fs.existsSync(SIG_DIR)) fs.mkdirSync(SIG_DIR, { recursive: true });
+  signatureUploadDir();
 }
 
 function personIdFromSigPath(pathOrId) {
@@ -72,7 +75,7 @@ function normalizeSigPath(pathOrId) {
 }
 
 function absoluteSignaturePath(personId, ext) {
-  return path.join(SIG_DIR, String(personId) + (ext || '.bin'));
+  return path.join(signatureUploadDir(), String(personId) + (ext || '.bin'));
 }
 
 function extForMime(mime) {
@@ -118,7 +121,7 @@ async function readSignatureRow(personId) {
 }
 
 function writeLocalSignatureCache(personId, buffer, mime) {
-  if (!fs.existsSync(SIG_DIR)) fs.mkdirSync(SIG_DIR, { recursive: true });
+  signatureUploadDir();
   const ext = extForMime(mime);
   ['.png', '.jpg', '.jpeg', '.webp', '.bin'].forEach((e) => {
     const p = absoluteSignaturePath(personId, e);

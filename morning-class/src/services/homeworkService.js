@@ -3,6 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { getSheetRows, appendRows, updateRange, ensureSheet, invalidateSheetRowsCache } = require('../sheets');
 const { getClassRoster } = require('./teacherPortalService');
+const { uploadsDir, uploadsPublicUrl } = require('../uploadsPath');
 
 const LOG_SHEET = 'Homework_Log';
 const ITEMS_SHEET = 'Homework_Items';
@@ -12,7 +13,9 @@ const LOG_HEADERS = [
   'HomeworkID', 'ClassID', 'AssignedDate', 'Title', 'Description', 'ClassroomWorkId', 'PostedAt', 'DueDate',
   'LinkUrl', 'Points', 'AttachmentPath', 'AttachmentName', 'GoogleFormId', 'GoogleDriveFileId', 'AssignmentType'
 ];
-const UPLOAD_DIR = path.join(__dirname, '..', '..', 'public', 'uploads', 'homework');
+function homeworkUploadDir() {
+  return uploadsDir('homework');
+}
 const ATTACH_MIME = {
   'image/jpeg': '.jpg',
   'image/png': '.png',
@@ -33,20 +36,16 @@ const COMP_HEADERS = ['ItemID', 'StudentID', 'Completed', 'CompletedAt', 'FixNot
 let homeworkHeaderMigrationDone = false;
 let homeworkHeaderMigrationInFlight = null;
 
-function ensureUploadDir() {
-  if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-}
-
 function saveHomeworkFile(homeworkId, file) {
   if (!file || !file.buffer) return null;
   const ext = ATTACH_MIME[file.mimetype];
   if (!ext) throw new Error('File type not allowed. Use PDF, Word, Excel, image, text, or ZIP.');
-  ensureUploadDir();
+  const dir = homeworkUploadDir();
   const safeId = String(homeworkId).replace(/[^a-zA-Z0-9_-]/g, '');
   const filename = safeId + '_' + Date.now() + ext;
-  fs.writeFileSync(path.join(UPLOAD_DIR, filename), file.buffer);
+  fs.writeFileSync(path.join(dir, filename), file.buffer);
   return {
-    path: '/uploads/homework/' + filename,
+    path: uploadsPublicUrl('homework', filename),
     name: String(file.originalname || filename).slice(0, 180)
   };
 }
@@ -54,7 +53,7 @@ function saveHomeworkFile(homeworkId, file) {
 function removeHomeworkFile(filePath) {
   const rel = String(filePath || '').replace(/^\/uploads\/homework\//, '');
   if (!rel || rel.includes('..')) return;
-  const full = path.join(UPLOAD_DIR, rel);
+  const full = path.join(homeworkUploadDir(), rel);
   try {
     if (fs.existsSync(full)) fs.unlinkSync(full);
   } catch (_) { /* ignore */ }

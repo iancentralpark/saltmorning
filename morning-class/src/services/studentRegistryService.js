@@ -48,7 +48,10 @@ const SECTION_TEMPLATES = {
   ]
 };
 
-const UPLOAD_DIR = path.join(__dirname, '..', '..', 'public', 'uploads', 'students');
+const { uploadsDir, uploadsPublicUrl } = require('../uploadsPath');
+function studentUploadDir() {
+  return uploadsDir('students');
+}
 
 function newId(prefix) {
   return prefix + '_' + crypto.randomBytes(6).toString('hex');
@@ -525,17 +528,15 @@ async function getStudentForTeacher(teacherId, studentId) {
 }
 
 function ensureUploadDir() {
-  if (!fs.existsSync(UPLOAD_DIR)) {
-    fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-  }
+  studentUploadDir();
 }
 
 function photoPathFor(studentId, ext) {
-  return '/uploads/students/' + studentId + ext;
+  return uploadsPublicUrl('students', studentId + ext);
 }
 
 function localPhotoPath(studentId, ext) {
-  return path.join(UPLOAD_DIR, studentId + ext);
+  return path.join(studentUploadDir(), studentId + ext);
 }
 
 async function saveStudentPhoto(studentId, file) {
