@@ -91,6 +91,11 @@
     }
     .sheet-item .num { font-weight: 700; color: var(--brand); margin: 0; }
     .passage { font-size: 1.05rem; line-height: 2.15; margin: .4rem 0 .2rem; }
+    .context .passage, .context .stem { line-height: 1.75; font-size: 1.02rem; margin: .25rem 0 .4rem; }
+    .context mark { background: #fde68a; color: inherit; padding: 0 .08em; border-radius: 2px; text-decoration: underline; }
+    .choice-line { margin: .2rem 0; }
+    .gist { font-size: 1.02rem; line-height: 1.65; }
+    body.mode-teacher .sheet-item { break-inside: auto; page-break-inside: auto; }
     .formula { font-family: Georgia, "Times New Roman", serif; font-size: 1.05rem; background: #f3f6fb; border-radius: 8px; padding: .45rem .7rem; }
     .board { font-size: 1.02rem; line-height: 1.7; }
     .board .mod { color: #5c6b7a; }
@@ -165,9 +170,12 @@
       <div class="card">
         <div class="row" style="justify-content:space-between">
           <h2 style="margin:0">채택 문장</h2>
-          <button type="button" class="primary" id="genBtn">강의안 만들기</button>
+          <span class="row">
+            <button type="button" class="primary" id="genBtn">강의안 만들기</button>
+            <button type="button" id="regenBtn">대본 다시 쓰기</button>
+          </span>
         </div>
-        <p class="muted" id="genNote">채택한 문장만 인강 대본과 학생 교재 칸을 만듭니다. 한 번에 20문장까지입니다.</p>
+        <p class="muted" id="genNote">채택한 문장만 인강 대본과 학생 교재 칸을 만듭니다. 한 번에 20문장까지입니다. 이미 만든 대본은 대본 다시 쓰기로 새 형식으로 바꿉니다.</p>
         <div class="tabs" id="statusTabs"></div>
         <div class="tabs" id="catTabs"></div>
         <div id="list"></div>
@@ -264,11 +272,46 @@
   }
   function setBusy(on, note) {
     state.busy = !!on;
-    ['scanBtn', 'tagBtn', 'genBtn'].forEach(function (id) {
-      $(id).disabled = !!on;
+    ['scanBtn', 'tagBtn', 'genBtn', 'regenBtn'].forEach(function (id) {
+      var el = $(id);
+      if (el) el.disabled = !!on;
     });
     $('jobNote').textContent = note || '';
     $('jobNote').classList.toggle('hidden', !note);
+  }
+
+  function plain(text) {
+    return String(text || '')
+      .replace(/\[\[fig[^\]]*\]\]/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function highlightHtml(source, sentence) {
+    var text = plain(source);
+    var words = plain(sentence).split(' ').filter(Boolean);
+    if (!text) return '';
+    if (words.length < 4) return esc(text);
+    var pattern = words.map(function (word) {
+      return word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[—–\-]/g, '[—–\\-]?').replace(/['’]/g, "['’]");
+    }).join('\\s+');
+    var match = null;
+    try { match = new RegExp(pattern).exec(text); } catch (e) { match = null; }
+    if (!match) return esc(text);
+    var start = match.index;
+    var end = start + match[0].length;
+    return esc(text.slice(0, start)) + '<mark>' + esc(text.slice(start, end)) + '</mark>' + esc(text.slice(end));
+  }
+
+  function choicesHtml(choices) {
+    var list = Array.isArray(choices) ? choices : [];
+    if (!list.length) return '';
+    return '<div class="label">선지</div>' + list.map(function (choice) {
+      var label = choice && (choice.label || choice.key) ? (choice.label || choice.key) : '';
+      var text = plain(choice && choice.text != null ? choice.text : choice);
+      return '<p class="choice-line"><b>' + esc(label) + '</b> ' + esc(text) + '</p>';
+    }).join('');
   }
 
   function boardHtml(text) {
@@ -294,8 +337,9 @@
     $('pendingPill').textContent = 'Pending AI ' + ((data.counts && data.counts.pending_ai) || 0).toLocaleString('ko-KR');
     var needs = data.needsLesson || 0;
     var ready = data.withLesson || 0;
-    $('genNote').textContent = '강의안이 없는 채택 문장 ' + needs + '개 · 교재에 실을 문장 ' + ready + '개. 한 번에 20문장까지 만듭니다.';
+    $('genNote').textContent = '강의안이 없는 채택 문장 ' + needs + '개 · 교재에 실을 문장 ' + ready + '개. 대본 다시 쓰기는 이미 만든 대본을 지문과 함께 새 형식으로 바꿉니다.';
     $('genBtn').disabled = state.busy || needs < 1;
+    if ($('regenBtn')) $('regenBtn').disabled = state.busy || ready < 1;
     $('tagBtn').disabled = state.busy || !data.counts || !data.counts.pending_ai;
     var bits = [];
     if (data.tagModel) bits.push('태깅 ' + data.tagModel);
@@ -381,18 +425,29 @@
     var title = state.mode === 'student' ? 'SAT Syntax' : 'SAT Syntax · 교사용 대본';
     var sub = state.mode === 'student'
       ? '원문에 괄호를 치고, 뼈대와 한 문장 요약을 직접 쓰세요.'
-      : '판서 공식, 해부 문장, 3단계 스크립트, 학생군별 함정.';
+      : '노란 문장이 오늘 다룰 문장입니다. 지문과 문제를 먼저 읽고, 아래 대본으로 풀어 주세요.';
     var html = '<div class="bookhead"><h2>' + esc(title) + '</h2><p class="muted">' + esc(sub) + '</p></div>';
     html += state.book.map(function (row, i) {
       var lesson = row.lesson || {};
       var steps = (lesson.steps || []).map(function (step) { return '<li>' + esc(step) + '</li>'; }).join('');
+      var passageHtml = highlightHtml(row.passage, row.sentence);
+      var stemHtml = highlightHtml(row.stem, row.sentence);
+      var found = passageHtml.indexOf('<mark>') >= 0 || stemHtml.indexOf('<mark>') >= 0;
       return '<article class="sheet-item">' +
-        '<p class="num">' + (i + 1) + '. <span class="teacher-only">' + esc(catLabel(row.primaryCategory)) + '</span></p>' +
-        '<p class="passage">' + esc(row.sentence) + '</p>' +
+        '<p class="num">' + (i + 1) + '. <span class="teacher-only">' + esc(catLabel(row.primaryCategory)) +
+          (row.sourceId ? ' · ' + esc(row.sourceId) : '') + '</span></p>' +
+        '<div class="teacher-only context">' +
+          (passageHtml ? '<div class="label">지문</div><p class="passage">' + passageHtml + '</p>' : '') +
+          (stemHtml ? '<div class="label">문제</div><p class="stem">' + stemHtml + '</p>' : '') +
+          choicesHtml(row.choices) +
+          (found ? '' : '<div class="label">다룰 문장</div><p><mark>' + esc(row.sentence) + '</mark></p>') +
+        '</div>' +
+        '<p class="passage student-only">' + esc(row.sentence) + '</p>' +
         '<div class="teacher-only">' +
+          (lesson.gistKr ? '<div class="label">먼저 이렇게 말하세요</div><p class="gist">' + esc(lesson.gistKr) + '</p>' : '') +
           (lesson.formula ? '<div class="label">구문 공식</div><p class="formula">' + esc(lesson.formula) + '</p>' : '') +
           (lesson.boardSentence ? '<div class="label">판서 해부</div><p class="board">' + boardHtml(lesson.boardSentence) + '</p>' : '') +
-          (steps ? '<div class="label">3단계</div><ol class="steps">' + steps + '</ol>' : '') +
+          (steps ? '<div class="label">풀어 설명</div><ol class="steps">' + steps + '</ol>' : '') +
           (lesson.eflNoteKr ? '<div class="note"><div class="label">국내파</div><p>' + esc(lesson.eflNoteKr) + '</p></div>' : '') +
           (lesson.heritageNoteKr ? '<div class="note"><div class="label">반원어민</div><p>' + esc(lesson.heritageNoteKr) + '</p></div>' : '') +
           (lesson.takeawayKr ? '<div class="label">한국어 의역</div><p>' + esc(lesson.takeawayKr) + '</p>' : '') +
@@ -488,6 +543,9 @@
   });
   $('tagBtn').addEventListener('click', function () { runJob('/syntax/tag', { limit: 20 }); });
   $('genBtn').addEventListener('click', function () { runJob('/syntax/generate', {}); });
+  if ($('regenBtn')) {
+    $('regenBtn').addEventListener('click', function () { runJob('/syntax/generate', { force: true }); });
+  }
   $('statusTabs').addEventListener('click', function (e) {
     var btn = e.target.closest('button[data-status]');
     if (!btn) return;
@@ -515,6 +573,7 @@
 
   window.SyntaxLab = {
     boardHtml: boardHtml,
+    highlightHtml: highlightHtml,
     paintCards: paintCards,
     paintWorkbook: paintWorkbook,
     setMode: setMode,
