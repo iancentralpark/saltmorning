@@ -10,6 +10,7 @@
 
 const crypto = require('crypto');
 const pdfParse = require('pdf-parse');
+const JSZip = require('jszip');
 const { askGemini, isClaudeConfigured, formatGeminiClientError } = require('./geminiService');
 const { isOpsDbEnabled, query, table } = require('../db/pool');
 const { HOST_SCHEMA, coerceHost } = require('./debriefHostService');
@@ -550,25 +551,164 @@ async function listBooks(opts) {
   return out;
 }
 
-async function extractPdfText(buf) {
-  if (!buf || !buf.length) {
-    const err = new Error('PDF 파일이 비어 있습니다.');
-    err.statusCode = 400;
-    throw err;
-  }
+function bookFileError(message) {
+  const err = new Error(message);
+  err.statusCode = 400;
+  return err;
+}
+
+function assertBookFileSize(buf, label) {
+  if (!buf || !buf.length) throw bookFileError(label + ' 파일이 비어 있습니다.');
   if (buf.length > MAX_PDF_BYTES) {
-    const err = new Error('PDF는 ' + Math.round(MAX_PDF_BYTES / (1024 * 1024)) + 'MB 이하로 올려 주세요.');
-    err.statusCode = 400;
-    throw err;
+    throw bookFileError(label + '는 ' + Math.round(MAX_PDF_BYTES / (1024 * 1024)) + 'MB 이하로 올려 주세요.');
   }
+}
+
+async function extractPdfText(buf) {
+  assertBookFileSize(buf, 'PDF');
   const parsed = await pdfParse(buf);
   const text = String((parsed && parsed.text) || '').replace(/\s+\n/g, '\n').trim();
   if (text.length < 200) {
-    const err = new Error('PDF에서 텍스트를 거의 읽지 못했습니다. 스캔본이 아닌 텍스트 PDF를 올려 주세요.');
-    err.statusCode = 400;
-    throw err;
+    throw bookFileError('PDF에서 텍스트를 거의 읽지 못했습니다. 스캔본이 아닌 텍스트 PDF를 올려 주세요.');
   }
   return text;
+}
+
+function decodeXmlText(text) {
+  return String(text || '')
+    .replace(/&#x([0-9a-fA-F]+);/g, function (_, hex) {
+      const code = parseInt(hex, 16);
+      return code ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#(\d+);/g, function (_, num) {
+      const code = parseInt(num, 10);
+      return code ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&nbsp;|&#160;/g, ' ')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+function htmlToText(html) {
+  const stripped = String(html || '')
+    .replace(/<head[\s\S]*?<\/head>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|h[1-6]|li|tr|blockquote|section)>/gi, '\n');
+  return decodeXmlText(stripped.replace(/<[^>]+>/g, ' '))
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function findZipEntry(zip, path) {
+  if (!path) return null;
+  const direct = zip.file(path);
+  if (direct && !direct.dir) return direct;
+  const want = String(path).replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
+  const hit = Object.keys(zip.files).find((name) => {
+    if (zip.files[name].dir) return false;
+    return name.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase() === want;
+  });
+  return hit ? zip.file(hit) : null;
+}
+
+function zipJoin(baseDir, href) {
+  let clean = String(href || '').split('#')[0].split('?')[0];
+  try { clean = decodeURIComponent(clean); } catch (e) { /* keep raw */ }
+  const parts = (baseDir ? baseDir + '/' + clean : clean).split('/');
+  const out = [];
+  parts.forEach((part) => {
+    if (!part || part === '.') return;
+    if (part === '..') out.pop();
+    else out.push(part);
+  });
+  return out.join('/');
+}
+
+function isChapterHref(href, media) {
+  return /html|xml/i.test(media || '') || /\.x?html?$/i.test(href || '');
+}
+
+async function extractEpubText(buf) {
+  assertBookFileSize(buf, 'EPUB');
+  let zip;
+  try {
+    zip = await JSZip.loadAsync(buf);
+  } catch (e) {
+    throw bookFileError('EPUB 파일을 열 수 없습니다.');
+  }
+  const names = Object.keys(zip.files);
+  if (names.some((name) => /encryption\.xml$/i.test(name))) {
+    throw bookFileError('잠긴 EPUB은 읽을 수 없습니다. DRM이 없는 파일을 올려 주세요.');
+  }
+  const container = findZipEntry(zip, 'META-INF/container.xml');
+  let opfPath = '';
+  if (container) {
+    const xml = await container.async('string');
+    const root = xml.match(/full-path\s*=\s*["']([^"']+)["']/i);
+    if (root) opfPath = root[1];
+  }
+  if (!opfPath) {
+    opfPath = names.find((name) => /\.opf$/i.test(name) && !zip.files[name].dir) || '';
+  }
+  const opfEntry = findZipEntry(zip, opfPath);
+  const baseDir = opfPath.includes('/') ? opfPath.replace(/\/[^/]+$/, '') : '';
+  const chapters = [];
+  if (opfEntry) {
+    const opf = await opfEntry.async('string');
+    const manifest = {};
+    const itemRe = /<item\b[^>]*>/gi;
+    let match;
+    while ((match = itemRe.exec(opf))) {
+      const tag = match[0];
+      const id = (tag.match(/\bid\s*=\s*["']([^"']+)["']/i) || [])[1];
+      const href = (tag.match(/\bhref\s*=\s*["']([^"']+)["']/i) || [])[1];
+      const media = (tag.match(/\bmedia-type\s*=\s*["']([^"']+)["']/i) || [])[1] || '';
+      const props = (tag.match(/\bproperties\s*=\s*["']([^"']+)["']/i) || [])[1] || '';
+      if (id && href) manifest[id] = { href, media, props };
+    }
+    const refRe = /<itemref\b[^>]*>/gi;
+    while ((match = refRe.exec(opf))) {
+      const tag = match[0];
+      const idref = (tag.match(/\bidref\s*=\s*["']([^"']+)["']/i) || [])[1];
+      const linear = (tag.match(/\blinear\s*=\s*["']([^"']+)["']/i) || [])[1];
+      const item = idref && manifest[idref];
+      if (!item || (linear && linear.toLowerCase() === 'no')) continue;
+      if (/nav/i.test(item.props)) continue;
+      if (/(^|\/)(nav|toc)\.x?html?$/i.test(item.href)) continue;
+      if (!isChapterHref(item.href, item.media)) continue;
+      chapters.push(item.href);
+    }
+  }
+  const hrefs = chapters.length ? chapters : names.filter((name) => {
+    return /\.x?html?$/i.test(name) && !zip.files[name].dir && !/(^|\/)(nav|toc|cover)\b/i.test(name);
+  });
+  const chunks = [];
+  for (const href of hrefs) {
+    const path = hrefs === chapters ? zipJoin(baseDir, href) : href;
+    const entry = findZipEntry(zip, path) || findZipEntry(zip, href);
+    if (!entry) continue;
+    const text = htmlToText(await entry.async('string'));
+    if (text) chunks.push(text);
+  }
+  const text = chunks.join('\n\n').replace(/\s+\n/g, '\n').trim();
+  if (text.length < 200) {
+    throw bookFileError('EPUB에서 본문을 거의 읽지 못했습니다. 잠기지 않은 텍스트 EPUB을 올려 주세요.');
+  }
+  return text;
+}
+
+function isEpubUpload(file) {
+  const name = String((file && file.originalname) || '').toLowerCase();
+  const mime = String((file && file.mimetype) || '').toLowerCase();
+  return name.endsWith('.epub') || mime === 'application/epub+zip';
 }
 
 function normalizeGradeBand(v) {
@@ -590,7 +730,7 @@ function startGenerateJob(opts, ownerKey) {
     throw err;
   }
   if (text.length < 200) {
-    const err = new Error('책 본문이 너무 짧습니다. 텍스트를 더 붙여넣거나 PDF를 올려 주세요.');
+    const err = new Error('책 본문이 너무 짧습니다. 텍스트를 더 붙여넣거나 PDF·EPUB을 올려 주세요.');
     err.statusCode = 400;
     throw err;
   }
@@ -654,19 +794,20 @@ async function resumeBook(id) {
 
 async function startGenerateFromPdf(opts, ownerKey, file) {
   if (!file || !file.buffer) {
-    const err = new Error('PDF 파일이 필요합니다.');
+    const err = new Error('PDF 또는 EPUB 파일이 필요합니다.');
     err.statusCode = 400;
     throw err;
   }
-  const text = await extractPdfText(file.buffer);
+  const epub = isEpubUpload(file);
+  const text = epub ? await extractEpubText(file.buffer) : await extractPdfText(file.buffer);
   return startGenerateJob({
-    title: (opts && opts.title) || (file.originalname || '').replace(/\.pdf$/i, '') || 'Untitled',
+    title: (opts && opts.title) || (file.originalname || '').replace(/\.(pdf|epub)$/i, '') || 'Untitled',
     author: opts && opts.author,
     gradeBand: opts && opts.gradeBand,
     lexileLevel: opts && opts.lexileLevel,
     novelStudyJobId: opts && opts.novelStudyJobId,
     text,
-    sourceType: 'pdf'
+    sourceType: epub ? 'epub' : 'pdf'
   }, ownerKey);
 }
 
@@ -1122,6 +1263,8 @@ module.exports = {
   deleteBook,
   setAskForTests,
   extractPdfText,
+  extractEpubText,
+  isEpubUpload,
   askClaudeJson,
   touchHostAssets
 };
