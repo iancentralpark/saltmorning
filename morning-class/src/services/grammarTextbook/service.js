@@ -253,6 +253,29 @@ function groupParagraphs(text) {
   return out;
 }
 
+// Student notes and concept explanations are a lecture handout. The terms
+// a student must copy become blanks. The teacher page keeps the highlights.
+function studyBlanks(text) {
+  const src = String(text || '').replace(/\{\{\s*hl\s*:\s*([\s\S]*?)\s*\}\}/g, '{{blank:$1}}');
+  if (/\{\{\s*blank\s*:/.test(src)) return src;
+  return punchBareLine(src);
+}
+
+function punchBareLine(text) {
+  let out = text;
+  const paren = out.match(/[（(]([^)）]{2,40})[)）]/);
+  if (paren && !/\{\{/.test(paren[1])) {
+    out = out.replace(paren[0], '({{blank:' + paren[1].trim() + '}})');
+  }
+  out = out.replace(/([가-힣A-Za-z]{2,16})\s*\(\{\{blank:/, '{{blank:$1}} ({{blank:');
+  if (/\{\{\s*blank\s*:/.test(out)) return out;
+  const en = out.match(/[A-Za-z][A-Za-z0-9'’./+\-]{2,}/);
+  if (en) return out.replace(en[0], '{{blank:' + en[0] + '}}');
+  const ko = out.match(/[가-힣]{2,12}/);
+  if (ko) return out.replace(ko[0], '{{blank:' + ko[0] + '}}');
+  return out;
+}
+
 function cueHtml(cue, edition) {
   if (edition !== 'teacher') return '';
   return '<p class="teacher-cue">' + escapeHtml(cue) + '</p>';
@@ -384,20 +407,21 @@ function noteHtml(lines, edition) {
     html.push('<table class="rule">' + head + '</table>');
     table = [];
   }
+  const show = (text) => (edition === 'student' ? studyBlanks(text) : text);
   (lines || []).forEach((line) => {
     const text = String(line || '').trim();
     if (!text) return;
     if (text.includes('|')) {
-      table.push(text.split('|').map((cell) => cell.trim()).filter(Boolean));
+      table.push(text.split('|').map((cell) => show(cell.trim())).filter(Boolean));
       return;
     }
     const vs = text.split(/\s+vs\s+/i);
     if (vs.length === 2 && vs.every((cell) => cell.trim().length > 0 && cell.length < 120)) {
-      table.push(vs.map((cell) => cell.replace(/^[\s•·]+/, '')));
+      table.push(vs.map((cell) => show(cell.replace(/^[\s•·]+/, ''))));
       return;
     }
     flush();
-    html.push('<p class="note-line">' + inline(text, edition) + '</p>');
+    html.push('<p class="note-line">' + inline(show(text), edition) + '</p>');
   });
   flush();
   return html.join('');
@@ -531,9 +555,10 @@ function bookSpecs(unit) {
       role: 'body',
       step: 's2',
       html: function (edition) {
-        const sentences = groupParagraphs(concept.explanation).map((s) =>
-          '<p class="concept-sentence">' + inline(s, edition) + '</p>'
-        ).join('');
+        const sentences = groupParagraphs(concept.explanation).map((s) => {
+          const body = edition === 'student' ? studyBlanks(s) : s;
+          return '<p class="concept-sentence">' + inline(body, edition) + '</p>';
+        }).join('');
         const examples = (concept.examples || []).map((ex) => exampleHtml(ex, edition)).join('');
         const no = String(index + 1).padStart(2, '0');
         const title = String(concept.subtitle || '').replace(/^\s*\d+\s*[.)]\s*/, '');
@@ -738,6 +763,7 @@ function styles() {
   .formula-answer { font-weight: 700; color: #1B365D; }
   mark.hl { background: none; color: inherit; font-weight: 700; box-shadow: inset 0 -2px 0 var(--gold); }
   .blank-line { display: inline-block; border-bottom: 1px solid #334155; min-width: 48px; line-height: 1; }
+  .note-line .blank-line, .concept-sentence .blank-line, table.rule .blank-line { border-bottom: 1.5px solid #1B365D; min-width: 3.4em; margin: 0 1px; vertical-align: baseline; }
   .blank-answer { border-bottom: 1px solid var(--teacher); color: var(--teacher); font-weight: 700; }
   .target { font-weight: 700; color: var(--navy); }
   .sym { font-size: 9pt; }
