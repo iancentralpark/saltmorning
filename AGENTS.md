@@ -94,3 +94,41 @@ npx @railway/cli redeploy --from-source -y --service salt-morning-class
 
 Verify: `GET /api/health` should include `gradesStorage` and `reportCardPrintVersion`.
 Do **not** touch `server/` (Mr. Park Class API) when deploying Salt Morning.
+
+### Mr. Park production deploy (mrpark.online)
+
+**Live service:** Railway project `mrpark-class-api`
+(`2488c038-0b92-4f59-b406-dc79a7f0386a`), service `mrpark-class-api`
+(`6df79d56-a79e-4056-8a22-c7f566d158b1`), environment
+`1a7b2964-9c89-4e35-98fa-d3a1c5df5ec6`, **root directory `server/`**.
+
+**Why CER keeps vanishing:** other agents/`railway up` uploads from a stale
+`/tmp` snapshot (often missing CER / newer Teacher tools) overwrite the live
+service. Salt Morning already forbids this; Mr. Park must follow the same rule.
+
+**Never use a bare `railway up` from a random folder** (especially
+`/tmp/mrpark-app` or an old checkout). Prefer GitHub-source deploys once the
+service is connected. Until then, only snapshot-upload from this monorepo root
+so Railway’s `rootDirectory=server` resolves correctly.
+
+**Boot guard:** `server/railway.toml` startCommand runs
+`node scripts/assert-fresh-deploy.js` before `npm start`. It refuses boots
+older than the minimum `portalBuild`, or missing CER/notify files. Stale
+uploads without that script also fail startCommand.
+
+**Correct deploy (from `server/` after the change is on `main`):**
+
+```bash
+bash scripts/deploy-production.sh
+```
+
+If GraphQL GitHub-source deploy is not connected yet:
+
+```bash
+bash scripts/deploy-production.sh --snapshot
+```
+
+Verify: `GET https://mrpark.online/api/health` → `portalBuild` ≥ the build you
+just shipped, and Teacher still exposes CER (`cerHomeworkBtn`).
+
+Do **not** touch `morning-class/` when deploying Mr. Park.
