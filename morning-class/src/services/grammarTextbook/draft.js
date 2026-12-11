@@ -8,8 +8,7 @@
  *   teach (note, concepts, writing)
  *   problems (concept check, basic, advanced + CSAT + reserve)
  *   cover (only if a planned keyword never appeared)
- *   Claude fact-fix of flagged items
- *   Gemini blind solve; Claude rewrites items whose answers disagree
+ *   Gemini blind solve (no answer key); Claude rewrites only the items that disagree
  *   deterministic lint
  *
  * `ask(stage, payload)` returns parsed JSON. The service passes a live
@@ -199,26 +198,6 @@ function problemsPrompt(ctx, bucket, count, subpoints, opts) {
     '',
     '스키마: {"items":[],"reserve":[],"csat_preview":null}',
     '3차 관문이면 csat_preview는 null이 아니라 객체다. source_note 예: 2024학년도 수능 변형.'
-  ].join('\n');
-}
-
-function factPrompt(doc) {
-  const items = listProblems(doc).map((p) => ({
-    id: p.id,
-    type: p.type,
-    question: p.question,
-    answer: p.answer,
-    explanation: p.explanation
-  }));
-  return [
-    '틀린 문항만 fixes에 넣어라. 맞는 문항은 넣지 마라.',
-    '고칠 때는 그 문항의 type, question, answer, explanation, wrong_note_guide를 모두 다시 써라.',
-    '개념 설명이 틀리면 conceptFixes에 {index, explanation}만 넣어라.',
-    '',
-    JSON.stringify({
-      concepts: (doc.concepts || []).map((c, i) => ({ index: i, subtitle: c.subtitle, explanation: c.explanation })),
-      items
-    })
   ].join('\n');
 }
 
@@ -608,15 +587,7 @@ async function runDraft(ctx, ask, onProgress) {
 }
 
 async function verifyDraft(doc, counts, ask, report, warnings) {
-  report({ pct: 74, message: 'Claude가 틀린 문항만 고칩니다.' });
-  const fact = await ask('fact', {
-    system: '틀린 문법과 틀린 정답만 고치는 검수자. 맞는 문항은 반환하지 마라.\n' + RULES,
-    prompt: factPrompt(doc)
-  });
-  asArray(fact && fact.fixes).forEach((fix) => applyProblemPatch(doc, fix));
-  applyConceptFixes(doc, fact && fact.conceptFixes);
-
-  report({ pct: 84, message: 'Gemini가 정답을 가리고 다시 풉니다.' });
+  report({ pct: 78, message: 'Gemini가 정답을 가리고 다시 풉니다.' });
   try {
     const solved = await ask('blind', {
       system: '정답을 보지 않고 중등 영문법 문항만 푸는 채점자. JSON만 반환하라.',
