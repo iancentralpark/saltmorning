@@ -76,7 +76,6 @@ const CURRICULUM_VERSION = 4;
 const SAMPLE_UNITS = {};
 const generatedUnits = new Map();
 const jobs = new Map();
-const GAP = 6;
 const buildCache = new Map();
 const JOB_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -150,26 +149,68 @@ function tidySurface(text) {
     });
 }
 
+const CHOICE_MARKS = ['①②③④⑤⑥⑦⑧⑨⑩', '❶❷❸❹❺❻❼❽❾❿', '➀➁➂➃➄➅➆➇➈➉', '⑴⑵⑶⑷⑸⑹⑺⑻⑼⑽'];
+
+function choiceDigit(ch) {
+  for (let i = 0; i < CHOICE_MARKS.length; i++) {
+    const at = CHOICE_MARKS[i].indexOf(ch);
+    if (at >= 0) return (at % 10) + 1;
+  }
+  return 0;
+}
+
+function plainMarks(text) {
+  return String(text || '').replace(/[①②③④⑤⑥⑦⑧⑨⑩❶❷❸❹❺❻❼❽❾❿➀➁➂➃➄➅➆➇➈➉⑴⑵⑶⑷⑸⑹⑺⑻⑼⑽]/g, (ch) => {
+    const n = choiceDigit(ch);
+    return n ? String(n) : ch;
+  });
+}
+
+function stampChoiceNums(html) {
+  return String(html || '').replace(/[①②③④⑤⑥⑦⑧⑨⑩❶❷❸❹❺❻❼❽❾❿➀➁➂➃➄➅➆➇➈➉⑴⑵⑶⑷⑸⑹⑺⑻⑼⑽]/g, (ch) => {
+    const n = choiceDigit(ch);
+    return n ? '<span class="choice-num">' + n + '</span>' : ch;
+  });
+}
+
+// {{target}} is retired. Complete tokens, fullwidth colons, and slices such
+// as "{{target" all become an underline or disappear before escape.
+function scrubTarget(text) {
+  let s = String(text || '');
+  s = s.replace(/\{\{\s*target\s*[:：]\s*([\s\S]*?)\s*\}\}/g, '<u>$1</u>');
+  s = s.replace(/\{\{\s*target\s*[:：]\s*([^<{}\n]{0,80})/g, '<u>$1</u>');
+  s = s.replace(/\{\{\s*target\b[^}<]{0,48}/g, '');
+  return s;
+}
+
+function finishHtml(html) {
+  return stampChoiceNums(scrubTarget(html));
+}
+
+function blankSpan(val, edition) {
+  const word = String(val || '');
+  if (edition === 'teacher') return '<span class="blank-answer">' + escapeHtml(word) + '</span>';
+  const wide = word.trim().length >= 6 || /\s/.test(word);
+  return '<span class="blank-line' + (wide ? ' long' : '') + '"><span class="ghost">' + escapeHtml(word) + '</span></span>';
+}
+
 function inline(src, edition) {
-  const text = tidySurface(src);
-  const re = /\{\{\s*(hl|blank|target|symbol)\s*:\s*([\s\S]*?)\s*\}\}/g;
+  const text = tidySurface(scrubTarget(src));
+  const re = /\{\{\s*(hl|blank|symbol)\s*[:：]\s*([\s\S]*?)\s*\}\}|<u>([\s\S]*?)<\/u>/gi;
   let out = '';
   let last = 0;
   let match;
   while ((match = re.exec(text))) {
     out += escapeHtml(text.slice(last, match.index));
-    const kind = match[1];
-    const val = match[2];
-    if (kind === 'hl') {
-      out += '<mark class="hl">' + escapeHtml(val) + '</mark>';
+    const kind = match[1] ? String(match[1]).toLowerCase() : '';
+    if (match[3] != null) {
+      out += '<u>' + escapeHtml(match[3]) + '</u>';
+    } else if (kind === 'hl') {
+      out += '<mark class="hl">' + escapeHtml(match[2]) + '</mark>';
     } else if (kind === 'blank') {
-      out += edition === 'teacher'
-        ? '<span class="blank-answer">' + escapeHtml(val) + '</span>'
-        : '<span class="blank-line"><span class="ghost">' + escapeHtml(val) + '</span></span>';
-    } else if (kind === 'target') {
-      out += '<span class="target">' + escapeHtml(val) + '</span>';
+      out += blankSpan(match[2], edition);
     } else if (kind === 'symbol') {
-      const star = String(val).indexOf('star') !== -1;
+      const star = String(match[2]).indexOf('star') !== -1;
       out += '<span class="sym ' + (star ? 'sym-star' : 'sym-trap')
         + (edition === 'student' ? ' sym-hold' : '') + '">' + (star ? '★' : '⚡') + '</span>';
     }
@@ -179,23 +220,16 @@ function inline(src, edition) {
   return stampChoiceNums(out);
 }
 
-function plainMarks(text) {
-  return String(text || '').replace(/[①②③④⑤⑥⑦⑧⑨⑩❶❷❸❹❺]/g, (ch) => {
-    const marks = '①②③④⑤⑥⑦⑧⑨⑩❶❷❸❹❺';
-    return String((marks.indexOf(ch) % 10) + 1);
-  });
-}
-
-function stampChoiceNums(html) {
-  return String(html || '').replace(/[①②③④⑤⑥⑦⑧⑨⑩❶❷❸❹❺]/g, (ch) => {
-    const marks = '①②③④⑤⑥⑦⑧⑨⑩❶❷❸❹❺';
-    const n = (marks.indexOf(ch) % 10) + 1;
-    return '<span class="choice-num">' + n + '</span>';
+function normalizeChoiceMarks(question) {
+  return String(question || '').replace(/(^|\n)\s*(?:\(([1-9]|10)\)|([1-9]|10)[.)])\s+/g, (all, lead, a, b) => {
+    const n = Number(a || b);
+    const mark = '①②③④⑤⑥⑦⑧⑨⑩'[n - 1];
+    return mark ? ((lead || '') + mark + ' ') : all;
   });
 }
 
 function parseQuestion(question) {
-  const raw = String(question || '').replace(/\r\n/g, '\n').trim();
+  const raw = normalizeChoiceMarks(String(question || '').replace(/\r\n/g, '\n')).trim();
   if (!/[①②③④⑤]/.test(raw)) return { instruction: '', prompt: raw, options: [] };
   const parts = raw.split(/(?=[①②③④⑤])/);
   const head = parts[0].trim();
@@ -260,12 +294,24 @@ function groupParagraphs(text) {
   return out;
 }
 
-// Student notes and concept explanations are a lecture handout. The terms
-// a student must copy become blanks. The teacher page keeps the highlights.
+function insideToken(str, offset) {
+  const before = String(str || '').slice(0, offset);
+  return before.lastIndexOf('{{') > before.lastIndexOf('}}');
+}
+
+function blankCount(text) {
+  return (String(text || '').match(/\{\{\s*blank\s*:/g) || []).length;
+}
+
+const GLUE_WORD = /^(이다|한다|있다|없다|그리고|그러나|또한|또는|경우|이것|그것|문장|학생|다음|이번|위해|통해|따라|대한|있는|없는|같은|다른|이런|그런|하며|이면|이며|이고|에서|으로|부터|까지|때문|하지|하는|되는)$/;
+
+// Student notes and concept explanations are a lecture handout. Each
+// paragraph keeps three to five terms for the student to copy. The teacher
+// page keeps the highlights and the filled words.
 function studyBlanks(text) {
-  const src = String(text || '').replace(/\{\{\s*hl\s*:\s*([\s\S]*?)\s*\}\}/g, '{{blank:$1}}');
-  if (/\{\{\s*blank\s*:/.test(src)) return src;
-  return punchBareLine(src);
+  const src = String(text || '').replace(/\{\{\s*hl\s*[:：]\s*([\s\S]*?)\s*\}\}/g, '{{blank:$1}}');
+  if (blankCount(src) >= 3) return src;
+  return punchUntil(punchBareLine(src), 3, 5);
 }
 
 function punchBareLine(text) {
@@ -283,6 +329,61 @@ function punchBareLine(text) {
   return out;
 }
 
+function punchUntil(text, min, max) {
+  let out = String(text || '');
+  let n = blankCount(out);
+  const cap = Math.min(max, 4);
+  if (n >= min) return out;
+  out = out.replace(/[（(]([^)）]{2,30})[)）]/g, (all, inner) => {
+    if (n >= cap || /\{\{/.test(inner)) return all;
+    n += 1;
+    return '({{blank:' + inner.trim() + '}})';
+  });
+  if (n >= min) return out;
+  out = out.replace(/[가-힣]{2,8}/g, (word, offset, str) => {
+    if (n >= cap || GLUE_WORD.test(word) || insideToken(str, offset)) return word;
+    n += 1;
+    return '{{blank:' + word + '}}';
+  });
+  if (n >= min) return out;
+  out = out.replace(/[A-Za-z][A-Za-z'’/\-]{2,}/g, (word, offset, str) => {
+    if (n >= cap || insideToken(str, offset)) return word;
+    if (/^(the|and|for|with|that|this|from|are|was|were)$/i.test(word)) return word;
+    n += 1;
+    return '{{blank:' + word + '}}';
+  });
+  return out;
+}
+
+function punchCellTerms(text) {
+  const src = String(text || '');
+  if (!src.trim() || /\{\{\s*blank\s*:/.test(src)) return src;
+  if (src.length > 56 && /[.!?]/.test(src)) return src;
+  let n = 0;
+  const max = 2;
+  let out = src.replace(/[（(]([^)）]{1,24})[)）]/g, (all, inner) => {
+    if (n >= max || /\{\{/.test(inner)) return all;
+    n += 1;
+    return '({{blank:' + inner.trim() + '}})';
+  });
+  out = out.replace(/[가-힣]{2,10}/g, (word, offset, str) => {
+    if (n >= max || insideToken(str, offset)) return word;
+    n += 1;
+    return '{{blank:' + word + '}}';
+  });
+  out = out.replace(/[A-Za-z][A-Za-z'’+\-]{1,18}/g, (word, offset, str) => {
+    if (n >= max || insideToken(str, offset)) return word;
+    if (/^(a|an|the|of|to|and|or|vs|be)$/i.test(word)) return word;
+    n += 1;
+    return '{{blank:' + word + '}}';
+  });
+  return out;
+}
+
+function isExampleHeader(header) {
+  return /예문|example|sentence/i.test(String(header || ''));
+}
+
 function cueHtml(cue, edition) {
   if (edition !== 'teacher') return '';
   return '<p class="teacher-cue">' + escapeHtml(cue) + '</p>';
@@ -296,14 +397,17 @@ function exampleHtml(ex, edition) {
   return '<div class="ex">' + en + ko + '</div>';
 }
 
+function wantsWriteLine(q) {
+  const raw = tidyWritingQuestion(q.question);
+  if (parseQuestion(raw).options.length) return false;
+  const blob = raw + '\n' + String(q.type || '');
+  return /영작|고치|고쳐|배열|전환|바꾸어|바꿔|설명하시오|이유를|다시\s*쓰|문장으로\s*쓰/.test(blob);
+}
+
 function responseLines(q, edition) {
   if (edition === 'teacher') return keyHtml(q.answer, edition);
-  const raw = tidyWritingQuestion(q.question);
-  if (!/영작|고치|고쳐|설명하시오|이유를/.test(raw)) return keyHtml(q.answer, edition);
-  const count = /설명|이유|고치|고쳐/.test(raw) ? 2 : 1;
-  let lines = '';
-  for (let i = 0; i < count; i++) lines += '<div class="write-line"></div>';
-  return lines;
+  if (!wantsWriteLine(q)) return keyHtml(q.answer, edition);
+  return '<div class="write-slot"><div class="write-line"></div></div>';
 }
 
 function keyHtml(answer, edition) {
@@ -333,9 +437,16 @@ function lineBlocks(text, edition) {
 
 function choiceBody(option, edition) {
   const raw = String(option || '');
-  const mark = raw.match(/^([①②③④⑤])\s*/);
-  const n = mark ? '①②③④⑤'.indexOf(mark[1]) + 1 : 0;
-  const rest = mark ? raw.slice(mark[0].length) : raw;
+  const trimmed = raw.trim();
+  let n = choiceDigit(trimmed.charAt(0));
+  let rest = raw;
+  if (n && n <= 5) {
+    rest = trimmed.slice(1).replace(/^\s+/, '');
+  } else {
+    const digit = raw.match(/^\s*(?:\(([1-5])\)|([1-5])[.)])\s*/);
+    n = digit ? Number(digit[1] || digit[2]) : 0;
+    rest = digit ? raw.slice(digit[0].length) : raw;
+  }
   const badge = n ? '<span class="choice-num">' + n + '</span>' : '';
   return badge + decorateBlanks(inline(rest, edition));
 }
@@ -453,10 +564,11 @@ function resolveStepTables(unit) {
   return linesToTables(unit && unit.note_example && unit.note_example.lines, title);
 }
 
-function stepCell(text, edition) {
-  const body = inline(text, edition);
-  const latin = (String(text || '').match(/[A-Za-z]/g) || []).length;
-  const hangul = (String(text || '').match(/[가-힣]/g) || []).length;
+function stepCell(text, edition, punch) {
+  const src = punch ? punchCellTerms(text) : text;
+  const body = inline(src, edition);
+  const latin = (String(src || '').match(/[A-Za-z]/g) || []).length;
+  const hangul = (String(src || '').match(/[가-힣]/g) || []).length;
   return latin > hangul ? '<span class="step-en">' + body + '</span>' : body;
 }
 
@@ -467,9 +579,10 @@ function stepTablesHtml(tables, edition) {
       : '';
     const head = '<thead><tr>' + table.headers.map((cell) => '<th>' + stepCell(cell, edition) + '</th>').join('') + '</tr></thead>';
     const body = '<tbody>' + table.rows.map((row) => (
-      '<tr>' + table.headers.map((_, index) => {
+      '<tr>' + table.headers.map((header, index) => {
         const tag = index === 0 ? 'th' : 'td';
-        return '<' + tag + '>' + stepCell(row[index] || '', edition) + '</' + tag + '>';
+        const punch = edition === 'student' && index > 0 && !isExampleHeader(header);
+        return '<' + tag + '>' + stepCell(row[index] || '', edition, punch) + '</' + tag + '>';
       }).join('') + '</tr>'
     )).join('') + '</tbody>';
     return title + '<table class="step-table">' + head + body + '</table>';
@@ -538,26 +651,117 @@ function practiceSet(unit) {
   return { gate1: gate1, gate2: advanced.concat(extra) };
 }
 
+function collapseSpace(text) {
+  return String(text || '').replace(/\s+/g, ' ').trim();
+}
+
+function onePassage(text) {
+  let t = String(text || '').trim();
+  if (!t) return '';
+  const blocks = t.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
+  if (blocks.length > 1) {
+    const rest = blocks.slice(1).join(' ');
+    const en = (rest.match(/[A-Za-z]/g) || []).length;
+    const ko = (rest.match(/[가-힣]/g) || []).length;
+    if (en > 60 && en > ko) t = blocks[0];
+  }
+  const flat = collapseSpace(t);
+  if (flat.length >= 80) {
+    const head = flat.slice(0, 48);
+    const again = flat.indexOf(head, 48);
+    if (again > 0) return flat.slice(0, again).trim();
+  }
+  const sentences = flat.split(/(?<=[.?!])\s+(?=[A-Z“"'])/);
+  if (sentences.length > 8) return sentences.slice(0, 8).join(' ');
+  return flat;
+}
+
+function stripPassageFromQuestion(passage, question) {
+  const p = collapseSpace(passage);
+  const q = String(question || '');
+  if (p.length < 40) return q;
+  const head = p.slice(0, 42);
+  const flat = collapseSpace(q);
+  const at = flat.toLowerCase().indexOf(head.toLowerCase());
+  if (at < 0) return q;
+  let start = 0;
+  let seen = 0;
+  let prevSpace = false;
+  while (start < q.length && seen < at) {
+    const space = /\s/.test(q[start]);
+    if (space) {
+      if (!prevSpace && seen) seen += 1;
+      prevSpace = true;
+    } else {
+      seen += 1;
+      prevSpace = false;
+    }
+    start += 1;
+  }
+  let end = start;
+  let taken = 0;
+  prevSpace = false;
+  while (end < q.length && taken < p.length) {
+    const space = /\s/.test(q[end]);
+    if (space) {
+      if (!prevSpace && taken) taken += 1;
+      prevSpace = true;
+    } else {
+      taken += 1;
+      prevSpace = false;
+    }
+    end += 1;
+  }
+  return (q.slice(0, start) + '\n' + q.slice(end)).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function dropExtraEnglish(question) {
+  return String(question || '').split('\n').filter((line) => {
+    const t = line.trim();
+    if (!t) return false;
+    if (/^[①②③④⑤❶❷❸❹❺]/.test(t) || /^\(?[1-5][.)]\s/.test(t)) return true;
+    const en = (t.match(/[A-Za-z]/g) || []).length;
+    const ko = (t.match(/[가-힣]/g) || []).length;
+    return !(en > 55 && ko < 8);
+  }).join('\n').trim();
+}
+
+function normalizeCsat(csat) {
+  const passage = onePassage(csat && csat.passage);
+  let question = stripPassageFromQuestion(passage, csat && csat.question);
+  if (passage) question = dropExtraEnglish(question);
+  return {
+    id: csat && csat.id,
+    source_note: (csat && csat.source_note) || '',
+    passage: passage,
+    question: question,
+    answer: (csat && csat.answer) || ''
+  };
+}
+
 function csatHtml(csat, edition) {
-  const parsed = parseQuestion(csat.question || '');
-  const mc = parsed.options.length > 0;
+  const box = normalizeCsat(csat || {});
+  const parsed = parseQuestion(box.question || '');
+  const options = parsed.options.slice(0, 5);
+  const mc = options.length > 0;
+  const prompt = box.passage ? dropExtraEnglish(parsed.prompt || '') : (parsed.prompt || '');
   let ask = '';
   if (mc) {
     ask = (parsed.instruction ? '<p class="csat-ask">' + inline(parsed.instruction, edition) + '</p>' : '')
-      + (parsed.prompt ? lineBlocks(parsed.prompt, edition) : '')
-      + optionsHtml(parsed.options, csat.answer, edition, true);
-  } else if (csat.question) {
-    ask = '<div class="csat-ask">' + inline(csat.question, edition) + '</div>';
+      + (prompt ? lineBlocks(prompt, edition) : '')
+      + optionsHtml(options, box.answer, edition, true);
+  } else if (box.question) {
+    ask = '<div class="csat-ask">' + inline(box.question, edition) + '</div>';
   }
   const key = edition === 'teacher'
-    ? '<div class="q-key">' + stampChoiceNums(escapeHtml(csat.answer || '')) + '</div>'
-    : (mc ? '' : '<div class="write-line"></div><div class="write-line"></div>');
-  const passage = csat.passage
-    ? '<div class="csat-passage">' + inline(csat.passage, edition) + '</div>'
+    ? '<div class="q-key">' + stampChoiceNums(escapeHtml(box.answer || '')) + '</div>'
+    : (mc ? '' : '<div class="write-slot"><div class="write-line"></div></div>');
+  const passage = box.passage
+    ? '<div class="csat-passage">' + inline(box.passage, edition) + '</div>'
     : '';
-  return '<article class="csat" data-qid="' + escapeHtml(csat.id || 'csat_1')
+  return '<article class="csat" data-qid="' + escapeHtml(box.id || 'csat_1')
     + '"><div class="csat-top"><span class="csat-label">수능 유형 맛보기 {{QNUM}}</span><span class="csat-source">'
-    + escapeHtml(csat.source_note || '') + '</span></div>'
+    + escapeHtml(box.source_note || '') + '</span></div>'
     + passage + ask + key + '</article>';
 }
 
@@ -626,7 +830,7 @@ function bookSpecs(unit) {
     html: function (edition) {
       const box = unit.self_sentence_prompt || {};
       const prompts = (box.prompts || []).map((p) =>
-        '<div class="write-prompt"><div>' + inline(p, edition) + '</div><div class="write-line"></div><div class="write-line"></div></div>'
+        '<div class="write-prompt"><div>' + inline(p, edition) + '</div><div class="write-line"></div></div>'
       ).join('');
       const criteria = box.grading_criteria && edition === 'teacher'
         ? '<p class="criteria"><strong>채점</strong> ' + escapeHtml(box.grading_criteria) + '</p>'
@@ -759,11 +963,12 @@ function styles() {
     --font-ko:"Noto Sans KR", sans-serif;
     --font-en:"Source Serif 4", "Libre Baskerville", Georgia, serif;
     --font-label:Montserrat, "Noto Sans KR", sans-serif;
-    --q-pad:0px; --q-gap:0px;
+    --q-pad:0px; --q-gap:28px;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
-  body { font-family: var(--font-ko); color: var(--ink); font-size: 9.5pt; font-weight: 400; line-height: 1.55; letter-spacing: -0.03em; background: #EEF2F6; }
+  body { font-family: var(--font-ko); color: var(--ink); font-size: 10.5pt; font-weight: 400; line-height: 1.65; letter-spacing: -0.03em; background: #EEF2F6; }
+  u { text-decoration: underline; text-underline-offset: 2px; }
   .a4-sheet { width: 210mm; height: 297mm; padding: 11mm 13mm 11mm 13mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
   .a4-sheet.sheet-open { padding-top: 0; }
   .running-header, .sheet-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-family: var(--font-label); font-size: 8pt; letter-spacing: 0.04em; flex: 0 0 auto; }
@@ -778,8 +983,9 @@ function styles() {
   .sheet-foot { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 8px; font-family: var(--font-ko); letter-spacing: -0.02em; }
   .page-pill { color: var(--navy); font-family: var(--font-label); font-weight: 700; letter-spacing: 0.06em; }
   .sheet-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-  .flow-row + .flow-row, .flow-row + .q-row, .q-row + .flow-row { margin-top: var(--q-gap, 7px); }
-  .q-row + .q-row { margin-top: var(--q-gap, 0px); }
+  .flow-row + .flow-row, .flow-row + .q-row, .q-row + .flow-row { margin-top: var(--flow-gap, 8px); }
+  .q-row + .q-row { margin-top: var(--q-gap, 28px); }
+  .flow-row + .flow-lead, .q-row + .flow-lead { margin-top: var(--lead-gap, 22px); }
   .q-row { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; align-items: stretch; position: relative; }
   .q-row::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--line); }
   .sheet-fit { display: flex; flex-direction: column; }
@@ -799,20 +1005,22 @@ function styles() {
   .write-mark, .write-title { color: #D97706; }
   .note-block { background: var(--tint); padding: 8px 10px 4px; margin-bottom: 12px; }
   .note-plain { background: transparent; padding: 0; }
-  .note-line { margin: 0 0 3px; font-size: 9.5pt; line-height: 1.55; }
-  table.rule { width: 100%; border-collapse: collapse; margin: 4px 0 8px; font-size: 9pt; letter-spacing: -0.02em; border-top: 1.5px solid var(--navy); border-bottom: 1.5px solid var(--navy); }
-  table.rule td { border-top: 1px solid var(--line); padding: 4px 8px; vertical-align: top; }
+  .note-line { margin: 0 0 3px; font-size: 10.5pt; line-height: 1.65; }
+  table.rule { width: 100%; border-collapse: collapse; margin: 4px 0 8px; font-size: 10pt; letter-spacing: -0.02em; border-top: 1.5px solid var(--navy); border-bottom: 1.5px solid var(--navy); }
+  table.rule td { border-top: 1px solid var(--line); padding: 5px 8px; vertical-align: top; line-height: 1.65; }
   table.rule thead td { font-weight: 700; color: #fff; border-top: 0; background: #1B365D; text-align: left; }
   table.rule tbody tr:first-child td { border-top: 0; }
-  .table-kicker { margin: 2px 0 4px; font-family: var(--font-ko); font-weight: 700; font-size: 8.5pt; letter-spacing: -0.02em; color: #1B365D; }
-  .step-table { width: 100%; border-collapse: collapse; margin: 0 0 8px; font-size: 8.5pt; letter-spacing: -0.02em; }
-  .step-table th, .step-table td { border: 1px solid #E2E8F0; padding: 4px 6px; vertical-align: top; line-height: 1.4; }
+  .table-kicker { margin: 2px 0 4px; font-family: var(--font-ko); font-weight: 700; font-size: 10pt; letter-spacing: -0.02em; color: #1B365D; }
+  .step-table { width: 100%; border-collapse: collapse; margin: 0 0 8px; font-size: 10pt; letter-spacing: -0.02em; }
+  .step-table th, .step-table td { border: 1px solid #E2E8F0; padding: 5px 6px; vertical-align: top; line-height: 1.65; }
   .step-table thead th { background: #1B365D; color: #fff; font-weight: 700; text-align: left; }
   .step-table tbody th { background: #E2E8F0; color: #1B365D; font-weight: 700; text-align: left; width: 16%; }
   .step-en { font-family: var(--font-en); letter-spacing: 0; }
   mark.hl { background: none; color: inherit; font-weight: 700; box-shadow: inset 0 -2px 0 var(--gold); }
-  .blank-line { display: inline-block; border-bottom: 1px solid #334155; min-width: 48px; line-height: 1; }
-  .note-line .blank-line, .concept-sentence .blank-line, table.rule .blank-line { border-bottom: 1.5px solid #1B365D; min-width: 3.4em; margin: 0 1px; vertical-align: baseline; }
+  .blank-line { display: inline-block; border-bottom: 1.5px solid #1B365D; min-width: 75px; margin: 0 2px; line-height: 1; vertical-align: baseline; }
+  .blank-line.long { min-width: 110px; }
+  .note-line .blank-line, .concept-sentence .blank-line, .step-table .blank-line, table.rule .blank-line { min-width: 75px; }
+  .note-line .blank-line.long, .concept-sentence .blank-line.long, .step-table .blank-line.long, table.rule .blank-line.long { min-width: 110px; }
   .blank-answer { border-bottom: 1px solid var(--teacher); color: var(--teacher); font-weight: 700; }
   .target { font-weight: 700; color: var(--navy); }
   .sym { font-size: 9pt; }
@@ -822,44 +1030,46 @@ function styles() {
   .concept { margin: 0 0 18px; padding-bottom: 6px; border-bottom: 1px solid var(--line); break-inside: avoid; }
   .concept-heading { display: flex; align-items: baseline; gap: 8px; margin: 0 0 6px; padding-bottom: 3px; border-bottom: 1.5px solid var(--navy); font-family: var(--font-ko); font-size: 11pt; font-weight: 700; color: var(--navy); letter-spacing: -0.03em; }
   .concept-no { font-family: var(--font-label); font-weight: 700; color: #D97706; letter-spacing: 0; }
-  .concept-sentence { margin: 0; font-size: 9.5pt; line-height: 1.55; }
+  .concept-sentence { margin: 0; font-size: 10.5pt; line-height: 1.65; }
   .concept-sentence + .concept-sentence { margin-top: 3px; }
   .teacher-cue { margin: 4px 0 0; font-size: 8.5pt; line-height: 1.45; color: var(--teacher); }
   .ex { margin-top: 6px; break-inside: avoid; }
-  .ex-en { margin: 0; font-family: var(--font-en); font-size: 10pt; font-weight: 400; letter-spacing: 0; line-height: 1.5; color: var(--ink); }
+  .ex-en { margin: 0; font-family: var(--font-en); font-size: 11pt; font-weight: 400; letter-spacing: 0; line-height: 1.65; color: var(--ink); }
   .ex-ko { margin: 1px 0 0; font-family: var(--font-ko); font-size: 8.5pt; line-height: 1.45; letter-spacing: -0.02em; color: var(--muted); }
   .ex + .ex { margin-top: 5px; }
   .dictation, .gap.wide { border-bottom: 1px dotted #CBD5E1; }
   .write-block { margin-top: 4px; break-inside: avoid; }
   .write-check { margin-left: auto; font-family: var(--font-ko); font-size: 8pt; color: var(--muted); letter-spacing: -0.02em; }
-  .self-inst { margin: 0 0 6px; font-size: 9.5pt; line-height: 1.55; }
-  .write-prompt { margin-top: 6px; font-size: 9.5pt; line-height: 1.45; }
-  .write-line { height: 22px; border-bottom: 1px solid #94A3B8; }
-  .write-line + .write-line { margin-top: 2px; }
+  .self-inst { margin: 0 0 6px; font-size: 10.5pt; line-height: 1.65; }
+  .write-prompt { margin-top: 8px; font-size: 10.5pt; line-height: 1.65; }
+  .write-slot { margin-top: 26px; }
+  .write-prompt .write-line, .write-slot .write-line { margin-top: 26px; }
+  .write-line { height: 0; border: 0; border-bottom: 1px solid #64748B; }
+  .write-line + .write-line { display: none; }
   .criteria { margin: 6px 0 0; font-size: 8.5pt; color: var(--muted); }
-  .q-lead { display: flex; gap: 8px; align-items: baseline; margin: 3px 0 6px; padding: 3px 8px; background: #F1F5F9; border-left: 3.5px solid #1B365D; color: var(--navy); font-weight: 700; font-size: 9.5pt; }
+  .q-lead { display: flex; gap: 8px; align-items: baseline; margin: 0; padding: 6px 8px; background: #F1F5F9; border-left: 3.5px solid #1B365D; color: var(--navy); font-weight: 700; font-size: 10.5pt; line-height: 1.65; }
   .q-range { font-family: var(--font-label); letter-spacing: 0.02em; color: #D97706; flex: 0 0 auto; }
   .q-item { display: grid; grid-template-columns: 24px 1fr; column-gap: 4px; break-inside: avoid; page-break-inside: avoid; background: transparent; border: 0; padding: 0 0 6px; min-width: 0; }
   .q-num { font-family: var(--font-label); font-weight: 700; color: #1B365D; font-size: 10pt; letter-spacing: 0; }
-  .q-inst, .q-ko { font-family: var(--font-ko); font-size: 9.5pt; font-weight: 400; line-height: 1.55; letter-spacing: -0.03em; color: var(--ink); }
-  .q-en, .mc-opt, .csat-passage { font-family: var(--font-en); font-size: 10pt; font-weight: 400; line-height: 1.5; letter-spacing: 0; color: var(--ink); }
+  .q-inst, .q-ko { font-family: var(--font-ko); font-size: 10.5pt; font-weight: 400; line-height: 1.65; letter-spacing: -0.03em; color: var(--ink); }
+  .q-en, .mc-opt, .csat-passage { font-family: var(--font-en); font-size: 11pt; font-weight: 400; line-height: 1.65; letter-spacing: 0; color: var(--ink); }
   .q-en { margin-top: 1px; }
   .mc-inline, .mc-stack { margin-top: 3px; }
   .mc-inline { display: flex; flex-wrap: wrap; gap: 2px 12px; }
   .mc-stack { display: flex; flex-direction: column; gap: 2px; }
-  .choice-num { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; margin-right: 3px; border: 1px solid #475569; border-radius: 50%; font-family: "Noto Sans KR", sans-serif; font-size: 8pt; font-weight: 600; line-height: 1; color: #1E293B; vertical-align: -2px; flex: 0 0 14px; }
+  .choice-num { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin-right: 4px; border: 1px solid #475569; border-radius: 50%; font-family: "Noto Sans KR", sans-serif; font-size: 8.5pt; font-weight: 600; line-height: 1; color: #1E293B; vertical-align: -2px; flex: 0 0 15px; }
   .mc-key { color: var(--teacher); font-weight: 700; }
   .mc-key .choice-num { border-color: var(--teacher); color: var(--teacher); }
-  .gap { display: inline-block; width: 48px; border-bottom: 1px solid #334155; height: 0.85em; vertical-align: baseline; }
-  .gap.wide { display: block; width: 100%; height: 22px; border-bottom: 1px solid #94A3B8; }
+  .gap { display: inline-block; min-width: 75px; border-bottom: 1.5px solid #1B365D; height: 0.9em; vertical-align: baseline; }
+  .gap.wide { display: block; width: 100%; height: 0; margin-top: 26px; border-bottom: 1px solid #64748B; }
   .q-key { margin-top: 2px; font-size: 8.5pt; line-height: 1.4; color: var(--teacher); font-weight: 700; }
   .q-key-blank { border-bottom: 1px solid #E2E8F0; color: transparent; min-height: 14px; }
-  .csat { margin-top: 10px; break-inside: avoid; }
+  .csat { margin: 0; padding-top: 10px; break-inside: avoid; page-break-inside: avoid; }
   .csat-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
   .csat-label { display: inline-block; background: #1B365D; color: #fff; font-family: var(--font-label); font-size: 8pt; font-weight: 700; letter-spacing: 0.04em; padding: 3px 8px; }
   .csat-source { font-size: 8pt; color: var(--muted); font-family: var(--font-ko); letter-spacing: -0.02em; }
   .csat-passage { margin: 0 0 6px; padding: 8px 10px; background: #F8FAFC; border-top: 1px solid #94A3B8; border-bottom: 1px solid #94A3B8; }
-  .csat-ask { margin: 7px 0 2px; font-size: 9.5pt; line-height: 1.55; font-weight: 700; }
+  .csat-ask { margin: 8px 0 2px; font-size: 11pt; line-height: 1.65; font-weight: 700; }
   .csat .mc-stack { margin-top: 6px; gap: 5px; }
   .csat .mc-opt { display: grid; grid-template-columns: 18px 1fr; column-gap: 4px; align-items: start; }
   .csat .choice-num { margin-right: 0; }
@@ -876,14 +1086,16 @@ function styles() {
   .clinic-checks { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 12px; font-size: 8pt; font-weight: 700; color: var(--navy); letter-spacing: -0.03em; }
   .clinic-box { display: inline-block; width: 11px; height: 11px; border: 1.25px solid #1B365D; margin-right: 4px; vertical-align: -1px; }
   .clinic-sign { display: inline-block; width: 68px; border-bottom: 1px solid #1B365D; height: 0.9em; vertical-align: -2px; }
-  .clinic-grid { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 11% 52% 37%; grid-template-rows: 28px repeat(var(--clinic-rows, 13), minmax(44px, 1fr)); width: 100%; border-top: 1.5px solid #1B365D; }
-  .clinic-grid > * { border-bottom: 1px solid #94A3B8; min-width: 0; }
-  .clinic-grid > *:not(:nth-child(3n)) { border-right: 1px solid #CBD5E1; }
-  .clinic-h { display: flex; align-items: center; padding: 0 6px; font-size: 8pt; font-weight: 700; color: #1B365D; background: #F8FAFC; letter-spacing: -0.03em; }
-  .clinic-h.num { justify-content: center; }
+  .clinic-table { width: 100%; border-collapse: collapse; table-layout: fixed; border-top: 1.5px solid #1B365D; empty-cells: show; }
+  .clinic-table th, .clinic-table td { border-bottom: 1px solid #94A3B8; }
+  .clinic-table th:not(:last-child), .clinic-table td:not(:last-child) { border-right: 1px solid #CBD5E1; }
+  .clinic-table th { height: 28px; padding: 0 6px; font-size: 8pt; font-weight: 700; color: #1B365D; background: #F8FAFC; text-align: left; letter-spacing: -0.03em; }
+  .clinic-table td { height: 46px; padding: 0 6px; }
+  .clinic-table th.clinic-num, .clinic-table td.clinic-num { width: 11%; text-align: center; }
+  .clinic-table th:nth-child(2), .clinic-table td:nth-child(2) { width: 52%; }
+  .clinic-table th:nth-child(3), .clinic-table td:nth-child(3) { width: 37%; }
+  .clinic-table tr.zebra td { background: #F8FAFC; }
   .clinic-en { font-family: var(--font-en); font-weight: 600; letter-spacing: 0; margin-left: 3px; }
-  .clinic-cell.num { text-align: center; }
-  .clinic-cell.zebra { background: #F8FAFC; }
   .cover-sheet { padding: 0; background: var(--theme-bg); color: var(--theme-ink); }
   .cover-sheet.theme-light { --theme-bg:#F8FAFC; --theme-primary:#1B365D; --theme-accent:#D99B26; --theme-ink:#1B365D; --theme-muted:#64748B; --theme-foot:#1B365D; --theme-foot-ink:#F8FAFC; --theme-line:rgba(27,54,93,.2); }
   .cover-sheet.theme-navy { --theme-bg:#1B365D; --theme-primary:#FFFFFF; --theme-accent:#D99B26; --theme-ink:#FFFFFF; --theme-muted:rgba(255,255,255,.72); --theme-foot:#12243F; --theme-foot-ink:#F8FAFC; --theme-line:rgba(255,255,255,.24); }
@@ -900,17 +1112,18 @@ function styles() {
   .cover-title { margin: 4px 0 0; font-family: var(--font-ko); font-weight: 900; font-size: 34pt; line-height: 1.25; letter-spacing: -0.04em; color: var(--theme-ink); }
   .cover-accent { width: 60px; height: 4px; background: var(--theme-accent); margin-top: 12px; }
   .cover-goal { margin: 8px 0 0; font-size: 10pt; line-height: 1.45; color: var(--theme-muted); }
-  .cover-index { padding: 0 16mm; min-height: 0; display: flex; flex-direction: column; }
+  .cover-index { padding: 0 14mm 0 16mm; min-height: 0; display: flex; flex-direction: column; }
   .cover-index-label { font-family: var(--font-label); font-weight: 800; letter-spacing: 0.16em; font-size: 8pt; color: var(--theme-accent); margin-bottom: 4px; }
-  .cover-index-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; align-content: start; }
-  .cover-unit { display: grid; grid-template-columns: 28px 1fr auto; gap: 6px; align-items: baseline; border-top: 1px solid var(--theme-line); padding: 3px 0; font-size: 8.5pt; line-height: 1.3; }
+  .cover-index-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 12px; align-content: start; }
+  .cover-unit { display: grid; grid-template-columns: 30px minmax(0, 1fr) 24px; gap: 4px; align-items: start; border-top: 1px solid var(--theme-line); padding: 4px 0; font-size: 9pt; line-height: 1.35; min-width: 0; }
   .cover-code { font-family: var(--font-label); font-weight: 800; letter-spacing: 0.02em; color: var(--theme-accent); }
-  .cover-name { min-width: 0; }
-  .cover-page { font-family: var(--font-label); font-weight: 700; font-size: 8pt; color: var(--theme-muted); }
+  .cover-name { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .cover-page { font-family: var(--font-label); font-weight: 700; font-size: 8.5pt; color: var(--theme-muted); text-align: right; white-space: nowrap; }
   .cover-unit.is-waiting .cover-name { color: var(--theme-muted); }
   .cover-bottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; padding: 7mm 16mm 11mm; background: var(--theme-foot); color: var(--theme-foot-ink); }
-  .cover-field { display: flex; align-items: flex-end; gap: 8px; margin-top: 5px; font-family: var(--font-label); font-weight: 700; letter-spacing: 0.12em; font-size: 8pt; }
-  .cover-field i { display: block; width: 48mm; border-bottom: 1px solid currentColor; height: 0.85em; }
+  .cover-write { display: flex; flex-direction: column; gap: 6px; }
+  .cover-field { display: flex; align-items: center; gap: 8px; background: #FFFFFF; color: #1B365D; border-radius: 6px; padding: 6px 10px; min-width: 64mm; font-family: var(--font-label); font-weight: 700; letter-spacing: 0.12em; font-size: 8pt; }
+  .cover-field i { display: block; flex: 1 1 auto; border-bottom: 1px solid #1B365D; height: 0.9em; }
   .cover-pub { text-align: right; }
   .cover-barcode { width: 38mm; height: 12mm; display: block; margin-left: auto; fill: currentColor; }
   .cover-pub-line { margin-top: 3px; font-family: var(--font-label); font-weight: 700; letter-spacing: 0.08em; font-size: 6.5pt; }
@@ -963,21 +1176,17 @@ function clinicRunning(edition, series) {
 
 function clinicBody(label) {
   const title = label ? ('오답노트 ' + label) : '오답노트';
-  const cells = [
-    '<div class="clinic-h num">문항 번호</div>',
-    '<div class="clinic-h">바른 문장 <span class="clinic-en">(Correct Sentence)</span></div>',
-    '<div class="clinic-h">문법 규칙 및 오답 이유</div>'
-  ];
+  const rows = [];
   for (let row = 1; row <= CLINIC_ROWS; row++) {
-    const zebra = row % 2 === 0 ? ' zebra' : '';
-    cells.push('<div class="clinic-cell num' + zebra + '"></div>');
-    cells.push('<div class="clinic-cell' + zebra + '"></div>');
-    cells.push('<div class="clinic-cell' + zebra + '"></div>');
+    const zebra = row % 2 === 0 ? ' class="zebra"' : '';
+    rows.push('<tr' + zebra + '><td class="clinic-num">&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>');
   }
   return '<div class="clinic-top"><div class="sec-head"><span class="step-tag">NOTE</span><h2>' + title
     + '</h2></div><div class="clinic-checks"><span><i class="clinic-box"></i>1차 오답 완료</span>'
     + '<span><i class="clinic-box"></i>2차 재확인</span><span>선생님 확인: <i class="clinic-sign"></i></span></div></div>'
-    + '<div class="clinic-grid">' + cells.join('') + '</div>';
+    + '<table class="clinic-table"><thead><tr><th class="clinic-num">문항 번호</th>'
+    + '<th>바른 문장 <span class="clinic-en">(Correct Sentence)</span></th>'
+    + '<th>문법 규칙 및 오답 이유</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>';
 }
 
 function clinicSheet(unit, edition, page, total) {
@@ -996,16 +1205,18 @@ function sheetHtml(unit, edition, rows, page, total) {
   }
   const anchor = rows.some((row) => row.role === 'anchor');
   const pad = rows.reduce((max, row) => Math.max(max, row.qPad || 0), 0);
-  const gap = rows.reduce((max, row) => Math.max(max, row.qGap || 0), 0);
+  const gap = rows.reduce((max, row) => Math.max(max, row.qGap || 28), 28);
+  const flow = rows.reduce((max, row) => Math.max(max, row.flowGap || 8), 8);
+  const lead = rows.reduce((max, row) => Math.max(max, row.leadGap || 22), 22);
   const inner = rows.map((row) => {
     const html = row.blocks.map((b) => b.html).join('');
     if (row.blocks.length === 2 || row.singleHalf) return '<div class="q-row">' + html + '</div>';
-    const cls = row.role === 'anchor' ? 'flow-row anchor' : 'flow-row';
+    const lead = row.blocks.some((block) => String(block.html || '').indexOf('q-lead') >= 0);
+    const cls = (row.role === 'anchor' ? 'flow-row anchor' : 'flow-row') + (lead ? ' flow-lead' : '');
     return '<div class="' + cls + '">' + html + '</div>';
   }).join('');
-  const vars = [];
+  const vars = ['--q-gap:' + gap + 'px', '--flow-gap:' + flow + 'px', '--lead-gap:' + lead + 'px'];
   if (pad) vars.push('--q-pad:' + pad + 'px');
-  if (gap) vars.push('--q-gap:' + gap + 'px');
   const style = vars.length ? ' style="' + vars.join(';') + '"' : '';
   const zoom = rows.squeeze && rows.squeeze < 0.995 ? ' style="zoom:' + rows.squeeze + '"' : '';
   const opener = rows.some((row) => row.role === 'hero');
@@ -1082,10 +1293,11 @@ function coverSheet(volume, edition, toc, missing, total, theme) {
     ? 'TEACHER EDITION'
     : (edition === 'answer' ? 'ANSWER KEY' : 'STUDENT WORKBOOK');
   const items = coverEntries(toc, missing).map((item) => {
-    const page = item.page ? '<span class="cover-page">' + item.page + '</span>' : '';
-    return '<div class="cover-unit' + (item.page ? '' : ' is-waiting') + '"><span class="cover-code">'
+    const pageNo = Number(item.page);
+    const page = pageNo > 0 ? String(pageNo) : '';
+    return '<div class="cover-unit' + (page ? '' : ' is-waiting') + '"><span class="cover-code">'
       + escapeHtml(item.code) + '</span><span class="cover-name">' + escapeHtml(plainMarks(item.title))
-      + '</span>' + page + '</div>';
+      + '</span><span class="cover-page">' + page + '</span></div>';
   }).join('');
   return '<section class="a4-sheet cover-sheet theme-' + name + '"><div class="cover">'
     + '<header class="cover-top"><div><div class="cover-brand">SALT ACADEMY</div>'
@@ -1135,24 +1347,38 @@ function stitchBook(volume, edition, parts, missing, clinicPages, theme) {
     sheets.push(bookClinicSheet(volume, edition, next + i, total, i + 1, extra));
   }
   const label = edition === 'teacher' ? '교사용' : (edition === 'answer' ? '정답' : '학생용');
-  const html = '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>'
+  const html = finishHtml('<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>'
     + escapeHtml(volume.volume + '권 ' + volume.title + ' ' + label)
     + '</title>' + fontLinks()
-    + '<style>' + styles() + '</style></head><body>' + sheets.join('') + '</body></html>';
+    + '<style>' + styles() + '</style></head><body>' + sheets.join('') + '</body></html>');
   return { html, pageCount: total, toc: placed.map((p) => ({ code: p.code, title: p.title, page: p.start })) };
 }
 
 function wrapHtml(unit, edition, sheets) {
   const code = String(unit.unit_number).padStart(3, '0');
   const label = edition === 'teacher' ? '교사용' : (edition === 'answer' ? '정답' : '학생용');
-  return '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>UNIT ' + code + ' ' + label
+  return finishHtml('<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>UNIT ' + code + ' ' + label
     + '</title>' + fontLinks()
-    + '<style>' + styles() + '</style></head><body>' + sheets + '</body></html>';
+    + '<style>' + styles() + '</style></head><body>' + sheets + '</body></html>');
+}
+
+function blockHtml(block) {
+  return String((block && (block.html || block.studentHtml || block.teacherHtml)) || '');
+}
+
+function rowHasLead(row) {
+  return !!(row && row.blocks && row.blocks.some((block) => blockHtml(block).indexOf('q-lead') >= 0));
 }
 
 function usedOf(rows) {
   return rows.reduce((sum, row, idx) => {
-    const gap = idx && row.role === 'q' && rows[idx - 1].role === 'q' ? 0 : (idx ? GAP : 0);
+    let gap = 0;
+    if (idx) {
+      const prev = rows[idx - 1];
+      if (row.role === 'q' && prev.role === 'q') gap = Math.max(28, row.qGap || 0, prev.qGap || 0);
+      else if (rowHasLead(row)) gap = Math.max(22, row.leadGap || 0, prev.leadGap || 0);
+      else gap = Math.max(8, row.flowGap || 0, prev.flowGap || 0);
+    }
     return sum + row.h + gap;
   }, 0);
 }
@@ -1380,19 +1606,34 @@ function applySqueeze(pages, budget) {
   return pages;
 }
 
-function easeQuestionGaps(pages, budget) {
+function easeQuestionGaps(pages) {
   pages.forEach((page) => {
-    const qRows = page.filter((row) => row.role === 'q');
-    const spare = budget - usedOf(page);
-    const ratio = budget ? spare / budget : 0;
-    // A few pixels of air when a page is almost full. A large hole means the
-    // next block did not fit; stretching the questions would look sparse.
-    const gap = qRows.length >= 3 && ratio >= 0.06 && ratio <= 0.2
-      ? Math.min(8, spare / (qRows.length * 3))
-      : 0;
-    page.forEach((row) => { row.qGap = Math.round(gap); });
+    page.forEach((row) => {
+      if (!row.qGap || row.qGap < 28) row.qGap = 28;
+    });
   });
   return pages;
+}
+
+function rowIsCsat(row) {
+  return !!(row && row.blocks && row.blocks.some((block) => block.id === 'csat'));
+}
+
+function parkCsat(pages, budget) {
+  const out = pages.map((page) => page.slice());
+  for (let i = 0; i < out.length; i++) {
+    const page = out[i];
+    const at = page.findIndex(rowIsCsat);
+    if (at < 0 || page.length === 1) continue;
+    if (budget && usedOf(page) <= budget) continue;
+    const row = page.splice(at, 1)[0];
+    if (!page.length) {
+      page.push(row);
+      continue;
+    }
+    out.splice(i + 1, 0, [row]);
+  }
+  return out.filter((page) => page.length);
 }
 
 function usedIds(pages) {
@@ -1517,17 +1758,11 @@ function topUpShortPages(pages, studentFit, teacherFit, budget) {
 
 function contentFill(page, budget) {
   if (!budget || !page) return 0;
-  return page.reduce((sum, row) => sum + (row.h || 0), 0) / budget;
+  return usedOf(page) / budget;
 }
 
-// Mirrors spreadSlack: leftover room becomes space between rows, up to 32px.
 function projectedFill(page, budget) {
-  const content = contentFill(page, budget);
-  const gaps = Math.max(0, (page ? page.length : 0) - 1);
-  if (!budget || content >= 0.92 || content < 0.45 || gaps < 1) return content;
-  const px = Math.min(32, ((0.90 - content) * budget) / gaps);
-  if (px < 4) return content;
-  return content + (px * gaps) / budget;
+  return contentFill(page, budget);
 }
 
 // Even page count keeps the next chapter on the left. Rows only move
@@ -1546,7 +1781,7 @@ function makeEvenFilled(pages, studentFit, teacherFit, budget) {
   pages.push([]);
   topUpShortPages(pages, studentFit, teacherFit, budget);
   const reachable = pages.length % 2 === 0 && pages.every((page) => (
-    page.length > 0 && projectedFill(page, budget) >= 0.74
+    page.length > 0 && projectedFill(page, budget) >= 0.70
   ));
   if (!reachable) {
     pages.splice(0, pages.length, ...snap);
@@ -1560,12 +1795,16 @@ function spreadSlack(pages, studentFit, teacherFit, budget) {
   pages.forEach((page, index) => {
     const fill = est[index];
     const gaps = page.length - 1;
-    if (!budget || fill < 0.45 || fill >= 0.92 || gaps < 1) {
-      page.forEach((row) => { row.qGap = 0; });
-      return;
+    let extra = 0;
+    if (budget && gaps >= 1 && fill >= 0.4 && fill < 0.88) {
+      extra = Math.round(Math.min(40, ((0.88 - fill) * budget) / gaps));
+      if (extra < 2) extra = 0;
     }
-    const px = Math.round(Math.min(32, ((0.90 - fill) * budget) / gaps));
-    page.forEach((row) => { row.qGap = px >= 4 ? px : 0; });
+    page.forEach((row) => {
+      row.qGap = 28 + extra;
+      row.flowGap = 8 + extra;
+      row.leadGap = 22 + extra;
+    });
   });
 }
 
@@ -1578,7 +1817,9 @@ function finalizeBook(blocks, pool, budget) {
   pages = absorbReserve(pages, pool, budget);
   pages = pullForward(pages, budget);
   pages = reclaimSectionTails(pages, budget);
-  return applySqueeze(easeQuestionGaps(pages, budget), budget);
+  pages = easeQuestionGaps(pages, budget);
+  pages = parkCsat(pages, budget);
+  return applySqueeze(pages, budget);
 }
 
 async function launchBrowser() {
@@ -1731,6 +1972,8 @@ async function buildUnit(doc) {
           role: row.role,
           qPad: row.qPad || 0,
           qGap: row.qGap || 0,
+          flowGap: row.flowGap || 0,
+          leadGap: row.leadGap || 0,
           h: row.h,
           singleHalf: row.blocks.length === 1 && row.blocks[0].span === 'half',
           blocks: row.blocks.map((b) => ({
@@ -1772,7 +2015,11 @@ async function buildUnit(doc) {
           (studentFit.pages[index] && studentFit.pages[index].overflow) || 0,
           (teacherFit.pages[index] && teacherFit.pages[index].overflow) || 0
         );
-        if (over > 1.5) page.forEach((row) => { row.qGap = Math.floor((row.qGap || 0) / 2); });
+        if (over > 1.5) page.forEach((row) => {
+          row.qGap = Math.max(28, Math.floor((row.qGap || 28) * 0.85));
+          row.flowGap = Math.max(8, Math.floor((row.flowGap || 8) * 0.85));
+          row.leadGap = Math.max(22, Math.floor((row.leadGap || 22) * 0.85));
+        });
       });
       studentFit = await fitEdition('student', bookPages);
       teacherFit = await fitEdition('teacher', bookPages);
