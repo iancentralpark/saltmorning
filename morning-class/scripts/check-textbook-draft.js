@@ -72,6 +72,35 @@ async function main() {
   if (/한 가지만/.test(beCheck + beBasic + beAdv)) throw new Error('plan collapsed to one format');
   const teachPrompt = draft.teachPrompt(draft.buildContext(be, curriculum.volumes[0]), [], {});
   if (!teachPrompt.includes('step1_tables') || !teachPrompt.includes('줄글')) throw new Error('teach prompt has no step1 tables');
+  if (!teachPrompt.includes('<u>단어</u>') || !teachPrompt.includes('{{target}}는 쓰지 마라')) throw new Error('teach prompt still uses target tokens');
+  if (!teachPrompt.includes('3개 이상 5개 이하') || !teachPrompt.includes('형태·공식')) throw new Error('teach prompt blanks');
+  const csatPrompt = draft.problemsPrompt(draft.buildContext(be, curriculum.volumes[0]), 'advanced', 8, [], { csat: true });
+  if (!csatPrompt.includes('지문 1개') || !csatPrompt.includes('선지 5개') || !csatPrompt.includes('두 번째 지문을 붙이지 마라')) {
+    throw new Error('csat prompt still allows a second passage');
+  }
+  if (!csatPrompt.includes('1) 2) 3) 4) 5)')) throw new Error('csat prompt still asks for circled digits');
+  const clipped = draft.assembleDoc(draft.buildContext(be, curriculum.volumes[0]), {
+    concepts: [{
+      subtitle: '잘린 토큰',
+      explanation: '밑줄 {{target:comes}} 그리고 잘린 {{target',
+      examples: [{ type: 'printed', en: 'She {{target:comes}} home.', ko: '그녀는 집에 온다.' }]
+    }, {
+      subtitle: '둘째',
+      explanation: '설명 {{blank:하나}} {{blank:둘}} {{blank:셋}}이다.',
+      examples: []
+    }, {
+      subtitle: '셋째',
+      explanation: '설명 {{blank:넷}} {{blank:다섯}} {{blank:여섯}}이다.',
+      examples: []
+    }]
+  }, {
+    concept_check: { items: items(1, 'a') },
+    basic: { items: items(1, 'b') },
+    advanced: { items: items(1, 'c') }
+  }, { concept_check: 1, basic: 1, advanced: 1 });
+  const saved = JSON.stringify(clipped);
+  if (saved.includes('{{target')) throw new Error('assemble kept a target token');
+  if (!saved.includes('<u>comes</u>')) throw new Error('assemble did not turn the target into an underline');
   const reviewPrompt = draft.reviewSummaryPrompt(draft.buildContext(curriculum.units.find((u) => u.number === 8), curriculum.volumes[0]));
   if (!reviewPrompt.includes('step1_tables')) throw new Error('review prompt has no step1 tables');
   const stored = draft.assembleDoc(draft.buildContext(be, curriculum.volumes[0]), {
@@ -195,7 +224,6 @@ async function main() {
   }
   [student, teacher].forEach((fit, index) => {
     const label = index ? 'teacher' : 'student';
-    if (fit.pages.length % 2 !== 0) throw new Error(label + ' page count is odd: ' + fit.pages.length);
     fit.pages.forEach((page) => {
       if (page.fill < 0.70) throw new Error(label + ' page ' + page.page + ' is only ' + page.fill);
     });

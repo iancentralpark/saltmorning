@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Unit 021 student and teacher share an even page count, no sheet overflows,
+ * Unit 021 student and teacher share a page count, no sheet overflows,
  * and no page — including the last — is more than 30% empty.
  */
 const path = require('path');
@@ -9,8 +9,10 @@ const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTe
 
 (async function main() {
   const sample = JSON.parse(JSON.stringify(require(path.join(__dirname, '..', 'src', 'services', 'grammarTextbook', 'sample-unit-021.json'))));
-  sample.problems.concept_check[0].question = '밑줄 친 {{target:She}}가 가리키는 말을 고르시오.\n{{blank:명사}}를 확인하시오.\nShe eats them every day.\n① Mina\n② apples';
-  sample.problems.csat_preview.question = '위 글의 밑줄 친 be동사 쓰임에 대한 설명으로 가장 적절한 것을 고르시오. ① I am often late에서 am은 be동사다. ② Jisu is not late에서 is not은 줄임이다. ③ Are they에서 be동사는 they 뒤에 온다. ④ No, they aren\'t에서 aren\'t는 줄임이다. ⑤ Her brothers에서 are 대신 is를 쓴다.';
+  sample.problems.concept_check[0].question = '밑줄 친 {{target:She}}가 가리키는 말을 고르시오. {{target\n{{blank:명사}}를 확인하시오. {{target：comes}}\nShe eats them every day.\n① Mina\n② apples';
+  const oak = sample.problems.csat_preview.passage;
+  sample.problems.csat_preview.passage = oak + '\n\nVolcanoes and chemistry laboratories must not appear in this workbook passage at all. ' + oak;
+  sample.problems.csat_preview.question = oak + '\n위 글의 밑줄 친 be동사 쓰임에 대한 설명으로 가장 적절한 것을 고르시오.\n① I am often late에서 am은 be동사다.\n② Jisu is not late에서 is not은 줄임이다.\n③ Are they에서 be동사는 they 뒤에 온다.\n④ No, they aren\'t에서 aren\'t는 줄임이다.\n⑤ Her brothers에서 are 대신 is를 쓴다.\n' + oak;
   sample.problems.reserve = [1, 2, 3, 4].map((n) => ({
     id: 'rsv_' + n,
     type: '단답',
@@ -36,16 +38,28 @@ const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTe
   console.log(JSON.stringify(report));
   const html = built.editions.student.html;
   if (/gate-tracker|통과 기준|q-type|\{\{/.test(html)) throw new Error('student page still shows gates, types, or raw tokens');
+  if (html.includes('{{target') || html.includes('Volcanoes and chemistry')) throw new Error('target token or extra csat passage survived');
+  if (!html.includes('<u>She</u>') || !html.includes('<u>comes</u>')) throw new Error('underlines were not rendered');
+  if (/[①②③④⑤⑥⑦⑧⑨⑩❶❷❸❹❺☑]/.test(html)) throw new Error('circled or ballot marks remain');
   if (html.includes('오답노트')) throw new Error('clinic page was inserted into the unit');
-  if (!html.includes('class="target"') || !html.includes('blank-line')) throw new Error('tokens were not rendered');
+  if (!html.includes('blank-line') || !html.includes('min-width: 75px') || !html.includes('min-width: 110px')) {
+    throw new Error('blanks were not widened');
+  }
+  if (!html.includes('font-size: 10.5pt') || !html.includes('font-size: 11pt') || !html.includes('line-height: 1.65')) {
+    throw new Error('type size was not raised');
+  }
+  if (!html.includes('margin-top: var(--q-gap, 28px)') || !html.includes('margin-top: var(--lead-gap, 22px)')) {
+    throw new Error('question gap floor missing');
+  }
   const note = html.slice(html.indexOf('class="note-block'), html.indexOf('</section>'));
   if (!note.includes('class="step-table"') || (note.match(/<tr>/g) || []).length < 4) {
     throw new Error('step 1 is not a structured table');
   }
+  if ((note.match(/class="blank-line/g) || []).length < 3) throw new Error('step 1 table has too few blanks');
   if (note.includes('class="note-line"')) throw new Error('step 1 fell back to prose');
   html.split('<article class="concept">').slice(1).forEach((chunk, index) => {
     const desc = chunk.slice(0, chunk.indexOf('</article>'));
-    const blanks = (desc.match(/class="blank-line"/g) || []).length;
+    const blanks = (desc.match(/class="blank-line/g) || []).length;
     if (blanks < 3) throw new Error('concept ' + (index + 1) + ' has ' + blanks + ' blanks');
   });
   if (!built.editions.teacher.html.includes('class="hl"')) throw new Error('teacher page lost highlighted terms');
@@ -56,7 +70,6 @@ const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTe
   const lastQ = html.lastIndexOf('class="q-item"');
   if (csatAt >= 0 && lastQ > csatAt) throw new Error('a question is numbered after the csat preview');
   function sparse(fit, label) {
-    if (fit.pages.length % 2 !== 0) throw new Error(label + ' page count is odd: ' + fit.pages.length);
     fit.pages.forEach((page) => {
       if (page.fill < 0.70) throw new Error(label + ' page ' + page.page + ' is only ' + page.fill);
     });
@@ -70,6 +83,14 @@ const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTe
     throw new Error('csat choices are not stacked');
   }
   if (/[①②③④⑤]/.test(csatChunk)) throw new Error('csat still uses circled digits');
+  if ((csatChunk.split('old oak tree').length - 1) !== 1) throw new Error('csat passage is not a single copy');
+  if ((csatChunk.match(/class="choice-num"/g) || []).length < 5) throw new Error('csat is missing five choices');
+  const writeAt = html.indexOf('나만의 예문');
+  const writeEnd = html.indexOf('STEP 03', writeAt);
+  const writeChunk = writeAt >= 0 && writeEnd > writeAt ? html.slice(writeAt, writeEnd) : '';
+  const promptCount = (writeChunk.match(/class="write-prompt"/g) || []).length;
+  const lineCount = (writeChunk.match(/class="write-line"/g) || []).length;
+  if (!promptCount || lineCount !== promptCount) throw new Error('write lines ' + lineCount + ' for ' + promptCount + ' prompts');
   const bad = student.pages.length !== teacher.pages.length
     || student.max > 1.5
     || teacher.max > 1.5

@@ -120,11 +120,12 @@ const RULES = [
   '설명은 ~다, ~이다, ~한다로 쓴다. 지시문은 ~하시오, ~쓰시오, ~고르시오로 쓴다.',
   '한 문장을 토막 내지 마라. 의미 단위로 이어 쓰되, 한 문단은 2문장 또는 3문장으로 끝내라.',
   'STEP 1은 문단이나 줄글이 아니다. step1_tables 배열만 쓴다. 표는 1개 또는 2개이고, 풀이 문장은 STEP 2에만 둔다.',
-  'STEP 2 개념 설명의 용법 이름, 공식, 신호 부사, 구별 표현도 {{blank:정답}}으로 뚫어라. 카드마다 빈칸을 5개 이상 넣어라. 문장 뼈대는 남겨 무엇을 쓸지 알게 하고, 빈칸 바로 뒤에 정답을 적지 마라.',
+  'STEP 2 개념 설명은 문단마다 핵심 개념어 3개 이상 5개 이하를 {{blank:정답}}으로 뚫어라. 예: 주어가 하나이면 {{blank:단수}}이고 둘 이상이면 {{blank:복수}}이다. 문장 뼈대는 남겨 무엇을 쓸지 알게 하고, 빈칸 바로 뒤에 정답을 적지 마라.',
   '학생 페이지에 형광펜·별표·함정 표시를 하라고 적지 마라. 그 지시는 teacher_cue에만 둔다.',
   '빈칸 바로 뒤 괄호에 정답을 적지 마라.',
   '지시문과 영어 문장은 줄바꿈으로 나눈다. 한 줄에서 콜론으로 붙이지 마라.',
-  '토큰은 {{hl:표시}}, {{blank:정답}}, {{target:밑줄}}, {{symbol:star}}, {{symbol:trap}}만 쓴다. 토큰 바깥에 중괄호 코드를 남기지 마라.',
+  '밑줄이 필요한 단어는 <u>단어</u>만 쓴다. {{target}}와 {{target:단어}}는 어떤 형태로도 쓰지 마라. 토큰은 {{hl:표시}}, {{blank:정답}}, {{symbol:star}}, {{symbol:trap}}만 쓴다. 토큰 바깥에 중괄호 코드를 남기지 마라.',
+  '객관식 보기에 ①②③④⑤ 원문자를 쓰지 마라. 각 보기는 1) 2) 3) 4) 5)로 시작하라.',
   '영어는 대소문자를 지켜라. 문장 첫 글자는 대문자. 대명사 I는 항상 대문자. she, he, it은 문장 중간에서 소문자, 문장 처음에서만 대문자. 약어는 p.p.로 통일한다.',
   '예문 type은 printed 또는 lecture_only. lecture_only는 학생 페이지에서 빈 줄로 받아 적는다.',
   '이 강의보다 뒤에 있는 강의의 핵심은 설명·예문·문제로 가르치지 마라. 이름만 예고해도 된다.',
@@ -169,9 +170,10 @@ function teachPrompt(ctx, subpoints, counts) {
     '개념 페이지 JSON을 작성하라. 문제 배열은 넣지 마라.',
     'STEP 1은 절대 줄글로 쓰지 마라. 단원 핵심을 step1_tables 1개 또는 2개로만 설계하라. be동사, 시제, 조동사, to부정사, 관계대명사도 같은 구조다. 주제마다 열 이름을 새로 정해라.',
     '각 표는 table_title, headers, rows를 가진다. headers는 3열 또는 4열. rows는 3행 이상 6행 이하다. 셀은 짧은 구, 공식, 예문 한 줄이다. 셀 안에 문단을 넣지 마라.',
-    '예시: {"step1_tables":[{"table_title":"to부정사의 3가지 용법","headers":["구분","형태·공식","의미 및 쓰임","대표 예문"],"rows":[["명사적 용법","to + 동사원형 (주어·목적어·보어)","~하는 것, ~하기","To study English is fun."],["형용사적 용법","명사 + to + 동사원형","~할, ~하는","I have a book to read."]]}]}',
+    '형태·공식 칸과 의미 및 쓰임 칸은 학생이 강의를 보며 채우도록 핵심 키워드를 {{blank:정답}}으로 뚫어라. 한 행에 빈칸을 1개 이상 넣어라. 대표 예문 칸은 빈칸 없이 완전한 문장으로 둬라. 밑줄은 <u>단어</u>만 쓰고 {{target}}는 쓰지 마라.',
+    '예시: {"step1_tables":[{"table_title":"to부정사의 3가지 용법","headers":["구분","형태·공식","의미 및 쓰임","대표 예문"],"rows":[["명사적 용법","to + {{blank:동사원형}} ({{blank:주어}}·목적어·보어)","~하는 것, ~하기","To study English is fun."],["형용사적 용법","명사 + to + {{blank:동사원형}}","~할, ~하는","I have a book to read."]]}]}',
     'note_example.lines는 비우거나 생략하라. 파이프 줄글로 표를 대신하지 마라.',
-    '개념 카드 explanation의 핵심 용법과 공식은 빈칸이다. 카드마다 {{blank:}}를 5개 이상 넣어 학생이 강의를 보며 채우게 하라.',
+    '개념 카드 explanation은 문단마다 핵심 개념어 3개 이상 5개 이하를 {{blank:정답}}으로 뚫어라. 예: 주어가 하나이면 {{blank:단수}}이고 둘 이상이면 {{blank:복수}}이다. 카드 전체로 빈칸이 5개보다 적어도 문단마다 3개는 있어야 한다.',
     '개념 카드는 3개 또는 4개. 각 카드 explanation은 2~3문장의 문단 하나 또는 둘이다.',
     '각 카드에 printed 예문 1개, lecture_only 예문 1개만 넣어라.',
     '카드 설명은 노트의 문장을 다시 쓰지 마라. 노트는 골격, 카드는 그 골격의 뜻과 예문이다.',
@@ -242,7 +244,7 @@ function problemsPrompt(ctx, bucket, count, subpoints, opts) {
   opts = opts || {};
   const extra = bucket === 'advanced'
     ? (opts.csat
-      ? 'items ' + count + '개에 더해 csat_preview 1개와 reserve 4개를 반드시 넣어라. csat_preview를 null로 두지 마라. 수능 맛보기는 이 단원에서 가장 어려운 문항이다. passage는 영어 5~8문장, 한 문단이다. 한 문장짜리 빈칸은 쓰지 마라. 지문을 읽고 어법이나 문장 구조를 묻는 문제다. 기출의 연도, 시험 이름, 문항 번호를 정확히 기억할 때만 source_note에 그 세 가지를 적어라. 기억나지 않으면 지문을 직접 쓰고 source_note는 "수능 유형 연습 지문"으로 둬라. 없는 연도와 문항 번호를 만들지 마라. 유형 연계라는 말은 쓰지 마라.'
+      ? 'items ' + count + '개에 더해 csat_preview 1개와 reserve 4개를 반드시 넣어라. csat_preview를 null로 두지 마라. 수능 맛보기는 지문 1개, 발문 1개, 선지 5개뿐이다. passage는 영어 5~8문장의 한 문단 하나이고, 두 번째 지문을 붙이지 마라. question에 passage를 다시 복사하지 마라. question은 한국어 발문과 선지 5줄뿐이다. 선지는 1) 2) 3) 4) 5)로 시작하고 원문자 ①②③④⑤를 쓰지 마라. 한 문장짜리 빈칸은 쓰지 마라. 기출의 연도, 시험 이름, 문항 번호를 정확히 기억할 때만 source_note에 그 세 가지를 적어라. 기억나지 않으면 지문을 직접 쓰고 source_note는 "수능 유형 연습 지문"으로 둬라. 없는 연도와 문항 번호를 만들지 마라. 유형 연계라는 말은 쓰지 마라.'
       : 'items ' + count + '개와 reserve 4개만 넣어라. csat_preview는 null로 둬라.')
     : 'items ' + count + '개만 넣어라.';
   return [
@@ -258,7 +260,7 @@ function problemsPrompt(ctx, bucket, count, subpoints, opts) {
     '배제: ' + JSON.stringify(ctx.later),
     '',
     '스키마: {"items":[],"reserve":[],"csat_preview":null}',
-    '3차 관문이면 csat_preview는 null이 아니라 객체다. passage는 한 문단이다. source_note는 확인된 기출이거나 "수능 유형 연습 지문"이다.'
+    '3차 관문이면 csat_preview는 null이 아니라 객체다. passage는 영어 한 문단 하나다. question은 그 지문을 반복하지 않는 발문과 선지 5개다. source_note는 확인된 기출이거나 "수능 유형 연습 지문"이다. {{target}}는 쓰지 마라.'
   ].join('\n');
 }
 
@@ -288,7 +290,8 @@ function reviewSummaryPrompt(ctx) {
     '이번 권에서 새로 다룬 개념은 monthUnits다. 명세가 더 앞선 강의를 포함하면 그 범위도 표본으로만 다룬다.',
     'STEP 1은 step1_tables 1개 또는 2개다. 줄글로 쓰지 마라. 이번 범위의 핵심 공식과 구별을 표로 묶어라. headers는 범위에 맞게 3열 또는 4열, rows는 4행 이상이다.',
     'concepts는 개념 단원 묶음 3개 또는 4개.',
-    '각 카드 subtitle은 강 번호와 단원명. explanation은 이미 배운 내용의 짧은 회상이고, 용법 이름과 공식은 빈칸이다. 카드마다 {{blank:}}를 4개 이상 넣어라. 예문은 복습 문장이다.',
+    'STEP 1 표의 형태·공식과 의미 칸은 {{blank:정답}}으로 핵심어를 뚫어라. 대표 예문은 완전한 문장으로 둬라.',
+    '각 카드 subtitle은 강 번호와 단원명. explanation은 이미 배운 내용의 짧은 회상이고, 문단마다 핵심 개념어 3개 이상 5개 이하를 {{blank:정답}}으로 뚫어라. 예문은 복습 문장이다. 밑줄은 <u>단어</u>만 쓴다.',
     'self_sentence_prompt는 틀린 문장을 다시 쓰는 지시와 칸 3개다.',
     '다음 달 이후의 문법은 넣지 마라.',
     '',
@@ -322,7 +325,15 @@ function asArray(value) {
 }
 
 function cleanText(value, max) {
-  return String(value == null ? '' : value).replace(/\s+\n/g, '\n').trim().slice(0, max);
+  let s = String(value == null ? '' : value).replace(/[ \t]+\n/g, '\n').trim();
+  s = s.replace(/\{\{\s*target\s*[:：]\s*([\s\S]*?)\s*\}\}/g, '<u>$1</u>');
+  s = s.replace(/\{\{\s*target\b[^}<]{0,80}/g, '');
+  if (s.length <= max) return s;
+  let cut = s.slice(0, max);
+  const open = Math.max(cut.lastIndexOf('{{'), cut.lastIndexOf('<u>'));
+  const close = Math.max(cut.lastIndexOf('}}'), cut.lastIndexOf('</u>'));
+  if (open > close) cut = cut.slice(0, open).trim();
+  return cut;
 }
 
 function sanitizeOutline(raw) {
@@ -428,8 +439,8 @@ function assembleDoc(ctx, teach, buckets, counts) {
     doc.problems.csat_preview = {
       id: 'csat_1',
       source_note: cleanText(csatRaw.source_note, 80),
-      passage: cleanText(csatRaw.passage, 700),
-      question: cleanText(csatRaw.question, 400),
+      passage: cleanText(csatRaw.passage, 1600),
+      question: cleanText(csatRaw.question, 1200),
       answer: cleanText(csatRaw.answer, 300),
       explanation: cleanText(csatRaw.explanation, 400),
       high_school_bridge: cleanText(csatRaw.high_school_bridge, 240)
@@ -543,6 +554,7 @@ function lintUnit(doc, counts) {
   const soft = [];
   const blob = studentBlob(doc);
   if (BANNED.test(blob)) hard.push('학생용 문장에 금지 표현이 있습니다.');
+  if (/\{\{\s*target\b/.test(blob)) hard.push('{{target}} 표기가 남아 있습니다. 밑줄은 <u>단어</u>만 씁니다.');
   const concepts = asArray(doc.concepts);
   if (concepts.length < 3) hard.push('개념 카드가 3개보다 적습니다.');
   const groups = [
@@ -556,8 +568,11 @@ function lintUnit(doc, counts) {
     if (list.length < floor) hard.push(key + ' 문항이 ' + list.length + '개입니다.');
     list.forEach((item) => {
       if (!item.question || !item.answer) hard.push((item.id || key) + ' 문항이 비어 있습니다.');
-      if (item.question && /\{\{/.test(item.question) && !/\{\{(hl|blank|target|symbol):/.test(item.question)) {
+      if (item.question && /\{\{/.test(item.question) && !/\{\{\s*(hl|blank|symbol)\s*[:：]/.test(item.question)) {
         soft.push((item.id || key) + ' 문항에 깨진 표시가 있습니다.');
+      }
+      if (item.question && /[①②③④⑤⑥⑦⑧⑨⑩]/.test(item.question)) {
+        soft.push((item.id || key) + ' 문항에 원문자가 있습니다.');
       }
       if (item.question && item.answer && leaksAnswer(item.question, item.answer)) {
         hard.push((item.id || key) + ' 문항에 정답이 드러납니다.');
@@ -580,7 +595,7 @@ async function ensureCsat(ask, system, prompt, current) {
   if (csatReady(current)) return current;
   const again = await ask('problems', {
     system,
-    prompt: prompt + '\n직전 응답에 수능 맛보기가 없다. 기존 items는 유지하고 csat_preview 객체를 넣어라. passage는 영어 5~8문장의 한 문단이고, 이 단원에서 가장 어려운 문항이다. 기출을 정확히 기억하면 연도·시험·문항 번호를 적고, 아니면 source_note를 "수능 유형 연습 지문"으로 둬라.',
+    prompt: prompt + '\n직전 응답에 수능 맛보기가 없다. 기존 items는 유지하고 csat_preview 객체를 넣어라. passage는 영어 5~8문장의 한 문단 하나다. question에 지문을 다시 붙이지 마라. 선지는 5개이고 1) 2) 3) 4) 5)로 시작하라. 원문자와 {{target}}는 쓰지 마라. 기출을 정확히 기억하면 연도·시험·문항 번호를 적고, 아니면 source_note를 "수능 유형 연습 지문"으로 둬라.',
     bucket: 'advanced',
     count: 1
   });
