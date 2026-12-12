@@ -337,7 +337,8 @@ function withArtBust(url) {
 function itemView(it) {
   if (!it) return null;
   return {
-    id: it.id, type: it.type, name: it.name, price: it.price, rarity: it.rarity,
+    id: it.id, type: it.type, name: it.name, price: it.price,
+    rarity: it.id === 'egg_salt' ? 'MYTHICAL' : it.rarity,
     imageUrl: withArtBust(it.image_url), combatPower: it.combat_power, width: it.width, height: it.height,
     limited: it.limited_month || null, isNew: isNewItem(it)
   };
@@ -648,14 +649,37 @@ async function saveRoom(studentId, placements) {
   if (placedCount + untouchedPlaced > MAX_PLACED) {
     throw err('Your room can hold up to ' + MAX_PLACED + ' items.', 'ROOM_FULL');
   }
-  for (const u of updates) {
-    const { error } = await db().from('game_inventory')
-      .update({ is_placed: u.is_placed, grid_x: u.grid_x, grid_y: u.grid_y, grid_z: u.grid_z, flipped: u.flipped })
-      .eq('id', u.id).eq('tenant_id', tenant()).eq('student_id', sid);
-    if (error) throw new Error(error.message);
-  }
+  // The decorate tray sends every owned piece. Writing the unchanged ones one
+  // request at a time is what made Save crawl once the inventory got large.
+  const changed = updates.filter(function (u) {
+    const row = byId[u.id];
+    if (!u.is_placed) return !!(row.is_placed || row.grid_x != null || row.grid_y != null || row.grid_z != null || row.flipped);
+    return !row.is_placed || row.grid_x !== u.grid_x || row.grid_y !== u.grid_y || row.grid_z !== u.grid_z || !!row.flipped !== !!u.flipped;
+  });
+  const clearIds = changed.filter(function (u) { return !u.is_placed; }).map(function (u) { return u.id; });
+  const placed = changed.filter(function (u) { return u.is_placed; });
+  const chunk = 80;
+  const clears = [];
+  for (let i = 0; i < clearIds.length; i += chunk) clears.push(clearIds.slice(i, i + chunk));
+  await Promise.all(clears.map(function (ids) {
+    return db().from('game_inventory')
+      .update({ is_placed: false, grid_x: null, grid_y: null, grid_z: null, flipped: false })
+      .in('id', ids).eq('tenant_id', tenant()).eq('student_id', sid)
+      .then(function (res) { if (res.error) throw new Error(res.error.message); });
+  }));
+  let cursor = 0;
+  const writers = Math.min(12, placed.length);
+  await Promise.all(new Array(writers).fill(0).map(async function () {
+    while (cursor < placed.length) {
+      const u = placed[cursor++];
+      const { error } = await db().from('game_inventory')
+        .update({ is_placed: true, grid_x: u.grid_x, grid_y: u.grid_y, grid_z: u.grid_z, flipped: u.flipped })
+        .eq('id', u.id).eq('tenant_id', tenant()).eq('student_id', sid);
+      if (error) throw new Error(error.message);
+    }
+  }));
   if (packedNests.length) await require('./gamePetService').releaseNests(sid, packedNests);
-  return { ok: true, saved: updates.length };
+  return { ok: true, saved: changed.length };
 }
 
 /** Switches one of the owner's placed room lights on or off. */

@@ -1839,6 +1839,8 @@
     lockModal: false,
     room: null,
     editPieces: null,
+    trayQ: '',
+    trayKind: 'ALL',
     dirty: false,
     arena: null,
     visit: null,
@@ -1948,6 +1950,8 @@
     if (!state.me) return;
     state.visit = null;
     state.editPieces = state.me.inventory.filter(placeable).map(clonePiece);
+    state.trayQ = '';
+    state.trayKind = 'ALL';
     state.editHistory = [];
     pushEditHistory();
     state.dirty = false;
@@ -2262,6 +2266,17 @@
   function editBarHtml() {
     return '<div class="ma-edit-bar" id="maEditTools"></div>' +
       '<p class="ma-edit-hint" id="maEditHint"></p>' +
+      '<div class="ma-tray-tools">' +
+      '<input type="search" class="ma-tray-search" id="maTraySearch" placeholder="Search items" enterkeyhint="search" autocomplete="off">' +
+      '<button type="button" class="ma-btn ma-btn-ghost ma-btn-sm" id="maStoreAll"><i class="fa-solid fa-box-archive"></i> Put all away</button>' +
+      '</div>' +
+      '<div class="ma-tray-filters" id="maTrayFilters">' +
+      '<button type="button" class="ma-tray-chip" data-kind="ALL">All</button>' +
+      '<button type="button" class="ma-tray-chip" data-kind="FURNITURE">Furniture</button>' +
+      '<button type="button" class="ma-tray-chip" data-kind="WALL">Wall</button>' +
+      '<button type="button" class="ma-tray-chip" data-kind="NEST">Nests</button>' +
+      '<span class="ma-tray-count" id="maTrayCount"></span>' +
+      '</div>' +
       '<div class="ma-tray" id="maTray"></div>' +
       '<div class="ma-edit-bar">' +
       '<button type="button" class="ma-btn ma-btn-ghost" id="maCancelEdit">Cancel</button>' +
@@ -2284,21 +2299,21 @@
       ? 'Now tap a spot in your room to place it.'
       : (sel ? 'Drag to move it. Furniture stands on the floor, decor hangs on the wall.' : 'Tap an item to flip it or put it away. Drag to move, or tap an item below to add it.');
     $('maUndoEdit').disabled = !(state.editHistory && state.editHistory.length > 1);
-    var tray = state.editPieces.filter(function (p) { return !p.isPlaced; });
-    $('maTray').innerHTML = tray.length
-      ? tray.map(function (p) {
-          return '<button type="button" class="ma-tray-item' + (room.trayPick === p.id ? ' is-selected' : '') + '" data-id="' + esc(p.id) + '">' +
-            '<img src="' + esc(p.item.imageUrl) + '" alt="">' + esc(p.item.name) + '</button>';
-        }).join('')
-      : '<div class="ma-tray-empty">Everything is in your room! Visit the Shop for more. 🛍️</div>';
-    $('maTray').querySelectorAll('.ma-tray-item').forEach(function (btn) {
-      btn.onclick = function () {
-        var id = btn.getAttribute('data-id');
-        room.trayPick = room.trayPick === id ? null : id;
-        room.selectedId = null;
-        room.rerender();
+    var search = $('maTraySearch');
+    if (search && document.activeElement !== search) search.value = state.trayQ || '';
+    search.oninput = function () { state.trayQ = search.value; paintTray(); };
+    $('maTrayFilters').querySelectorAll('.ma-tray-chip').forEach(function (chip) {
+      chip.classList.toggle('is-on', chip.getAttribute('data-kind') === (state.trayKind || 'ALL'));
+      chip.onclick = function () {
+        state.trayKind = chip.getAttribute('data-kind');
+        paintTray();
+        $('maTrayFilters').querySelectorAll('.ma-tray-chip').forEach(function (c) {
+          c.classList.toggle('is-on', c.getAttribute('data-kind') === state.trayKind);
+        });
       };
     });
+    $('maStoreAll').onclick = storeAllPieces;
+    paintTray();
     if (sel) {
       $('maFlip').onclick = function () { sel.flipped = !sel.flipped; room.rerender(); room.changed(); };
       $('maStore').onclick = function () { sel.isPlaced = false; room.selectedId = null; room.rerender(); room.changed(); };
@@ -2312,9 +2327,60 @@
     $('maSaveRoom').onclick = saveRoom;
   }
 
+  function paintTray() {
+    var room = state.room;
+    if (!room || !state.editPieces || !$('maTray')) return;
+    var q = String(state.trayQ || '').trim().toLowerCase();
+    var kind = state.trayKind || 'ALL';
+    var stored = state.editPieces.filter(function (p) { return !p.isPlaced; });
+    var tray = stored.filter(function (p) {
+      if (kind !== 'ALL' && p.item.type !== kind) return false;
+      if (q && String(p.item.name || '').toLowerCase().indexOf(q) === -1) return false;
+      return true;
+    }).sort(function (a, b) {
+      return String(a.item.name).localeCompare(String(b.item.name));
+    });
+    $('maTrayCount').textContent = tray.length + (tray.length === stored.length ? '' : ' / ' + stored.length);
+    $('maTray').innerHTML = tray.length
+      ? tray.map(function (p) {
+          return '<button type="button" class="ma-tray-item' + (room.trayPick === p.id ? ' is-selected' : '') + '" data-id="' + esc(p.id) + '">' +
+            '<img src="' + esc(p.item.imageUrl) + '" alt="">' + esc(p.item.name) + '</button>';
+        }).join('')
+      : '<div class="ma-tray-empty">' + (stored.length
+        ? 'Nothing matches that search.'
+        : 'Everything is in your room! Visit the Shop for more. 🛍️') + '</div>';
+    $('maTray').querySelectorAll('.ma-tray-item').forEach(function (btn) {
+      btn.onclick = function () {
+        var id = btn.getAttribute('data-id');
+        room.trayPick = room.trayPick === id ? null : id;
+        room.selectedId = null;
+        room.rerender();
+      };
+    });
+  }
+
+  function storeAllPieces() {
+    var room = state.room;
+    if (!room || !state.editPieces) return;
+    var placed = state.editPieces.filter(function (p) { return p.isPlaced; });
+    if (!placed.length) { toast('The room is already empty.'); return; }
+    var eggs = placed.some(function (p) { return p.egg; });
+    askConfirm('Put all ' + placed.length + ' items back in your inventory?' +
+      (eggs ? ' Eggs on nests go back to Pets.' : '') + ' Save the room to keep it.',
+      'Put all away', function () {
+        state.editPieces.forEach(function (p) { p.isPlaced = false; });
+        room.selectedId = null;
+        room.trayPick = null;
+        room.rerender();
+        room.changed();
+      });
+  }
+
   function saveRoom() {
     var btn = $('maSaveRoom');
+    var label = btn.innerHTML;
     btn.disabled = true;
+    btn.innerHTML = 'Saving…';
     var placements = state.editPieces.map(function (p) {
       return { id: p.id, isPlaced: p.isPlaced, x: p.x, y: p.y, flipped: p.flipped };
     });
@@ -2328,6 +2394,7 @@
       .then(renderRoomPanel)
       .catch(function (e) {
         btn.disabled = false;
+        btn.innerHTML = label;
         toast(e.message, true);
       });
   }
