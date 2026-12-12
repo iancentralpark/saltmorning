@@ -5,15 +5,16 @@ const draft = require(path.join(__dirname, '..', 'src', 'services', 'grammarText
 const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTextbook', 'service'));
 const curriculum = require(path.join(__dirname, '..', 'src', 'services', 'grammarTextbook', 'curriculum.json'));
 
-function items(n) {
+function items(n, label) {
   const out = [];
   for (let i = 0; i < n; i++) {
+    const tag = (label || 'r') + '-' + (i + 1);
     out.push({
       type: i % 2 ? '객관식' : '단답형',
       question: i % 2
-        ? '다음 중 문장 성분으로 알맞은 것은?\nDogs bark.\n① 주어+동사\n② 주어만'
-        : '빈칸에 품사를 쓰시오.\nquickly → _______',
-      answer: i % 2 ? '①' : '부사',
+        ? label + ' 선택 ' + (i + 1) + '. 다음 중 문장 성분으로 알맞은 것은?\nThe ' + tag + ' dogs bark beside the ' + label + ' gate.\n1) 주어+동사\n2) 주어만\n3) 목적어만\n4) 보어만'
+        : label + ' 단답 ' + (i + 1) + '. 빈칸에 품사를 쓰시오.\nThe ' + tag + ' runner moved across the ' + label + ' field. _______',
+      answer: i % 2 ? '1' : '부사',
       explanation: '이미 배운 품사와 문장 성분이다.',
       wrong_note_guide: '부사는 동사를 수식한다.'
     });
@@ -29,10 +30,10 @@ function items(n) {
     .filter((u) => u.part === 1 && u.kind === 'concept')
     .map((u) => ({ code: u.code, title: u.title, points: u.points }));
   const counts = draft.reviewCounts(record);
-  if (counts.total !== 40) throw new Error('unit 8 should be a standard review');
-  if (draft.reviewCounts({ number: 100 }).total !== 56) throw new Error('unit 100 should be heavier');
-  if (draft.reviewCounts({ number: 32 }).total !== 56) throw new Error('cycle final should be heavier');
-  if (draft.reviewCounts({ number: 50 }).total !== 40) throw new Error('unit 50 is no longer a heavy review');
+  if (counts.total !== 27) throw new Error('unit 8 should be a standard review');
+  if (draft.reviewCounts({ number: 100 }).total !== 29) throw new Error('unit 100 should be heavier');
+  if (draft.reviewCounts({ number: 32 }).total !== 29) throw new Error('cycle final should be heavier');
+  if (draft.reviewCounts({ number: 50 }).total !== 27) throw new Error('unit 50 is no longer a heavy review');
   if (curriculum.units.find((u) => u.number === 50).kind !== 'concept') throw new Error('unit 50 should be a concept');
 
   const stages = [];
@@ -44,11 +45,22 @@ function items(n) {
           title: 'Part 1 정리',
           lines: ['001 품사', '002 문장 성분', '003 구와 절', '004 be동사']
         },
+        step1_tables: [{
+          table_title: '품사와 문장 성분',
+          headers: ['구분', '형태·공식', '의미 및 쓰임', '대표 예문'],
+          rows: [
+            ['품사', '{{blank:명사와 동사}}의 구분을 표에서 확인한다', '단어의 갈래를 문장 앞에서 나눈다', 'Dogs bark.'],
+            ['성분', '{{blank:주어와 동사}}의 구분을 표에서 확인한다', '문장 속 역할을 문장 앞에서 나눈다', 'Cats sleep.']
+          ]
+        }],
         concepts: [1, 2, 3, 4].map((n) => ({
           subtitle: '00' + n + '강 복습',
-          explanation: '이미 배운 품사와 문장 성분을 다시 적는다.',
+          explanation: '갈래는 {{blank:품사와 문장}}이고 역할 이름은 따로 적는다.',
           teacher_cue: '정리표만 가리킨다.',
-          examples: [{ type: 'printed', en: 'Dogs bark loudly.', ko: '개들이 크게 짖는다.' }]
+          examples: [
+            { type: 'printed', en: 'Dogs bark loudly ' + n + '.', ko: '개들이 크게 짖는다.' },
+            { type: 'lecture_only', en: 'Cats sleep quietly ' + n + '.', ko: '고양이들이 조용히 잔다.' }
+          ]
         })),
         self_sentence_prompt: {
           instruction: '틀린 문장을 다시 쓰시오.',
@@ -57,14 +69,40 @@ function items(n) {
         }
       };
     }
-    if (stage === 'problems') return { items: items(payload.count) };
+    if (stage === 'problems') {
+      const made = items(payload.count, payload.bucket);
+      if (payload.bucket !== 'advanced') return { items: made };
+      return {
+        items: made,
+        csat_preview: {
+          source_note: '수능 유형 연습 지문',
+          passage: 'Dogs (A) [bark / barks] when they see a stranger.',
+          question: '다음 글의 괄호 (A) 안에서 어법상 알맞은 것을 고르시오.\n1) bark\n2) barks\n3) barking\n4) barked\n5) to bark',
+          answer: '1',
+          explanation: '주어가 복수라 bark를 쓴다.',
+          high_school_bridge: '수 일치는 이후 어법으로 이어진다.'
+        }
+      };
+    }
     if (stage === 'fact') throw new Error('full-draft fact pass should not run');
     if (stage === 'lintfix') return { fixes: [] };
+    if (stage === 'rewrite') {
+      return {
+        items: payload.items.map((item) => ({
+          id: item.id,
+          type: '단답형',
+          question: '다시 쓴 ' + item.id + ' 복습 문항이다. ' + item.id + '만의 문장을 새로 쓴다.',
+          answer: '부사',
+          explanation: '이미 배운 품사와 문장 성분이다.',
+          wrong_note_guide: '부사는 동사를 수식한다.'
+        }))
+      };
+    }
     if (stage === 'blind') {
       return {
         answers: payload.items.map((item, index) => ({
           id: item.id,
-          answer: index % 2 ? '①' : '부사'
+          answer: index % 2 ? '1' : '부사'
         }))
       };
     }

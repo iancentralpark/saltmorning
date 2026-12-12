@@ -186,8 +186,17 @@ function scrubTarget(text) {
   return s;
 }
 
+function bindPhrases(html) {
+  return String(html || '').replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|>([^<]+)</g, (all, text) => {
+    if (text == null) return all;
+    let next = text.replace(/\(([^)<]{1,48})\)/g, '<span class="nowrap">($1)</span>');
+    next = next.replace(/([가-힣A-Za-z0-9])([.,?!;:]+)/g, '$1<span class="nowrap">$2</span>');
+    return '>' + next + '<';
+  });
+}
+
 function finishHtml(html) {
-  return stampChoiceNums(scrubTarget(html));
+  return bindPhrases(stampChoiceNums(scrubTarget(html)));
 }
 
 function blankSpan(val, edition) {
@@ -650,7 +659,7 @@ function practiceSet(unit) {
   const gate1 = [].concat(unit.problems.concept_check || []).concat(unit.problems.basic || []);
   const advanced = [].concat(unit.problems.advanced || []);
   const have = gate1.length + advanced.length;
-  const extra = have >= 40 ? [] : (unit.problems.reserve || []).slice(0, 40 - have);
+  const extra = have >= 26 ? [] : (unit.problems.reserve || []).slice(0, 26 - have);
   return { gate1: gate1, gate2: advanced.concat(extra) };
 }
 
@@ -964,18 +973,20 @@ function styles() {
     --tint:#F8FAFC; --teacher:#C85A32;
     --theme-primary:#1B365D; --theme-accent:#D99B26; --theme-bg:#F8FAFC;
     --font-ko:"Noto Sans KR", sans-serif;
-    --font-en:"Source Serif 4", "Libre Baskerville", Georgia, serif;
+    --font-en:"IBM Plex Sans", "Noto Sans", sans-serif;
+    --question-gap:28px; --writing-line-gap:26px; --section-gap:8px;
     --font-label:Montserrat, "Noto Sans KR", sans-serif;
     --q-pad:0px; --q-gap:28px;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
-  body { font-family: var(--font-ko); color: var(--ink); font-size: 10.5pt; font-weight: 400; line-height: 1.65; letter-spacing: -0.03em; background: #EEF2F6; }
+  body { font-family: var(--font-ko); color: var(--ink); font-size: 10.5pt; font-weight: 400; line-height: 1.65; letter-spacing: -0.03em; background: #EEF2F6; word-break: keep-all; overflow-wrap: break-word; }
+  .nowrap { white-space: nowrap; }
   u { text-decoration: underline; text-underline-offset: 2px; }
   .a4-sheet { width: 210mm; height: 297mm; padding: 11mm 13mm 11mm 13mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
   .a4-sheet.sheet-open { padding-top: 0; }
   .running-header, .sheet-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-family: var(--font-label); font-size: 8pt; letter-spacing: 0.04em; flex: 0 0 auto; }
-  .running-header { border-bottom: 1.5px solid var(--navy); padding-bottom: 4px; margin-bottom: 8px; }
+  .running-header { border-bottom: 1.5px solid var(--navy); padding-bottom: 4px; margin-bottom: 10px; }
   .run-left { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--navy); }
   .run-emblem { width: 14px; height: 14px; object-fit: cover; flex: 0 0 auto; }
   .run-brand { font-weight: 700; }
@@ -987,9 +998,9 @@ function styles() {
   .blank-sheet .sheet-foot { border-top-color: transparent; }
   .blank-sheet .sheet-foot div { visibility: hidden; }
   .page-pill { color: var(--navy); font-family: var(--font-label); font-weight: 700; letter-spacing: 0.06em; }
-  .sheet-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-  .flow-row + .flow-row, .flow-row + .q-row, .q-row + .flow-row { margin-top: var(--flow-gap, 8px); }
-  .q-row + .q-row { margin-top: var(--q-gap, 28px); }
+  .sheet-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding-top: 2mm; }
+  .flow-row + .flow-row, .flow-row + .q-row, .q-row + .flow-row { margin-top: var(--section-gap, var(--flow-gap, 8px)); }
+  .q-row + .q-row { margin-top: var(--question-gap, var(--q-gap, 28px)); }
   .flow-row + .flow-lead, .q-row + .flow-lead { margin-top: var(--lead-gap, 22px); }
   .q-row { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; align-items: stretch; position: relative; }
   .q-row::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--line); }
@@ -1047,12 +1058,13 @@ function styles() {
   .write-check { margin-left: auto; font-family: var(--font-ko); font-size: 8pt; color: var(--muted); letter-spacing: -0.02em; }
   .self-inst { margin: 0 0 6px; font-size: 10.5pt; line-height: 1.65; }
   .write-prompt { margin-top: 8px; font-size: 10.5pt; line-height: 1.65; }
-  .write-slot { margin-top: 26px; }
-  .write-prompt .write-line, .write-slot .write-line { margin-top: 26px; }
+  .write-slot { margin-top: var(--writing-line-gap, 26px); }
+  .write-prompt .write-line, .write-slot .write-line { margin-top: var(--writing-line-gap, 26px); }
   .write-line { height: 0; border: 0; border-bottom: 1px solid #64748B; }
   .write-line + .write-line { display: none; }
   .criteria { margin: 6px 0 0; font-size: 8.5pt; color: var(--muted); }
-  .q-lead { display: flex; gap: 8px; align-items: baseline; margin: 0; padding: 6px 8px; background: #F1F5F9; border-left: 3.5px solid #1B365D; color: var(--navy); font-weight: 700; font-size: 10.5pt; line-height: 1.65; }
+  .q-lead { display: flex; gap: 8px; align-items: baseline; margin: 0; padding: 6px 8px; background: #F1F5F9; border-left: 3.5px solid #1B365D; color: var(--navy); font-weight: 700; font-size: 10.5pt; line-height: 1.65; break-after: avoid; page-break-after: avoid; }
+  .q-row, .flow-row, .concept, .step-table, .write-block { break-inside: avoid; page-break-inside: avoid; }
   .q-range { font-family: var(--font-label); letter-spacing: 0.02em; color: #D97706; flex: 0 0 auto; }
   .q-item { display: grid; grid-template-columns: 24px 1fr; column-gap: 4px; break-inside: avoid; page-break-inside: avoid; background: transparent; border: 0; padding: 0 0 6px; min-width: 0; }
   .q-num { font-family: var(--font-label); font-weight: 700; color: #1B365D; font-size: 10pt; letter-spacing: 0; }
@@ -1066,7 +1078,7 @@ function styles() {
   .mc-key { color: var(--teacher); font-weight: 700; }
   .mc-key .choice-num { border-color: var(--teacher); color: var(--teacher); }
   .gap { display: inline-block; min-width: 75px; border-bottom: 1.5px solid #1B365D; height: 0.9em; vertical-align: baseline; }
-  .gap.wide { display: block; width: 100%; height: 0; margin-top: 26px; border-bottom: 1px solid #64748B; }
+  .gap.wide { display: block; width: 100%; height: 0; margin-top: var(--writing-line-gap, 26px); border-bottom: 1px solid #64748B; }
   .q-key { margin-top: 2px; font-size: 8.5pt; line-height: 1.4; color: var(--teacher); font-weight: 700; }
   .q-key-blank { border-bottom: 1px solid #E2E8F0; color: transparent; min-height: 14px; }
   .csat { margin: 0; padding-top: 10px; break-inside: avoid; page-break-inside: avoid; }
@@ -1119,7 +1131,7 @@ function styles() {
   .cover-goal { margin: 8px 0 0; font-size: 10pt; line-height: 1.45; color: var(--theme-muted); }
   .cover-index { padding: 0 14mm 0 16mm; min-height: 0; display: flex; flex-direction: column; }
   .cover-index-label { font-family: var(--font-label); font-weight: 800; letter-spacing: 0.16em; font-size: 8pt; color: var(--theme-accent); margin-bottom: 4px; }
-  .cover-index-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 12px; align-content: start; }
+  .cover-index-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; align-content: start; }
   .cover-unit { display: grid; grid-template-columns: 30px minmax(0, 1fr) 24px; gap: 4px; align-items: start; border-top: 1px solid var(--theme-line); padding: 4px 0; font-size: 9pt; line-height: 1.35; min-width: 0; }
   .cover-code { font-family: var(--font-label); font-weight: 800; letter-spacing: 0.02em; color: var(--theme-accent); }
   .cover-name { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -1145,7 +1157,8 @@ function styles() {
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .a4-sheet { margin: 0; break-after: page; page-break-after: always; }
     .a4-sheet:last-child { break-after: auto; page-break-after: auto; }
-    .q-item, .concept, .ex, .write-block, .csat, .ans-row { break-inside: avoid; page-break-inside: avoid; }
+    .q-item, .q-row, .flow-row, .concept, .ex, .write-block, .csat, .ans-row, .step-table { break-inside: avoid; page-break-inside: avoid; }
+    .q-lead, .sec-head { break-after: avoid; page-break-after: avoid; }
   }
   @page { size: A4 portrait; margin: 0; }
   `;
@@ -1217,7 +1230,15 @@ function sheetHtml(unit, edition, rows, page, total) {
     const cls = (row.role === 'anchor' ? 'flow-row anchor' : 'flow-row') + (lead ? ' flow-lead' : '');
     return '<div class="' + cls + '">' + html + '</div>';
   }).join('');
-  const vars = ['--q-gap:' + gap + 'px', '--flow-gap:' + flow + 'px', '--lead-gap:' + lead + 'px'];
+  const write = rows.reduce((max, row) => Math.max(max, row.writeGap || 26), 26);
+  const vars = [
+    '--q-gap:' + gap + 'px',
+    '--question-gap:' + gap + 'px',
+    '--flow-gap:' + flow + 'px',
+    '--section-gap:' + flow + 'px',
+    '--lead-gap:' + lead + 'px',
+    '--writing-line-gap:' + write + 'px'
+  ];
   if (pad) vars.push('--q-pad:' + pad + 'px');
   const style = vars.length ? ' style="' + vars.join(';') + '"' : '';
   const zoom = rows.squeeze && rows.squeeze < 0.995 ? ' style="zoom:' + rows.squeeze + '"' : '';
@@ -1243,16 +1264,15 @@ function extractSheets(html) {
 }
 
 function fontLinks() {
-  return '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800;900&family=Noto+Sans+KR:wght@400;600;700;900&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">';
+  return '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=Montserrat:wght@700;800;900&family=Noto+Sans:wght@400;600&family=Noto+Sans+KR:wght@400;600;700;900&display=swap">';
 }
 
 function renumberSheet(sheet, page, total) {
   return String(sheet).replace(/PAGE\s+\d+\s*\/\s*\d+/, 'PAGE ' + page + ' / ' + total);
 }
 
-function blankLeaf(page, total) {
-  return '<section class="a4-sheet blank-sheet"><div class="sheet-body"></div>'
-    + '<div class="sheet-foot"><div></div><span class="page-pill">PAGE ' + page + ' / ' + total + '</span></div></section>';
+function blankLeaf() {
+  return '<section class="a4-sheet blank-sheet"><div class="sheet-body"></div></section>';
 }
 
 function coverTheme(theme) {
@@ -1323,7 +1343,7 @@ function coverSheet(volume, edition, toc, missing, total, theme) {
     + '<footer class="cover-bottom"><div class="cover-write"><div class="cover-field"><span>NAME</span><i></i></div>'
     + '<div class="cover-field"><span>CLASS</span><i></i></div></div><div class="cover-pub">'
     + barcodeSvg() + '<div class="cover-pub-line">SALT ACADEMY PUBLISHING · SONGDO</div>'
-    + '<div class="cover-page-quiet">PAGE 1 / ' + total + '</div></div></footer></div></section>';
+    + '</div></footer></div></section>';
 }
 
 function bookClinicSheet(volume, edition, page, total, index, count) {
@@ -1341,14 +1361,13 @@ function stitchBook(volume, edition, parts, missing, clinicPages, theme) {
   let next = 2 + front;
   const placed = parts.map((part) => {
     const sheets = (part.sheets || []).slice();
-    if (sheets.length % 2 === 1) sheets.push(blankLeaf(1, 1));
     const start = next;
     next += sheets.length;
     return { code: part.code, title: part.title, start, sheets };
   });
   const total = next - 1 + extra;
   const sheets = [coverSheet(volume, edition, placed, missing, total, theme)];
-  for (let n = 0; n < front; n++) sheets.push(blankLeaf(n + 2, total));
+  for (let n = 0; n < front; n++) sheets.push(blankLeaf());
   placed.forEach((part) => {
     part.sheets.forEach((sheet, index) => {
       sheets.push(renumberSheet(sheet, part.start + index, total));
@@ -1802,9 +1821,125 @@ function makeEvenFilled(pages, studentFit, teacherFit, budget) {
   return true;
 }
 
-function ensureEven(pages) {
-  if (pages.length % 2 === 0) return;
-  pages.push([{ role: 'pad', h: 0, blocks: [] }]);
+function flatRows(pages) {
+  return pages.reduce((all, page) => all.concat(page), []);
+}
+
+function setGaps(rows, gaps) {
+  rows.forEach((row) => {
+    row.qGap = gaps.q;
+    row.flowGap = gaps.flow;
+    row.leadGap = gaps.lead;
+    row.writeGap = gaps.write;
+  });
+}
+
+function repackRows(rows, budget) {
+  return parkCsat(pullForward(stickHeads(packRows(rows, budget), budget), budget), budget);
+}
+
+async function fitEvenPages(pages, budget, fitOne, paired) {
+  let student = paired ? await fitOne('student', pages) : await fitOne('answer', pages);
+  let teacher = paired ? await fitOne('teacher', pages) : student;
+  if (pages.length % 2 === 0) return { pages, student, teacher };
+  if (pages.length >= 2) {
+    const merged = pages.map((page) => page.slice());
+    const tail = merged.pop();
+    merged[merged.length - 1] = merged[merged.length - 1].concat(tail);
+    const mergedFitStudent = paired ? await fitOne('student', merged) : await fitOne('answer', merged);
+    const mergedFitTeacher = paired ? await fitOne('teacher', merged) : mergedFitStudent;
+    const mergedFills = merged.map((_, index) => (paired ? shorterFill(mergedFitStudent, mergedFitTeacher, index) : fitAt(mergedFitStudent, index)));
+    if (Math.max(mergedFitStudent.max, mergedFitTeacher.max) <= 1.5 && mergedFills.every((fill) => fill >= 0.70)) {
+      pages.splice(0, pages.length, ...merged);
+      return { pages, student: mergedFitStudent, teacher: mergedFitTeacher };
+    }
+  }
+
+  async function measure(next) {
+    const s = paired ? await fitOne('student', next) : await fitOne('answer', next);
+    const t = paired ? await fitOne('teacher', next) : s;
+    const fills = next.map((_, index) => (paired ? shorterFill(s, t, index) : fitAt(s, index)));
+    return { s, t, fills, floor: fills.reduce((min, fill) => Math.min(min, fill), 1), overflow: Math.max(s.max, t.max) };
+  }
+
+  const rows = flatRows(pages);
+  let next = null;
+  let fit = null;
+  for (const scale of [1, 0.94, 0.88, 0.82, 0.76]) {
+    const packed = scale === 1
+      ? pages.map((page) => page.slice())
+      : repackRows(rows, Math.max(200, Math.round(budget * scale)));
+    if (scale !== 1 && packed.length !== pages.length + 1) continue;
+    if (scale === 1) {
+      const last = packed[packed.length - 1];
+      for (let step = 0; step < 8 && last.length > 1; step++) {
+        last.forEach((row) => {
+          row.qGap = Math.min(48, (row.qGap || 28) + 4);
+          row.flowGap = Math.min(28, (row.flowGap || 8) + 2);
+          row.leadGap = Math.min(36, (row.leadGap || 22) + 2);
+        });
+        if (usedOf(last) <= budget && step < 5) continue;
+        const moved = takeBack(last);
+        if (!moved.length) break;
+        last.splice(last.length - moved.length, moved.length);
+        packed.push(moved);
+        break;
+      }
+    }
+    if (packed.length % 2 !== 0) continue;
+    const measured = await measure(packed);
+    if (measured.overflow > 1.5) continue;
+    if (!fit || measured.floor > fit.floor) {
+      next = packed;
+      fit = measured;
+    }
+    if (measured.floor >= 0.70) break;
+  }
+  if (!next) return { pages, student, teacher };
+
+  for (let round = 0; round < 30; round++) {
+    if (fit.floor >= 0.70) break;
+    let short = 0;
+    fit.fills.forEach((fill, index) => { if (fill < fit.fills[short]) short = index; });
+    let moved = false;
+    const prev = short > 0 ? next[short - 1] : null;
+    const prevRow = prev && prev[prev.length - 1];
+    if (prev && prev.length > 1 && prevRow && prevRow.role !== 'hero' && fit.fills[short - 1] >= 0.74) {
+      prev.pop();
+      next[short].unshift(prevRow);
+      const trial = await measure(next);
+      if (trial.overflow <= 1.5 && trial.fills[short] > fit.fills[short] + 0.01) {
+        fit = trial;
+        moved = true;
+      } else {
+        next[short].shift();
+        prev.push(prevRow);
+      }
+    }
+    if (!moved && short < next.length - 1) {
+      const donor = next[short + 1];
+      const row = donor && donor[0];
+      if (donor && donor.length > 1 && row && row.role !== 'hero') {
+        donor.shift();
+        next[short].push(row);
+        const trial = await measure(next);
+        if (trial.overflow <= 1.5 && trial.fills[short] > fit.fills[short] + 0.01) {
+          fit = trial;
+          moved = true;
+        } else {
+          next[short].pop();
+          donor.unshift(row);
+        }
+      }
+    }
+    if (!moved) break;
+  }
+
+  if (fit.floor >= 0.70 && fit.overflow <= 1.5 && next.length % 2 === 0) {
+    pages.splice(0, pages.length, ...next);
+    return { pages, student: fit.s, teacher: fit.t };
+  }
+  return { pages, student, teacher };
 }
 
 function spreadSlack(pages, studentFit, teacherFit, budget) {
@@ -1991,6 +2126,7 @@ async function buildUnit(doc) {
           qGap: row.qGap || 0,
           flowGap: row.flowGap || 0,
           leadGap: row.leadGap || 0,
+          writeGap: row.writeGap || 0,
           h: row.h,
           singleHalf: row.blocks.length === 1 && row.blocks[0].span === 'half',
           blocks: row.blocks.map((b) => ({
@@ -2023,7 +2159,6 @@ async function buildUnit(doc) {
       }
       break;
     }
-    ensureEven(bookPages);
     spreadSlack(bookPages, studentFit, teacherFit, budget);
     studentFit = await fitEdition('student', bookPages);
     teacherFit = await fitEdition('teacher', bookPages);
@@ -2059,6 +2194,10 @@ async function buildUnit(doc) {
       studentFit = await fitEdition('student', bookPages);
       teacherFit = await fitEdition('teacher', bookPages);
     }
+    const evenBook = await fitEvenPages(bookPages, budget, fitEdition, true);
+    bookPages = evenBook.pages;
+    studentFit = evenBook.student;
+    teacherFit = evenBook.teacher;
     const placedIds = usedIds(bookPages);
     stampQuestions(bookPages);
 
@@ -2083,7 +2222,6 @@ async function buildUnit(doc) {
       }
       break;
     }
-    ensureEven(answerPages);
     spreadSlack(answerPages, answerFit, answerFit, budget);
     answerFit = await fitEdition('answer', answerPages);
     for (let attempt = 1; attempt <= 3; attempt++) {
@@ -2096,6 +2234,9 @@ async function buildUnit(doc) {
       });
       answerFit = await fitEdition('answer', answerPages);
     }
+    const evenAnswer = await fitEvenPages(answerPages, budget, fitEdition, false);
+    answerPages = evenAnswer.pages;
+    answerFit = evenAnswer.student;
     stampQuestions(answerPages);
 
     function htmlFor(edition, pages) {
