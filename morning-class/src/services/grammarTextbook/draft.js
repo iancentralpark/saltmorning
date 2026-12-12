@@ -175,7 +175,7 @@ function teachPrompt(ctx, subpoints, counts) {
     '개념 카드 explanation은 문단마다 핵심 개념어 3개 이상 5개 이하를 {{blank:정답}}으로 뚫어라. 예: 주어가 하나이면 {{blank:단수}}이고 둘 이상이면 {{blank:복수}}이다. 카드 전체로 빈칸이 5개보다 적어도 문단마다 3개는 있어야 한다.',
     '개념 카드는 3개 또는 4개. 각 카드 explanation은 2~3문장의 문단 하나 또는 둘이다.',
     '모든 개념 카드에 대표 예문 2개를 넣어라. 각 예문은 영어 문장 en과 한글 해석 ko를 둘 다 가져야 한다. printed 1개와 lecture_only 1개다.',
-    '빈칸은 핵심 문법 용어와 공식 키워드만 뚫어라. 조사와 이다, 한다 같은 일반 서술어는 남기고, 문단과 공식 칸의 빈칸 글자 수는 그 글의 15% 이상 25% 이하로 맞춰라.',
+    '빈칸은 핵심 문법 용어와 공식 키워드만 뚫어라. 조사와 이다, 한다 같은 일반 서술어는 남기고, 문단과 공식 칸의 빈칸 글자 수는 그 글의 12% 이상 30% 이하로 맞춰라.',
     '카드 설명은 노트의 문장을 다시 쓰지 마라. 노트는 골격, 카드는 그 골격의 뜻과 예문이다.',
     'self_sentence_prompt.prompts는 3개. 지시문은 격식체로 써라.',
     '하위 항목을 설명과 예문에 실제로 넣어라: ' + JSON.stringify(subpoints),
@@ -304,8 +304,8 @@ function reviewSummaryPrompt(ctx) {
     '이번 권에서 새로 다룬 개념은 monthUnits다. 명세가 더 앞선 강의를 포함하면 그 범위도 표본으로만 다룬다.',
     'STEP 1은 step1_tables 1개 또는 2개다. 줄글로 쓰지 마라. 이번 범위의 핵심 공식과 구별을 표로 묶어라. headers는 범위에 맞게 3열 또는 4열, rows는 4행 이상이다.',
     'concepts는 개념 단원 묶음 3개 또는 4개.',
-    'STEP 1 표의 형태·공식과 의미 칸은 {{blank:정답}}으로 핵심 문법 용어만 뚫어라. 대표 예문 열에는 빈칸을 넣지 마라. 빈칸 글자 수는 공식·의미 칸 전체의 15% 이상 25% 이하다.',
-    '각 카드 subtitle은 강 번호와 단원명. explanation은 이미 배운 내용의 짧은 회상이고, 핵심 문법 용어만 {{blank:정답}}으로 뚫어 빈칸 글자 수를 설명의 15% 이상 25% 이하로 맞춰라. 조사와 일반 서술어는 남긴다. 예문은 카드마다 영어 문장과 한글 해석 2개다. 밑줄은 <u>단어</u>만 쓴다.',
+    'STEP 1 표의 형태·공식과 의미 칸은 {{blank:정답}}으로 핵심 문법 용어만 뚫어라. 대표 예문 열에는 빈칸을 넣지 마라. 빈칸 글자 수는 공식·의미 칸 전체의 12% 이상 30% 이하다.',
+    '각 카드 subtitle은 강 번호와 단원명. explanation은 이미 배운 내용의 짧은 회상이고, 핵심 문법 용어만 {{blank:정답}}으로 뚫어 빈칸 글자 수를 설명의 12% 이상 30% 이하로 맞춰라. 조사와 일반 서술어는 남긴다. 예문은 카드마다 영어 문장과 한글 해석 2개다. 밑줄은 <u>단어</u>만 쓴다.',
     'self_sentence_prompt는 틀린 문장을 다시 쓰는 지시와 칸 3개다.',
     '다음 달 이후의 문법은 넣지 마라.',
     '',
@@ -680,8 +680,8 @@ function teachProblems(teach) {
     const examples = asArray(concept && concept.examples).filter((ex) => ex && String(ex.en || '').trim() && String(ex.ko || '').trim());
     if (examples.length < 2) problems.push((index + 1) + '번 개념 카드에 영어 예문과 한글 해석이 2개 없다.');
     const ratio = blankRatio(concept && concept.explanation);
-    if (ratio < 0.15 || ratio > 0.25) {
-      problems.push((index + 1) + '번 개념 설명의 빈칸 비율이 ' + Math.round(ratio * 100) + '%다. 15~25%로 맞춰라.');
+    if (ratio < 0.12 || ratio > 0.30) {
+      problems.push((index + 1) + '번 개념 설명의 빈칸 비율이 ' + Math.round(ratio * 100) + '%다. 12~30%로 맞춰라.');
     }
   });
   const tables = asArray(root.step1_tables);
@@ -702,8 +702,8 @@ function teachProblems(teach) {
       });
     });
     const ratio = blankRatio(body);
-    if (body && (ratio < 0.15 || ratio > 0.25)) {
-      problems.push('STEP 1 표 ' + (tableIndex + 1) + ' 공식·의미 칸의 빈칸 비율이 ' + Math.round(ratio * 100) + '%다. 15~25%로 맞춰라.');
+    if (body && (ratio < 0.12 || ratio > 0.30)) {
+      problems.push('STEP 1 표 ' + (tableIndex + 1) + ' 공식·의미 칸의 빈칸 비율이 ' + Math.round(ratio * 100) + '%다. 12~30%로 맞춰라.');
     }
   });
   return problems;
