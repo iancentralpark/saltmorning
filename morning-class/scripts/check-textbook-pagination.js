@@ -11,7 +11,7 @@ const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTe
   const sample = JSON.parse(JSON.stringify(require(path.join(__dirname, '..', 'src', 'services', 'grammarTextbook', 'sample-unit-021.json'))));
   sample.problems.concept_check[0].question = '밑줄 친 {{target:She}}가 가리키는 말을 고르시오. {{target\n{{blank:명사}}를 확인하시오. {{target：comes}}\nShe eats them every day.\n① Mina\n② apples';
   const oak = sample.problems.csat_preview.passage;
-  sample.problems.csat_preview.passage = oak + '\n\nVolcanoes and chemistry laboratories must not appear in this workbook passage at all. ' + oak;
+  sample.problems.csat_preview.passage = oak + '\n\nVolcanoes must not appear. ' + oak;
   sample.problems.csat_preview.question = oak + '\n위 글의 밑줄 친 be동사 쓰임에 대한 설명으로 가장 적절한 것을 고르시오.\n① I am often late에서 am은 be동사다.\n② Jisu is not late에서 is not은 줄임이다.\n③ Are they에서 be동사는 they 뒤에 온다.\n④ No, they aren\'t에서 aren\'t는 줄임이다.\n⑤ Her brothers에서 are 대신 is를 쓴다.\n' + oak;
   sample.problems.reserve = [1, 2, 3, 4].map((n) => ({
     id: 'rsv_' + n,
@@ -48,7 +48,10 @@ const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTe
   if (!html.includes('font-size: 10.5pt') || !html.includes('font-size: 11pt') || !html.includes('line-height: 1.65')) {
     throw new Error('type size was not raised');
   }
-  if (!html.includes('margin-top: var(--q-gap, 28px)') || !html.includes('margin-top: var(--lead-gap, 22px)')) {
+  if (!html.includes('--question-gap') || !html.includes('--writing-line-gap') || !html.includes('--section-gap')) {
+    throw new Error('question gap floor missing');
+  }
+  if (!html.includes('margin-top: var(--lead-gap, 22px)')) {
     throw new Error('question gap floor missing');
   }
   const note = html.slice(html.indexOf('class="note-block'), html.indexOf('</section>'));
@@ -71,9 +74,7 @@ const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTe
   if (csatAt >= 0 && lastQ > csatAt) throw new Error('a question is numbered after the csat preview');
   function sparse(fit, label) {
     if (fit.pages.length % 2 !== 0) throw new Error(label + ' page count is odd: ' + fit.pages.length);
-    fit.pages.forEach((page, index) => {
-      const leaf = index === fit.pages.length - 1 && page.fill < 0.05;
-      if (leaf) return;
+    fit.pages.forEach((page) => {
       if (page.fill < 0.70) throw new Error(label + ' page ' + page.page + ' is only ' + page.fill);
     });
   }

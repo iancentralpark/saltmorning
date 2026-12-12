@@ -23,12 +23,12 @@ if (!sheets[0].includes('cover-sheet') || !sheets[0].includes('theme-light') || 
   throw new Error('cover page');
 }
 if (sheets[0].includes('unit-hero') || sheets[0].includes('hero-title')) throw new Error('cover used a chapter banner');
-if (!sheets[0].includes('PAGE 1 / 7')) throw new Error('cover page number');
+if (/PAGE\s+\d+/.test(sheets[0])) throw new Error('cover still prints a page number');
 if (!sheets[0].includes('001') || !sheets[0].includes('002') || !sheets[0].includes('008')) {
   throw new Error('cover index missing a chapter');
 }
-if (!sheets[1].includes('blank-sheet') || !sheets[1].includes('PAGE 2 / 7')) throw new Error('page 2 should be blank');
-if (!sheets[2].includes('blank-sheet') || !sheets[2].includes('PAGE 3 / 7')) throw new Error('page 3 should be blank');
+if (!sheets[1].includes('blank-sheet') || /PAGE\s+\d+/.test(sheets[1])) throw new Error('page 2 should be blank without a page number');
+if (!sheets[2].includes('blank-sheet') || /PAGE\s+\d+/.test(sheets[2])) throw new Error('page 3 should be blank without a page number');
 if (sheets[1].includes('UNIT') || sheets[2].includes('UNIT')) throw new Error('blank leaf has chapter content');
 if (!sheets[3].includes('PAGE 4 / 7')) throw new Error('first unit should open on page 4');
 if (!sheets[6].includes('PAGE 7 / 7')) throw new Error('last page number');
@@ -45,7 +45,7 @@ const longBook = service.stitchBook(volume, 'student', [
   { code: '007', title: '1·2형식과 보어', sheets: [sheet(1, 1, '007')] }
 ], []);
 ['002', '006', '007'].forEach((code, index) => {
-  const page = 4 + index * 2;
+  const page = 4 + index;
   const row = new RegExp('cover-code">' + code + '<[\\s\\S]*?cover-page">' + page + '<');
   if (!row.test(longBook.html)) throw new Error('long title ' + code + ' lost page ' + page);
 });
@@ -57,7 +57,7 @@ if (!navy.html.includes('theme-navy') || !navy.html.includes('TEACHER EDITION'))
 const withClinic = service.stitchBook(volume, 'student', parts, [], 2);
 const clinicSheets = service.extractSheets(withClinic.html);
 if (clinicSheets.length !== 9) throw new Error('clinic pages ' + clinicSheets.length);
-if (!clinicSheets[0].includes('PAGE 1 / 9')) throw new Error('cover total');
+if (/PAGE\s+\d+/.test(clinicSheets[0])) throw new Error('cover still prints a page number');
 const clinic = clinicSheets[7];
 if (!clinic.includes('오답노트') || !clinic.includes('clinic-table') || !clinic.includes('1차 오답 완료')) {
   throw new Error('clinic tail');
