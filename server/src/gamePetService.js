@@ -17,7 +17,7 @@ const STAGE_AT = [1, 4, 8, 13, 20];
 /** On-screen size as a fraction of the hero height. Babies ~40%; fully grown ~75%. */
 const STAGE_SCALE = [0.40, 0.48, 0.56, 0.66, 0.75];
 const FEEDS_PER_DAY = 3;
-const PET_BASE = { COMMON: 1.5, RARE: 1.8, EPIC: 2.2 };
+const PET_BASE = { COMMON: 1.5, RARE: 1.8, EPIC: 2.2, MYTHICAL: 4.4 };
 const PET_GROWTH = 0.06;
 const PET_SKILL_MULT = { tackle: 1, special: 1.6, ult: 2.5 };
 const SKILL_AT = { tackle: 1, special: STAGE_AT[2], ult: STAGE_AT[4] };
@@ -60,11 +60,13 @@ const SPECIES = {
   capybara: { rarity: 'RARE', icon: '🦫', hatch: 10, stages: ['Soft Pup', 'Pond Cub', 'Flower Capy', 'Orange Capy', 'Hydro King'], skills: ['Nose Nuzzle', 'Chill Splash', 'Hydro Hug'] },
   hedgehog: { rarity: 'RARE', icon: '🦔', hatch: 11, stages: ['Prickle Pup', 'Leaf Hog', 'Berry Scout', 'Star Hog', 'Crown Hedgehog'], skills: ['Spike Roll', 'Berry Toss', 'Quill Storm'] },
   chicken: { rarity: 'COMMON', icon: '🐔', hatch: 8, stages: ['Peep Chick', 'Fluff Chick', 'Yard Hen', 'Proud Rooster', 'Golden King'], skills: ['Peck Peck', 'Wing Flap', 'Dawn Crow'] },
-  pig: { rarity: 'COMMON', icon: '🐷', hatch: 8, stages: ['Pink Piglet', 'Apple Piglet', 'Spotted Pig', 'Flower Pig', 'King Pig'], skills: ['Snout Boop', 'Apple Roll', 'Royal Oink'] }
+  pig: { rarity: 'COMMON', icon: '🐷', hatch: 8, stages: ['Pink Piglet', 'Apple Piglet', 'Spotted Pig', 'Flower Pig', 'King Pig'], skills: ['Snout Boop', 'Apple Roll', 'Royal Oink'] },
+  giraffe: { rarity: 'RARE', icon: '🦒', hatch: 10, stages: ['Spot Calf', 'Leaf Giraffe', 'Scarf Giraffe', 'Star Giraffe', 'Crown Giraffe'], skills: ['Nose Boop', 'Leaf Swing', 'Crown Reach'] },
+  salt: { rarity: 'MYTHICAL', icon: '🧂', hatch: 16, stages: ['Salt Pinch', 'Flag Sprout', 'Book Hopper', 'Academy Salt', 'Mythic Salt'], skills: ['Flag Tap', 'Salt Burst', 'Academy Shine'] }
 };
 
 const IMG = '/img/magic/pet/evo/';
-const ASSET_V = '20261207a';
+const ASSET_V = '20261211b';
 
 /** 60 XP for Lv 2, +15 more for each level after. */
 function xpForLevel(level) {
@@ -539,7 +541,8 @@ async function getPets(studentId) {
     eggs: catalog.filter(function (it) { return it.type === 'EGG'; }).map(function (it) {
       const species = it.id.replace(/^egg_/, '');
       const sp = SPECIES[species] || {};
-      return { id: it.id, species: species, name: it.name, price: it.price, rarity: it.rarity, imageUrl: it.image_url,
+      return { id: it.id, species: species, name: it.name, price: it.price,
+        rarity: it.id === 'egg_salt' ? 'MYTHICAL' : it.rarity, imageUrl: it.image_url,
         icon: sp.icon, finalName: sp.stages ? sp.stages[4] : null, hatchSets: sp.hatch || null, owned: !!ownedSpecies[species] };
     }),
     stageAt: STAGE_AT
