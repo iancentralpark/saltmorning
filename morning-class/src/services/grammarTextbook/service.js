@@ -2186,12 +2186,15 @@ async function renderVolume(volumeNumber, edition, clinicPages, theme) {
       sheets: extractSheets(built.editions[editionName].html)
     });
   }
-  if (!parts.length) {
-    const err = new Error(volume.volume + '권에 저장된 단원이 없습니다. 단원을 먼저 만드세요.');
+  if (missing.length || !parts.length) {
+    const names = missing.map((unit) => unit.code).join(', ');
+    const err = new Error(names
+      ? (names + '강을 아직 만들지 못했습니다. 이 달 책 만들기가 그 단원을 다시 만들고, 모두 생긴 뒤에 책을 묶습니다.')
+      : (volume.volume + '권에 저장된 단원이 없습니다. 단원을 먼저 만드세요.'));
     err.statusCode = 409;
     throw err;
   }
-  const book = stitchBook(volume, editionName, parts, missing, clinicPages, theme);
+  const book = stitchBook(volume, editionName, parts, [], clinicPages, theme);
   return {
     volume: volume.volume,
     title: volume.title,
@@ -2263,9 +2266,11 @@ async function liveAsk(stage, payload) {
         len: String(text).length
       });
     } catch (e) {
-      if (e && (e.code === 'SKIP_BLIND' || e.statusCode)) throw e;
-      lastErr = new Error(formatGeminiClientError(e));
-      lastErr.statusCode = 502;
+      if (e && e.code === 'SKIP_BLIND') throw e;
+      const status = e && Number(e.statusCode);
+      if (status && status !== 408 && status !== 429 && status < 500) throw e;
+      lastErr = status ? e : new Error(formatGeminiClientError(e));
+      if (!lastErr.statusCode) lastErr.statusCode = 502;
       console.warn('[textbook]', stage, 'ask fail', lastErr.message);
     }
     prompt = payload.prompt + '\n이전 응답이 잘렸거나 JSON이 아니었다. 문장은 짧게 쓰고, 완전한 JSON 객체 하나만 반환하라.';
@@ -2330,24 +2335,48 @@ async function persistJob(job) {
   }
 }
 
+function briefError(err) {
+  return String((err && err.message) || '생성에 실패했습니다.').replace(/\s+/g, ' ').slice(0, 180);
+}
+
 async function runVolumeSequence(units, hooks) {
   const made = [];
   const skipped = [];
   const failed = [];
+  const attempts = Math.max(1, Math.min(8, Number(hooks && hooks.attempts) || 4));
   for (let i = 0; i < units.length; i++) {
     const unit = units[i];
     const info = { index: i, total: units.length, code: unit.code };
     if (await hooks.hasDocument(unit)) {
       skipped.push(unit.code);
-      if (hooks.onProgress) hooks.onProgress(Object.assign({ phase: 'skip' }, info));
+      if (hooks.onProgress) hooks.onProgress(Object.assign({ phase: 'skip', attempt: 1, attempts }, info));
       continue;
     }
-    if (hooks.onProgress) hooks.onProgress(Object.assign({ phase: 'run' }, info));
-    try {
-      await hooks.generate(unit);
-      made.push(unit.code);
-    } catch (e) {
-      failed.push({ code: unit.code, error: e.message || '생성에 실패했습니다.' });
+    let lastErr = null;
+    let ok = false;
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      if (hooks.onProgress) {
+        hooks.onProgress(Object.assign({
+          phase: 'run',
+          attempt,
+          attempts,
+          error: lastErr ? briefError(lastErr) : ''
+        }, info));
+      }
+      try {
+        await hooks.generate(unit, attempt);
+        made.push(unit.code);
+        ok = true;
+        break;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    if (!ok) {
+      failed.push({
+        code: unit.code,
+        error: attempts + '번 시도 후 ' + briefError(lastErr)
+      });
     }
   }
   return { made, skipped, failed };
@@ -2560,24 +2589,38 @@ async function runVolumeJob(job, units) {
     onProgress: (info) => {
       job._cursor = info;
       const pct = Math.max(1, Math.round((info.index / info.total) * 100));
+      const again = info.attempt > 1 ? (' 다시 시도 ' + info.attempt + '/' + info.attempts) : '';
+      const why = info.error ? (' · 이전 시도: ' + info.error) : '';
       const message = info.phase === 'skip'
         ? info.code + '강은 이미 있어서 건너뜁니다. (' + (info.index + 1) + '/' + info.total + ')'
-        : info.code + '강 생성 중 (' + (info.index + 1) + '/' + info.total + ')';
+        : info.code + '강 생성 중' + again + ' (' + (info.index + 1) + '/' + info.total + ')' + why;
       touchJob(job, { progress: { pct, message } });
     }
   });
-  const failNote = result.failed.length
-    ? ' · 실패 ' + result.failed.map((item) => item.code).join(', ')
-    : '';
+  if (result.failed.length) {
+    const detail = result.failed.map((item) => item.code + '강 ' + item.error).join(' / ');
+    touchJob(job, {
+      status: 'error',
+      error: detail + ' 이 달 책 만들기를 다시 누르면 없는 단원만 이어서 만듭니다.',
+      made: result.made,
+      skipped: result.skipped,
+      failed: result.failed,
+      progress: {
+        pct: 100,
+        message: result.failed.map((item) => item.code).join(', ') + '강을 아직 만들지 못했습니다.'
+      }
+    });
+    return;
+  }
   touchJob(job, {
     status: 'done',
     made: result.made,
     skipped: result.skipped,
-    failed: result.failed,
+    failed: [],
     progress: {
       pct: 100,
       message: job.volume + '권 끝 · 만듦 ' + result.made.length
-        + ' · 건너뜀 ' + result.skipped.length + failNote
+        + ' · 건너뜀 ' + result.skipped.length
     }
   });
 }
