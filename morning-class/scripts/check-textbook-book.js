@@ -30,6 +30,25 @@ if (!sheets[0].includes('001') || !sheets[0].includes('002') || !sheets[0].inclu
 if (!sheets[1].includes('PAGE 2 / 5')) throw new Error('first unit should open on page 2');
 if (!sheets[4].includes('PAGE 5 / 5')) throw new Error('last page number');
 if (book.toc[0].page !== 2 || book.toc[1].page !== 4) throw new Error('toc pages ' + JSON.stringify(book.toc));
+if (!sheets[0].includes('cover-page">2<') || !sheets[0].includes('cover-page">4<')) {
+  throw new Error('cover page numbers missing');
+}
+if (!book.html.includes('background: #FFFFFF') || !book.html.includes('border-radius: 6px') || !book.html.includes('color: #1B365D')) {
+  throw new Error('name box is not a white writing field');
+}
+const longBook = service.stitchBook(volume, 'student', [
+  { code: '002', title: '일반동사 현재시제와 do/does', sheets: [sheet(1, 1, '002')] },
+  { code: '006', title: '형용사와 부사 기초: 역할·위치·형태', sheets: [sheet(1, 1, '006')] },
+  { code: '007', title: '1·2형식과 보어', sheets: [sheet(1, 1, '007')] }
+], []);
+['002', '006', '007'].forEach((code, index) => {
+  const page = index + 2;
+  const row = new RegExp('cover-code">' + code + '<[\\s\\S]*?cover-page">' + page + '<');
+  if (!row.test(longBook.html)) throw new Error('long title ' + code + ' lost page ' + page);
+});
+const leaked = service.stitchBook(Object.assign({}, volume, { title: '테스트 {{target: comes}} {{target' }), 'student', parts, []);
+if (leaked.html.includes('{{target')) throw new Error('target token survived the book');
+if (!leaked.html.includes('<u>comes</u>')) throw new Error('target was not underlined on the cover');
 const navy = service.stitchBook(volume, 'teacher', parts, [], 0, 'navy');
 if (!navy.html.includes('theme-navy') || !navy.html.includes('TEACHER EDITION')) throw new Error('navy teacher cover');
 const withClinic = service.stitchBook(volume, 'student', parts, [], 2);
@@ -37,11 +56,15 @@ const clinicSheets = service.extractSheets(withClinic.html);
 if (clinicSheets.length !== 7) throw new Error('clinic pages ' + clinicSheets.length);
 if (!clinicSheets[0].includes('PAGE 1 / 7')) throw new Error('cover total');
 const clinic = clinicSheets[5];
-if (!clinic.includes('오답노트') || !clinic.includes('clinic-grid') || !clinic.includes('1차 오답 완료')) {
+if (!clinic.includes('오답노트') || !clinic.includes('clinic-table') || !clinic.includes('1차 오답 완료')) {
   throw new Error('clinic tail');
 }
 if (!clinicSheets[6].includes('PAGE 7 / 7')) throw new Error('last clinic page');
 if (/>\s*1\s*<\/td>/.test(clinic) || />\s*23\s*<\/td>/.test(clinic)) throw new Error('clinic printed answer numbers');
-const blanks = clinic.match(/class="clinic-cell num/g) || [];
+const body = clinic.match(/<tbody>[\s\S]*<\/tbody>/);
+const blanks = body ? (body[0].match(/<tr/g) || []) : [];
 if (blanks.length < 12 || blanks.length > 14) throw new Error('clinic rows ' + blanks.length);
+if (!withClinic.html.includes('height: 46px') || !withClinic.html.includes('border-right: 1px solid #CBD5E1')) {
+  throw new Error('clinic rows are not ruled');
+}
 console.log(JSON.stringify({ pages: book.pageCount, toc: book.toc, clinic: withClinic.pageCount, rows: blanks.length }));
