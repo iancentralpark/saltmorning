@@ -224,7 +224,10 @@ async function main() {
   }
   [student, teacher].forEach((fit, index) => {
     const label = index ? 'teacher' : 'student';
-    fit.pages.forEach((page) => {
+    if (fit.pages.length % 2 !== 0) throw new Error(label + ' page count is odd: ' + fit.pages.length);
+    fit.pages.forEach((page, index) => {
+      const leaf = index === fit.pages.length - 1 && page.fill < 0.05;
+      if (leaf) return;
       if (page.fill < 0.70) throw new Error(label + ' page ' + page.page + ' is only ' + page.fill);
     });
   });

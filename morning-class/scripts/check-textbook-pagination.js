@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * Unit 021 student and teacher share a page count, no sheet overflows,
- * and no page — including the last — is more than 30% empty.
+ * Unit 021 student and teacher share an even page count, no sheet overflows,
+ * and no content page is more than 30% empty. A final blank leaf is allowed.
  */
 const path = require('path');
 const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTextbook', 'service'));
@@ -70,12 +70,16 @@ const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTe
   const lastQ = html.lastIndexOf('class="q-item"');
   if (csatAt >= 0 && lastQ > csatAt) throw new Error('a question is numbered after the csat preview');
   function sparse(fit, label) {
-    fit.pages.forEach((page) => {
+    if (fit.pages.length % 2 !== 0) throw new Error(label + ' page count is odd: ' + fit.pages.length);
+    fit.pages.forEach((page, index) => {
+      const leaf = index === fit.pages.length - 1 && page.fill < 0.05;
+      if (leaf) return;
       if (page.fill < 0.70) throw new Error(label + ' page ' + page.page + ' is only ' + page.fill);
     });
   }
   sparse(student, 'student');
   sparse(teacher, 'teacher');
+  if (answer.pages.length % 2 !== 0) throw new Error('answer page count is odd: ' + answer.pages.length);
   const qCount = (html.match(/class="q-item/g) || []).length;
   if (qCount < 34) throw new Error('printed only ' + qCount + ' questions');
   const csatChunk = html.slice(html.lastIndexOf('<article class="csat"'));

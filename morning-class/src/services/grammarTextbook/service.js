@@ -11,8 +11,11 @@
  *
  * Phase 1 takes a unit JSON document and packs it onto A4 sheets.
  * Student and teacher editions share page breaks. Block height is the
- * taller of the two editions. Chapter length is kept even so the next
- * chapter can open on the left page.
+ * taller of the two editions. A bound book is cover, two blank leaves,
+ * then the first chapter on page 4, so duplex keeps the cover on its
+ * own sheet and every chapter opens on the left. Chapter length stays
+ * even. When the larger type will not reflow cleanly, the chapter ends
+ * on one blank leaf.
  */
 
 const crypto = require('crypto');
@@ -61,7 +64,7 @@ const PHASES = [
     key: 'volume',
     title: '월간 한 권',
     state: 'planned',
-    summary: '1권(001–008강)을 학생용·교사용·정답 별책으로 묶는다. 표지는 오른쪽, 첫 단원은 왼쪽에서 시작한다.'
+    summary: '1권(001–008강)을 학생용·교사용·정답 별책으로 묶는다. 표지, 빈 쪽, 빈 쪽, 그리고 4쪽 왼쪽에서 첫 단원이 시작한다.'
   },
   {
     id: 5,
@@ -981,6 +984,8 @@ function styles() {
   .run-badge { font-size: 7.5pt; font-weight: 700; letter-spacing: 0.08em; color: var(--navy); }
   .run-badge.teacher, .run-badge.answer { color: var(--teacher); }
   .sheet-foot { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 8px; font-family: var(--font-ko); letter-spacing: -0.02em; }
+  .blank-sheet .sheet-foot { border-top-color: transparent; }
+  .blank-sheet .sheet-foot div { visibility: hidden; }
   .page-pill { color: var(--navy); font-family: var(--font-label); font-weight: 700; letter-spacing: 0.06em; }
   .sheet-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   .flow-row + .flow-row, .flow-row + .q-row, .q-row + .flow-row { margin-top: var(--flow-gap, 8px); }
@@ -1199,10 +1204,7 @@ function clinicSheet(unit, edition, page, total) {
 
 function sheetHtml(unit, edition, rows, page, total) {
   if (rows.length === 1 && rows[0].role === 'clinic') return clinicSheet(unit, edition, page, total);
-  if (rows.length === 1 && rows[0].role === 'pad') {
-    return '<section class="a4-sheet">' + chromeHeader(unit, edition)
-      + '<div class="sheet-body"></div>' + chromeFooter(unit, page, total) + '</section>';
-  }
+  if (rows.length === 1 && rows[0].role === 'pad') return blankLeaf(page, total);
   const anchor = rows.some((row) => row.role === 'anchor');
   const pad = rows.reduce((max, row) => Math.max(max, row.qPad || 0), 0);
   const gap = rows.reduce((max, row) => Math.max(max, row.qGap || 28), 28);
@@ -1246,6 +1248,11 @@ function fontLinks() {
 
 function renumberSheet(sheet, page, total) {
   return String(sheet).replace(/PAGE\s+\d+\s*\/\s*\d+/, 'PAGE ' + page + ' / ' + total);
+}
+
+function blankLeaf(page, total) {
+  return '<section class="a4-sheet blank-sheet"><div class="sheet-body"></div>'
+    + '<div class="sheet-foot"><div></div><span class="page-pill">PAGE ' + page + ' / ' + total + '</span></div></section>';
 }
 
 function coverTheme(theme) {
@@ -1330,14 +1337,18 @@ function bookClinicSheet(volume, edition, page, total, index, count) {
 
 function stitchBook(volume, edition, parts, missing, clinicPages, theme) {
   const extra = Math.max(0, Math.min(12, Number(clinicPages) || 0));
-  let next = 2;
+  const front = 2;
+  let next = 2 + front;
   const placed = parts.map((part) => {
+    const sheets = (part.sheets || []).slice();
+    if (sheets.length % 2 === 1) sheets.push(blankLeaf(1, 1));
     const start = next;
-    next += part.sheets.length;
-    return { code: part.code, title: part.title, start, sheets: part.sheets };
+    next += sheets.length;
+    return { code: part.code, title: part.title, start, sheets };
   });
   const total = next - 1 + extra;
   const sheets = [coverSheet(volume, edition, placed, missing, total, theme)];
+  for (let n = 0; n < front; n++) sheets.push(blankLeaf(n + 2, total));
   placed.forEach((part) => {
     part.sheets.forEach((sheet, index) => {
       sheets.push(renumberSheet(sheet, part.start + index, total));
@@ -1767,7 +1778,8 @@ function projectedFill(page, budget) {
 
 // Even page count keeps the next chapter on the left. Rows only move
 // forward or the last page joins the one before it, so question order
-// stays put. A blank sheet is never inserted.
+// stays put. A blank leaf is the fallback when that reflow would clip
+// or leave a page under 70% full.
 function makeEvenFilled(pages, studentFit, teacherFit, budget) {
   if (pages.length % 2 === 0 || pages.length < 2) return false;
   const est = fillEstimates(pages, studentFit, teacherFit);
@@ -1788,6 +1800,11 @@ function makeEvenFilled(pages, studentFit, teacherFit, budget) {
     return false;
   }
   return true;
+}
+
+function ensureEven(pages) {
+  if (pages.length % 2 === 0) return;
+  pages.push([{ role: 'pad', h: 0, blocks: [] }]);
 }
 
 function spreadSlack(pages, studentFit, teacherFit, budget) {
@@ -2006,6 +2023,7 @@ async function buildUnit(doc) {
       }
       break;
     }
+    ensureEven(bookPages);
     spreadSlack(bookPages, studentFit, teacherFit, budget);
     studentFit = await fitEdition('student', bookPages);
     teacherFit = await fitEdition('teacher', bookPages);
@@ -2065,6 +2083,7 @@ async function buildUnit(doc) {
       }
       break;
     }
+    ensureEven(answerPages);
     spreadSlack(answerPages, answerFit, answerFit, budget);
     answerFit = await fitEdition('answer', answerPages);
     for (let attempt = 1; attempt <= 3; attempt++) {
