@@ -1182,6 +1182,26 @@
         .rankings-tier { font-size: 0.68rem; font-weight: 800; padding: 1px 7px; border-radius: 999px; color: #fff; margin-left: 4px; vertical-align: 1px; }
         .rankings-value { font-weight: 800; color: #d4880f; font-size: 0.82rem; white-space: nowrap; }
         .rankings-empty { padding: 18px 12px; text-align: center; color: #999; font-size: 0.85rem; }
+        .booster-podium {
+            position: fixed; right: 12px; bottom: 14px; z-index: 1040;
+            width: 196px; padding: 8px 10px 7px;
+            border-radius: 14px; background: rgba(255, 252, 245, 0.96);
+            border: 1px solid rgba(212, 136, 15, 0.35);
+            box-shadow: 0 8px 22px rgba(40, 28, 8, 0.14);
+            font-size: 0.74rem; line-height: 1.25;
+        }
+        .booster-podium-title { font-weight: 800; color: #8a5a00; font-size: 0.68rem; letter-spacing: 0.02em; margin-bottom: 4px; }
+        .booster-podium-row { display: flex; gap: 6px; align-items: baseline; }
+        .booster-podium-row + .booster-podium-row { margin-top: 2px; }
+        .booster-podium-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+        .booster-podium-xp { font-weight: 800; color: #d4880f; white-space: nowrap; }
+        .booster-podium-empty { color: #888; }
+        [data-theme="dark"] .booster-podium { background: rgba(28, 24, 18, 0.94); border-color: rgba(241, 177, 0, 0.35); }
+        [data-theme="dark"] .booster-podium-title { color: #f1c15a; }
+        body.teacher-mobile .booster-podium { bottom: 74px; right: 8px; width: 168px; }
+        @media print { .booster-podium { display: none !important; } }
+        .booster-report-quiet { background: rgba(148, 163, 184, 0.12); }
+        .booster-report-table td, .booster-report-table th { white-space: nowrap; font-size: 0.82rem; }
         @keyframes rankings-in { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
         [data-theme="dark"] .rankings-tab { background: rgba(255, 255, 255, 0.08); color: #bbb; }
         .abuse-flag-list { max-height: 420px; overflow: auto; }
@@ -7425,6 +7445,11 @@
     </div>
 </aside>
 
+<aside id="boosterPodium" class="booster-podium no-print" aria-label="This week's booster top 3">
+    <div class="booster-podium-title">This week · Booster XP</div>
+    <div id="boosterPodiumBody"><div class="booster-podium-empty">Loading…</div></div>
+</aside>
+
 <aside id="rankingsFloat" class="sidebar-panel hidden-section no-print" data-sidebar-id="rankings" aria-label="Rankings">
     <div class="books-return-card rankings-card">
         <div class="books-return-head sidebar-panel-head">
@@ -7980,6 +8005,7 @@
                     <button type="button" class="abuse-hub-tab" id="vocabLmsTabTiersBtn" data-vocab-lms-tab="tiers">By tier</button>
                     <button type="button" class="abuse-hub-tab" id="vocabLmsTabReadingBtn" data-vocab-lms-tab="reading">📖 Reading bank</button>
                     <button type="button" class="abuse-hub-tab" id="vocabLmsTabGameBtn" data-vocab-lms-tab="game">🪄 Magic Academy</button>
+                    <button type="button" class="abuse-hub-tab" id="vocabLmsTabReportBtn" data-vocab-lms-tab="report">Booster Report</button>
                 </div>
 
                 <div id="vocabLmsOverviewPane" class="abuse-hub-pane">
@@ -8217,6 +8243,40 @@
                         </div>
                     </div>
                     <p class="small text-muted mb-0 mt-3">Duels are English quizzes: students pick a spell and answer vocab questions against a classmate's ghost or a bot. Study XP from English Booster is the main way to level up; duels add a little. Chests never give dollars.</p>
+                </div>
+                <div id="vocabLmsReportPane" class="abuse-hub-pane d-none">
+                    <div class="d-flex flex-wrap align-items-end gap-2 mb-2">
+                        <div>
+                            <label class="form-label small mb-1" for="boosterReportClass">Class</label>
+                            <select class="form-select form-select-sm" id="boosterReportClass" style="width:auto; min-width: 10rem;">
+                                <option value="">All students</option>
+                            </select>
+                        </div>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="boosterReportRefreshBtn"><i class="fa-solid fa-rotate"></i> Refresh</button>
+                        <div class="small text-muted ms-auto" id="boosterReportMeta"></div>
+                    </div>
+                    <p class="small text-muted mb-2">This week, Monday to Sunday. Sorted from the most sets to the fewest. Students who have not done a set this week are at the bottom, with how long ago they last did Booster.</p>
+                    <div id="boosterReportLoading" class="text-muted small py-3">Loading…</div>
+                    <div class="table-responsive d-none" id="boosterReportWrap">
+                        <table class="table table-sm table-hover align-middle mb-0 booster-report-table">
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>Student</th>
+                                    <th>Class</th>
+                                    <th class="text-end">Sets</th>
+                                    <th class="text-end">Vocab</th>
+                                    <th class="text-end">Reading</th>
+                                    <th class="text-end">Accuracy</th>
+                                    <th class="text-end">Daily avg</th>
+                                    <th class="text-end">Dollars</th>
+                                    <th class="text-end">Lucky Draw</th>
+                                    <th>Last done</th>
+                                </tr>
+                            </thead>
+                            <tbody id="boosterReportBody"></tbody>
+                        </table>
+                    </div>
                 </div>
                 <div id="vocabLmsReadingPane" class="abuse-hub-pane d-none">
                     <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
@@ -10979,6 +11039,8 @@
         initMarqueeSystem();
         initTeacherMobile();
         initSidebarSystem();
+        loadBoosterPodium();
+        setInterval(loadBoosterPodium, 60 * 1000);
         initLessonPlanGenerator();
         applyVocabTimerDeviceLayout();
         document.getElementById('youtubeTimerBtn').addEventListener('click', openYoutubeTimer);
@@ -13735,6 +13797,107 @@
                 rankingsState.loading = false;
                 list.innerHTML = '<li class="rankings-empty">Could not load rankings.<br><small>' +
                     escapeHtml((err && err.message) || '') + '</small></li>';
+            });
+    }
+
+    function loadBoosterPodium() {
+        var body = document.getElementById('boosterPodiumBody');
+        if (!body || !nodeApiEnabled()) return;
+        nodeFetch('/api/vocab/rankings?size=3')
+            .then(function(data) {
+                var top = (data && data.weekly && data.weekly.top) || [];
+                var medals = ['🥇', '🥈', '🥉'];
+                if (!top.length) {
+                    body.innerHTML = '<div class="booster-podium-empty">No XP yet this week.</div>';
+                    return;
+                }
+                body.innerHTML = top.slice(0, 3).map(function(r, i) {
+                    return '<div class="booster-podium-row"><span>' + medals[i] + '</span>' +
+                        '<span class="booster-podium-name">' + escapeHtml(r.name || '') + '</span>' +
+                        '<span class="booster-podium-xp">' + (Math.round(Number(r.weeklyXp) * 10) / 10) + '</span></div>';
+                }).join('');
+            })
+            .catch(function() {
+                body.innerHTML = '<div class="booster-podium-empty">Could not load.</div>';
+            });
+    }
+
+    var boosterReportState = { data: null, classId: '' };
+
+    function lastDoneLabel(row) {
+        if (row.daysAgo == null) return 'Never';
+        if (row.daysAgo === 0) return 'Today';
+        if (row.daysAgo === 1) return '1 day ago';
+        return row.daysAgo + ' days ago';
+    }
+
+    function fillBoosterReportClasses(classes, selected) {
+        var sel = document.getElementById('boosterReportClass');
+        if (!sel) return;
+        var html = '<option value="">All students</option>';
+        (classes || []).forEach(function(c) {
+            html += '<option value="' + escapeHtml(c.id) + '"' + (c.id === selected ? ' selected' : '') + '>' + escapeHtml(c.name) + '</option>';
+        });
+        sel.innerHTML = html;
+    }
+
+    function renderBoosterReport() {
+        var data = boosterReportState.data;
+        var body = document.getElementById('boosterReportBody');
+        var wrap = document.getElementById('boosterReportWrap');
+        var loading = document.getElementById('boosterReportLoading');
+        var meta = document.getElementById('boosterReportMeta');
+        if (!data || !body) return;
+        var rows = data.students || [];
+        if (meta) {
+            meta.textContent = (data.weekKey || '') + ' – ' + (data.weekEnd || '') +
+                ' · ' + rows.length + ' students · daily average uses ' + (data.daysElapsed || 1) + ' day' +
+                ((data.daysElapsed || 1) === 1 ? '' : 's');
+        }
+        body.innerHTML = rows.map(function(r) {
+            var quiet = !r.totalSets;
+            return '<tr class="' + (quiet ? 'booster-report-quiet' : '') + '">' +
+                '<td>' + r.rank + '</td>' +
+                '<td>' + escapeHtml(r.name || '') + '</td>' +
+                '<td>' + escapeHtml(r.className || '') + '</td>' +
+                '<td class="text-end">' + r.totalSets + '</td>' +
+                '<td class="text-end">' + r.vocabSets + '</td>' +
+                '<td class="text-end">' + r.readingSets + '</td>' +
+                '<td class="text-end">' + (r.accuracy == null ? '—' : r.accuracy + '%') + '</td>' +
+                '<td class="text-end">' + r.dailyAverage + '</td>' +
+                '<td class="text-end">' + r.dollars + '</td>' +
+                '<td class="text-end">' + r.luckyDraws + '</td>' +
+                '<td>' + escapeHtml(lastDoneLabel(r)) + '</td>' +
+                '</tr>';
+        }).join('') || '<tr><td colspan="11" class="text-muted">No enrolled students.</td></tr>';
+        if (loading) loading.classList.add('d-none');
+        if (wrap) wrap.classList.remove('d-none');
+    }
+
+    function loadBoosterReport(force) {
+        var loading = document.getElementById('boosterReportLoading');
+        var wrap = document.getElementById('boosterReportWrap');
+        var classSel = document.getElementById('boosterReportClass');
+        var classId = classSel ? classSel.value : '';
+        if (!force && boosterReportState.data && boosterReportState.classId === classId) {
+            renderBoosterReport();
+            return;
+        }
+        if (loading) {
+            loading.classList.remove('d-none');
+            loading.textContent = 'Loading…';
+        }
+        if (wrap) wrap.classList.add('d-none');
+        var qs = classId ? ('?classId=' + encodeURIComponent(classId)) : '';
+        nodeFetch('/api/vocab/booster-report' + qs)
+            .then(function(data) {
+                boosterReportState.data = data || {};
+                boosterReportState.classId = classId;
+                fillBoosterReportClasses(data.classes || [], classId);
+                renderBoosterReport();
+            })
+            .catch(function(err) {
+                if (loading) loading.textContent = (err && err.message) || 'Could not load Booster Report.';
             });
     }
 
@@ -19857,7 +20020,11 @@
 
     function openVocabLmsModal() {
         if (!selectedClass) {
-            appAlert('Please select a class first.');
+            document.getElementById('vocabLmsClassName').textContent = 'All students';
+            setVocabLmsTab('report');
+            const reportModal = document.getElementById('vocabLmsModal');
+            elevateAppDialogModal(reportModal);
+            bootstrap.Modal.getOrCreateInstance(reportModal).show();
             return;
         }
         document.getElementById('vocabLmsClassName').textContent = selectedClass.name;
@@ -19887,7 +20054,12 @@
         if (gameBtn) gameBtn.classList.toggle('active', tab === 'game');
         const gamePane = document.getElementById('vocabLmsGamePane');
         if (gamePane) gamePane.classList.toggle('d-none', tab !== 'game');
+        const reportBtn = document.getElementById('vocabLmsTabReportBtn');
+        if (reportBtn) reportBtn.classList.toggle('active', tab === 'report');
+        const reportPane = document.getElementById('vocabLmsReportPane');
+        if (reportPane) reportPane.classList.toggle('d-none', tab !== 'report');
         if (tab === 'game') refreshGameTeacher();
+        if (tab === 'report') loadBoosterReport(false);
         if (tab === 'bank') resumeVocabGenJobIfAny();
         if (tab === 'tiers') refreshVocabLmsTierStats();
         if (tab === 'reading') refreshReadingBankStats();
@@ -21206,6 +21378,10 @@
     }
 
     function initVocabLmsModal() {
+        var boosterReportClass = document.getElementById('boosterReportClass');
+        if (boosterReportClass) boosterReportClass.addEventListener('change', function() { loadBoosterReport(true); });
+        var boosterReportRefreshBtn = document.getElementById('boosterReportRefreshBtn');
+        if (boosterReportRefreshBtn) boosterReportRefreshBtn.addEventListener('click', function() { loadBoosterReport(true); });
         document.querySelectorAll('[data-vocab-lms-tab]').forEach(function(btn) {
             btn.addEventListener('click', function() {
                 setVocabLmsTab(btn.getAttribute('data-vocab-lms-tab'));
