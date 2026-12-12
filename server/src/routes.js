@@ -153,7 +153,11 @@ const {
   cancelPlannedAttendance
 } = require('./plannedAttendanceService');
 const { addEnrolledStudent, renameStudent, reorderClassStudents, moveStudentToClass } = require('./studentListService');
-const { applyDollarAdjustment, getStudentDollarBalance } = require('./dollarService');
+const {
+  applyDollarAdjustment,
+  getStudentDollarBalance,
+  listDollarTransactions
+} = require('./dollarService');
 const { toggleChambitRead, setChambitComboManual } = require('./chambitService');
 const {
   getStampBoard,
@@ -449,7 +453,7 @@ router.get('/health', (req, res) => {
   res.json({
     ok: true,
     service: 'mrpark-class-api',
-    portalBuild: '2026-12-11.1',
+    portalBuild: '2026-12-11.3',
     pwaEnabled: true,
     phase: 5,
     supabase: isSupabaseEnabled(),
@@ -872,6 +876,24 @@ router.get('/dollar/balance', async (req, res) => {
     res.json({ studentId: String(studentId), balance: await getStudentDollarBalance(studentId) });
   } catch (e) {
     console.error('GET /dollar/balance', e);
+    res.status(500).json({ error: e.message || 'Server error' });
+  }
+});
+
+router.get('/dollar/transactions', async (req, res) => {
+  try {
+    const classId = req.query.classId;
+    const studentId = req.query.studentId;
+    if (!classId && !studentId) {
+      return res.status(400).json({ error: 'classId or studentId is required' });
+    }
+    res.json(await listDollarTransactions({
+      classId: classId || '',
+      studentId: studentId || '',
+      limit: req.query.limit
+    }));
+  } catch (e) {
+    console.error('GET /dollar/transactions', e);
     res.status(500).json({ error: e.message || 'Server error' });
   }
 });
