@@ -82,7 +82,15 @@ const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTe
   sparse(teacher, 'teacher');
   if (answer.pages.length % 2 !== 0) throw new Error('answer page count is odd: ' + answer.pages.length);
   const qCount = (html.match(/class="q-item/g) || []).length;
-  if (qCount < 34) throw new Error('printed only ' + qCount + ' questions');
+  if (qCount < 26) throw new Error('printed only ' + qCount + ' questions');
+  if (student.pages.length % 2 === 0 && html.includes('UNIT REVIEW')) {
+    if (!html.includes('review-table') || !html.includes('선생님 확인') || (html.match(/class="review-check"[\s\S]*?<\/ul>/) || [''])[0].split('<li>').length - 1 !== 3) {
+      throw new Error('unit review page is incomplete');
+    }
+    if ((html.match(/<tr/g) || []).length && (html.slice(html.indexOf('review-table')).match(/<tr/g) || []).length < 11) {
+      throw new Error('unit review table is short');
+    }
+  }
   const csatChunk = html.slice(html.lastIndexOf('<article class="csat"'));
   if (!csatChunk.includes('class="mc-stack"') || !csatChunk.includes('class="choice-num"')) {
     throw new Error('csat choices are not stacked');

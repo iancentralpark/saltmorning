@@ -1113,6 +1113,19 @@ function styles() {
   .clinic-table th:nth-child(3), .clinic-table td:nth-child(3) { width: 37%; }
   .clinic-table tr.zebra td { background: #F8FAFC; }
   .clinic-en { font-family: var(--font-en); font-weight: 600; letter-spacing: 0; margin-left: 3px; }
+  .review-unit { margin: 0 0 8px; font-size: 10.5pt; font-weight: 700; color: #1B365D; }
+  .review-check { margin: 0 0 10px; padding: 0; list-style: none; }
+  .review-check li { margin: 0 0 6px; font-size: 10.5pt; line-height: 1.65; }
+  .review-check i { display: inline-block; width: 11px; height: 11px; margin-right: 6px; border: 1.2px solid #1B365D; vertical-align: -1px; }
+  .review-table { width: 100%; border-collapse: collapse; table-layout: fixed; border-top: 1.5px solid #1B365D; empty-cells: show; }
+  .review-table th, .review-table td { border-bottom: 1px solid #CBD5E1; }
+  .review-table th:not(:last-child), .review-table td:not(:last-child) { border-right: 1px solid #CBD5E1; }
+  .review-table th { height: 28px; padding: 0 6px; font-size: 8pt; font-weight: 700; color: #1B365D; background: #F8FAFC; text-align: left; }
+  .review-table td { height: 52px; }
+  .review-table .review-num { width: 18%; text-align: center; }
+  .review-table tr.zebra td { background: #F8FAFC; }
+  .review-sign { margin: 12px 0 0; font-size: 10.5pt; }
+  .review-sign i { display: inline-block; width: 46mm; border-bottom: 1px solid #64748B; }
   .cover-sheet { padding: 0; background: var(--theme-bg); color: var(--theme-ink); }
   .cover-sheet.theme-light { --theme-bg:#F8FAFC; --theme-primary:#1B365D; --theme-accent:#D99B26; --theme-ink:#1B365D; --theme-muted:#64748B; --theme-foot:#1B365D; --theme-foot-ink:#F8FAFC; --theme-line:rgba(27,54,93,.2); }
   .cover-sheet.theme-navy { --theme-bg:#1B365D; --theme-primary:#FFFFFF; --theme-accent:#D99B26; --theme-ink:#FFFFFF; --theme-muted:rgba(255,255,255,.72); --theme-foot:#12243F; --theme-foot-ink:#F8FAFC; --theme-line:rgba(255,255,255,.24); }
@@ -1215,8 +1228,30 @@ function clinicSheet(unit, edition, page, total) {
     + chromeFooter(unit, page, total) + '</section>';
 }
 
+function reviewSheet(unit, edition, page, total) {
+  const code = String(unit.unit_number).padStart(3, '0');
+  const rows = [];
+  for (let row = 1; row <= 10; row++) {
+    rows.push('<tr' + (row % 2 === 0 ? ' class="zebra"' : '') + '><td class="review-num">&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>');
+  }
+  const checks = [
+    '이번 단원의 핵심 형태를 보고 규칙을 말할 수 있다.',
+    '대표 예문을 보고 왜 그 형태인지 설명할 수 있다.',
+    '틀린 문항의 이유를 한 줄로 적을 수 있다.'
+  ].map((line) => '<li><i></i>' + line + '</li>').join('');
+  return '<section class="a4-sheet review-sheet">' + chromeHeader(unit, edition)
+    + '<div class="sheet-body"><div class="sec-head"><span class="step-tag">REVIEW</span><h2>UNIT REVIEW &amp; 미니 오답 정리</h2></div>'
+    + '<p class="review-unit">UNIT ' + code + ' · ' + stampChoiceNums(escapeHtml(unit.title)) + '</p>'
+    + '<ul class="review-check">' + checks + '</ul>'
+    + '<table class="review-table"><thead><tr><th class="review-num">문항 번호</th><th>바른 문장</th><th>틀린 이유</th></tr></thead><tbody>'
+    + rows.join('') + '</tbody></table>'
+    + '<p class="review-sign">선생님 확인: <i></i></p></div>'
+    + chromeFooter(unit, page, total) + '</section>';
+}
+
 function sheetHtml(unit, edition, rows, page, total) {
   if (rows.length === 1 && rows[0].role === 'clinic') return clinicSheet(unit, edition, page, total);
+  if (rows.length === 1 && rows[0].role === 'review') return reviewSheet(unit, edition, page, total);
   if (rows.length === 1 && rows[0].role === 'pad') return blankLeaf(page, total);
   const anchor = rows.some((row) => row.role === 'anchor');
   const pad = rows.reduce((max, row) => Math.max(max, row.qPad || 0), 0);
@@ -1842,104 +1877,36 @@ async function fitEvenPages(pages, budget, fitOne, paired) {
   let student = paired ? await fitOne('student', pages) : await fitOne('answer', pages);
   let teacher = paired ? await fitOne('teacher', pages) : student;
   if (pages.length % 2 === 0) return { pages, student, teacher };
-  if (pages.length >= 2) {
-    const merged = pages.map((page) => page.slice());
-    const tail = merged.pop();
-    merged[merged.length - 1] = merged[merged.length - 1].concat(tail);
-    const mergedFitStudent = paired ? await fitOne('student', merged) : await fitOne('answer', merged);
-    const mergedFitTeacher = paired ? await fitOne('teacher', merged) : mergedFitStudent;
-    const mergedFills = merged.map((_, index) => (paired ? shorterFill(mergedFitStudent, mergedFitTeacher, index) : fitAt(mergedFitStudent, index)));
-    if (Math.max(mergedFitStudent.max, mergedFitTeacher.max) <= 1.5 && mergedFills.every((fill) => fill >= 0.70)) {
-      pages.splice(0, pages.length, ...merged);
-      return { pages, student: mergedFitStudent, teacher: mergedFitTeacher };
-    }
-  }
 
-  async function measure(next) {
-    const s = paired ? await fitOne('student', next) : await fitOne('answer', next);
-    const t = paired ? await fitOne('teacher', next) : s;
-    const fills = next.map((_, index) => (paired ? shorterFill(s, t, index) : fitAt(s, index)));
-    return { s, t, fills, floor: fills.reduce((min, fill) => Math.min(min, fill), 1), overflow: Math.max(s.max, t.max) };
-  }
-
-  const rows = flatRows(pages);
-  let next = null;
-  let fit = null;
-  for (const scale of [1, 0.94, 0.88, 0.82, 0.76]) {
-    const packed = scale === 1
-      ? pages.map((page) => page.slice())
-      : repackRows(rows, Math.max(200, Math.round(budget * scale)));
-    if (scale !== 1 && packed.length !== pages.length + 1) continue;
-    if (scale === 1) {
-      const last = packed[packed.length - 1];
-      for (let step = 0; step < 8 && last.length > 1; step++) {
-        last.forEach((row) => {
-          row.qGap = Math.min(48, (row.qGap || 28) + 4);
-          row.flowGap = Math.min(28, (row.flowGap || 8) + 2);
-          row.leadGap = Math.min(36, (row.leadGap || 22) + 2);
-        });
-        if (usedOf(last) <= budget && step < 5) continue;
-        const moved = takeBack(last);
-        if (!moved.length) break;
-        last.splice(last.length - moved.length, moved.length);
-        packed.push(moved);
-        break;
+  const last = pages.length - 1;
+  const lastFill = Math.max(fitAt(student, last), fitAt(teacher, last));
+  if (lastFill <= 0.35 && pages.length >= 2) {
+    const scales = [0.96, 0.92, 0.88];
+    for (let i = 0; i < scales.length; i++) {
+      const scale = scales[i];
+      const trial = pages.map((page) => page.map((row) => Object.assign({}, row, {
+        qGap: Math.max(1, Math.round((row.qGap || 28) * scale)),
+        flowGap: Math.max(1, Math.round((row.flowGap || 8) * scale)),
+        leadGap: Math.max(1, Math.round((row.leadGap || 22) * scale)),
+        writeGap: Math.max(1, Math.round((row.writeGap || 26) * scale))
+      })));
+      const merged = trial.slice(0, -1);
+      merged[merged.length - 1] = merged[merged.length - 1].concat(trial[trial.length - 1]);
+      const s = paired ? await fitOne('student', merged) : await fitOne('answer', merged);
+      const t = paired ? await fitOne('teacher', merged) : s;
+      if (Math.max(s.max, t.max) <= 1.5) {
+        pages.splice(0, pages.length, ...merged);
+        return { pages, student: s, teacher: t };
       }
     }
-    if (packed.length % 2 !== 0) continue;
-    const measured = await measure(packed);
-    if (measured.overflow > 1.5) continue;
-    if (!fit || measured.floor > fit.floor) {
-      next = packed;
-      fit = measured;
-    }
-    if (measured.floor >= 0.70) break;
-  }
-  if (!next) return { pages, student, teacher };
-
-  for (let round = 0; round < 30; round++) {
-    if (fit.floor >= 0.70) break;
-    let short = 0;
-    fit.fills.forEach((fill, index) => { if (fill < fit.fills[short]) short = index; });
-    let moved = false;
-    const prev = short > 0 ? next[short - 1] : null;
-    const prevRow = prev && prev[prev.length - 1];
-    if (prev && prev.length > 1 && prevRow && prevRow.role !== 'hero' && fit.fills[short - 1] >= 0.74) {
-      prev.pop();
-      next[short].unshift(prevRow);
-      const trial = await measure(next);
-      if (trial.overflow <= 1.5 && trial.fills[short] > fit.fills[short] + 0.01) {
-        fit = trial;
-        moved = true;
-      } else {
-        next[short].shift();
-        prev.push(prevRow);
-      }
-    }
-    if (!moved && short < next.length - 1) {
-      const donor = next[short + 1];
-      const row = donor && donor[0];
-      if (donor && donor.length > 1 && row && row.role !== 'hero') {
-        donor.shift();
-        next[short].push(row);
-        const trial = await measure(next);
-        if (trial.overflow <= 1.5 && trial.fills[short] > fit.fills[short] + 0.01) {
-          fit = trial;
-          moved = true;
-        } else {
-          next[short].pop();
-          donor.unshift(row);
-        }
-      }
-    }
-    if (!moved) break;
   }
 
-  if (fit.floor >= 0.70 && fit.overflow <= 1.5 && next.length % 2 === 0) {
-    pages.splice(0, pages.length, ...next);
-    return { pages, student: fit.s, teacher: fit.t };
-  }
-  return { pages, student, teacher };
+  const closed = pages.map((page) => page.slice());
+  closed.push([{ role: 'review', h: 0, blocks: [] }]);
+  const s = paired ? await fitOne('student', closed) : await fitOne('answer', closed);
+  const t = paired ? await fitOne('teacher', closed) : s;
+  pages.splice(0, pages.length, ...closed);
+  return { pages, student: s, teacher: t };
 }
 
 function spreadSlack(pages, studentFit, teacherFit, budget) {
