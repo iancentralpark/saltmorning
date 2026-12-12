@@ -8,10 +8,24 @@ const curriculum = require(path.join(__dirname, '..', 'src', 'services', 'gramma
 function items(n, label) {
   const out = [];
   for (let i = 0; i < n; i++) {
+    const tag = label + '-' + (i + 1);
+    const scenes = [
+      'harbor lights over the quiet pier',
+      'mountain fog above the cedar trail',
+      'market bells beside the river stall',
+      'library stairs under the glass roof',
+      'garden hose near the tomato vines',
+      'station clock above the west platform',
+      'kitchen radio during the rainy lunch',
+      'bridge lamps along the night ferry',
+      'classroom map behind the wooden desk',
+      'beach shells after the morning tide'
+    ];
+    const scene = scenes[i % scenes.length] + ' in the ' + label + ' set number ' + (i + 1);
     if (i % 2 === 0) {
       out.push({
         type: '단답형',
-        question: '빈칸에 알맞은 말을 쓰시오.\n현재완료 경험은 have + _______.',
+        question: label + ' 단답 ' + (i + 1) + '. 빈칸에 알맞은 말을 쓰시오.\nThey have seen ' + scene + '.',
         answer: 'p.p.',
         explanation: '경험은 have/has + 과거분사다.',
         wrong_note_guide: '경험: ever, never'
@@ -19,21 +33,20 @@ function items(n, label) {
     } else {
       out.push({
         type: '객관식',
-        question: '다음 중 경험 용법에 알맞은 것은?\nShe _______ Jeju once.\n① has visited\n② visited',
-        answer: '①',
+        question: label + ' 선택 ' + (i + 1) + '. 다음 중 경험 용법에 알맞은 것은?\nShe _______ ' + scene + '.\n1) has visited\n2) visited\n3) visit\n4) visiting',
+        answer: '1',
         explanation: 'once는 경험이라 has visited를 쓴다.',
         wrong_note_guide: 'once는 경험'
       });
     }
   }
-  out[0].explanation += ' ' + label;
   return out;
 }
 
 function teach() {
   const concept = (n) => ({
     subtitle: n + '. 현재완료 경험',
-    explanation: '현재완료는 {{blank:have / has + p.p.}}이고, {{hl:경험}}은 ever, never와 함께 쓴다.',
+    explanation: '현재완료는 과거에 시작한 일이 지금과 이어질 때 쓴다. 형태는 {{blank:have / has + p.p.}}이고, 경험을 말할 때는 ever나 never와 함께 쓴다.',
     teacher_cue: '경험에 별표를 치라고 안내한다.',
     examples: [
       { type: 'printed', en: 'I {{target:have visited}} Jeju.', ko: '나는 제주에 가 본 적이 있다.' },
@@ -42,6 +55,14 @@ function teach() {
     ]
   });
   return {
+    step1_tables: [{
+      table_title: '현재완료 경험',
+      headers: ['구분', '형태·공식', '의미 및 쓰임', '대표 예문'],
+      rows: [
+        ['경험', 'have / has + {{blank:과거분사}}', '한 일이 경험으로 남는다', 'I have visited Jeju.'],
+        ['계속', 'have / has + {{blank:과거분사}}', '상태가 계속 이어진다', 'She has lived here since 2015.']
+      ]
+    }],
     note_example: {
       title: '현재완료 경험과 계속',
       lines: ['1. 공식 {{hl:have / has + p.p.}}', '2. 경험 ever, never', '3. 계속 for, since']
@@ -117,7 +138,7 @@ async function main() {
     throw new Error('step1_tables were dropped');
   }
   if (beBasic.indexOf('배열') < 0 || beBasic.indexOf('문장 전환') < 0) throw new Error('unit 1 basic plan');
-  if (beAdv.indexOf('영작') < 0 || beAdv.indexOf('고치기') < 0) throw new Error('unit 1 writing plan');
+  if (beAdv.indexOf('영작') < 0 || beAdv.indexOf('오류 수정') < 0 || beAdv.indexOf('단순 객관식') < 0) throw new Error('unit 1 writing plan');
   const bePrompt = draft.problemsPrompt(draft.buildContext(be, curriculum.volumes[0]), 'concept_check', 8, []);
   if (bePrompt.indexOf('한 형식으로만 채우지 마라') < 0) throw new Error('prompt still locks one format');
   if (bePrompt.indexOf(beCheck) < 0) throw new Error('format plan missing from prompt');
@@ -133,7 +154,8 @@ async function main() {
   const ctx = draft.attachNeighbors(draft.buildContext(record, volume), curriculum.units);
   if (!ctx.later.some((u) => u.code === '022')) throw new Error('later units missing 022');
   const counts = draft.targetCounts(record);
-  if (counts.total < 40 || counts.total > 60) throw new Error('unexpected total ' + counts.total);
+  if (counts.total < 26 || counts.total > 29) throw new Error('unexpected total ' + counts.total);
+  if (counts.concept_check !== 8 || counts.basic !== 10) throw new Error('concept split ' + JSON.stringify(counts));
 
   const stages = [];
   const drafted = await draft.runDraft(ctx, async (stage, payload) => {
@@ -150,9 +172,9 @@ async function main() {
           reserve: items(6, 'reserve'),
           csat_preview: {
             source_note: '고1 어법 기출 변형',
-            passage: 'It has grown since that spring.',
-            question: '괄호에 알맞은 것은?\n① grew\n② has grown',
-            answer: '②',
+            passage: 'The oak (A) [grew / has grown] since that spring.',
+            question: '다음 글의 괄호 (A) 안에서 어법상 알맞은 것을 고르시오.\n1) grew\n2) has grown\n3) grows\n4) growing\n5) grown',
+            answer: '2',
             explanation: 'since는 계속이므로 has grown이다.',
             high_school_bridge: 'since와 현재완료 호응은 고등 어법으로 이어진다.'
           }
@@ -166,7 +188,7 @@ async function main() {
       return {
         answers: payload.items.map((item, index) => ({
           id: item.id,
-          answer: index === 0 ? 'completely-wrong' : (item.id === 'csat_1' ? '②' : (index % 2 === 0 ? 'p.p.' : '①'))
+          answer: index === 0 ? 'completely-wrong' : (item.id === 'csat_1' ? '2' : (index % 2 === 0 ? 'p.p.' : '1'))
         }))
       };
     }
@@ -175,7 +197,7 @@ async function main() {
         items: payload.items.map((item) => ({
           id: item.id,
           type: '단답형',
-          question: '빈칸에 알맞은 말을 쓰시오.\n경험의 현재완료는 have + _______.',
+          question: '다시 쓴 ' + item.id + ' 문항이다. ' + item.id + '만의 항구 문장을 새로 쓴다.',
           answer: 'p.p.',
           explanation: '경험은 have/has + 과거분사다.',
           wrong_note_guide: '경험: ever, never'
