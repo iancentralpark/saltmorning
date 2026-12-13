@@ -671,6 +671,87 @@ function exampleColumnIndexes(headers) {
   return out;
 }
 
+const BLANK_SKIP = /^(이다|한다|있다|없다|그리고|그러나|또한|또는|경우|이것|그것|문장|학생|다음|이번|위해|통해|따라|대한|있는|없는|같은|다른)$/;
+
+function applyBlankChoices(src, chosen) {
+  const list = chosen.slice().sort((a, b) => b.start - a.start);
+  let out = src;
+  list.forEach((item) => {
+    out = out.slice(0, item.start) + '{{blank:' + item.word + '}}' + out.slice(item.end);
+  });
+  return out;
+}
+
+function fitBlankRatio(text) {
+  let src = String(text || '');
+  while (blankRatio(src) > 0.30) {
+    const next = src.replace(/\{\{\s*blank\s*[:：]\s*([\s\S]*?)\s*\}\}(?![\s\S]*\{\{\s*blank)/, '$1');
+    if (next === src) break;
+    src = next;
+  }
+  if (blankRatio(src) >= 0.12) return src;
+  const words = [];
+  const re = /\{\{[\s\S]*?\}\}|[가-힣]{2,10}|[A-Za-z][A-Za-z0-9'’./+\-]{1,24}/g;
+  let match;
+  while ((match = re.exec(src))) {
+    if (match[0].indexOf('{{') === 0) continue;
+    if (BLANK_SKIP.test(match[0])) continue;
+    words.push({ start: match.index, end: match.index + match[0].length, word: match[0] });
+  }
+  words.sort((a, b) => b.word.length - a.word.length || a.start - b.start);
+  const chosen = [];
+  words.forEach((item) => {
+    if (blankRatio(applyBlankChoices(src, chosen)) >= 0.12) return;
+    chosen.push(item);
+    if (blankRatio(applyBlankChoices(src, chosen)) > 0.30) chosen.pop();
+  });
+  return applyBlankChoices(src, chosen);
+}
+
+function repairTeachBlanks(teach) {
+  const root = teachRoot(teach);
+  asArray(root.concepts || root.concept_cards || root.cards).forEach((concept) => {
+    if (concept) concept.explanation = fitBlankRatio(concept.explanation);
+  });
+  asArray(root.step1_tables).forEach((table) => {
+    const examples = exampleColumnIndexes(table && table.headers);
+    const slots = [];
+    asArray(table && table.rows).forEach((row) => {
+      if (!Array.isArray(row)) return;
+      row.forEach((cell, col) => {
+        if (col === 0 || examples.indexOf(col) >= 0) return;
+        slots.push({ row, col });
+      });
+    });
+    const bodyOf = () => slots.map((slot) => String(slot.row[slot.col] || '')).join('');
+    slots.forEach((slot) => {
+      if (blankRatio(bodyOf()) >= 0.12 && blankRatio(bodyOf()) <= 0.30) return;
+      const before = String(slot.row[slot.col] || '');
+      const fitted = fitBlankRatio(before);
+      slot.row[slot.col] = fitted;
+      if (blankRatio(bodyOf()) > 0.30) slot.row[slot.col] = before;
+    });
+    if (blankRatio(bodyOf()) < 0.12) {
+      slots.forEach((slot) => {
+        if (blankRatio(bodyOf()) >= 0.12) return;
+        const cell = String(slot.row[slot.col] || '');
+        const word = (cell.match(/[가-힣]{2,10}|[A-Za-z][A-Za-z0-9'’./+\-]{1,24}/) || [])[0];
+        if (!word || /\{\{\s*blank/.test(cell)) return;
+        slot.row[slot.col] = cell.replace(word, '{{blank:' + word + '}}');
+      });
+    }
+  });
+  if (teach && teach.document && typeof teach.document === 'object') {
+    teach.document.concepts = root.concepts || teach.document.concepts;
+    teach.document.step1_tables = root.step1_tables || teach.document.step1_tables;
+  }
+  return teach;
+}
+
+function blockingTeachFaults(teach) {
+  return teachProblems(teach).filter((line) => !/빈칸 비율/.test(line));
+}
+
 function teachProblems(teach) {
   const root = teachRoot(teach);
   const problems = [];
@@ -843,10 +924,19 @@ async function runDraft(ctx, ask, onProgress) {
     });
     teachFaults = teachProblems(teach);
   }
-  if (teachFaults.length) {
-    const err = new Error(teachFaults.slice(0, 3).join(' '));
+  if (teachFaults.some((line) => /빈칸 비율/.test(line))) {
+    report({ pct: 32, message: '빈칸 비율을 개념 설명과 표에 맞춥니다.' });
+    teach = repairTeachBlanks(teach);
+    teachFaults = teachProblems(teach);
+  }
+  const blocking = blockingTeachFaults(teach);
+  if (blocking.length) {
+    const err = new Error(blocking.slice(0, 3).join(' '));
     err.statusCode = 502;
     throw err;
+  }
+  if (teachFaults.some((line) => /빈칸 비율/.test(line))) {
+    report({ pct: 33, message: '빈칸 비율은 남은 만큼만 반영하고 생성을 계속합니다.' });
   }
 
   report({ pct: 42, message: '문제를 씁니다.' });
@@ -1005,8 +1095,12 @@ async function runReviewDraft(ctx, ask, onProgress) {
     if (!teachProblems(again).length) summary = again;
     else summaryFaults = teachProblems(again);
   }
-  if (teachProblems(summary).length) {
-    const err = new Error(teachProblems(summary).slice(0, 3).join(' '));
+  if (teachProblems(summary).some((line) => /빈칸 비율/.test(line))) {
+    report({ pct: 24, message: '빈칸 비율을 정리 설명과 표에 맞춥니다.' });
+    summary = repairTeachBlanks(summary);
+  }
+  if (blockingTeachFaults(summary).length) {
+    const err = new Error(blockingTeachFaults(summary).slice(0, 3).join(' '));
     err.statusCode = 502;
     throw err;
   }
@@ -1069,5 +1163,7 @@ module.exports = {
   ruleQa,
   teachProblems,
   csatReady,
-  blankRatio
+  blankRatio,
+  fitBlankRatio,
+  repairTeachBlanks
 };
