@@ -2,7 +2,9 @@
 builder = "NIXPACKS"
 
 [deploy]
-startCommand = "npm start"
+# Guard against stale `railway up` snapshots wiping CER / Teacher tools.
+# Missing assert-fresh-deploy.js also fails boot, so old uploads cannot replace a healthy deploy.
+startCommand = "node scripts/assert-fresh-deploy.js && npm start"
 healthcheckPath = "/api/health"
 healthcheckTimeout = 60
 restartPolicyType = "ON_FAILURE"

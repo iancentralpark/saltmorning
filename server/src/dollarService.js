@@ -153,4 +153,109 @@ async function applyDollarAdjustmentsBatch(classId, adjustments, reason) {
   return results;
 }
 
-module.exports = { getStudentDollarBalance, applyDollarAdjustment, applyDollarAdjustmentsBatch, afterDollarWrite };
+function clampTxLimit(limit) {
+  const n = Number(limit);
+  if (!Number.isFinite(n) || n <= 0) return 100;
+  return Math.min(Math.max(Math.floor(n), 1), 500);
+}
+
+async function attachStudentNames(transactions) {
+  const list = Array.isArray(transactions) ? transactions : [];
+  if (!list.length || !isSupabaseEnabled()) return list;
+  const ids = [];
+  const seen = {};
+  list.forEach(function(tx) {
+    const sid = String(tx.studentId || '');
+    if (!sid || seen[sid]) return;
+    seen[sid] = true;
+    ids.push(sid);
+  });
+  if (!ids.length) return list;
+
+  const db = getSupabase();
+  const { data, error } = await db.from('students').select('id, name').in('id', ids);
+  if (error) throw new Error(error.message);
+  const nameMap = {};
+  (data || []).forEach(function(row) {
+    nameMap[String(row.id)] = String(row.name || '');
+  });
+  return list.map(function(tx) {
+    const sid = String(tx.studentId || '');
+    return Object.assign({}, tx, {
+      studentName: nameMap[sid] || tx.studentName || ''
+    });
+  });
+}
+
+/**
+ * Newest-first dollar transaction log for teacher review.
+ * Filter by class and/or student. Sheet fallback uses Dollar_Transactions.
+ */
+async function listDollarTransactions(options) {
+  options = options || {};
+  const classId = options.classId ? String(options.classId) : '';
+  const studentId = options.studentId ? String(options.studentId) : '';
+  const limit = clampTxLimit(options.limit);
+
+  if (isSupabaseEnabled()) {
+    const db = getSupabase();
+    let q = db
+      .from('dollar_transactions')
+      .select('id, created_at, class_id, student_id, amount, new_balance, reason')
+      .order('created_at', { ascending: false })
+      .limit(limit);
+    if (classId) q = q.eq('class_id', classId);
+    if (studentId) q = q.eq('student_id', studentId);
+    const { data, error } = await q;
+    if (error) throw new Error(error.message);
+    const transactions = (data || []).map(function(row) {
+      return {
+        id: row.id != null ? Number(row.id) : null,
+        at: row.created_at ? new Date(row.created_at).toISOString() : '',
+        classId: row.class_id || '',
+        studentId: String(row.student_id || ''),
+        amount: Number(row.amount) || 0,
+        newBalance: Number(row.new_balance) || 0,
+        reason: String(row.reason || '')
+      };
+    });
+    return {
+      classId: classId || null,
+      studentId: studentId || null,
+      transactions: await attachStudentNames(transactions)
+    };
+  }
+
+  const rows = await getSheetRows(DOLLAR_SHEETS.TRANSACTIONS);
+  const matched = [];
+  for (let i = rows.length - 1; i >= 1 && matched.length < limit; i--) {
+    const row = rows[i] || [];
+    const rowClassId = String(row[1] || '');
+    const rowStudentId = String(row[2] || '');
+    if (classId && rowClassId !== classId) continue;
+    if (studentId && rowStudentId !== studentId) continue;
+    matched.push({
+      id: null,
+      at: String(row[0] || ''),
+      classId: rowClassId,
+      studentId: rowStudentId,
+      amount: Number(row[3]) || 0,
+      newBalance: Number(row[4]) || 0,
+      reason: String(row[5] || ''),
+      studentName: ''
+    });
+  }
+  return {
+    classId: classId || null,
+    studentId: studentId || null,
+    transactions: matched
+  };
+}
+
+module.exports = {
+  getStudentDollarBalance,
+  applyDollarAdjustment,
+  applyDollarAdjustmentsBatch,
+  afterDollarWrite,
+  listDollarTransactions
+};

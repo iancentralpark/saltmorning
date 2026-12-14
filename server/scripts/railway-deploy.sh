@@ -28,6 +28,9 @@ if [[ ! -f .railway/project.json ]] && [[ ! -f ../.railway/project.json ]]; then
   $RAILWAY init --name mrpark-class-api
 fi
 
+echo "=== Preflight assert-fresh-deploy ==="
+node scripts/assert-fresh-deploy.js
+echo "DEPRECATED: prefer bash scripts/deploy-production.sh"
 echo "=== Deploy (creates service if needed) ==="
 $RAILWAY up --detach
 
