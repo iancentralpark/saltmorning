@@ -1038,13 +1038,21 @@
         .rankings-empty { padding: 18px 12px; text-align: center; color: #999; font-size: 0.85rem; }
         .booster-podium {
             position: fixed; right: 12px; bottom: 14px; z-index: 1040;
-            width: 196px; padding: 8px 10px 7px;
+            width: 210px; padding: 8px 10px 8px;
             border-radius: 14px; background: rgba(255, 252, 245, 0.96);
             border: 1px solid rgba(212, 136, 15, 0.35);
             box-shadow: 0 8px 22px rgba(40, 28, 8, 0.14);
             font-size: 0.74rem; line-height: 1.25;
         }
-        .booster-podium-title { font-weight: 800; color: #8a5a00; font-size: 0.68rem; letter-spacing: 0.02em; margin-bottom: 4px; }
+        .booster-podium.booster-podium-hidden { display: none !important; }
+        .booster-podium-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+        .booster-podium-close {
+            border: 0; background: transparent; color: #8a5a00; font-size: 1rem; line-height: 1;
+            padding: 0 2px; cursor: pointer;
+        }
+        .booster-podium-title { font-weight: 800; color: #8a5a00; font-size: 0.68rem; letter-spacing: 0.02em; }
+        .booster-podium-week { font-weight: 800; color: #8a5a00; font-size: 0.64rem; margin: 5px 0 2px; }
+        .booster-podium-week:first-child { margin-top: 0; }
         .booster-podium-row { display: flex; gap: 6px; align-items: baseline; }
         .booster-podium-row + .booster-podium-row { margin-top: 2px; }
         .booster-podium-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
@@ -1052,7 +1060,7 @@
         .booster-podium-empty { color: #888; }
         [data-theme="dark"] .booster-podium { background: rgba(28, 24, 18, 0.94); border-color: rgba(241, 177, 0, 0.35); }
         [data-theme="dark"] .booster-podium-title { color: #f1c15a; }
-        body.teacher-mobile .booster-podium { bottom: 74px; right: 8px; width: 168px; }
+        body.teacher-mobile .booster-podium { bottom: 74px; right: 8px; width: 184px; }
         @media print { .booster-podium { display: none !important; } }
         .booster-report-quiet { background: rgba(148, 163, 184, 0.12); }
         .booster-report-table td, .booster-report-table th { white-space: nowrap; font-size: 0.82rem; }
@@ -7299,8 +7307,11 @@
     </div>
 </aside>
 
-<aside id="boosterPodium" class="booster-podium no-print" aria-label="This week's booster top 3">
-    <div class="booster-podium-title">This week · Booster XP</div>
+<aside id="boosterPodium" class="booster-podium no-print" aria-label="Booster XP top 3">
+    <div class="booster-podium-head">
+        <div class="booster-podium-title">Booster XP</div>
+        <button type="button" class="booster-podium-close" id="boosterPodiumClose" aria-label="Hide rankings">×</button>
+    </div>
     <div id="boosterPodiumBody"><div class="booster-podium-empty">Loading…</div></div>
 </aside>
 
@@ -13660,22 +13671,66 @@
             });
     }
 
+    var BOOSTER_PODIUM_HIDE_KEY = 'mrpark_booster_podium_hidden_week';
+
+    function boosterPodiumWeekKey(data) {
+        return (data && data.podium && data.podium.thisWeek && data.podium.thisWeek.weekKey)
+            || (data && data.weekly && data.weekly.weekKey)
+            || '';
+    }
+
+    function boosterPodiumHidden(weekKey) {
+        if (!weekKey) return false;
+        try { return localStorage.getItem(BOOSTER_PODIUM_HIDE_KEY) === weekKey; } catch (e) { return false; }
+    }
+
+    function hideBoosterPodium(weekKey) {
+        var panel = document.getElementById('boosterPodium');
+        if (panel) panel.classList.add('booster-podium-hidden');
+        if (!weekKey) return;
+        try { localStorage.setItem(BOOSTER_PODIUM_HIDE_KEY, weekKey); } catch (e) { /* ignore */ }
+    }
+
+    function podiumRowsHtml(rows, emptyText) {
+        var medals = ['🥇', '🥈', '🥉'];
+        if (!rows || !rows.length) return '<div class="booster-podium-empty">' + emptyText + '</div>';
+        return rows.slice(0, 3).map(function(r, i) {
+            return '<div class="booster-podium-row"><span>' + medals[i] + '</span>' +
+                '<span class="booster-podium-name">' + escapeHtml(r.name || '') + '</span>' +
+                '<span class="booster-podium-xp">' + (Math.round(Number(r.weeklyXp) * 10) / 10) + '</span></div>';
+        }).join('');
+    }
+
+    function initBoosterPodiumClose() {
+        var btn = document.getElementById('boosterPodiumClose');
+        if (!btn || btn.getAttribute('data-bound')) return;
+        btn.setAttribute('data-bound', '1');
+        btn.addEventListener('click', function() {
+            var panel = document.getElementById('boosterPodium');
+            hideBoosterPodium(panel && panel.getAttribute('data-week-key'));
+        });
+    }
+
     function loadBoosterPodium() {
+        var panel = document.getElementById('boosterPodium');
         var body = document.getElementById('boosterPodiumBody');
-        if (!body || !nodeApiEnabled()) return;
+        if (!panel || !body || !nodeApiEnabled()) return;
+        initBoosterPodiumClose();
         nodeFetch('/api/vocab/rankings?size=3')
             .then(function(data) {
-                var top = (data && data.weekly && data.weekly.top) || [];
-                var medals = ['🥇', '🥈', '🥉'];
-                if (!top.length) {
-                    body.innerHTML = '<div class="booster-podium-empty">No XP yet this week.</div>';
+                var weekKey = boosterPodiumWeekKey(data);
+                panel.setAttribute('data-week-key', weekKey);
+                if (boosterPodiumHidden(weekKey)) {
+                    panel.classList.add('booster-podium-hidden');
                     return;
                 }
-                body.innerHTML = top.slice(0, 3).map(function(r, i) {
-                    return '<div class="booster-podium-row"><span>' + medals[i] + '</span>' +
-                        '<span class="booster-podium-name">' + escapeHtml(r.name || '') + '</span>' +
-                        '<span class="booster-podium-xp">' + (Math.round(Number(r.weeklyXp) * 10) / 10) + '</span></div>';
-                }).join('');
+                panel.classList.remove('booster-podium-hidden');
+                var podium = (data && data.podium) || {};
+                var thisTop = (podium.thisWeek && podium.thisWeek.top) || ((data.weekly && data.weekly.top) || []);
+                var lastTop = (podium.lastWeek && podium.lastWeek.top) || [];
+                body.innerHTML =
+                    '<div class="booster-podium-week">This week</div>' + podiumRowsHtml(thisTop, 'No XP yet this week.') +
+                    '<div class="booster-podium-week">Last week</div>' + podiumRowsHtml(lastTop, 'No ranking last week.');
             })
             .catch(function() {
                 body.innerHTML = '<div class="booster-podium-empty">Could not load.</div>';

@@ -451,6 +451,53 @@ async function weeklyRanking(weekKey, scope) {
   return ranked;
 }
 
+function podiumRows(rows) {
+  return (rows || []).slice(0, 3).map(function (r, i) {
+    return {
+      rank: r.rank || i + 1,
+      name: r.name || '',
+      weeklyXp: roundXp(r.weeklyXp)
+    };
+  });
+}
+
+/** Teacher corner card: this week's live top 3 and last week's final top 3. */
+async function getTeacherWeeklyPodium() {
+  const weekly = await getWeeklyLeague(null, { size: 3 });
+  const lastWeekKey = addDaysYmd(weekly.weekKey || mondayOfWeek(todayStr()), -7);
+  let lastTop = [];
+  let lastSource = 'none';
+  if (isSupabaseEnabled()) {
+    const db = requireDb();
+    const { data, error } = await db.from('vocab_weekly_league_results')
+      .select('podium')
+      .eq('tenant_id', getVocabTenantId())
+      .eq('week_key', lastWeekKey)
+      .maybeSingle();
+    if (error && !/does not exist|schema cache/i.test(error.message)) throw new Error(error.message);
+    if (data && Array.isArray(data.podium) && data.podium.length) {
+      lastTop = podiumRows(data.podium);
+      lastSource = 'settled';
+    }
+  }
+  if (!lastTop.length && lastWeekKey >= FIRST_SETTLED_WEEK) {
+    lastTop = podiumRows(await finalWeeklyRanking(lastWeekKey));
+    if (lastTop.length) lastSource = 'reconstructed';
+  }
+  return {
+    thisWeek: {
+      weekKey: weekly.weekKey,
+      daysLeft: weekly.daysLeft,
+      top: podiumRows(weekly.top)
+    },
+    lastWeek: {
+      weekKey: lastWeekKey,
+      source: lastSource,
+      top: lastTop
+    }
+  };
+}
+
 async function getWeeklyLeague(viewerStudentId, opts) {
   if (!isSupabaseEnabled()) return { top: [], me: null };
   const size = Math.max(1, Math.min(30, Math.round(Number(opts && opts.size) || LEAGUE_SIZE)));
@@ -905,6 +952,7 @@ module.exports = {
   bumpStreakForDay,
   addWeeklyXp,
   getWeeklyLeague,
+  getTeacherWeeklyPodium,
   finalWeeklyRanking,
   formatPodiumMessage,
   settleWeeklyLeague,
