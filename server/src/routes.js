@@ -453,7 +453,7 @@ router.get('/health', (req, res) => {
   res.json({
     ok: true,
     service: 'mrpark-class-api',
-    portalBuild: '2026-12-11.3',
+    portalBuild: '2026-12-14.2',
     pwaEnabled: true,
     phase: 5,
     supabase: isSupabaseEnabled(),
@@ -3015,14 +3015,27 @@ router.delete('/vocab/words/:wordId', requireTeacherAuth, async (req, res) => {
   }
 });
 
+router.get('/vocab/booster-report', requireTeacherAuth, async (req, res) => {
+  try {
+    const classId = req.query.classId ? String(req.query.classId) : '';
+    const period = req.query.period ? String(req.query.period) : 'this-week';
+    res.json(await require('./boosterReportService').getBoosterReport({ classId: classId, period: period }));
+  } catch (e) {
+    console.error('GET /vocab/booster-report', e);
+    res.status(400).json({ error: e.message || 'Could not load Booster Report' });
+  }
+});
+
 router.get('/vocab/rankings', requireTeacherAuth, async (req, res) => {
   try {
     const size = Math.max(1, Math.min(20, Number(req.query.size) || 10));
-    const [weekly, hallOfFame] = await Promise.all([
-      require('./vocabEngagementService').getWeeklyLeague(null, { size: size }),
-      require('./vocabPromotionService').getVocabHallOfFame(null, { size: size })
+    const engagement = require('./vocabEngagementService');
+    const [weekly, hallOfFame, podium] = await Promise.all([
+      engagement.getWeeklyLeague(null, { size: size }),
+      require('./vocabPromotionService').getVocabHallOfFame(null, { size: size }),
+      engagement.getTeacherWeeklyPodium()
     ]);
-    res.json({ weekly: weekly, hallOfFame: hallOfFame });
+    res.json({ weekly: weekly, hallOfFame: hallOfFame, podium: podium });
   } catch (e) {
     console.error('GET /vocab/rankings', e);
     res.status(400).json({ error: e.message || 'Could not load rankings' });
