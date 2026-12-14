@@ -8258,6 +8258,15 @@
                 <div id="vocabLmsReportPane" class="abuse-hub-pane d-none">
                     <div class="d-flex flex-wrap align-items-end gap-2 mb-2">
                         <div>
+                            <label class="form-label small mb-1" for="boosterReportPeriod">Period</label>
+                            <select class="form-select form-select-sm" id="boosterReportPeriod" style="width:auto; min-width: 9rem;">
+                                <option value="this-week">This week</option>
+                                <option value="last-week">Last week</option>
+                                <option value="this-month">This month</option>
+                                <option value="last-month">Last month</option>
+                            </select>
+                        </div>
+                        <div>
                             <label class="form-label small mb-1" for="boosterReportClass">Class</label>
                             <select class="form-select form-select-sm" id="boosterReportClass" style="width:auto; min-width: 10rem;">
                                 <option value="">All students</option>
@@ -8266,7 +8275,7 @@
                         <button type="button" class="btn btn-outline-secondary btn-sm" id="boosterReportRefreshBtn"><i class="fa-solid fa-rotate"></i> Refresh</button>
                         <div class="small text-muted ms-auto" id="boosterReportMeta"></div>
                     </div>
-                    <p class="small text-muted mb-2">This week, Monday to Sunday. Sorted from the most sets to the fewest. Students who have not done a set this week are at the bottom, with how long ago they last did Booster.</p>
+                    <p class="small text-muted mb-2">Choose this week, last week, this month, or last month. Sorted from the most sets to the fewest. Students with no sets in that period are at the bottom, with how long ago they last did Booster.</p>
                     <div id="boosterReportLoading" class="text-muted small py-3">Loading…</div>
                     <div class="table-responsive d-none" id="boosterReportWrap">
                         <table class="table table-sm table-hover align-middle mb-0 booster-report-table">
@@ -13877,7 +13886,7 @@
             });
     }
 
-    var boosterReportState = { data: null, classId: '' };
+    var boosterReportState = { data: null, classId: '', period: 'this-week' };
 
     function lastDoneLabel(row) {
         if (row.daysAgo == null) return 'Never';
@@ -13905,7 +13914,7 @@
         if (!data || !body) return;
         var rows = data.students || [];
         if (meta) {
-            meta.textContent = (data.weekKey || '') + ' – ' + (data.weekEnd || '') +
+            meta.textContent = (data.periodLabel || 'This week') + ' · ' + (data.weekKey || '') + ' – ' + (data.weekEnd || '') +
                 ' · ' + rows.length + ' students · daily average uses ' + (data.daysElapsed || 1) + ' day' +
                 ((data.daysElapsed || 1) === 1 ? '' : 's');
         }
@@ -13933,8 +13942,10 @@
         var loading = document.getElementById('boosterReportLoading');
         var wrap = document.getElementById('boosterReportWrap');
         var classSel = document.getElementById('boosterReportClass');
+        var periodSel = document.getElementById('boosterReportPeriod');
         var classId = classSel ? classSel.value : '';
-        if (!force && boosterReportState.data && boosterReportState.classId === classId) {
+        var period = periodSel ? periodSel.value : 'this-week';
+        if (!force && boosterReportState.data && boosterReportState.classId === classId && boosterReportState.period === period) {
             renderBoosterReport();
             return;
         }
@@ -13943,11 +13954,12 @@
             loading.textContent = 'Loading…';
         }
         if (wrap) wrap.classList.add('d-none');
-        var qs = classId ? ('?classId=' + encodeURIComponent(classId)) : '';
+        var qs = '?period=' + encodeURIComponent(period) + (classId ? ('&classId=' + encodeURIComponent(classId)) : '');
         nodeFetch('/api/vocab/booster-report' + qs)
             .then(function(data) {
                 boosterReportState.data = data || {};
                 boosterReportState.classId = classId;
+                boosterReportState.period = period;
                 fillBoosterReportClasses(data.classes || [], classId);
                 renderBoosterReport();
             })
@@ -21433,6 +21445,8 @@
     }
 
     function initVocabLmsModal() {
+        var boosterReportPeriod = document.getElementById('boosterReportPeriod');
+        if (boosterReportPeriod) boosterReportPeriod.addEventListener('change', function() { loadBoosterReport(true); });
         var boosterReportClass = document.getElementById('boosterReportClass');
         if (boosterReportClass) boosterReportClass.addEventListener('change', function() { loadBoosterReport(true); });
         var boosterReportRefreshBtn = document.getElementById('boosterReportRefreshBtn');

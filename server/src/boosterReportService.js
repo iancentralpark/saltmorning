@@ -1,6 +1,7 @@
 /**
- * Teacher Booster Report: this week's English Booster activity for every enrolled student.
- * Week is Monday–Sunday in Asia/Seoul, the same week as the weekly XP league.
+ * Teacher Booster Report: English Booster activity for every enrolled student.
+ * Weeks are Monday–Sunday in Asia/Seoul, the same week as the weekly XP league.
+ * Months are calendar months in Asia/Seoul.
  */
 const { isSupabaseEnabled, getSupabase } = require('./supabaseClient');
 const { scopeVocabTenant, isHostTenant } = require('./vocabTenant');
@@ -36,6 +37,34 @@ function seoulDayStartIso(ymd) {
 
 function round1(n) {
   return Math.round((Number(n) || 0) * 10) / 10;
+}
+
+function monthStart(ymd) {
+  return String(ymd).slice(0, 8) + '01';
+}
+
+function lastDayOfMonth(ymd) {
+  const parts = String(ymd).split('-').map(Number);
+  const dt = new Date(Date.UTC(parts[0], parts[1], 0));
+  return dt.toISOString().slice(0, 10);
+}
+
+/** @returns {{ period: string, label: string, start: string, end: string }} */
+function resolveReportPeriod(period, today) {
+  const key = String(period || 'this-week');
+  const thisWeek = mondayOfWeek(today);
+  if (key === 'last-week') {
+    const start = addDaysYmd(thisWeek, -7);
+    return { period: 'last-week', label: 'Last week', start: start, end: addDaysYmd(start, 6) };
+  }
+  if (key === 'this-month') {
+    return { period: 'this-month', label: 'This month', start: monthStart(today), end: lastDayOfMonth(today) };
+  }
+  if (key === 'last-month') {
+    const end = addDaysYmd(monthStart(today), -1);
+    return { period: 'last-month', label: 'Last month', start: monthStart(end), end: end };
+  }
+  return { period: 'this-week', label: 'This week', start: thisWeek, end: addDaysYmd(thisWeek, 6) };
 }
 
 function isBoosterDollarReason(reason) {
@@ -78,16 +107,18 @@ function bump(map, id, patch) {
 }
 
 /**
- * @param {{ classId?: string }} [opts]
+ * @param {{ classId?: string, period?: string }} [opts]
  */
 async function getBoosterReport(opts) {
   if (!isSupabaseEnabled()) throw new Error('Booster Report requires Supabase.');
   if (!isHostTenant()) throw new Error('Booster Report is for Mr. Park students.');
   const db = getSupabase();
   const today = todayStr();
-  const weekKey = mondayOfWeek(today);
-  const weekEnd = addDaysYmd(weekKey, 6);
-  const daysElapsed = Math.max(1, daysBetween(weekKey, today) + 1);
+  const range = resolveReportPeriod(opts && opts.period, today);
+  const weekKey = range.start;
+  const weekEnd = range.end;
+  const countThrough = weekEnd < today ? weekEnd : today;
+  const daysElapsed = Math.max(1, daysBetween(weekKey, countThrough) + 1);
   const classId = opts && opts.classId ? String(opts.classId).trim() : '';
   const weekStartIso = seoulDayStartIso(weekKey);
   const weekEndIso = seoulDayStartIso(addDaysYmd(weekEnd, 1));
@@ -129,6 +160,8 @@ async function getBoosterReport(opts) {
 
   if (!ids.length) {
     return {
+      period: range.period,
+      periodLabel: range.label,
       weekKey: weekKey,
       weekEnd: weekEnd,
       today: today,
@@ -292,6 +325,8 @@ async function getBoosterReport(opts) {
   list.forEach(function (rec, i) { rec.rank = i + 1; });
 
   return {
+    period: range.period,
+    periodLabel: range.label,
     weekKey: weekKey,
     weekEnd: weekEnd,
     today: today,
@@ -306,5 +341,6 @@ module.exports = {
   getBoosterReport,
   isBoosterDollarReason,
   daysBetween,
-  mondayOfWeek
+  mondayOfWeek,
+  resolveReportPeriod
 };
