@@ -76,6 +76,7 @@ const PHASES = [
 ];
 
 const CURRICULUM_VERSION = 4;
+const PIPELINE_VERSION = draft.PIPELINE_VERSION || 2;
 const SAMPLE_UNITS = {};
 const generatedUnits = new Map();
 const jobs = new Map();
@@ -186,13 +187,40 @@ function scrubTarget(text) {
   return s;
 }
 
+const HTML_ENTITY_RE = /(&(?:[A-Za-z][A-Za-z0-9]{1,31}|#\d{1,7}|#x[0-9A-Fa-f]{1,6});)/g;
+
+function bindTextChunk(chunk) {
+  const placeholders = [];
+  const stash = (html) => {
+    const token = '\u0000NP' + placeholders.length + '\u0000';
+    placeholders.push(html);
+    return token;
+  };
+  let next = chunk.replace(
+    /\([A-Za-z가-힣0-9]{1,8}\)(?:\s*(?:,|\/|-|–|—|·)\s*\([A-Za-z가-힣0-9]{1,8}\))+[.,?!:]?/g,
+    (match) => (match.length <= 28 ? stash('<span class="nowrap">' + match + '</span>') : match)
+  );
+  next = next.replace(
+    /\(([^)<\u0000]{1,14})\)([.,?!:]?)/g,
+    (match) => stash('<span class="nowrap">' + match + '</span>')
+  );
+  next = next.replace(
+    /(^|\s)([가-힣A-Za-z0-9'"”’)]{1,14}[.,?!:]+)(?=\s|$)/g,
+    (all, lead, token) => lead + stash('<span class="nowrap">' + token + '</span>')
+  );
+  return next.replace(/\u0000NP(\d+)\u0000/g, (_, idx) => placeholders[Number(idx)] || '');
+}
+
 function bindPhrases(html) {
-  return String(html || '').replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|>([^<]+)</g, (all, text) => {
-    if (text == null) return all;
-    let next = text.replace(/\(([^)<]{1,48})\)/g, '<span class="nowrap">($1)</span>');
-    next = next.replace(/([가-힣A-Za-z0-9])([.,?!;:]+)/g, '$1<span class="nowrap">$2</span>');
-    return '>' + next + '<';
-  });
+  return String(html || '').replace(
+    /<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<title[\s\S]*?<\/title>|<svg[\s\S]*?<\/svg>|>([^<]+)</g,
+    (all, text) => {
+      if (text == null || !text.trim()) return all;
+      const parts = text.split(HTML_ENTITY_RE);
+      const rebuilt = parts.map((part, idx) => (idx % 2 === 1 ? part : bindTextChunk(part))).join('');
+      return '>' + rebuilt + '<';
+    }
+  );
 }
 
 function finishHtml(html) {
@@ -460,7 +488,7 @@ function choiceBody(option, edition) {
     rest = digit ? raw.slice(digit[0].length) : raw;
   }
   const badge = n ? '<span class="choice-num">' + n + '</span>' : '';
-  return badge + decorateBlanks(inline(rest, edition));
+  return badge + '<span class="mc-text">' + decorateBlanks(inline(rest, edition)) + '</span>';
 }
 
 function optionsHtml(options, answer, edition, forceStack) {
@@ -983,10 +1011,10 @@ function styles() {
   body { font-family: var(--font-ko); color: var(--ink); font-size: 10.5pt; font-weight: 400; line-height: 1.65; letter-spacing: -0.03em; background: #EEF2F6; word-break: keep-all; overflow-wrap: break-word; }
   .nowrap { white-space: nowrap; }
   u { text-decoration: underline; text-underline-offset: 2px; }
-  .a4-sheet { width: 210mm; height: 297mm; padding: 11mm 13mm 11mm 13mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
+  .a4-sheet { width: 210mm; height: 297mm; padding: 12mm 13mm 11mm 13mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
   .a4-sheet.sheet-open { padding-top: 0; }
   .running-header, .sheet-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-family: var(--font-label); font-size: 8pt; letter-spacing: 0.04em; flex: 0 0 auto; }
-  .running-header { border-bottom: 1.5px solid var(--navy); padding-bottom: 4px; margin-bottom: 10px; }
+  .running-header { border-bottom: 1.5px solid var(--navy); padding-bottom: 5px; margin-bottom: 0; position: relative; z-index: 2; background: #fff; }
   .run-left { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--navy); }
   .run-emblem { width: 14px; height: 14px; object-fit: cover; flex: 0 0 auto; }
   .run-brand { font-weight: 700; }
@@ -998,13 +1026,14 @@ function styles() {
   .blank-sheet .sheet-foot { border-top-color: transparent; }
   .blank-sheet .sheet-foot div { visibility: hidden; }
   .page-pill { color: var(--navy); font-family: var(--font-label); font-weight: 700; letter-spacing: 0.06em; }
-  .sheet-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding-top: 2mm; }
+  .sheet-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding-top: 5mm; overflow: hidden; position: relative; }
+  .sheet-open .sheet-body { padding-top: 0; }
   .flow-row + .flow-row, .flow-row + .q-row, .q-row + .flow-row { margin-top: var(--section-gap, var(--flow-gap, 8px)); }
   .q-row + .q-row { margin-top: var(--question-gap, var(--q-gap, 28px)); }
   .flow-row + .flow-lead, .q-row + .flow-lead { margin-top: var(--lead-gap, 22px); }
-  .q-row { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; align-items: stretch; position: relative; }
+  .q-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; align-items: stretch; position: relative; min-width: 0; }
   .q-row::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--line); }
-  .sheet-fit { display: flex; flex-direction: column; }
+  .sheet-fit { display: flex; flex-direction: column; min-width: 0; }
   .unit-hero { display: flex; align-items: center; gap: 14px; margin: 0 0 12px; padding: 14px 16px 16px; background: #1B365D; color: #fff; }
   .sheet-open .unit-hero { margin: 0 -13mm 12px; padding: 16px 13mm 18px; }
   .hero-num { font-family: var(--font-label); font-weight: 800; font-size: 44pt; line-height: 0.9; letter-spacing: -0.03em; color: #F59E0B; flex: 0 0 auto; }
@@ -1066,7 +1095,9 @@ function styles() {
   .q-lead { display: flex; gap: 8px; align-items: baseline; margin: 0; padding: 6px 8px; background: #F1F5F9; border-left: 3.5px solid #1B365D; color: var(--navy); font-weight: 700; font-size: 10.5pt; line-height: 1.65; break-after: avoid; page-break-after: avoid; }
   .q-row, .flow-row, .concept, .step-table, .write-block { break-inside: avoid; page-break-inside: avoid; }
   .q-range { font-family: var(--font-label); letter-spacing: 0.02em; color: #D97706; flex: 0 0 auto; }
-  .q-item { display: grid; grid-template-columns: 24px 1fr; column-gap: 4px; break-inside: avoid; page-break-inside: avoid; background: transparent; border: 0; padding: 0 0 6px; min-width: 0; }
+  .q-item { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: 4px; break-inside: avoid; page-break-inside: avoid; background: transparent; border: 0; padding: 0 0 6px; min-width: 0; max-width: 100%; overflow-wrap: break-word; word-break: keep-all; }
+  .q-body, .q-raw, .q-inst, .q-ko, .q-en, .mc-inline, .mc-stack, .mc-opt, .mc-text { min-width: 0; max-width: 100%; overflow-wrap: break-word; word-break: keep-all; }
+  .q-item .gap, .q-item .blank-line { max-width: 100%; }
   .q-num { font-family: var(--font-label); font-weight: 700; color: #1B365D; font-size: 10pt; letter-spacing: 0; }
   .q-inst, .q-ko { font-family: var(--font-ko); font-size: 10.5pt; font-weight: 400; line-height: 1.65; letter-spacing: -0.03em; color: var(--ink); }
   .q-en, .mc-opt, .csat-passage { font-family: var(--font-en); font-size: 11pt; font-weight: 400; line-height: 1.65; letter-spacing: 0; color: var(--ink); }
@@ -1088,8 +1119,8 @@ function styles() {
   .csat-passage { margin: 0 0 6px; padding: 8px 10px; background: #F8FAFC; border-top: 1px solid #94A3B8; border-bottom: 1px solid #94A3B8; }
   .csat-ask { margin: 8px 0 2px; font-size: 11pt; line-height: 1.65; font-weight: 700; }
   .csat .mc-stack { margin-top: 6px; gap: 5px; }
-  .csat .mc-opt { display: grid; grid-template-columns: 18px 1fr; column-gap: 4px; align-items: start; }
-  .csat .choice-num { margin-right: 0; }
+  .csat .mc-opt { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 4px; align-items: start; }
+  .csat .choice-num { margin-right: 0; margin-top: 4px; }
   .ans-row { display: grid; grid-template-columns: 28px 1fr; gap: 6px; padding: 3px 0; border-bottom: 1px solid var(--line); break-inside: avoid; }
   .ans-badge { font-family: var(--font-label); font-weight: 700; color: var(--navy); }
   .ans-key { font-weight: 700; font-size: 9.5pt; }
@@ -1113,18 +1144,19 @@ function styles() {
   .clinic-table th:nth-child(3), .clinic-table td:nth-child(3) { width: 37%; }
   .clinic-table tr.zebra td { background: #F8FAFC; }
   .clinic-en { font-family: var(--font-en); font-weight: 600; letter-spacing: 0; margin-left: 3px; }
-  .review-unit { margin: 0 0 8px; font-size: 10.5pt; font-weight: 700; color: #1B365D; }
-  .review-check { margin: 0 0 10px; padding: 0; list-style: none; }
-  .review-check li { margin: 0 0 6px; font-size: 10.5pt; line-height: 1.65; }
+  .review-unit { margin: 0 0 12px; font-size: 10.5pt; font-weight: 700; color: #1B365D; }
+  .review-check { margin: 0 0 18px; padding: 12px 14px; list-style: none; background: #F8FAFC; border: 1px solid var(--line); border-radius: 6px; }
+  .review-check li { margin: 0 0 8px; font-size: 10.5pt; line-height: 1.65; }
+  .review-check li:last-child { margin-bottom: 0; }
   .review-check i { display: inline-block; width: 11px; height: 11px; margin-right: 6px; border: 1.2px solid #1B365D; vertical-align: -1px; }
   .review-table { width: 100%; border-collapse: collapse; table-layout: fixed; border-top: 1.5px solid #1B365D; empty-cells: show; }
   .review-table th, .review-table td { border-bottom: 1px solid #CBD5E1; }
   .review-table th:not(:last-child), .review-table td:not(:last-child) { border-right: 1px solid #CBD5E1; }
   .review-table th { height: 28px; padding: 0 6px; font-size: 8pt; font-weight: 700; color: #1B365D; background: #F8FAFC; text-align: left; }
-  .review-table td { height: 52px; }
+  .review-table td { height: 44px; padding: 0 6px; }
   .review-table .review-num { width: 18%; text-align: center; }
   .review-table tr.zebra td { background: #F8FAFC; }
-  .review-sign { margin: 12px 0 0; font-size: 10.5pt; }
+  .review-sign { margin: 24px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 10.5pt; }
   .review-sign i { display: inline-block; width: 46mm; border-bottom: 1px solid #64748B; }
   .cover-sheet { padding: 0; background: var(--theme-bg); color: var(--theme-ink); }
   .cover-sheet.theme-light { --theme-bg:#F8FAFC; --theme-primary:#1B365D; --theme-accent:#D99B26; --theme-ink:#1B365D; --theme-muted:#64748B; --theme-foot:#1B365D; --theme-foot-ink:#F8FAFC; --theme-line:rgba(27,54,93,.2); }
@@ -1210,7 +1242,7 @@ function clinicBody(label) {
   const rows = [];
   for (let row = 1; row <= CLINIC_ROWS; row++) {
     const zebra = row % 2 === 0 ? ' class="zebra"' : '';
-    rows.push('<tr' + zebra + '><td class="clinic-num">&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>');
+    rows.push('<tr' + zebra + '><td class="clinic-num"></td><td></td><td></td></tr>');
   }
   return '<div class="clinic-top"><div class="sec-head"><span class="step-tag">NOTE</span><h2>' + title
     + '</h2></div><div class="clinic-checks"><span><i class="clinic-box"></i>1차 오답 완료</span>'
@@ -1232,7 +1264,7 @@ function reviewSheet(unit, edition, page, total) {
   const code = String(unit.unit_number).padStart(3, '0');
   const rows = [];
   for (let row = 1; row <= 10; row++) {
-    rows.push('<tr' + (row % 2 === 0 ? ' class="zebra"' : '') + '><td class="review-num">&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>');
+    rows.push('<tr' + (row % 2 === 0 ? ' class="zebra"' : '') + '><td class="review-num"></td><td></td><td></td></tr>');
   }
   const checks = [
     '이번 단원의 핵심 형태를 보고 규칙을 말할 수 있다.',
@@ -1997,7 +2029,9 @@ async function measureBlocks(page, blocks, unit) {
       heights[el.getAttribute('data-bid')] = el.getBoundingClientRect().height;
     });
     const body = document.getElementById('budget-body');
-    return { heights, budget: body ? body.clientHeight : 0 };
+    const cs = body ? getComputedStyle(body) : null;
+    const padY = cs ? ((parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)) : 0;
+    return { heights, budget: body ? Math.max(0, body.clientHeight - padY) : 0 };
   });
 }
 
@@ -2006,14 +2040,17 @@ async function readFit(page, html) {
   return page.evaluate(() => {
     const pages = [...document.querySelectorAll('.a4-sheet')].map((sheet, index) => {
     const body = sheet.querySelector('.sheet-body');
-    const overflow = body ? Math.max(0, body.scrollHeight - body.clientHeight) : 0;
-    const cap = body ? body.clientHeight : 0;
+    const cs = body ? getComputedStyle(body) : null;
+    const padY = cs ? ((parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)) : 0;
+    const cap = body ? Math.max(0, body.clientHeight - padY) : 0;
     const fit = body && body.querySelector('.sheet-fit');
     const used = fit
       ? fit.getBoundingClientRect().height
       : (body ? [...body.children].reduce((sum, el) => {
         return sum + el.getBoundingClientRect().height + (parseFloat(getComputedStyle(el).marginTop) || 0);
       }, 0) : 0);
+    const scrollOver = body ? Math.max(0, body.scrollHeight - body.clientHeight) : 0;
+    const overflow = Math.max(scrollOver, Math.max(0, used - cap));
     return {
       page: index + 1,
       overflow: Math.round(overflow * 10) / 10,
@@ -2266,6 +2303,67 @@ async function renderUnit(unitNumber, edition, source) {
   };
 }
 
+function summarizeUnitDoc(unitRecord, doc, pageCount) {
+  const code = String((unitRecord && unitRecord.code) || (doc && doc.unit_number) || '').padStart(3, '0');
+  const qa = (doc && doc.pipeline_qa) || {};
+  const totalQuestions = qa.total_questions != null
+    ? Number(qa.total_questions)
+    : draft.listProblems(doc || {}).length;
+  const conceptExamples = Array.isArray(qa.step2_concept_examples)
+    ? qa.step2_concept_examples
+    : ((doc && Array.isArray(doc.concepts) ? doc.concepts : []).map((c) => (
+      Array.isArray(c && c.examples) ? c.examples.length : 0
+    )));
+  const step2Examples = qa.step2_examples != null
+    ? Number(qa.step2_examples)
+    : conceptExamples.reduce((sum, n) => sum + n, 0);
+  const ruleQaPassed = qa.rule_qa_passed != null
+    ? !!qa.rule_qa_passed
+    : (draft.ruleQa(doc || {}).length === 0);
+  const geminiSkipped = !!qa.gemini_skipped;
+  const geminiIssues = qa.gemini_issues != null ? Number(qa.gemini_issues) : null;
+  const pages = Number(pageCount) || 0;
+  return {
+    code,
+    pipelineVersion: Number(doc && doc.pipeline_version) || 0,
+    totalQuestions,
+    step2Examples,
+    step2ConceptExamples: conceptExamples,
+    ruleQaPassed,
+    geminiIssues,
+    geminiSkipped,
+    pageCount: pages,
+    even: pages > 0 && pages % 2 === 0
+  };
+}
+
+function formatVolumeSummaryTable(volumeNumber, rows) {
+  const lines = [
+    '=== [VOLUME ' + volumeNumber + ' 파이프라인 QA 요약표] ===',
+    '| 단원 | 총 문항 수 | STEP 2 예문 개수 | 5단계 코드 QA 통과 | 6단계 제미나이 issues | 최종 페이지 수(짝수 여부) |',
+    '|---|---|---|---|---|---|'
+  ];
+  (rows || []).forEach((row) => {
+    const exDetail = (row.step2ConceptExamples && row.step2ConceptExamples.length)
+      ? (row.step2Examples + ' (' + row.step2ConceptExamples.join('/') + ')')
+      : String(row.step2Examples);
+    const qaLabel = row.ruleQaPassed ? 'PASS' : 'FAIL';
+    const gemLabel = row.geminiSkipped
+      ? 'SKIP (키 없음)'
+      : (row.geminiIssues == null ? 'N/A (구버전)' : (row.geminiIssues + '건'));
+    const pageLabel = row.pageCount + '쪽 (' + (row.even ? '짝수 OK' : '홀수 FAIL') + ')';
+    lines.push('| UNIT ' + row.code + ' | ' + row.totalQuestions + '문항 | ' + exDetail
+      + ' | ' + qaLabel + ' | ' + gemLabel + ' | ' + pageLabel + ' |');
+  });
+  return lines.join('\n');
+}
+
+function logVolumeSummary(volumeNumber, rows) {
+  const report = formatVolumeSummaryTable(volumeNumber, rows);
+  console.log(report);
+  return report;
+}
+
 async function renderVolume(volumeNumber, edition, clinicPages, theme) {
   const volume = curriculum.volumes.find((item) => item.volume === Number(volumeNumber));
   if (!volume) {
@@ -2280,6 +2378,7 @@ async function renderVolume(volumeNumber, edition, clinicPages, theme) {
     .sort((a, b) => a.number - b.number);
   const parts = [];
   const missing = [];
+  const summary = [];
   for (const unit of units) {
     const stored = generatedUnits.get(unit.number) || await store.getDocument(unit.number);
     if (!stored) {
@@ -2288,10 +2387,12 @@ async function renderVolume(volumeNumber, edition, clinicPages, theme) {
     }
     generatedUnits.set(unit.number, stored);
     const built = await buildUnit(stored);
+    const sheets = extractSheets(built.editions[editionName].html);
+    summary.push(summarizeUnitDoc(unit, stored, sheets.length));
     parts.push({
       code: unit.code,
       title: (stored && stored.title) || unit.title,
-      sheets: extractSheets(built.editions[editionName].html)
+      sheets
     });
   }
   if (missing.length || !parts.length) {
@@ -2302,6 +2403,7 @@ async function renderVolume(volumeNumber, edition, clinicPages, theme) {
     err.statusCode = 409;
     throw err;
   }
+  logVolumeSummary(volume.volume, summary);
   const book = stitchBook(volume, editionName, parts, [], clinicPages, theme);
   return {
     volume: volume.volume,
@@ -2311,8 +2413,19 @@ async function renderVolume(volumeNumber, edition, clinicPages, theme) {
     html: book.html,
     pageCount: book.pageCount,
     toc: book.toc,
+    summary,
     missing: missing.map((unit) => unit.code)
   };
+}
+
+async function renderVolumePdf(volumeNumber, edition, clinicPages, theme) {
+  const rendered = await renderVolume(volumeNumber, edition, clinicPages, theme);
+  const pdf = await withBrowserRetry(async (browser) => {
+    const page = await browser.newPage();
+    await preparePage(page, rendered.html);
+    return Buffer.from(await page.pdf({ printBackground: true, preferCSSPageSize: true }));
+  });
+  return { pdf, rendered };
 }
 
 async function renderUnitPdf(unitNumber, edition, source) {
@@ -2499,9 +2612,11 @@ function publicJob(job, edition) {
       progress: job.progress || {},
       error: job.error || null,
       volume: job.volume,
+      force: !!job.force,
       made: job.made || [],
       skipped: job.skipped || [],
       failed: job.failed || [],
+      summary: job.summary || [],
       ready: job.status === 'done'
     };
   }
@@ -2595,25 +2710,33 @@ async function runGenerateJob(job, record, onProgress) {
     answer: editions.answer.pageCount
   };
   drafted.doc.curriculum_version = CURRICULUM_VERSION;
+  drafted.doc.pipeline_version = PIPELINE_VERSION;
+  if (drafted.qa) drafted.doc.pipeline_qa = drafted.qa;
   await store.saveDocument(record.number, drafted.doc, {
     warnings: drafted.warnings,
     pages
   });
+  const unitSummary = summarizeUnitDoc(record, drafted.doc, editions.student.pageCount);
   touchJob(job, {
     status: 'done',
     document: drafted.doc,
     warnings: drafted.warnings,
     editions,
     pages,
+    summary: unitSummary,
     progress: {
       pct: 100,
       message: record.code + '강 저장 완료 · 학생용 ' + editions.student.pageCount + '쪽'
     }
   });
   await persistJob(job);
+  return unitSummary;
 }
 
-async function startVolumeJob(volumeNumber, ownerKey) {
+async function startVolumeJob(volumeNumber, ownerKey, options) {
+  options = options || {};
+  const force = !!options.force;
+  const buildPdfAfter = !!options.buildPdfAfter;
   const volume = curriculum.volumes.find((item) => item.volume === Number(volumeNumber));
   if (!volume) {
     const err = new Error('권을 찾을 수 없습니다.');
@@ -2634,22 +2757,33 @@ async function startVolumeJob(volumeNumber, ownerKey) {
     .filter((unit) => unit.volume === volume.volume)
     .slice()
     .sort((a, b) => a.number - b.number);
+  if (force) {
+    units.forEach((unit) => generatedUnits.delete(unit.number));
+    buildCache.clear();
+  }
   const job = {
     id: crypto.randomBytes(8).toString('hex'),
     kind: 'volume',
     ownerKey: ownerKey || '',
     status: 'running',
     volume: volume.volume,
+    force,
     createdAt: Date.now(),
     updatedAt: Date.now(),
     made: [],
     skipped: [],
     failed: [],
-    progress: { pct: 1, message: volume.volume + '권에서 없는 단원을 찾습니다.' }
+    summary: [],
+    progress: {
+      pct: 1,
+      message: force
+        ? (volume.volume + '권 전체를 기존 캐시 없이 새 1~7단계 파이프라인으로 강제 재생성합니다.')
+        : (volume.volume + '권에서 없거나 구버전인 단원을 찾습니다.')
+    }
   };
   jobs.set(job.id, job);
   setImmediate(() => {
-    runVolumeJob(job, units).catch((e) => {
+    runVolumeJob(job, units, { force, buildPdfAfter }).catch((e) => {
       touchJob(job, {
         status: 'error',
         error: e.message || '권 생성에 실패했습니다.',
@@ -2660,16 +2794,29 @@ async function startVolumeJob(volumeNumber, ownerKey) {
   return { jobId: job.id, already: false };
 }
 
-async function runVolumeJob(job, units) {
+async function runVolumeJob(job, units, options) {
+  options = options || {};
+  const force = !!(options.force || job.force);
+  const buildPdfAfter = !!options.buildPdfAfter;
+  const summaries = new Map();
   const result = await runVolumeSequence(units, {
     hasDocument: async (unit) => {
-      if (generatedUnits.has(unit.number)) return true;
+      if (force) return false;
+      const cached = generatedUnits.get(unit.number);
+      if (cached && Number(cached.pipeline_version) >= PIPELINE_VERSION) {
+        const built = await buildUnit(cached);
+        summaries.set(unit.code, summarizeUnitDoc(unit, cached, built.editions.student.fit.pages.length));
+        return true;
+      }
       const stored = await store.getDocument(unit.number);
-      if (!stored) return false;
+      if (!stored || Number(stored.pipeline_version) < PIPELINE_VERSION) return false;
       generatedUnits.set(unit.number, stored);
+      const built = await buildUnit(stored);
+      summaries.set(unit.code, summarizeUnitDoc(unit, stored, built.editions.student.fit.pages.length));
       return true;
     },
     generate: async (unit) => {
+      generatedUnits.delete(unit.number);
       const record = await applyStoredCurriculum(unit);
       const child = {
         id: job.id + '-' + unit.code,
@@ -2681,7 +2828,7 @@ async function runVolumeJob(job, units) {
         updatedAt: Date.now()
       };
       const cursor = job._cursor || { index: 0, total: units.length, code: unit.code };
-      await runGenerateJob(child, record, (progress) => {
+      const unitSummary = await runGenerateJob(child, record, (progress) => {
         const span = 100 / Math.max(1, cursor.total);
         const inner = Number(progress && progress.pct) || 0;
         const pct = Math.min(99, Math.round(cursor.index * span + (inner / 100) * span));
@@ -2693,6 +2840,7 @@ async function runVolumeJob(job, units) {
           }
         });
       });
+      if (unitSummary) summaries.set(unit.code, unitSummary);
     },
     onProgress: (info) => {
       job._cursor = info;
@@ -2700,11 +2848,13 @@ async function runVolumeJob(job, units) {
       const again = info.attempt > 1 ? (' 다시 시도 ' + info.attempt + '/' + info.attempts) : '';
       const why = info.error ? (' · 이전 시도: ' + info.error) : '';
       const message = info.phase === 'skip'
-        ? info.code + '강은 이미 있어서 건너뜁니다. (' + (info.index + 1) + '/' + info.total + ')'
+        ? info.code + '강은 최신 파이프라인 본문이 있어 건너뜁니다. (' + (info.index + 1) + '/' + info.total + ')'
         : info.code + '강 생성 중' + again + ' (' + (info.index + 1) + '/' + info.total + ')' + why;
       touchJob(job, { progress: { pct, message } });
     }
   });
+  const orderedSummary = units.map((unit) => summaries.get(unit.code)).filter(Boolean);
+  if (orderedSummary.length) logVolumeSummary(job.volume, orderedSummary);
   if (result.failed.length) {
     const detail = result.failed.map((item) => item.code + '강 ' + item.error).join(' / ');
     touchJob(job, {
@@ -2713,6 +2863,7 @@ async function runVolumeJob(job, units) {
       made: result.made,
       skipped: result.skipped,
       failed: result.failed,
+      summary: orderedSummary,
       progress: {
         pct: 100,
         message: result.failed.map((item) => item.code).join(', ') + '강을 아직 만들지 못했습니다.'
@@ -2720,16 +2871,63 @@ async function runVolumeJob(job, units) {
     });
     return;
   }
+  if (buildPdfAfter) {
+    try {
+      const builtPdf = await renderVolumePdf(job.volume, 'student', 0, 'light');
+      const html = builtPdf.rendered.html;
+      const hasBrokenAmp = html.indexOf('&;') >= 0;
+      const hasEmptySemicolon = /<td[^>]*>\s*;\s*<\/td>/i.test(html);
+      console.log('[textbook] Volume ' + job.volume + ' PDF verified:', JSON.stringify({
+        pageCount: builtPdf.rendered.pageCount,
+        bytes: builtPdf.pdf.length,
+        hasBrokenAmp,
+        hasEmptySemicolon,
+        toc: builtPdf.rendered.toc
+      }));
+    } catch (e) {
+      console.error('[textbook] Volume ' + job.volume + ' PDF build failed:', e && e.message ? e.message : e);
+    }
+  }
   touchJob(job, {
     status: 'done',
     made: result.made,
     skipped: result.skipped,
     failed: [],
+    summary: orderedSummary,
     progress: {
       pct: 100,
       message: job.volume + '권 끝 · 만듦 ' + result.made.length
         + ' · 건너뜀 ' + result.skipped.length
     }
+  });
+}
+
+async function upgradeVolumeOnBoot(volumeNumber) {
+  if (process.env.DISABLE_TEXTBOOK_BOOT_UPGRADE === '1') return { skipped: 'disabled' };
+  if (!isOpsDbEnabled() || !isClaudeConfigured()) return { skipped: 'unconfigured' };
+  const volume = curriculum.volumes.find((item) => item.volume === Number(volumeNumber));
+  if (!volume) return { skipped: 'missing-volume' };
+  const units = curriculum.units
+    .filter((unit) => unit.volume === volume.volume)
+    .slice()
+    .sort((a, b) => a.number - b.number);
+  const outdated = [];
+  for (const unit of units) {
+    const stored = await store.getDocument(unit.number);
+    if (!stored || Number(stored.pipeline_version) < PIPELINE_VERSION) {
+      outdated.push(unit.code);
+    }
+  }
+  if (!outdated.length) {
+    console.log('[textbook] Volume ' + volume.volume + ' already at pipeline v' + PIPELINE_VERSION + ' ('
+      + units.map((u) => u.code).join(',') + '); skipping boot upgrade.');
+    return { skipped: 'up-to-date' };
+  }
+  console.log('[textbook] Volume ' + volume.volume + ' starting pipeline v' + PIPELINE_VERSION
+    + ' regeneration for outdated units:', outdated.join(', '));
+  return startVolumeJob(volume.volume, 'system:pipeline-v' + PIPELINE_VERSION, {
+    force: false,
+    buildPdfAfter: true
   });
 }
 
@@ -2749,18 +2947,24 @@ function pruneJobs() {
 
 module.exports = {
   PHASES,
+  PIPELINE_VERSION,
   listTextbook,
   curriculumUnit,
   renderUnit,
   renderVolume,
+  renderVolumePdf,
   renderUnitPdf,
   stitchBook,
   extractSheets,
   buildUnit,
   normalizeUnit,
+  bindPhrases,
+  summarizeUnitDoc,
+  formatVolumeSummaryTable,
   startGenerateJob,
   startVolumeJob,
   runVolumeSequence,
+  upgradeVolumeOnBoot,
   getGenerateJob,
   saveCurriculum,
   generatedUnits

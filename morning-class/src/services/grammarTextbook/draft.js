@@ -890,13 +890,15 @@ async function rewriteIssues(doc, ask, issues, report) {
   asArray(rewritten && rewritten.items).forEach((item) => applyProblemPatch(doc, item));
 }
 
+const PIPELINE_VERSION = 2;
+
 async function passRuleQa(doc, ask, report) {
+  const initial = ruleQa(doc);
+  if (!initial.length) return { initial: 0, remaining: [] };
+  await rewriteIssues(doc, ask, initial, report);
   let issues = ruleQa(doc);
-  if (!issues.length) return issues;
-  await rewriteIssues(doc, ask, issues, report);
-  issues = ruleQa(doc);
   if (issues.length) await rewriteIssues(doc, ask, issues, report);
-  return ruleQa(doc);
+  return { initial: initial.length, remaining: ruleQa(doc) };
 }
 
 async function runDraft(ctx, ask, onProgress) {
@@ -990,10 +992,10 @@ async function runDraft(ctx, ask, onProgress) {
   }
 
   report({ pct: 72, message: '제미나이 전에 문항 형식을 코드로 검수합니다.' });
-  const leftover = await passRuleQa(doc, ask, report);
-  if (leftover.length) warnings.push('코드 검수 뒤에도 남은 지적 ' + leftover.length + '개');
+  const preQa = await passRuleQa(doc, ask, report);
+  if (preQa.remaining.length) warnings.push('코드 검수 뒤에도 남은 지적 ' + preQa.remaining.length + '개');
 
-  return verifyDraft(doc, counts, ask, report, warnings);
+  return verifyDraft(doc, counts, ask, report, warnings, { ruleQaInitial: preQa.initial });
 }
 
 function editorIssues(solved) {
@@ -1003,7 +1005,11 @@ function editorIssues(solved) {
   })).filter((issue) => issue.id && issue.reason);
 }
 
-async function verifyDraft(doc, counts, ask, report, warnings) {
+async function verifyDraft(doc, counts, ask, report, warnings, qaSeed) {
+  qaSeed = qaSeed || {};
+  let geminiSkipped = false;
+  let geminiMismatchesCount = 0;
+  let geminiIssuesCount = 0;
   report({ pct: 78, message: 'Gemini가 정답을 가리고 다시 풀며 문항을 검수합니다.' });
   try {
     const solved = await ask('blind', {
@@ -1013,6 +1019,8 @@ async function verifyDraft(doc, counts, ask, report, warnings) {
     });
     const bad = mismatches(doc, solved);
     const flagged = editorIssues(solved);
+    geminiMismatchesCount = bad.length;
+    geminiIssuesCount = flagged.length;
     const rewriteIds = [];
     bad.concat(flagged).forEach((row) => {
       if (row && row.id && rewriteIds.indexOf(row.id) < 0) rewriteIds.push(row.id);
@@ -1041,13 +1049,15 @@ async function verifyDraft(doc, counts, ask, report, warnings) {
       if (flagged.length) warnings.push('편집 검수로 교체한 문항 ' + flagged.length + '개');
     }
   } catch (e) {
-    if (e && e.code === 'SKIP_BLIND') warnings.push(e.message);
-    else throw e;
+    if (e && e.code === 'SKIP_BLIND') {
+      geminiSkipped = true;
+      warnings.push(e.message);
+    } else throw e;
   }
 
   const afterRewrite = await passRuleQa(doc, ask, report);
-  if (afterRewrite.length) {
-    const err = new Error(afterRewrite.slice(0, 3).map((issue) => issue.reason).join(' '));
+  if (afterRewrite.remaining.length) {
+    const err = new Error(afterRewrite.remaining.slice(0, 3).map((issue) => issue.reason).join(' '));
     err.statusCode = 502;
     throw err;
   }
@@ -1068,11 +1078,31 @@ async function verifyDraft(doc, counts, ask, report, warnings) {
     err.statusCode = 502;
     throw err;
   }
+
+  const finalRuleIssues = ruleQa(doc);
+  const conceptExamples = asArray(doc.concepts).map((c) => asArray(c && c.examples).length);
+  const qa = {
+    pipeline_version: PIPELINE_VERSION,
+    total_questions: listProblems(doc).length,
+    step2_examples: conceptExamples.reduce((sum, n) => sum + n, 0),
+    step2_concept_examples: conceptExamples,
+    rule_qa_initial: Number(qaSeed.ruleQaInitial) || 0,
+    rule_qa_remaining: finalRuleIssues.length,
+    rule_qa_passed: finalRuleIssues.length === 0,
+    gemini_skipped: geminiSkipped,
+    gemini_mismatches: geminiMismatchesCount,
+    gemini_issues: geminiIssuesCount,
+    generated_at: new Date().toISOString()
+  };
+  doc.pipeline_version = PIPELINE_VERSION;
+  doc.pipeline_qa = qa;
+
   report({ pct: 97, message: '조판합니다.' });
   return {
     doc,
     warnings: warnings.concat(lint.soft),
-    counts
+    counts,
+    qa
   };
 }
 
@@ -1134,14 +1164,15 @@ async function runReviewDraft(ctx, ask, onProgress) {
     warnings.push('3차 관문에 수능 맛보기가 없습니다.');
   }
   report({ pct: 72, message: '제미나이 전에 문항 형식을 코드로 검수합니다.' });
-  const leftover = await passRuleQa(doc, ask, report);
-  if (leftover.length) warnings.push('코드 검수 뒤에도 남은 지적 ' + leftover.length + '개');
-  const checked = await verifyDraft(doc, counts, ask, report, warnings);
+  const preQa = await passRuleQa(doc, ask, report);
+  if (preQa.remaining.length) warnings.push('코드 검수 뒤에도 남은 지적 ' + preQa.remaining.length + '개');
+  const checked = await verifyDraft(doc, counts, ask, report, warnings, { ruleQaInitial: preQa.initial });
   checked.counts = counts;
   return checked;
 }
 
 module.exports = {
+  PIPELINE_VERSION,
   BANNED,
   targetCounts,
   chapterFocus,

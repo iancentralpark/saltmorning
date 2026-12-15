@@ -169,7 +169,8 @@ initRealtime(server);
 ensureOpsDbStarted()
   .then(() => require('./services/sat/satImportService').resumeOnBoot())
   .then(() => require('./services/sat/satSyntaxLabService').sweepInterrupted())
-  .catch((e) => console.warn('SAT import resume:', e.message));
+  .then(() => require('./services/grammarTextbook/service').upgradeVolumeOnBoot(1))
+  .catch((e) => console.warn('Startup resume:', e.message));
 
 server.listen(PORT, () => {
   console.log('Salt Morning Class listening on http://localhost:' + PORT);
