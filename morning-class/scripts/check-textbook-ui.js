@@ -17,6 +17,7 @@ async function main() {
     const errors = [];
     const downloads = [];
     const posts = [];
+    const studio = [];
     const summary = { printedQuestions: 28, totalQuestions: 32, reserveQuestions: 4, rechecked: 1, unresolved: 0 };
     const catalog = { units, volumes, savedUnits: [1, 2], staleUnits: [1], unboundVolumes: [1] };
     page.on('pageerror', (e) => errors.push(e.message));
@@ -27,6 +28,18 @@ async function main() {
       const endpoint = url.pathname;
       const json = (value) => request.respond({ contentType: 'application/json', body: JSON.stringify(value) });
       if (endpoint === '/') return request.respond({ contentType: 'text/html', body: html });
+      if (endpoint === '/tools/textbook-board.js') return request.respond({ contentType: 'application/javascript', body: 'window.TextbookBoard = {}' });
+      if (endpoint === '/tools/textbook-studio.js') return request.respond({
+        contentType: 'application/javascript',
+        body: `window.TextbookStudio = {open: async ({unitNumber, view, request}) => {
+          const data = await request('');
+          document.body.dataset.studio = unitNumber + '-' + view + '-' + data.revision;
+        }};`
+      });
+      if (endpoint.endsWith('/lecture')) {
+        studio.push(endpoint);
+        return json({ revision: 5 });
+      }
       if (endpoint.endsWith('/catalog')) return json({ units: [] });
       if (endpoint.endsWith('/textbook')) return json(catalog);
       if (endpoint.endsWith('/generate')) {
@@ -65,11 +78,17 @@ async function main() {
     await page.select('#tbUnit', '2');
     await status('인쇄 28문항');
     assert.equal(await canPrint(), true);
+    await page.click('#tbSlides');
+    await page.waitForSelector('body[data-studio="2-slides-5"]');
+    await page.click('#tbScript');
+    await page.waitForSelector('body[data-studio="2-script-5"]');
+    assert.deepEqual(studio, Array(2).fill('/api/grammar-clinic/textbook/units/2/lecture'));
     await page.click('#btnTbPrint');
     await status('검수된 PDF');
     assert.deepEqual(downloads[0], ['/api/grammar-clinic/textbook/units/2/pdf', { edition: 'student', revision: 'new-unit' }]);
     await page.select('#tbUnit', '3');
     assert.equal(await canPrint(), false);
+    assert.ok(await page.$eval('#tbSlides', (button) => button.disabled));
     assert.deepEqual(posts, []);
     await page.click('#btnTbForceMonth');
     await status('표지·목차 포함');
