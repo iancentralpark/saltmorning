@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('path');
+const assert = require('node:assert/strict');
 const draft = require(path.join(__dirname, '..', 'src', 'services', 'grammarTextbook', 'draft'));
 const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTextbook', 'service'));
 const curriculum = require(path.join(__dirname, '..', 'src', 'services', 'grammarTextbook', 'curriculum.json'));
@@ -9,6 +10,16 @@ function items(n, label) {
   const out = [];
   for (let i = 0; i < n; i++) {
     const tag = (label || 'r') + '-' + (i + 1);
+    if (label === 'advanced') {
+      out.push({
+        type: i % 2 ? '문장 전환' : '오류 수정',
+        question: (i % 2 ? '복수형으로 바꾸시오.\nA dog barks' : '잘못된 곳을 고치고 이유를 쓰시오.\nDogs barks') + ' by gate ' + (i + 1) + '.',
+        answer: 'Dogs bark by gate ' + (i + 1) + '.',
+        explanation: '복수 주어에는 동사원형을 쓴다.',
+        wrong_note_guide: '주어가 단수인지 확인한다.'
+      });
+      continue;
+    }
     out.push({
       type: i % 2 ? '객관식' : '단답형',
       question: i % 2
@@ -37,6 +48,7 @@ function items(n, label) {
   if (curriculum.units.find((u) => u.number === 50).kind !== 'concept') throw new Error('unit 50 should be a concept');
 
   const stages = [];
+  const keys = new Map([['csat_1', '1']]);
   const drafted = await draft.runReviewDraft(ctx, async (stage, payload) => {
     stages.push(stage);
     if (stage === 'review-summary') {
@@ -50,7 +62,8 @@ function items(n, label) {
           headers: ['구분', '형태·공식', '의미 및 쓰임', '대표 예문'],
           rows: [
             ['품사', '{{blank:명사와 동사}}의 구분을 표에서 확인한다', '단어의 갈래를 문장 앞에서 나눈다', 'Dogs bark.'],
-            ['성분', '{{blank:주어와 동사}}의 구분을 표에서 확인한다', '문장 속 역할을 문장 앞에서 나눈다', 'Cats sleep.']
+            ['성분', '{{blank:주어와 동사}}의 구분을 표에서 확인한다', '문장 속 역할을 문장 앞에서 나눈다', 'Cats sleep.'],
+            ['형식', '주어와 {{blank:보어}}를 확인한다', '상태를 설명한다', 'They are tired.']
           ]
         }],
         concepts: [1, 2, 3, 4].map((n) => ({
@@ -59,25 +72,38 @@ function items(n, label) {
           teacher_cue: '정리표만 가리킨다.',
           examples: [
             { type: 'printed', en: 'Dogs bark loudly ' + n + '.', ko: '개들이 크게 짖는다.' },
+            { type: 'printed', en: ['The cat is quiet.', 'My friend is kind.', 'We are ready.', 'Jin is tall.'][n - 1],
+              ko: ['고양이는 조용하다.', '내 친구는 친절하다.', '우리는 준비가 되었다.', '진은 키가 크다.'][n - 1] },
             { type: 'lecture_only', en: 'Cats sleep quietly ' + n + '.', ko: '고양이들이 조용히 잔다.' }
           ]
         })),
+        worked_examples: [{ question: 'They (is / are) sad.', steps: ['주어를 확인한다.', '복수 주어에는 are를 쓴다.'], answer: 'are' }],
+        common_mistakes: [
+          { wrong: 'I is tall.', correct: 'I am tall.', reason: 'I에는 am을 쓴다.' },
+          { wrong: 'He sing.', correct: 'He sings.', reason: '3인칭 단수 주어에 맞춘다.' }
+        ],
         self_sentence_prompt: {
           instruction: '틀린 문장을 다시 쓰시오.',
           prompts: ['1) 품사', '2) 성분', '3) 어순'],
+          model_answers: ['Dogs bark.', 'Cats sleep.', 'She is happy.'],
           grading_criteria: '배운 범위만 확인한다.'
         }
       };
     }
     if (stage === 'problems') {
       const made = items(payload.count, payload.bucket);
+      const prefix = { concept_check: 'cc', basic: 'bs', advanced: 'adv' }[payload.bucket];
+      made.forEach((q, i) => keys.set(prefix + '_' + (i + 1), q.answer));
       if (payload.bucket !== 'advanced') return { items: made };
+      const reserve = items(counts.reserve, 'reserve');
+      reserve.forEach((q, i) => keys.set('rsv_' + (i + 1), q.answer));
       return {
         items: made,
+        reserve,
         csat_preview: {
           source_note: '수능 유형 연습 지문',
-          passage: 'Dogs (A) [bark / barks] when they see a stranger.',
-          question: '다음 글의 괄호 (A) 안에서 어법상 알맞은 것을 고르시오.\n1) bark\n2) barks\n3) barking\n4) barked\n5) to bark',
+          passage: 'We live near a park. Dogs (A) [bark / barks] at the gate. My dog (B) [is / are] small. He (C) [likes / like] the park. We walk there every day.',
+          question: '다음 글에서 어법상 알맞은 표현의 조합을 고르시오.\n1) bark – is – likes\n2) barks – are – like\n3) bark – are – likes\n4) barks – is – like\n5) bark – is – like',
           answer: '1',
           explanation: '주어가 복수라 bark를 쓴다.',
           high_school_bridge: '수 일치는 이후 어법으로 이어진다.'
@@ -100,9 +126,10 @@ function items(n, label) {
     }
     if (stage === 'blind') {
       return {
-        answers: payload.items.map((item, index) => ({
+        issues: [],
+        answers: payload.items.map((item) => ({
           id: item.id,
-          answer: index % 2 ? '1' : '부사'
+          answer: keys.get(item.id)
         }))
       };
     }
@@ -112,6 +139,8 @@ function items(n, label) {
   if (stages.indexOf('fact') >= 0) throw new Error('full-draft fact pass ran');
   if (stages.indexOf('blind') < 0) throw new Error('blind solve did not run');
   if (drafted.doc.unit_kind !== 'review') throw new Error('kind not set');
+  const targets = draft.listProblems(drafted.doc).filter((q) => !/^(csat|rsv)_/.test(q.id)).map((q) => q.review_unit);
+  assert.deepEqual([...new Set(targets)].sort(), [1, 2, 3, 4, 5, 6, 7]);
   const built = await service.buildUnit(drafted.doc);
   const html = built.editions.student.html;
   if (!html.includes('이달의 핵심 정리')) throw new Error('summary heading missing');

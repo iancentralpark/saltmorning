@@ -1970,6 +1970,7 @@ function safeFilename(title) {
 }
 
 module.exports = {
+  askClaudeJson,
   renderDeckScriptHtml,
 
   MAX_UNITS,

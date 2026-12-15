@@ -1,6 +1,9 @@
 'use strict';
 
+const assert = require('node:assert/strict');
 const service = require('../src/services/grammarTextbook/service');
+const { launchChromium } = require('../src/services/chromiumLaunch');
+const { inspectPrint, assertFits, verifyPdf } = require('../src/services/grammarTextbook/printCheck');
 
 function sheet(page, total, label) {
   return '<section class="a4-sheet"><div class="sheet-foot"><span>' + label
@@ -77,3 +80,60 @@ if (boundCheck.includes('&;') || !boundCheck.includes('&amp;')) throw new Error(
 if (!boundCheck.includes('<span class="nowrap">(a), (b)</span>')) throw new Error('bindPhrases did not keep (a), (b) together');
 if (!boundCheck.includes('plays,') || !boundCheck.includes('reads.')) throw new Error('bindPhrases dropped punctuation');
 console.log(JSON.stringify({ pages: book.pageCount, toc: book.toc, clinic: withClinic.pageCount, rows: blanks.length }));
+
+(async function checkBoundPdf() {
+  const sample = require('../src/services/grammarTextbook/sample-unit-021.json');
+  const longer = structuredClone(sample);
+  longer.unit_number = 22;
+  longer.title = '현재완료와 과거 — 경험 & 계속';
+  longer.problems.basic.push(...sample.problems.basic.map((q) => ({
+    ...q, id: 'extra_' + q.id, explanation: q.explanation + ' ' + q.explanation
+  })));
+  longer.problems.basic[0].explanation += ' Time passes; the effect remains.';
+  const chapters = [await service.buildUnit(sample), await service.buildUnit(longer)];
+  assert.deepEqual(chapters.map((chapter) => chapter.printedIds.length), [31, 41]);
+
+  const browser = await launchChromium();
+  try {
+    const page = await browser.newPage();
+    await page.emulateMediaType('print');
+    for (const edition of ['student', 'teacher', 'answer']) {
+      const parts = chapters.map((chapter) => ({
+        code: String(chapter.unitNumber).padStart(3, '0'),
+        title: chapter.title, sheets: service.extractSheets(chapter.editions[edition].html)
+      }));
+      const bound = service.stitchBook(volume, edition, parts, [], 2);
+      assert.equal(bound.toc[1].page, 4 + parts[0].sheets.length);
+      const rendered = { ...bound, edition, summary: chapters.map((c) => ({ printedQuestions: c.printedIds.length })) };
+      await page.setContent(bound.html);
+      await page.evaluate(() => document.fonts.ready);
+      const check = await inspectPrint(page, rendered);
+      assertFits(check.fit, edition);
+      const pdf = await page.pdf({ printBackground: true, preferCSSPageSize: true });
+      await verifyPdf(pdf, check.sheets, edition);
+      console.log(JSON.stringify({ edition, pages: check.sheets.length, overflow: check.fit.max, bytes: pdf.length }));
+
+      if (edition === 'student') {
+        await page.$eval('.sheet-fit', (fit) => { fit.style.minHeight = '1300px'; });
+        const clipped = await inspectPrint(page, rendered);
+        assert.throws(() => assertFits(clipped.fit, edition), /인쇄 영역/);
+      } else if (edition === 'teacher') {
+        await page.$eval('.clinic-table td', (cell) => { cell.textContent = ';'; });
+        await assert.rejects(inspectPrint(page, rendered), /세미콜론/);
+        await page.$eval('.clinic-table td', (cell) => { cell.textContent = '{{QNUM}} &;'; });
+        await assert.rejects(inspectPrint(page, rendered), /미처리 표식/);
+      } else {
+        await assert.rejects(verifyPdf(pdf, check.sheets.slice(1), edition), /PDF 쪽수/);
+        parts[0].sheets.pop();
+        const odd = service.stitchBook(volume, edition, parts, [], 2);
+        await page.setContent(odd.html);
+        await assert.rejects(inspectPrint(page, { ...odd, edition }), /짝수 조판/);
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+}()).catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});
