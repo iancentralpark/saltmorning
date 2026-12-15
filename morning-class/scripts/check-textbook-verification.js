@@ -132,6 +132,8 @@ test('blind solve uses scope, reviews teaching and hides every key, rubric and b
     id: 'x', question: '빈칸을 채우시오.\nShe {{blank:hidden}} a dog.', answer: 'hidden', explanation: 'hidden'
   });
   draft.concepts = [{ explanation: '시제 개념 설명', examples: [{ en: 'The train is late.', ko: '기차가 늦다.' }] }];
+  draft.worked_examples = [{ question: 'Cats (run / runs).', steps: ['주어 확인', '복수형 확인'], answer: 'run' }];
+  draft.self_sentence_prompt = { model_answers: ['The bus is early.'] };
   const original = structuredClone(draft);
   const qa = await verifyQuestions(draft, ctx, async (stage, payload) => {
     assert.equal(stage, 'blind');
@@ -139,7 +141,7 @@ test('blind solve uses scope, reviews teaching and hides every key, rubric and b
     for (const q of payload.items) {
       for (const field of ['answer', 'accepted_answers', 'explanation', 'grading_criteria']) assert.ok(!(field in q));
     }
-    for (const value of ['수동태 제외', '과거형', '시제 개념 설명', 'The train is late.']) assert.ok(payload.prompt.includes(value));
+    for (const value of ['수동태 제외', '과거형', '시제 개념 설명', 'The train is late.', 'Cats (run / runs).', 'The bus is early.']) assert.ok(payload.prompt.includes(value));
     for (const value of [writing.answer, ...writing.accepted_answers, writing.explanation, writing.grading_criteria, 'hidden']) {
       assert.ok(!JSON.stringify(payload).includes(value));
     }

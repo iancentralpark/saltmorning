@@ -1,80 +1,12 @@
 'use strict';
 
 const path = require('path');
+const assert = require('node:assert/strict');
 const draft = require(path.join(__dirname, '..', 'src', 'services', 'grammarTextbook', 'draft'));
 const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTextbook', 'service'));
 const curriculum = require(path.join(__dirname, '..', 'src', 'services', 'grammarTextbook', 'curriculum.json'));
 
-function items(n, label) {
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    const tag = label + '-' + (i + 1);
-    const scenes = [
-      'harbor lights over the quiet pier',
-      'mountain fog above the cedar trail',
-      'market bells beside the river stall',
-      'library stairs under the glass roof',
-      'garden hose near the tomato vines',
-      'station clock above the west platform',
-      'kitchen radio during the rainy lunch',
-      'bridge lamps along the night ferry',
-      'classroom map behind the wooden desk',
-      'beach shells after the morning tide'
-    ];
-    const scene = scenes[i % scenes.length] + ' in the ' + label + ' set number ' + (i + 1);
-    if (i % 2 === 0) {
-      out.push({
-        type: '단답형',
-        question: label + ' 단답 ' + (i + 1) + '. 빈칸에 알맞은 말을 쓰시오.\nThey have seen ' + scene + '.',
-        answer: 'p.p.',
-        explanation: '경험은 have/has + 과거분사다.',
-        wrong_note_guide: '경험: ever, never'
-      });
-    } else {
-      out.push({
-        type: '객관식',
-        question: label + ' 선택 ' + (i + 1) + '. 다음 중 경험 용법에 알맞은 것은?\nShe _______ ' + scene + '.\n1) has visited\n2) visited\n3) visit\n4) visiting',
-        answer: '1',
-        explanation: 'once는 경험이라 has visited를 쓴다.',
-        wrong_note_guide: 'once는 경험'
-      });
-    }
-  }
-  return out;
-}
-
-function teach() {
-  const concept = (n) => ({
-    subtitle: n + '. 현재완료 경험',
-    explanation: '현재완료는 과거에 시작한 일이 지금과 이어질 때 쓴다. 형태는 {{blank:have / has + p.p.}}이고, 경험을 말할 때는 ever나 never와 함께 쓴다.',
-    teacher_cue: '경험에 별표를 치라고 안내한다.',
-    examples: [
-      { type: 'printed', en: 'I {{target:have visited}} Jeju.', ko: '나는 제주에 가 본 적이 있다.' },
-      { type: 'lecture_only', en: 'She {{blank:has lived}} here since 2015.', ko: '그녀는 2015년부터 여기 살고 있다.' },
-      { type: 'lecture_only', en: 'He {{blank:has never seen}} snow.', ko: '그는 눈을 본 적이 없다.' }
-    ]
-  });
-  return {
-    step1_tables: [{
-      table_title: '현재완료 경험',
-      headers: ['구분', '형태·공식', '의미 및 쓰임', '대표 예문'],
-      rows: [
-        ['경험', 'have / has + {{blank:과거분사}}', '한 일이 경험으로 남는다', 'I have visited Jeju.'],
-        ['계속', 'have / has + {{blank:과거분사}}', '상태가 계속 이어진다', 'She has lived here since 2015.']
-      ]
-    }],
-    note_example: {
-      title: '현재완료 경험과 계속',
-      lines: ['1. 공식 {{hl:have / has + p.p.}}', '2. 경험 ever, never', '3. 계속 for, since']
-    },
-    concepts: [concept(1), concept(2), concept(3)],
-    self_sentence_prompt: {
-      instruction: '경험과 계속으로 문장 3개를 쓰시오.',
-      prompts: ['1) 경험', '2) 계속', '3) 과거'],
-      grading_criteria: 'have/has와 for, since를 확인한다.'
-    }
-  };
-}
+const { fixtureAsk, items, teach } = require('./textbook-fixture');
 
 async function main() {
   if (!curriculum.meta || curriculum.meta.version !== 4) throw new Error('curriculum version');
@@ -94,7 +26,23 @@ async function main() {
   const teachPrompt = draft.teachPrompt(draft.buildContext(be, curriculum.volumes[0]), [], {});
   if (!teachPrompt.includes('step1_tables') || !teachPrompt.includes('줄글')) throw new Error('teach prompt has no step1 tables');
   if (!teachPrompt.includes('<u>단어</u>') || !teachPrompt.includes('{{target}}는 쓰지 마라')) throw new Error('teach prompt still uses target tokens');
-  if (!teachPrompt.includes('3개 이상 5개 이하') || !teachPrompt.includes('형태·공식')) throw new Error('teach prompt blanks');
+  assert.match(teachPrompt, /printed" 2개/);
+  assert.match(teachPrompt, /worked_examples/);
+  assert.match(teachPrompt, /형태·공식/);
+  const blanks = '{{blank:주어}}가 {{blank:단수}}이면 {{blank:단수동사}}를 쓴다.';
+  const plain = (s) => s.replace(/\{\{blank:([^{}]+)\}\}/g, '$1');
+  assert.equal(plain(draft.fitBlankRatio(blanks)), plain(blanks));
+  assert.equal(draft.fitBlankRatio('{{blank:주어가}} 될 수 있는 {{blank:명사를}} 먼저 찾아 표시한다.'),
+    '{{blank:주어}}가 될 수 있는 {{blank:명사}}를 먼저 찾아 표시한다.');
+  assert.equal(draft.fitBlankRatio('형용사는 {{blank:명사}}를 꾸미거나 {{blank:보어}}로 쓰인다.'), '형용사는 {{blank:명사}}를 꾸미거나 {{blank:보어}}로 쓰인다.');
+  const duplicate = teach();
+  duplicate.concepts[0].examples[1].en = '<u>She</u> has lived here since 2015.';
+  assert.match(draft.teachProblems(duplicate).join(' '), /예문이 중복/);
+  const malformed = teach();
+  malformed.concepts[0].explanation = '주어}}가 {{blank:단수}}이면 {{{{blank:blank}}:단수동사를 쓴다.';
+  malformed.concepts[1].examples.forEach((ex) => { delete ex.type; });
+  assert.match(draft.teachProblems(malformed).join(' '), /깨진/);
+  assert.match(draft.teachProblems(malformed).join(' '), /printed/);
   const csatPrompt = draft.problemsPrompt(draft.buildContext(be, curriculum.volumes[0]), 'advanced', 8, [], { csat: true });
   if (!csatPrompt.includes('지문 1개') || !csatPrompt.includes('선지 5개') || !csatPrompt.includes('두 번째 지문을 붙이지 마라')) {
     throw new Error('csat prompt still allows a second passage');
@@ -148,6 +96,9 @@ async function main() {
   if (passiveBasic.indexOf('문장 전환') < 0 || passiveBasic.indexOf('배열') < 0) throw new Error('passive basic plan');
   if (/한 가지만/.test(passiveBasic)) throw new Error('passive plan collapsed');
   if (!curriculum.units[29].preview) throw new Error('unit 30 should be a preview');
+  const preview = draft.problemsPrompt(draft.buildContext(curriculum.units[29]), 'advanced', 4, []);
+  assert.match(preview, /csat_preview는 null/);
+  assert.doesNotMatch(preview, /null이 아니라|csat_preview 1개/);
   const record = curriculum.units.find((u) => u.number === 21);
   if (record.title.indexOf('빈도부사') < 0) throw new Error('unit 21 title ' + record.title);
   const volume = curriculum.volumes.find((v) => v.volume === record.volume);
@@ -158,63 +109,23 @@ async function main() {
   if (counts.concept_check !== 8 || counts.basic !== 10) throw new Error('concept split ' + JSON.stringify(counts));
 
   const stages = [];
-  const drafted = await draft.runDraft(ctx, async (stage, payload) => {
-    stages.push(stage);
-    if (stage === 'outline') {
-      return { subpoints: [{ id: 's1', text: '경험', keywords: ['경험', 'have'] }], excluded: ['022강 완료'] };
-    }
-    if (stage === 'teach') return teach();
-    if (stage === 'problems') {
-      const made = items(payload.count, payload.bucket);
-      if (payload.bucket === 'advanced') {
-        return {
-          items: made,
-          reserve: items(6, 'reserve'),
-          csat_preview: {
-            source_note: '고1 어법 기출 변형',
-            passage: 'The oak (A) [grew / has grown] since that spring.',
-            question: '다음 글의 괄호 (A) 안에서 어법상 알맞은 것을 고르시오.\n1) grew\n2) has grown\n3) grows\n4) growing\n5) grown',
-            answer: '2',
-            explanation: 'since는 계속이므로 has grown이다.',
-            high_school_bridge: 'since와 현재완료 호응은 고등 어법으로 이어진다.'
-          }
-        };
-      }
-      return { items: made };
-    }
-    if (stage === 'fact') throw new Error('full-draft fact pass should not run');
-    if (stage === 'lintfix') return { fixes: [] };
-    if (stage === 'blind') {
-      return {
-        answers: payload.items.map((item, index) => ({
-          id: item.id,
-          answer: index === 0 ? 'completely-wrong' : (item.id === 'csat_1' ? '2' : (index % 2 === 0 ? 'p.p.' : '1'))
-        }))
-      };
-    }
-    if (stage === 'rewrite') {
-      return {
-        items: payload.items.map((item) => ({
-          id: item.id,
-          type: '단답형',
-          question: '다시 쓴 ' + item.id + ' 문항이다. ' + item.id + '만의 항구 문장을 새로 쓴다.',
-          answer: 'p.p.',
-          explanation: '경험은 have/has + 과거분사다.',
-          wrong_note_guide: '경험: ever, never'
-        }))
-      };
-    }
-    throw new Error('unexpected stage ' + stage);
-  }, () => {});
+  const drafted = await draft.runDraft(ctx, fixtureAsk(stages));
 
   if (stages.indexOf('fact') >= 0) throw new Error('full-draft fact pass ran');
   if (stages.indexOf('blind') < 0) throw new Error('blind solve did not run');
   if (stages.indexOf('rewrite') < 0) throw new Error('blind mismatch did not rewrite');
+  assert.equal(stages.filter((s) => s === 'blind').length, 2);
+  assert.deepEqual(drafted.qa.rechecked_ids, ['cc_1']);
+  assert.equal(drafted.qa.step2_printed, 6);
+  assert.equal(drafted.qa.step2_dictation, 3);
   const sourceNote = drafted.doc.problems.csat_preview && drafted.doc.problems.csat_preview.source_note;
   if (!sourceNote || /유형 연계/.test(sourceNote)) throw new Error('csat source missing');
   if (!/변형|원문|수능|모의고사|학력평가/.test(sourceNote)) throw new Error('csat source is not specific');
   const lint = draft.lintUnit(drafted.doc, counts);
   if (lint.hard.length) throw new Error('lint hard: ' + lint.hard.join(' | '));
+  const incomplete = structuredClone(drafted.doc);
+  incomplete.problems.reserve.pop();
+  assert.match(draft.lintUnit(incomplete, counts).hard.join(' '), /reserve 문항 수/);
 
   const banned = draft.lintUnit({
     concepts: [{}, {}, {}],
@@ -236,6 +147,12 @@ async function main() {
   if (keyStatus !== 503) throw new Error('missing Claude key should be 503, got ' + keyStatus);
 
   const built = await service.buildUnit(drafted.doc);
+  assert.equal(built.printedIds.length, counts.total + 1);
+  assert.equal(built.printedIds.length + drafted.qa.reserve_questions, drafted.qa.total_questions);
+  assert.ok(!built.printedIds.some((id) => id.startsWith('rsv_')));
+  const answerText = built.editions.answer.html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ');
+  for (const s of ['I have tried skiing.', 'He has never seen snow.', '과거분사']) assert.ok(answerText.includes(s), s);
+  assert.ok(!built.editions.student.html.includes('I have tried skiing.'));
   const student = built.editions.student.fit;
   const teacher = built.editions.teacher.fit;
   if (student.pages.length !== teacher.pages.length) {
