@@ -2803,13 +2803,13 @@ async function runVolumeJob(job, units, options) {
     hasDocument: async (unit) => {
       if (force) return false;
       const cached = generatedUnits.get(unit.number);
-      if (cached && Number(cached.pipeline_version) >= PIPELINE_VERSION) {
+      if (cached && (Number(cached.pipeline_version) || 0) >= PIPELINE_VERSION) {
         const built = await buildUnit(cached);
         summaries.set(unit.code, summarizeUnitDoc(unit, cached, built.editions.student.fit.pages.length));
         return true;
       }
       const stored = await store.getDocument(unit.number);
-      if (!stored || Number(stored.pipeline_version) < PIPELINE_VERSION) return false;
+      if (!stored || (Number(stored.pipeline_version) || 0) < PIPELINE_VERSION) return false;
       generatedUnits.set(unit.number, stored);
       const built = await buildUnit(stored);
       summaries.set(unit.code, summarizeUnitDoc(unit, stored, built.editions.student.fit.pages.length));
@@ -2840,7 +2840,10 @@ async function runVolumeJob(job, units, options) {
           }
         });
       });
-      if (unitSummary) summaries.set(unit.code, unitSummary);
+      if (unitSummary) {
+        summaries.set(unit.code, unitSummary);
+        console.log('[textbook] UNIT ' + unit.code + ' done:', JSON.stringify(unitSummary));
+      }
     },
     onProgress: (info) => {
       job._cursor = info;
@@ -2914,7 +2917,7 @@ async function upgradeVolumeOnBoot(volumeNumber) {
   const outdated = [];
   for (const unit of units) {
     const stored = await store.getDocument(unit.number);
-    if (!stored || Number(stored.pipeline_version) < PIPELINE_VERSION) {
+    if (!stored || (Number(stored.pipeline_version) || 0) < PIPELINE_VERSION) {
       outdated.push(unit.code);
     }
   }
