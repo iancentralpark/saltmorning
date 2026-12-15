@@ -703,7 +703,7 @@
     frame.classList.remove('hidden');
     frame.srcdoc = html;
     $('btnPrint').disabled = mode !== 'exam';
-    $('btnOpenTab').disabled = false;
+    $('btnOpenTab').disabled = mode === 'textbook' && !last.pdfUrl;
     var lectureReady = mode === 'lecture' && last && last.htmlPreview;
     var wsReady = mode === 'worksheet' && last && last.htmlPreview;
     if ($('btnHtml')) $('btnHtml').disabled = !lectureReady;
@@ -1576,7 +1576,7 @@
     if (!vol) return;
     var request = ++tbPreviewRequest;
     tbView = 'book';
-    $('btnTbPrint').disabled = true;
+    $('btnOpenTab').disabled = $('btnTbPrint').disabled = true;
     setStatus(vol + '권 표지와 목차를 붙이는 중…');
     if (!tbPoll) showTbBar(35);
     if ($('btnTbBook')) $('btnTbBook').disabled = true;
@@ -1612,7 +1612,7 @@
     var n = Number($('tbUnit').value);
     if (!n) return;
     var request = ++tbPreviewRequest;
-    $('btnTbPrint').disabled = true;
+    $('btnOpenTab').disabled = $('btnTbPrint').disabled = true;
     setStatus(n + '강 조판 중… 쪽 높이를 재고 있습니다.');
     if (!tbPoll) showTbBar(45);
     $('btnGenerate').disabled = true;
@@ -1746,9 +1746,10 @@
 
   function openTab() {
     if (!last) return;
+    if (mode === 'textbook') return printCurrent();
     var html = (mode === 'lecture')
       ? (view === 'script' ? last.scriptHtml : last.htmlPreview)
-      : ((mode === 'worksheet' || mode === 'textbook')
+      : (mode === 'worksheet'
         ? last.htmlPreview
         : (view === 'answers' ? last.htmlAnswers : last.htmlQuestions));
     if (!html) return;

@@ -61,6 +61,7 @@ async function main() {
     await page.click('[data-mode="textbook"]');
     await status('이전 원고 미리보기');
     assert.equal(await canPrint(), false);
+    assert.ok(await page.$eval('#btnOpenTab', (button) => button.disabled));
     await page.select('#tbUnit', '2');
     await status('인쇄 28문항');
     assert.equal(await canPrint(), true);
@@ -77,7 +78,7 @@ async function main() {
     await page.select('#tbCover', 'navy');
     await page.select('#tbClinic', '2');
     await status('오답노트 2쪽');
-    await page.click('#btnTbPrint');
+    await page.click('#btnOpenTab');
     await status('검수된 PDF');
     assert.deepEqual(downloads[1], ['/api/grammar-clinic/textbook/volumes/1/pdf',
       { edition: 'teacher', clinic: '2', theme: 'navy', revision: 'new-book' }]);
