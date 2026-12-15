@@ -4418,7 +4418,7 @@ router.get('/grammar-clinic/textbook/volumes/:n/pdf', requireRole('teacher', 'ad
   try {
     const clinicPages = Math.max(0, Math.min(12, Number(req.query.clinic) || 0));
     const theme = req.query.theme === 'navy' ? 'navy' : 'light';
-    const out = await grammarTextbook.renderVolumePdf(req.params.n, req.query.edition, clinicPages, theme);
+    const out = await grammarTextbook.renderVolumePdf(req.params.n, req.query.edition, clinicPages, theme, req.query.revision);
     const edition = out.rendered.edition;
     const vol = String(out.rendered.volume).padStart(2, '0');
     res.set('Content-Type', 'application/pdf');
@@ -4435,6 +4435,9 @@ router.get('/grammar-clinic/textbook/units/:n/preview', requireRole('teacher', '
     res.json({
       ready: true,
       phase: out.phase,
+      stale: out.stale,
+      revision: out.revision,
+      summary: out.summary,
       edition: out.edition,
       pageCount: out.pageCount,
       even: out.even,
@@ -4461,7 +4464,7 @@ router.get('/grammar-clinic/textbook/units/:n/preview', requireRole('teacher', '
 
 router.get('/grammar-clinic/textbook/units/:n/pdf', requireRole('teacher', 'admin'), async (req, res) => {
   try {
-    const out = await grammarTextbook.renderUnitPdf(req.params.n, req.query.edition, req.query.source);
+    const out = await grammarTextbook.renderUnitPdf(req.params.n, req.query.edition, req.query.source, req.query.revision);
     const edition = out.rendered.edition;
     const code = String(out.rendered.unit.code || out.rendered.unit.number).padStart(3, '0');
     res.set('Content-Type', 'application/pdf');

@@ -1,0 +1,95 @@
+'use strict';
+
+// Run the actual teacher page in Chromium. Intercept all requests, including
+// fonts and PDF downloads: this test never starts a real generation job.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { launchChromium } = require('../src/services/chromiumLaunch');
+const { units, volumes } = require('../src/services/grammarTextbook/curriculum.json');
+const html = fs.readFileSync(path.join(__dirname, '../public/tools/grammar-clinic.html'), 'utf8');
+
+async function main() {
+  const browser = await launchChromium({ defaultViewport: { width: 1360, height: 1100 } });
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(7000);
+    const errors = [];
+    const downloads = [];
+    const posts = [];
+    const summary = { printedQuestions: 28, totalQuestions: 32, reserveQuestions: 4, rechecked: 1, unresolved: 0 };
+    const catalog = { units, volumes, savedUnits: [1, 2], staleUnits: [1], unboundVolumes: [1] };
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.setRequestInterception(true);
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.origin !== 'http://localhost') return request.abort();
+      const endpoint = url.pathname;
+      const json = (value) => request.respond({ contentType: 'application/json', body: JSON.stringify(value) });
+      if (endpoint === '/') return request.respond({ contentType: 'text/html', body: html });
+      if (endpoint.endsWith('/catalog')) return json({ units: [] });
+      if (endpoint.endsWith('/textbook')) return json(catalog);
+      if (endpoint.endsWith('/generate')) {
+        posts.push(JSON.parse(request.postData()));
+        return json({ jobId: 'new-book' });
+      }
+      if (endpoint.endsWith('/jobs/new-book')) {
+        return json({ status: 'done', volume: 1, made: units.slice(0, 8).map((u) => u.code), summary: [summary] });
+      }
+      if (endpoint.endsWith('/book')) {
+        return json({ volume: 1, html: 'Book', revision: 'new-book', pageCount: 51, summary: [summary] });
+      }
+      if (endpoint.endsWith('/preview')) {
+        const stale = endpoint.includes('/units/1/');
+        return json({ stale, edition: url.searchParams.get('edition'), revision: 'new-unit', summary,
+          html: stale ? 'Old' : 'New', pageCount: 6, pages: { student: 6, teacher: 6, answer: 4 } });
+      }
+      if (endpoint.endsWith('/pdf')) {
+        downloads.push([endpoint, Object.fromEntries(url.searchParams)]);
+        return request.respond({ contentType: 'application/pdf', body: '%PDF' });
+      }
+      return request.abort();
+    });
+    await page.goto('http://localhost/');
+    await page.evaluate(() => { window.open = () => ({ location: { replace(url) { window.pdfUrl = url; } } }); });
+    const status = (text) => page.waitForFunction((s) => document.getElementById('status').textContent.includes(s), {}, text)
+      .catch(async (e) => {
+        console.error({ expected: text, status: await page.$eval('#status', (el) => el.textContent), errors, posts });
+        throw e;
+      });
+    const canPrint = () => page.$eval('#btnTbPrint', (button) => !button.disabled);
+    await page.click('[data-mode="textbook"]');
+    await status('이전 원고 미리보기');
+    assert.equal(await canPrint(), false);
+    await page.select('#tbUnit', '2');
+    await status('인쇄 28문항');
+    assert.equal(await canPrint(), true);
+    await page.click('#btnTbPrint');
+    await status('검수된 PDF');
+    assert.deepEqual(downloads[0], ['/api/grammar-clinic/textbook/units/2/pdf', { edition: 'student', revision: 'new-unit' }]);
+    await page.select('#tbUnit', '3');
+    assert.equal(await canPrint(), false);
+    assert.deepEqual(posts, []);
+    await page.click('#btnTbForceMonth');
+    await status('표지·목차 포함');
+    await page.click('[data-edition="teacher"]');
+    await status('교사용 51쪽');
+    await page.select('#tbCover', 'navy');
+    await page.select('#tbClinic', '2');
+    await status('오답노트 2쪽');
+    await page.click('#btnTbPrint');
+    await status('검수된 PDF');
+    assert.deepEqual(downloads[1], ['/api/grammar-clinic/textbook/volumes/1/pdf',
+      { edition: 'teacher', clinic: '2', theme: 'navy', revision: 'new-book' }]);
+    assert.deepEqual(posts, [{ force: true }]);
+    assert.deepEqual(errors, []);
+    console.log('Textbook UI: stale and missing manuscripts blocked; print matches the selected revision and edition.');
+  } finally {
+    await browser.close();
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});
