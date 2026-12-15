@@ -323,14 +323,16 @@ function replacement(original, row, csat) {
   // another review target, change its type, or invent a CSAT source.
   if (csat) {
     next.source_note = CSAT_SOURCE;
-    next.high_school_bridge = text(row.high_school_bridge);
+    if ('high_school_bridge' in original || 'high_school_bridge' in row) next.high_school_bridge = text(row.high_school_bridge);
   } else {
     if (row.accepted_answers != null && (!Array.isArray(row.accepted_answers) || row.accepted_answers.some((a) => !text(a)))) {
       fail(id + ' 허용 답안은 비어 있지 않은 문자열 배열이어야 합니다.', [id]);
     }
     next.accepted_answers = (row.accepted_answers || []).map(text);
-    next.grading_criteria = text(row.grading_criteria);
-    next.wrong_note_guide = text(row.wrong_note_guide);
+    // A replacement must not inherit notes about the previous question.
+    for (const field of ['grading_criteria', 'wrong_note_guide']) {
+      if (field in original || field in row) next[field] = text(row[field]);
+    }
   }
   return next;
 }

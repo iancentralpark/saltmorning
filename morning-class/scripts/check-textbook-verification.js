@@ -258,6 +258,19 @@ test('rule fixes precede solving, include the CSAT passage, and get independent 
   assert.equal(qa.rule_qa_remaining, 0);
 });
 
+test('a replacement cannot carry over notes or a rubric from its old question', async () => {
+  const draft = doc({ ...choice, wrong_note_guide: '옛 문항 단서', grading_criteria: '옛 기준' });
+  let first = true;
+  await verifyQuestions(draft, ctx, (stage, { items }) => {
+    if (stage === 'rewrite') return { items: [{ ...choice, question: choice.question.replace('dog', 'cat') }] };
+    const answer = first ? '2' : '1';
+    first = false;
+    return solution(items, answer);
+  });
+  assert.equal(draft.problems.basic[0].wrong_note_guide, '');
+  assert.equal(draft.problems.basic[0].grading_criteria, '');
+});
+
 test('recheck accepts only listed writing alternatives; mismatches, gaps or new issues abort', async () => {
   const revised = {
     ...writing, question: '‘나는 지금 학교에 있다.’를 영작하시오.',
