@@ -4395,7 +4395,8 @@ router.get('/grammar-clinic/textbook/jobs/:id', requireRole('teacher', 'admin'),
 
 router.post('/grammar-clinic/textbook/volumes/:n/generate', requireRole('teacher', 'admin'), async (req, res) => {
   try {
-    const started = await grammarTextbook.startVolumeJob(req.params.n, grammarOwnerKey(req));
+    const force = !!(req.body && req.body.force);
+    const started = await grammarTextbook.startVolumeJob(req.params.n, grammarOwnerKey(req), { force });
     res.status(202).json(started);
   } catch (e) {
     res.status(e.statusCode || 500).json({ error: e.message || 'Could not start the monthly draft.' });
@@ -4410,6 +4411,21 @@ router.get('/grammar-clinic/textbook/volumes/:n/book', requireRole('teacher', 'a
     res.json(book);
   } catch (e) {
     res.status(e.statusCode || 500).json({ error: e.message || 'Could not build the monthly book.' });
+  }
+});
+
+router.get('/grammar-clinic/textbook/volumes/:n/pdf', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    const clinicPages = Math.max(0, Math.min(12, Number(req.query.clinic) || 0));
+    const theme = req.query.theme === 'navy' ? 'navy' : 'light';
+    const out = await grammarTextbook.renderVolumePdf(req.params.n, req.query.edition, clinicPages, theme);
+    const edition = out.rendered.edition;
+    const vol = String(out.rendered.volume).padStart(2, '0');
+    res.set('Content-Type', 'application/pdf');
+    res.set('Content-Disposition', 'inline; filename="volume-' + vol + '-' + edition + '.pdf"');
+    res.send(out.pdf);
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not render monthly book PDF.' });
   }
 });
 

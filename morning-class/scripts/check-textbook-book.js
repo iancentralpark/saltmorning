@@ -70,4 +70,10 @@ if (blanks.length < 12 || blanks.length > 14) throw new Error('clinic rows ' + b
 if (!withClinic.html.includes('height: 46px') || !withClinic.html.includes('border-right: 1px solid #CBD5E1')) {
   throw new Error('clinic rows are not ruled');
 }
+if (withClinic.html.includes('&;')) throw new Error('broken &; entity in book HTML');
+if (/<td[^>]*>\s*;\s*<\/td>/i.test(withClinic.html)) throw new Error('semicolon leaked into empty table cell');
+const boundCheck = service.bindPhrases('<h2>핵심 개념 &amp; 대표 예문</h2><h2>UNIT REVIEW &amp; 미니 오답 정리</h2><span class="mc-text">(a), (b)</span><span class="mc-text">She plays, and he reads.</span>');
+if (boundCheck.includes('&;') || !boundCheck.includes('&amp;')) throw new Error('bindPhrases corrupted HTML entity');
+if (!boundCheck.includes('<span class="nowrap">(a), (b)</span>')) throw new Error('bindPhrases did not keep (a), (b) together');
+if (!boundCheck.includes('plays,') || !boundCheck.includes('reads.')) throw new Error('bindPhrases dropped punctuation');
 console.log(JSON.stringify({ pages: book.pageCount, toc: book.toc, clinic: withClinic.pageCount, rows: blanks.length }));

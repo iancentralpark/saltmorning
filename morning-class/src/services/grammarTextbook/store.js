@@ -24,6 +24,7 @@ function blankRow(unitNumber) {
 }
 
 const CURRICULUM_VERSION = 4;
+const PIPELINE_VERSION = 2;
 
 function normalizeCurriculum(input) {
   input = input || {};
@@ -112,7 +113,8 @@ async function loadRows() {
       await ensureSchema();
       const result = await query(
         'SELECT unit_number, curriculum, pages, (document IS NOT NULL) AS has_document, ' +
-          "document->>'curriculum_version' AS doc_version " +
+          "document->>'curriculum_version' AS doc_version, " +
+          "document->>'pipeline_version' AS pipeline_version " +
           'FROM ' + table('grammar_textbook_units')
       );
       result.rows.forEach((row) => {
@@ -123,6 +125,7 @@ async function loadRows() {
           documentLoaded: false,
           hasDocument: !!row.has_document,
           docVersion: row.doc_version || '',
+          pipelineVersion: Number(row.pipeline_version) || 0,
           warnings: [],
           pages: row.pages || null,
           updatedAt: Date.now()
@@ -215,6 +218,8 @@ async function saveDocument(unitNumber, doc, extra) {
   row.document = doc;
   row.documentLoaded = true;
   row.hasDocument = true;
+  row.docVersion = doc && doc.curriculum_version != null ? String(doc.curriculum_version) : '';
+  row.pipelineVersion = Number(doc && doc.pipeline_version) || 0;
   row.warnings = extra.warnings || [];
   row.pages = extra.pages || null;
   rows.set(n, row);
@@ -258,7 +263,10 @@ async function listSaved() {
       overrides[row.unitNumber] = row.curriculum;
     }
     const docVersion = (row.document && row.document.curriculum_version) || row.docVersion || '';
-    if (hasDocument && String(docVersion) !== String(CURRICULUM_VERSION)) stale.push(row.unitNumber);
+    const pipeVersion = Number((row.document && row.document.pipeline_version) || row.pipelineVersion) || 0;
+    if (hasDocument && (String(docVersion) !== String(CURRICULUM_VERSION) || pipeVersion < PIPELINE_VERSION)) {
+      stale.push(row.unitNumber);
+    }
   });
   return {
     savedUnits: saved.sort((a, b) => a - b),
