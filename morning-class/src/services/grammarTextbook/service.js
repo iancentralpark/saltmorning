@@ -23,6 +23,7 @@ const curriculum = require('./curriculum.json');
 const draft = require('./draft');
 const store = require('./store');
 const publication = require('./publication');
+const lectures = require('./lectures');
 const {
   askGemini,
   isClaudeConfigured,
@@ -95,6 +96,13 @@ async function listTextbook() {
   const saved = await store.listSaved();
   const stale = new Set(saved.staleUnits);
   const unboundVolumes = [];
+  const lectureStatus = {};
+  // A lecture store outage must not prevent teachers from opening the book.
+  const decks = await lectures.list().catch((err) => {
+    console.warn('[textbook] lecture catalog:', err.message);
+    return [];
+  });
+  const byUnit = new Map(decks.map((d) => [d.unitNumber, d]));
   for (const volume of curriculum.volumes) {
     const units = volumeUnits(volume.volume);
     const contexts = volumeContexts(units, saved.metadata);
@@ -107,7 +115,19 @@ async function listTextbook() {
         saved.overrides[unit.number] = { ...meta.curriculum, points: contexts.get(unit.number).unit.points };
       }
     }
-    if (ids.size !== 1 || ![...ids][0]) unboundVolumes.push(volume.volume);
+    const bound = ids.size === 1 && !![...ids][0];
+    if (!bound) unboundVolumes.push(volume.volume);
+    let offset = BOOK_FRONT_PAGES;
+    for (const unit of units) {
+      const meta = saved.metadata.get(unit.number);
+      const deck = byUnit.get(unit.number);
+      if (deck) {
+        const hash = lectures.sourceHash(meta?.contentHash, bound ? offset : 0, meta?.pages?.blocks);
+        lectureStatus[unit.number] = stale.has(unit.number) ? '이전 교재' : hash !== deck.sourceHash ? '동기화 필요'
+          : deck.confirmed ? '강의 확정' : deck.edited ? '편집 중' : '생성 완료';
+      }
+      offset += Number(meta?.pages?.student) || 0;
+    }
   }
   return {
     phase: 2,
@@ -119,6 +139,7 @@ async function listTextbook() {
     savedUnits: saved.savedUnits,
     overrides: saved.overrides,
     staleUnits: [...stale],
+    lectureStatus,
     unboundVolumes,
     volumes: curriculum.volumes,
     units: curriculum.units
@@ -1357,10 +1378,11 @@ function bookClinicSheet(volume, edition, page, total, index, count) {
     + '</div><span class="page-pill">PAGE ' + page + ' / ' + total + '</span></div></section>';
 }
 
+const BOOK_FRONT_PAGES = 3; // Cover and two blank leaves.
 function stitchBook(volume, edition, parts, missing, clinicPages, theme) {
   const extra = Math.max(0, Math.min(12, Math.floor(Number(clinicPages) || 0)));
-  const front = 2;
-  let next = 2 + front;
+  const front = BOOK_FRONT_PAGES - 1;
+  let next = BOOK_FRONT_PAGES + 1;
   const placed = parts.map((part) => {
     const sheets = (part.sheets || []).slice();
     const start = next;
@@ -1605,9 +1627,17 @@ async function buildUnit(doc) {
     const page = await browser.newPage();
     const measured = await measureBlocks(page, measureList, unit);
     const editions = {};
+    const blockPages = {};
     async function paginate(blocks, names) {
       const rows = rowsFrom(blocks, names, measured.heights);
       const pages = fitEvenPages(rows, measured);
+      if (names.includes('student')) {
+        pages.forEach((sheet, i) => {
+          for (const row of sheet.rows || []) {
+            for (const block of row.blocks) blockPages[block.id] = i + 1;
+          }
+        });
+      }
       for (let attempt = 0; attempt <= 3; attempt++) {
         for (const edition of names) {
           const sheets = pages.map((sheet, i) => sheetHtml(unit, edition, sheet, i + 1, pages.length, printedIds));
@@ -1640,6 +1670,7 @@ async function buildUnit(doc) {
       title: unit.title,
       phase: 1,
       budget: measured.budget,
+      blockPages,
       printedIds,
       editions
     };
@@ -1647,6 +1678,50 @@ async function buildUnit(doc) {
   if (buildCache.size >= 32) buildCache.delete(buildCache.keys().next().value);
   buildCache.set(cacheKey, built);
   return built;
+}
+
+// The lecture follows the measured student edition, not an AI estimate or
+// the separately paginated answer key. A standalone UNIT starts at page 1.
+async function lectureSource(unitNumber, rows) {
+  const unit = curriculumUnit(unitNumber);
+  if (!unit) throw Object.assign(new Error('단원을 찾을 수 없습니다.'), { statusCode: 404 });
+  const units = volumeUnits(unit.volume);
+  const snapshot = rows || await store.snapshot(units.map((u) => u.number));
+  const doc = snapshot.get(unit.number)?.document;
+  if (!doc) throw Object.assign(new Error('교재 단원을 먼저 생성하세요.'), { statusCode: 409 });
+  const bound = !!doc.publication_id && units.every((u) => {
+    const row = snapshot.get(u.number);
+    return row?.document?.publication_id === doc.publication_id && row.pages?.student > 0;
+  });
+  const offset = bound ? units.filter((u) => u.number < unit.number)
+    .reduce((sum, u) => sum + snapshot.get(u.number).pages.student, BOOK_FRONT_PAGES) : 0;
+  // Retain the approved layout, including on a new server with different
+  // fonts. Older manuscripts have no map; measure them on first access.
+  const blocks = snapshot.get(unit.number).pages?.blocks || (await buildUnit(doc)).blockPages;
+  const pages = Object.fromEntries(Object.entries(blocks).map(([id, page]) => [id, page + offset]));
+  const ctx = volumeContexts(units, snapshot).get(unit.number);
+  const current = publication.isCurrent(doc, ctx);
+  return {
+    doc: current ? doc : normalizeUnit(doc), pages, bound, current,
+    hash: lectures.sourceHash(current ? doc.content_hash : publication.digest(doc), offset, snapshot.get(unit.number).pages?.blocks)
+  };
+}
+
+// Run only after the book transaction commits. A slide error is recoverable
+// from the saved manuscript and must never trigger paid manuscript retries.
+async function autoLectures(job, rows, numbers = rows.keys()) {
+  job.lectures = [];
+  for (const n of numbers) {
+    const code = String(n).padStart(3, '0');
+    touchJob(job, { progress: { pct: 99, message: code + '강 인강 슬라이드와 대본을 준비합니다.' } });
+    try {
+      const source = await lectureSource(n, rows);
+      job.lectures.push(await lectures.auto(source));
+    } catch (err) {
+      console.warn('[textbook] lecture', code, briefError(err));
+      job.lectures.push({ unitNumber: n, status: 'error', error: briefError(err) });
+    }
+  }
 }
 
 async function renderUnit(unitNumber, edition, source) {
@@ -2006,6 +2081,7 @@ function publicJob(job, edition) {
     return {
       id: job.id,
       kind: 'volume',
+      lectures: job.lectures || [],
       status: job.status,
       progress: job.progress || {},
       error: job.error || null,
@@ -2026,6 +2102,7 @@ function publicJob(job, edition) {
     progress: job.progress || {},
     error: job.error || null,
     unitNumber: job.unitNumber,
+    lectures: job.lectures || [],
     summary: job.summary || null,
     warnings: job.warnings || [],
     ready: job.status === 'done',
@@ -2101,7 +2178,8 @@ async function generateCandidate(ctx, generationId, report) {
   const pages = {
     student: editions.student.pageCount,
     teacher: editions.teacher.pageCount,
-    answer: editions.answer.pageCount
+    answer: editions.answer.pageCount,
+    blocks: built.blockPages
   };
   return { unitNumber: ctx.unit.number, document: doc, warnings, pages, editions };
 }
@@ -2115,7 +2193,8 @@ async function runGenerateJob(job, ctx, before) {
   const record = ctx.unit;
   const unitSummary = summarizeUnitDoc(record, document, pages.student);
   for (const [edition, rendered] of Object.entries(editions)) await checkedPdf({ ...rendered, edition });
-  await store.saveDocuments([candidate], before);
+  const saved = await store.saveDocuments([candidate], before);
+  await autoLectures(job, new Map([...before, ...saved]), [record.number]);
   touchJob(job, {
     status: 'done',
     document,
@@ -2283,10 +2362,15 @@ async function runVolumeJob(job, units) {
       logVolumeSummary(job.volume, rendered.summary);
     }
     await checkedPdf(rendered);
-    for (const row of rendered.summary) staged.get(Number(row.code)).pages[edition] = row.pageCount;
+    for (const row of rendered.summary) {
+      const entry = staged.get(Number(row.code));
+      entry.pages[edition] = row.pageCount;
+      if (edition === 'student') entry.pages.blocks = (await buildUnit(entry.document)).blockPages;
+    }
   }
-  await store.saveDocuments([...staged.values()], before);
+  const saved = await store.saveDocuments([...staged.values()], before);
   for (const n of staged.keys()) candidates.delete(n);
+  await autoLectures(job, saved);
   touchJob(job, {
     status: 'done',
     made: result.made,
@@ -2347,6 +2431,7 @@ module.exports = {
   PIPELINE_VERSION,
   listTextbook,
   curriculumUnit,
+  lectureSource,
   renderUnit,
   renderVolume,
   renderVolumePdf,

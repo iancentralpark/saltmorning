@@ -4097,6 +4097,7 @@ const grammarClinic = require('./services/grammarClinicService');
 const grammarLecture = require('./services/grammarLectureSlidesService');
 const grammarWorksheet = require('./services/grammarWorksheetService');
 const grammarTextbook = require('./services/grammarTextbook/service');
+const textbookLectures = require('./services/grammarTextbook/lectures');
 
 router.get('/grammar-clinic/catalog', requireRole('teacher', 'admin'), async (req, res) => {
   try {
@@ -4366,6 +4367,35 @@ router.get('/grammar-clinic/textbook', requireRole('teacher', 'admin'), async (r
     res.json(await grammarTextbook.listTextbook());
   } catch (e) {
     res.status(e.statusCode || 500).json({ error: e.message || 'Could not list textbook units.' });
+  }
+});
+
+const lecturePath = '/grammar-clinic/textbook/units/:n/lecture';
+const lectureRole = requireRole('teacher', 'admin');
+function lectureAction(action) {
+  return async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const source = await grammarTextbook.lectureSource(req.params.n);
+      res.json(await action(source, req.body || {}));
+    } catch (e) {
+      res.status(e.statusCode || 500).json({ error: e.message || '인강 자료를 처리하지 못했습니다.' });
+    }
+  };
+}
+router.get(lecturePath, lectureRole, lectureAction(textbookLectures.get));
+router.put(lecturePath, lectureRole, lectureAction(textbookLectures.save));
+router.post(lecturePath + '/generate', lectureRole, novelStudyJobLimiter, lectureAction(textbookLectures.make));
+router.post(lecturePath + '/version', lectureRole, lectureAction(textbookLectures.version));
+router.post(lecturePath + '/patch', lectureRole, novelStudyJobLimiter, lectureAction(textbookLectures.patch));
+router.get(lecturePath + '/export/:format', lectureRole, novelStudyJobLimiter, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const file = await textbookLectures.download(Number(req.params.n), req.params.format, Number(req.query.revision));
+    res.type(file.type);
+    res.attachment(file.name).send(file.buffer);
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || '인강 파일을 만들지 못했습니다.' });
   }
 });
 
