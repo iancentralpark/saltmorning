@@ -2,7 +2,9 @@
 
 const fs = require('fs');
 const path = require('path');
-const { isOpsDbEnabled, query, table } = require('../../db/pool');
+const { isOpsDbEnabled, query, table, withTransaction } = require('../../db/pool');
+const { PIPELINE_VERSION } = require('./draft');
+const { isDeepStrictEqual } = require('node:util');
 
 const FILE_PATH = process.env.GRAMMAR_TEXTBOOK_STORE
   || path.join(__dirname, '..', '..', '..', '.data', 'grammar-textbook-units.json');
@@ -23,8 +25,7 @@ function blankRow(unitNumber) {
   };
 }
 
-const CURRICULUM_VERSION = 4;
-const PIPELINE_VERSION = 2;
+const CURRICULUM_VERSION = require('./curriculum.json').meta.version;
 
 function normalizeCurriculum(input) {
   input = input || {};
@@ -71,10 +72,11 @@ function readFile() {
   }
 }
 
-function writeFile() {
+function writeFile(next = rows) {
   fs.mkdirSync(path.dirname(FILE_PATH), { recursive: true });
-  const list = Array.from(rows.values());
-  fs.writeFileSync(FILE_PATH, JSON.stringify(list));
+  const tmp = FILE_PATH + '.' + process.pid + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(Array.from(next.values())));
+  fs.renameSync(tmp, FILE_PATH);
 }
 
 async function recoverFromJobs() {
@@ -92,15 +94,14 @@ async function recoverFromJobs() {
     if (!n || !doc || typeof doc !== 'object') continue;
     const existing = rows.get(n);
     if (existing && existing.hasDocument) continue;
-    const row = existing || blankRow(n);
-    row.document = doc;
-    row.documentLoaded = true;
-    row.hasDocument = true;
-    row.warnings = payload.warnings || row.warnings || [];
-    row.pages = payload.pages || row.pages || null;
-    rows.set(n, row);
     try {
-      await persist(n);
+      await query(
+        'INSERT INTO ' + table('grammar_textbook_units') + ' AS u (unit_number,document,warnings,pages) ' +
+        'VALUES ($1,$2::jsonb,$3::jsonb,$4::jsonb) ON CONFLICT (unit_number) DO UPDATE SET ' +
+        'document=EXCLUDED.document,warnings=EXCLUDED.warnings,pages=EXCLUDED.pages WHERE u.document IS NULL',
+        [n, JSON.stringify(doc), JSON.stringify(payload.warnings || []), JSON.stringify(payload.pages || null)]
+      );
+      rows.set(n, { ...(existing || blankRow(n)), document: doc, documentLoaded: true, hasDocument: true });
     } catch (e) {
       console.warn('textbook recover persist failed', n, e.message);
     }
@@ -112,24 +113,10 @@ async function loadRows() {
     try {
       await ensureSchema();
       const result = await query(
-        'SELECT unit_number, curriculum, pages, (document IS NOT NULL) AS has_document, ' +
-          "document->>'curriculum_version' AS doc_version, " +
-          "document->>'pipeline_version' AS pipeline_version " +
-          'FROM ' + table('grammar_textbook_units')
+        'SELECT unit_number FROM ' + table('grammar_textbook_units') + ' WHERE document IS NOT NULL'
       );
       result.rows.forEach((row) => {
-        rows.set(Number(row.unit_number), {
-          unitNumber: Number(row.unit_number),
-          curriculum: row.curriculum || null,
-          document: null,
-          documentLoaded: false,
-          hasDocument: !!row.has_document,
-          docVersion: row.doc_version || '',
-          pipelineVersion: Number(row.pipeline_version) || 0,
-          warnings: [],
-          pages: row.pages || null,
-          updatedAt: Date.now()
-        });
+        rows.set(Number(row.unit_number), { hasDocument: true });
       });
       try {
         await recoverFromJobs();
@@ -139,7 +126,8 @@ async function loadRows() {
       loaded = true;
       return;
     } catch (e) {
-      console.warn('textbook store db load failed', e.message);
+      // A failed production read is not an empty local book.
+      throw Object.assign(new Error('교재 저장소를 읽지 못했습니다.'), { statusCode: 503, cause: e });
     }
   }
   readFile();
@@ -161,94 +149,100 @@ async function ensureLoaded() {
   return loadPromise;
 }
 
-async function persist(unitNumber) {
-  const row = rows.get(Number(unitNumber));
-  if (!row) return;
-  row.updatedAt = Date.now();
-  if (isOpsDbEnabled()) {
-    await ensureSchema();
-    // Curriculum-only saves must not erase a document that is still in Postgres
-    // and has not been loaded into this process.
-    const keepStoredDocument = row.documentLoaded !== true;
-    try {
-      await query(
-        'INSERT INTO ' + table('grammar_textbook_units') +
-          ' (unit_number, curriculum, document, warnings, pages, updated_at) VALUES (' +
-          '$1,$2::jsonb,$3::jsonb,$4::jsonb,$5::jsonb,to_timestamp($6/1000.0)' +
-        ') ON CONFLICT (unit_number) DO UPDATE SET ' +
-          'curriculum = EXCLUDED.curriculum, ' +
-          'document = CASE WHEN $7::boolean THEN ' + table('grammar_textbook_units') + '.document ELSE EXCLUDED.document END, ' +
-          'warnings = EXCLUDED.warnings, pages = EXCLUDED.pages, updated_at = EXCLUDED.updated_at',
-        [
-          row.unitNumber,
-          row.curriculum ? JSON.stringify(row.curriculum) : null,
-          row.document ? JSON.stringify(row.document) : null,
-          JSON.stringify(row.warnings || []),
-          row.pages ? JSON.stringify(row.pages) : null,
-          row.updatedAt,
-          keepStoredDocument
-        ]
-      );
-    } catch (e) {
-      console.error('textbook store db save failed', e.message);
-      const err = new Error('단원을 데이터베이스에 저장하지 못했습니다.');
-      err.statusCode = 503;
-      throw err;
-    }
-    return;
-  }
-  writeFile();
+function cacheCommitted(changes) {
+  if (!isOpsDbEnabled()) writeFile(new Map([...rows, ...changes]));
+  for (const [n, row] of changes) rows.set(n, row);
 }
 
 async function saveCurriculum(unitNumber, input) {
   await ensureLoaded();
   const n = Number(unitNumber);
-  const row = rows.get(n) || blankRow(n);
-  row.curriculum = normalizeCurriculum(input);
-  rows.set(n, row);
-  await persist(n);
-  return row.curriculum;
+  const curriculum = normalizeCurriculum(input);
+  if (isOpsDbEnabled()) {
+    await query(
+      'INSERT INTO ' + table('grammar_textbook_units') + ' (unit_number,curriculum) VALUES ($1,$2::jsonb) ' +
+      'ON CONFLICT (unit_number) DO UPDATE SET curriculum=EXCLUDED.curriculum, updated_at=now()',
+      [n, JSON.stringify(curriculum)]
+    );
+  }
+  cacheCommitted([[n, { ...(rows.get(n) || blankRow(n)), curriculum, updatedAt: Date.now() }]]);
+  return curriculum;
+}
+
+// One read snapshot for the entire volume, including teacher edits. Never
+// assemble a book from independent (potentially stale) process cache hits.
+async function snapshot(numbers) {
+  await ensureLoaded();
+  const result = new Map(numbers.map(Number).map((n) => [n, blankRow(n)]));
+  if (isOpsDbEnabled()) {
+    const data = await query(
+      'SELECT unit_number, curriculum, document, warnings, pages FROM ' + table('grammar_textbook_units') +
+      ' WHERE unit_number=ANY($1::int[])', [numbers]
+    );
+    for (const row of data.rows) {
+      result.set(row.unit_number, {
+        unitNumber: row.unit_number, curriculum: row.curriculum, document: row.document,
+        warnings: row.warnings || [], pages: row.pages
+      });
+    }
+  } else {
+    for (const n of result.keys()) if (rows.has(n)) result.set(n, rows.get(n));
+  }
+  return result;
+}
+
+function checkUnchanged(current, previous) {
+  if (previous && (!isDeepStrictEqual(current.curriculum, previous.curriculum) ||
+      !isDeepStrictEqual(current.document, previous.document))) {
+    throw Object.assign(new Error('생성 도중 교육과정이나 원고가 바뀌어 저장하지 않았습니다. 다시 시도하세요.'), { statusCode: 409 });
+  }
+}
+
+async function saveDocuments(entries, before) {
+  await ensureLoaded();
+  const changes = new Map();
+  for (const { unitNumber, document, warnings, pages } of entries) {
+    const n = Number(unitNumber);
+    if (!document || Number(document.unit_number) !== n || changes.has(n)) throw new Error('단원 번호 오류: ' + n);
+    const original = (before && before.get(n)) || rows.get(n) || blankRow(n);
+    changes.set(n, {
+      ...original, document, documentLoaded: true, hasDocument: true, updatedAt: Date.now(),
+      warnings: warnings || [], pages: pages || null
+    });
+  }
+  if (isOpsDbEnabled()) {
+    await withTransaction(async (client) => {
+      const name = table('grammar_textbook_units');
+      for (const [n, row] of changes) {
+        await client.query('INSERT INTO ' + name + ' (unit_number) VALUES ($1) ON CONFLICT DO NOTHING', [n]);
+        if (before) {
+          const locked = await client.query('SELECT curriculum, document FROM ' + name + ' WHERE unit_number=$1 FOR UPDATE', [n]);
+          checkUnchanged(locked.rows[0], before.get(n));
+        }
+        await client.query(
+          'UPDATE ' + name + ' SET document=$2::jsonb,warnings=$3::jsonb,pages=$4::jsonb,updated_at=now() WHERE unit_number=$1',
+          [n, JSON.stringify(row.document), JSON.stringify(row.warnings), JSON.stringify(row.pages)]
+        );
+      }
+    });
+  } else if (before) {
+    for (const n of changes.keys()) checkUnchanged(rows.get(n) || blankRow(n), before.get(n));
+  }
+  cacheCommitted(changes);
+  return changes;
 }
 
 async function saveDocument(unitNumber, doc, extra) {
-  await ensureLoaded();
-  const n = Number(unitNumber);
-  const row = rows.get(n) || blankRow(n);
-  extra = extra || {};
-  row.document = doc;
-  row.documentLoaded = true;
-  row.hasDocument = true;
-  row.docVersion = doc && doc.curriculum_version != null ? String(doc.curriculum_version) : '';
-  row.pipelineVersion = Number(doc && doc.pipeline_version) || 0;
-  row.warnings = extra.warnings || [];
-  row.pages = extra.pages || null;
-  rows.set(n, row);
-  await persist(n);
-  return row;
+  const result = await saveDocuments([{ ...extra, unitNumber, document: doc }]);
+  return result.get(Number(unitNumber));
 }
 
 async function getCurriculum(unitNumber) {
-  await ensureLoaded();
-  const row = rows.get(Number(unitNumber));
-  return row ? row.curriculum : null;
+  return (await snapshot([unitNumber])).get(Number(unitNumber)).curriculum;
 }
 
 async function getDocument(unitNumber) {
-  await ensureLoaded();
-  const n = Number(unitNumber);
-  const row = rows.get(n);
-  if (!row || !row.hasDocument) return null;
-  if (row.documentLoaded) return row.document;
-  if (!isOpsDbEnabled()) return row.document;
-  const result = await query(
-    'SELECT document, warnings FROM ' + table('grammar_textbook_units') + ' WHERE unit_number = $1',
-    [n]
-  );
-  const found = result.rows[0];
-  row.document = found ? found.document : null;
-  row.warnings = found && found.warnings ? found.warnings : [];
-  row.documentLoaded = true;
-  return row.document;
+  return (await snapshot([unitNumber])).get(Number(unitNumber)).document;
 }
 
 async function listSaved() {
@@ -256,22 +250,35 @@ async function listSaved() {
   const saved = [];
   const stale = [];
   const overrides = {};
-  rows.forEach((row) => {
-    const hasDocument = !!(row.hasDocument || row.document);
+  const metadata = new Map();
+  const list = isOpsDbEnabled() ? (await query(
+    'SELECT unit_number AS "unitNumber", curriculum, ' +
+    "CASE WHEN document IS NOT NULL THEN jsonb_build_object(" +
+    "'curriculum_version',document->'curriculum_version','pipeline_version',document->'pipeline_version'," +
+    "'curriculum_hash',document->'curriculum_hash','publication_id',document->'publication_id') END AS document " +
+    'FROM ' + table('grammar_textbook_units')
+  )).rows : [...rows.values()];
+  list.forEach((row) => {
+    const hasDocument = !!row.document;
+    metadata.set(row.unitNumber, {
+      hasDocument, curriculum: row.curriculum, curriculumHash: row.document?.curriculum_hash,
+      publicationId: row.document?.publication_id
+    });
     if (hasDocument) saved.push(row.unitNumber);
     if (row.curriculum && Number(row.curriculum.version) === CURRICULUM_VERSION) {
       overrides[row.unitNumber] = row.curriculum;
     }
-    const docVersion = (row.document && row.document.curriculum_version) || row.docVersion || '';
-    const pipeVersion = Number((row.document && row.document.pipeline_version) || row.pipelineVersion) || 0;
-    if (hasDocument && (String(docVersion) !== String(CURRICULUM_VERSION) || pipeVersion < PIPELINE_VERSION)) {
+    const docVersion = row.document?.curriculum_version;
+    const pipeVersion = Number(row.document?.pipeline_version) || 0;
+    if (hasDocument && (String(docVersion) !== String(CURRICULUM_VERSION) || pipeVersion !== PIPELINE_VERSION)) {
       stale.push(row.unitNumber);
     }
   });
   return {
     savedUnits: saved.sort((a, b) => a - b),
     staleUnits: stale.sort((a, b) => a - b),
-    overrides
+    overrides,
+    metadata
   };
 }
 
@@ -281,6 +288,8 @@ module.exports = {
   ensureLoaded,
   saveCurriculum,
   saveDocument,
+  saveDocuments,
+  snapshot,
   getCurriculum,
   getDocument,
   listSaved,

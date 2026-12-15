@@ -1,21 +1,14 @@
 'use strict';
 
 /**
- * Grammar textbook pipeline — Phase 1: measured A4 pagination.
- *
- * Later phases (not in this file yet):
- *   2 Claude drafts a concept unit, then repairs only flagged items
- *   3 light / heavy / cumulative-review pilots
- *   4 one monthly volume (student, teacher, answer booklet)
- *   5 the other 11 volumes
+ * Grammar textbook pipeline — measured A4 pagination and publication.
  *
  * Phase 1 takes a unit JSON document and packs it onto A4 sheets.
  * Student and teacher editions share page breaks. Block height is the
  * taller of the two editions. A bound book is cover, two blank leaves,
  * then the first chapter on page 4, so duplex keeps the cover on its
  * own sheet and every chapter opens on the left. Chapter length stays
- * even. When the larger type will not reflow cleanly, the chapter ends
- * on one blank leaf.
+ * even. If needed, a review page completes the spread.
  */
 
 const crypto = require('crypto');
@@ -29,6 +22,7 @@ const SALT_EMBLEM = 'data:image/png;base64,' + fs.readFileSync(
 const curriculum = require('./curriculum.json');
 const draft = require('./draft');
 const store = require('./store');
+const publication = require('./publication');
 const {
   askGemini,
   isClaudeConfigured,
@@ -75,36 +69,57 @@ const PHASES = [
   }
 ];
 
-const CURRICULUM_VERSION = 4;
-const PIPELINE_VERSION = draft.PIPELINE_VERSION || 2;
+const CURRICULUM_VERSION = curriculum.meta.version;
+const PIPELINE_VERSION = draft.PIPELINE_VERSION;
 const SAMPLE_UNITS = {};
-const generatedUnits = new Map();
 const jobs = new Map();
 const buildCache = new Map();
+const candidates = new Map();
 const JOB_TTL_MS = 24 * 60 * 60 * 1000;
 
-async function applyStoredCurriculum(record) {
-  const saved = await store.getCurriculum(record.number);
+function applyStoredCurriculum(record, saved) {
   if (!saved || Number(saved.version) !== CURRICULUM_VERSION) return record;
+  // Earlier forms stored the full default text even when it wasn't edited.
+  // Do not feed the superseded adjective definition back to the author.
+  const points = record.number === 6 && saved.points
+    ? saved.points.replace('형용사가 명사·보어를 수식하고 부사가 동사·형용사·부사·문장 전체를 수식함을 이해한다.', record.objective)
+    : saved.points;
   return Object.assign({}, record, {
     title: saved.title || record.title,
-    points: saved.points || record.points,
+    points: points || record.points,
     prerequisite: saved.prerequisite || record.prerequisite
   });
 }
 
 async function listTextbook() {
   const saved = await store.listSaved();
+  const stale = new Set(saved.staleUnits);
+  const unboundVolumes = [];
+  for (const volume of curriculum.volumes) {
+    const units = volumeUnits(volume.volume);
+    const contexts = volumeContexts(units, saved.metadata);
+    const ids = new Set();
+    for (const unit of units) {
+      const meta = saved.metadata.get(unit.number);
+      ids.add(meta?.publicationId);
+      if (meta?.hasDocument && meta.curriculumHash !== publication.digest(contexts.get(unit.number))) stale.add(unit.number);
+      if (saved.overrides[unit.number]) {
+        saved.overrides[unit.number] = { ...meta.curriculum, points: contexts.get(unit.number).unit.points };
+      }
+    }
+    if (ids.size !== 1 || ![...ids][0]) unboundVolumes.push(volume.volume);
+  }
   return {
     phase: 2,
     phases: PHASES,
     claudeConfigured: isClaudeConfigured(),
     geminiConfigured: hasGeminiKey(),
     sampleUnits: Object.keys(SAMPLE_UNITS).map(Number),
-    generatedUnits: Array.from(generatedUnits.keys()),
+    generatedUnits: saved.savedUnits,
     savedUnits: saved.savedUnits,
     overrides: saved.overrides,
-    staleUnits: saved.staleUnits || [],
+    staleUnits: [...stale],
+    unboundVolumes,
     volumes: curriculum.volumes,
     units: curriculum.units
   };
@@ -125,15 +140,34 @@ function escapeHtml(value) {
 function normalizeUnit(doc) {
   const unit = JSON.parse(JSON.stringify(doc || {}));
   unit.unit_number = Number(unit.unit_number) || 0;
+  const record = curriculumUnit(unit.unit_number);
+  unit.preview = !!(unit.preview || (record && record.preview));
+  unit.unit_kind = unit.unit_kind || (record && record.kind) || 'concept';
   unit.part_title = unit.part_title || '';
   unit.title = unit.title || '';
   unit.note_example = unit.note_example || { lines: [] };
   unit.concepts = Array.isArray(unit.concepts) ? unit.concepts : [];
+  unit.concepts.forEach((concept) => { concept.examples = cardExamples(concept.examples); });
+  unit.worked_examples = Array.isArray(unit.worked_examples) ? unit.worked_examples : [];
+  unit.common_mistakes = Array.isArray(unit.common_mistakes) ? unit.common_mistakes : [];
   unit.self_sentence_prompt = unit.self_sentence_prompt || { instruction: '', prompts: [] };
   unit.problems = unit.problems || {};
-  unit.problems.concept_check = unit.problems.concept_check || [];
-  unit.problems.basic = unit.problems.basic || [];
-  unit.problems.advanced = unit.problems.advanced || [];
+  ['concept_check', 'basic', 'advanced'].forEach((key) => {
+    const items = unit.problems[key];
+    unit.problems[key] = Array.isArray(items) ? items.filter((q) => q && String(q.question || '').trim()) : [];
+    unit.problems[key].forEach((q, index) => {
+      if (!q.id) q.id = key + '_' + (index + 1);
+      if (unit.pipeline_version !== PIPELINE_VERSION) q.question = tidyWritingQuestion(q.question);
+    });
+  });
+  const csat = unit.problems.csat_preview;
+  if (csat && !csat.id) csat.id = 'csat_1';
+  // Historical previews can contain a duplicated passage. Never shorten
+  // or rewrite text that was already seen by the independent solver.
+  if (csat && unit.pipeline_version !== PIPELINE_VERSION) {
+    csat.passage = onePassage(csat.passage);
+    csat.question = stripPassageFromQuestion(csat.passage, csat.question);
+  }
   unit.problems.reserve = unit.problems.reserve || [];
   const rawTitle = unit.note_example.title || unit.note_example.summary_title || '';
   if (!rawTitle || /인강|강의 시청|Ch\.?\s*0|노트필기|뼈대잡기/.test(rawTitle)) {
@@ -141,21 +175,14 @@ function normalizeUnit(doc) {
   } else {
     unit.note_example.display_title = rawTitle;
   }
+  unit.step1_tables = resolveStepTables(unit);
   return unit;
-}
-
-function tidySurface(text) {
-  return String(text || '')
-    .replace(/\b[Pp]\s*\.\s*[Pp]\s*\./g, 'p.p.')
-    .replace(/\bi\b/g, 'I')
-    .replace(/(^|[.!?]\s+|\n\s*)(she|he|it)\b/g, function (all, pre, word) {
-      return pre + word.charAt(0).toUpperCase() + word.slice(1);
-    });
 }
 
 const CHOICE_MARKS = ['①②③④⑤⑥⑦⑧⑨⑩', '❶❷❸❹❺❻❼❽❾❿', '➀➁➂➃➄➅➆➇➈➉', '⑴⑵⑶⑷⑸⑹⑺⑻⑼⑽'];
 
 function choiceDigit(ch) {
+  if (!ch) return 0;
   for (let i = 0; i < CHOICE_MARKS.length; i++) {
     const at = CHOICE_MARKS[i].indexOf(ch);
     if (at >= 0) return (at % 10) + 1;
@@ -181,9 +208,9 @@ function stampChoiceNums(html) {
 // as "{{target" all become an underline or disappear before escape.
 function scrubTarget(text) {
   let s = String(text || '');
-  s = s.replace(/\{\{\s*target\s*[:：]\s*([\s\S]*?)\s*\}\}/g, '<u>$1</u>');
+  s = s.replace(/\{\{\s*target\s*[:：]\s*([^{}]*?)\s*\}\}/g, '<u>$1</u>');
   s = s.replace(/\{\{\s*target\s*[:：]\s*([^<{}\n]{0,80})/g, '<u>$1</u>');
-  s = s.replace(/\{\{\s*target\b[^}<]{0,48}/g, '');
+  s = s.replace(/\{\{\s*target\b(?:\s*\}\})?/g, '');
   return s;
 }
 
@@ -229,14 +256,18 @@ function finishHtml(html) {
 
 function blankSpan(val, edition) {
   const word = String(val || '');
-  if (edition === 'teacher') return '<span class="blank-answer">' + escapeHtml(word) + '</span>';
+  if (edition !== 'student') return '<span class="blank-answer">' + inline(word, edition) + '</span>';
   const wide = word.trim().length >= 6 || /\s/.test(word);
-  return '<span class="blank-line' + (wide ? ' long' : '') + '"><span class="ghost">' + escapeHtml(word) + '</span></span>';
+  return '<span class="blank-line' + (wide ? ' long' : '') + '"></span>';
 }
 
+// Keep the author's capitalization (including deliberate mistakes) and never
+// infer new blanks from other words, highlights or parentheses at print time.
+const BLANK_TOKEN = /\{\{\s*blank\s*[:：]\s*([^{}]*?)\s*\}\}/gi;
+
 function inline(src, edition) {
-  const text = tidySurface(scrubTarget(src));
-  const re = /\{\{\s*(hl|blank|symbol)\s*[:：]\s*([\s\S]*?)\s*\}\}|<u>([\s\S]*?)<\/u>/gi;
+  const text = scrubTarget(src);
+  const re = /\{\{\s*(hl|blank|symbol)\s*[:：]\s*([^{}]*?)\s*\}\}|<u>([\s\S]*?)<\/u>/gi;
   let out = '';
   let last = 0;
   let match;
@@ -244,9 +275,9 @@ function inline(src, edition) {
     out += escapeHtml(text.slice(last, match.index));
     const kind = match[1] ? String(match[1]).toLowerCase() : '';
     if (match[3] != null) {
-      out += '<u>' + escapeHtml(match[3]) + '</u>';
+      out += '<u>' + inline(match[3], edition) + '</u>';
     } else if (kind === 'hl') {
-      out += '<mark class="hl">' + escapeHtml(match[2]) + '</mark>';
+      out += '<mark class="hl">' + inline(match[2], edition) + '</mark>';
     } else if (kind === 'blank') {
       out += blankSpan(match[2], edition);
     } else if (kind === 'symbol') {
@@ -261,29 +292,34 @@ function inline(src, edition) {
 }
 
 function normalizeChoiceMarks(question) {
-  return String(question || '').replace(/(^|\n)\s*(?:\(([1-9]|10)\)|([1-9]|10)[.)])\s+/g, (all, lead, a, b) => {
-    const n = Number(a || b);
-    const mark = '①②③④⑤⑥⑦⑧⑨⑩'[n - 1];
-    return mark ? ((lead || '') + mark + ' ') : all;
-  });
+  return String(question || '')
+    .replace(/[❶❷❸❹❺➀➁➂➃➄⑴⑵⑶⑷⑸]/g, (mark) => CHOICE_MARKS[0][choiceDigit(mark) - 1])
+    .replace(/^[ \t]*(?:\(([1-5])\)|([1-5])\.(?=\s))[ \t]*/gm,
+      (_, a, b) => CHOICE_MARKS[0][Number(a || b) - 1] + ' ')
+    .replace(/(^|\s)([1-5])\)[ \t]*/g, (_, lead, n) => lead + CHOICE_MARKS[0][Number(n) - 1] + ' ');
+}
+
+function separatorAt(line) {
+  for (const match of line.matchAll(/\{\{[^{}]*\}\}|\d+[:：]\d+|[:：→]/g)) {
+    if (match[0].length === 1) return match.index;
+  }
+  return -1;
 }
 
 function parseQuestion(question) {
-  const raw = normalizeChoiceMarks(String(question || '').replace(/\r\n/g, '\n')).trim();
-  if (!/[①②③④⑤]/.test(raw)) return { instruction: '', prompt: raw, options: [] };
-  const parts = raw.split(/(?=[①②③④⑤])/);
-  const head = parts[0].trim();
-  const options = parts.slice(1).map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
-  const inst = [];
-  const prompt = [];
-  head.split('\n').map((s) => s.trim()).filter(Boolean).forEach((line) => {
-    if (/^[A-Z“"‘']/.test(line) || /^["“]/.test(line)) {
-      prompt.push(line.replace(/^["“]|["”]$/g, ''));
-    } else {
-      inst.push(line.replace(/:\s*$/, ''));
-    }
-  });
-  return { instruction: inst.join('\n'), prompt: prompt.join('\n'), options };
+  const raw = String(question || '').replace(/\r\n?/g, '\n').trim();
+  const numbered = normalizeChoiceMarks(raw);
+  const start = numbered.search(/①(?=[^①]*②)/);
+  const options = start < 0 ? [] : numbered.slice(start).split(/(?=[①②③④⑤])/).map(collapseSpace);
+  const head = start < 0 ? raw : numbered.slice(0, start).trim();
+  // Only the Korean lead can be shared. Keep everything after its delimiter
+  // (including a same-line English stem) and every subsequent line per item.
+  const [first, ...lines] = head.split('\n');
+  if (!/[가-힣]/.test(first)) return { instruction: '', prompt: head, options };
+  const cut = separatorAt(first);
+  const instruction = cut > 0 ? first.slice(0, cut).trim() : first;
+  if (cut > 0) lines.unshift(first.slice(cut + 1).trim());
+  return { instruction, prompt: lines.join('\n').trim(), options };
 }
 
 function tidyWritingQuestion(raw) {
@@ -306,9 +342,10 @@ function tidyWritingQuestion(raw) {
   return "'" + ko + "'라는 문장을 " + focus + '영작하시오.';
 }
 
-function spanFor(q) {
-  const raw = tidyWritingQuestion(q.question);
-  if (/<보기>/.test(raw) || raw.length > 520) return 'full';
+function spanFor(q, parsed) {
+  const raw = q.question;
+  if (/<보기>/.test(raw) || raw.length > 520 ||
+      (!parsed.options.length && (writingLines(q) > 1 || String(q.answer || '').length > 45))) return 'full';
   return 'half';
 }
 
@@ -334,126 +371,52 @@ function groupParagraphs(text) {
   return out;
 }
 
-function insideToken(str, offset) {
-  const before = String(str || '').slice(0, offset);
-  return before.lastIndexOf('{{') > before.lastIndexOf('}}');
-}
-
-function blankCount(text) {
-  return (String(text || '').match(/\{\{\s*blank\s*:/g) || []).length;
-}
-
-const GLUE_WORD = /^(이다|한다|있다|없다|그리고|그러나|또한|또는|경우|이것|그것|문장|학생|다음|이번|위해|통해|따라|대한|있는|없는|같은|다른|이런|그런|하며|이면|이며|이고|에서|으로|부터|까지|때문|하지|하는|되는)$/;
-
-// Student notes and concept explanations are a lecture handout. Each
-// paragraph keeps three to five terms for the student to copy. The teacher
-// page keeps the highlights and the filled words.
-function studyBlanks(text) {
-  const src = String(text || '').replace(/\{\{\s*hl\s*[:：]\s*([\s\S]*?)\s*\}\}/g, '{{blank:$1}}');
-  if (blankCount(src) >= 3) return src;
-  return punchUntil(punchBareLine(src), 3, 5);
-}
-
-function punchBareLine(text) {
-  let out = text;
-  const paren = out.match(/[（(]([^)）]{2,40})[)）]/);
-  if (paren && !/\{\{/.test(paren[1])) {
-    out = out.replace(paren[0], '({{blank:' + paren[1].trim() + '}})');
+function cardExamples(examples) {
+  // Legacy cards can contain one printed example and several gapped
+  // dictations. Promote the first spare dictation and complete its English.
+  const items = (Array.isArray(examples) ? examples : []).filter((ex) => ex && String(ex.en || '').trim());
+  const ordered = items.filter((ex) => ex.type !== 'lecture_only')
+    .concat(items.filter((ex) => ex.type === 'lecture_only'));
+  const printed = ordered.slice(0, 2).map((ex) => ({
+    ...ex, type: 'printed', en: ex.en.replace(BLANK_TOKEN, '$1')
+  }));
+  const dictation = ordered.slice(2).find((ex) => ex.type === 'lecture_only') || ordered[2];
+  if (dictation) printed.push({ ...dictation, type: 'lecture_only', en: dictation.en.replace(BLANK_TOKEN, '$1') });
+  else if (printed.length === 2) {
+    // Two-sentence archives: a cover-and-recall exercise instead of inventing
+    // an unverified third sentence or leaving just one visible model.
+    printed.push({ ...printed[1], type: 'lecture_only', repeat: true });
   }
-  out = out.replace(/([가-힣A-Za-z]{2,16})\s*\(\{\{blank:/, '{{blank:$1}} ({{blank:');
-  if (/\{\{\s*blank\s*:/.test(out)) return out;
-  const en = out.match(/[A-Za-z][A-Za-z0-9'’./+\-]{2,}/);
-  if (en) return out.replace(en[0], '{{blank:' + en[0] + '}}');
-  const ko = out.match(/[가-힣]{2,12}/);
-  if (ko) return out.replace(ko[0], '{{blank:' + ko[0] + '}}');
-  return out;
-}
-
-function punchUntil(text, min, max) {
-  let out = String(text || '');
-  let n = blankCount(out);
-  const cap = Math.min(max, 4);
-  if (n >= min) return out;
-  out = out.replace(/[（(]([^)）]{2,30})[)）]/g, (all, inner) => {
-    if (n >= cap || /\{\{/.test(inner)) return all;
-    n += 1;
-    return '({{blank:' + inner.trim() + '}})';
-  });
-  if (n >= min) return out;
-  out = out.replace(/[가-힣]{2,8}/g, (word, offset, str) => {
-    if (n >= cap || GLUE_WORD.test(word) || insideToken(str, offset)) return word;
-    n += 1;
-    return '{{blank:' + word + '}}';
-  });
-  if (n >= min) return out;
-  out = out.replace(/[A-Za-z][A-Za-z'’/\-]{2,}/g, (word, offset, str) => {
-    if (n >= cap || insideToken(str, offset)) return word;
-    if (/^(the|and|for|with|that|this|from|are|was|were)$/i.test(word)) return word;
-    n += 1;
-    return '{{blank:' + word + '}}';
-  });
-  return out;
-}
-
-function punchCellTerms(text) {
-  const src = String(text || '');
-  if (!src.trim() || /\{\{\s*blank\s*:/.test(src)) return src;
-  if (src.length > 56 && /[.!?]/.test(src)) return src;
-  let n = 0;
-  const max = 2;
-  let out = src.replace(/[（(]([^)）]{1,24})[)）]/g, (all, inner) => {
-    if (n >= max || /\{\{/.test(inner)) return all;
-    n += 1;
-    return '({{blank:' + inner.trim() + '}})';
-  });
-  out = out.replace(/[가-힣]{2,10}/g, (word, offset, str) => {
-    if (n >= max || insideToken(str, offset)) return word;
-    n += 1;
-    return '{{blank:' + word + '}}';
-  });
-  out = out.replace(/[A-Za-z][A-Za-z'’+\-]{1,18}/g, (word, offset, str) => {
-    if (n >= max || insideToken(str, offset)) return word;
-    if (/^(a|an|the|of|to|and|or|vs|be)$/i.test(word)) return word;
-    n += 1;
-    return '{{blank:' + word + '}}';
-  });
-  return out;
-}
-
-function isExampleHeader(header) {
-  return /예문|example|sentence/i.test(String(header || ''));
+  return printed;
 }
 
 function cueHtml(cue, edition) {
   if (edition !== 'teacher') return '';
-  return '<p class="teacher-cue">' + escapeHtml(cue) + '</p>';
+  return '<p class="teacher-cue">' + inline(cue, edition) + '</p>';
 }
 
 function exampleHtml(ex, edition) {
-  const ko = '<p class="ex-ko">' + escapeHtml(ex.ko || '') + '</p>';
-  const en = ex.type === 'lecture_only' && edition === 'student'
-    ? '<p class="ex-en"><span class="gap wide"></span></p>'
-    : '<p class="ex-en">' + inline(ex.en || '', edition) + '</p>';
-  return '<div class="ex">' + en + ko + '</div>';
+  const ko = '<p class="ex-ko">' + inline(ex.ko, edition) + '</p>';
+  const en = '<p class="ex-en">' + inline(ex.en, edition) + '</p>';
+  if (ex.type !== 'lecture_only') return '<div class="ex">' + en + ko + '</div>';
+  return '<div class="ex dictation"><p class="ex-ko"><strong>받아쓰기</strong> '
+    + (ex.repeat ? '두 번째 예문을 가리고 다시 쓰시오.' : inline(ex.ko, edition)) + '</p>'
+    + (edition === 'student' ? '<div class="write-line"></div>' : en) + '</div>';
 }
 
-function wantsWriteLine(q) {
-  const raw = tidyWritingQuestion(q.question);
-  if (parseQuestion(raw).options.length) return false;
-  const blob = raw + '\n' + String(q.type || '');
-  return /영작|고치|고쳐|배열|전환|바꾸어|바꿔|설명하시오|이유를|다시\s*쓰|문장으로\s*쓰/.test(blob);
+function writingLines(q) {
+  const text = String(q.type || '') + '\n' + String(q.question || '');
+  if (/오류\s*(?:분석|설명)|이유|근거를|설명하시오|explain|error[_ -]?analysis/i.test(text)) {
+    return /구체적|두\s*(?:곳|군데)|각각/.test(text) || String(q.answer || '').length > 85 ? 3 : 2;
+  }
+  if (/배열|단답|ordering|short[_ -]?answer/i.test(q.type)) return 1;
+  if (/영작|작문|영어로|영어\s*문장.*쓰|문장\s*쓰기|writing|composition/i.test(text)) return 2;
+  return 1;
 }
 
 function responseLines(q, edition) {
-  if (edition === 'teacher') return keyHtml(q.answer, edition);
-  if (!wantsWriteLine(q)) return keyHtml(q.answer, edition);
-  return '<div class="write-slot"><div class="write-line"></div></div>';
-}
-
-function keyHtml(answer, edition) {
-  const text = stampChoiceNums(escapeHtml(answer || ''));
-  if (edition === 'teacher') return '<div class="q-key">' + text + '</div>';
-  return '<div class="q-key q-key-blank"><span class="ghost">' + text + '</span></div>';
+  if (edition === 'teacher') return '<div class="q-key">' + inline(q.answer, edition) + '</div>';
+  return '<div class="write-slot">' + '<div class="write-line"></div>'.repeat(writingLines(q)) + '</div>';
 }
 
 function scriptOf(text) {
@@ -494,67 +457,26 @@ function choiceBody(option, edition) {
 function optionsHtml(options, answer, edition, forceStack) {
   const long = forceStack || options.some((o) => o.replace(/^[①②③④⑤]\s*/, '').length > 22);
   const cls = long ? 'mc-stack' : 'mc-inline';
+  const value = String(answer || '').trim();
+  const numeric = value.match(/^\(?([1-5])(?:[.)번]|\s|$)/);
+  const correct = choiceDigit(value.charAt(0)) || (numeric && Number(numeric[1]));
   return '<div class="' + cls + '">' + options.map((o) => {
-    const picked = edition === 'teacher' && answer && o.indexOf(String(answer).trim()) === 0;
+    const picked = edition === 'teacher' && (correct ? choiceDigit(o[0]) === correct : o.slice(1).trim() === value);
     const face = scriptOf(o) === 'ko' ? ' q-ko' : '';
     return '<div class="mc-opt' + face + (picked ? ' mc-key' : '') + '">' + choiceBody(o, edition) + '</div>';
   }).join('') + '</div>';
 }
 
-function questionHtml(q, edition, hideInstruction) {
-  const question = tidyWritingQuestion(q.question);
-  const parsed = parseQuestion(question);
-  let body;
-  const wide = spanFor(q) === 'full';
-  if (parsed.options.length) {
-    body = (!hideInstruction && parsed.instruction ? '<div class="q-inst">' + inline(parsed.instruction, edition) + '</div>' : '')
-      + (parsed.prompt ? lineBlocks(parsed.prompt, edition) : '')
-      + optionsHtml(parsed.options, q.answer, edition, wide);
-  } else {
-    let rest = question.split('\n');
-    if (hideInstruction) {
-      const key = groupKey(q);
-      rest = rest.map((line, index) => {
-        if (index) return line;
-        return line.replace(key, '').replace(/^[\s:：→.\-]+/, '');
-      }).filter((line) => line.trim());
-      if (!rest.length) rest = question.split('\n').slice(1);
-    }
-    body = '<div class="q-raw">' + lineBlocks(rest.join('\n'), edition) + '</div>';
-  }
-  const key = parsed.options.length ? '' : responseLines(q, edition);
+function questionHtml(q, parsed, edition, hideInstruction, wide) {
+  const body = (!hideInstruction && parsed.instruction
+    ? '<div class="q-inst">' + decorateBlanks(inline(parsed.instruction, edition)) + '</div>' : '')
+    + lineBlocks(parsed.prompt, edition);
+  const key = parsed.options.length
+    ? optionsHtml(parsed.options, q.answer, edition, wide)
+    : responseLines(q, edition);
   return '<article class="q-item' + (wide ? ' q-wide' : '') + '" data-qid="' + escapeHtml(q.id || '')
     + '"><div class="q-meta"><span class="q-num">{{QNUM}}</span></div><div class="q-body">'
     + body + key + '</div></article>';
-}
-
-function beFormulaUnit(unit) {
-  const title = String(unit.title || '');
-  return /be\s*동사|be동사/.test(title) && /긍정|부정|의문/.test(title);
-}
-
-function beVerbTables() {
-  return [
-    {
-      table_title: '주어별 be동사 짝 & 줄임형',
-      headers: ['구분', 'I', '3인칭 단수', '복수'],
-      rows: [
-        ['be동사', 'am', 'is', 'are'],
-        ['줄임', "I'm", "he's / she's", "we're / they're"],
-        ['부정 줄임', "I'm not", "isn't", "aren't"]
-      ]
-    },
-    {
-      table_title: '문장 구조 공식',
-      headers: ['긍정문', '부정문', '의문문', '대답'],
-      rows: [[
-        '주어 + be + 보어',
-        '주어 + be + not + 보어',
-        'Be + 주어 + 보어?',
-        'Yes, 주어 + be. / No, 주어 + be + not.'
-      ]]
-    }
-  ];
 }
 
 function isRowHead(line) {
@@ -580,7 +502,7 @@ function linesToTables(lines, title) {
   });
   const rows = blocks.map((block) => {
     const head = block[0].replace(/^\d+\s*[.)]\s*/, '').replace(/^\d{3}\s*/, '');
-    const cut = head.search(/[:：]/);
+    const cut = separatorAt(head);
     const label = (cut > 0 ? head.slice(0, cut) : head).replace(/^[\s•·→\-]+/, '').trim();
     const bits = [cut > 0 ? head.slice(cut + 1).trim() : ''].concat(block.slice(1).map((line) => line.replace(/^[\s•·→\-]+/, '').trim())).filter(Boolean);
     const formula = bits.find((bit) => /[A-Za-z]/.test(bit)) || bits[0] || '';
@@ -596,64 +518,46 @@ function linesToTables(lines, title) {
 }
 
 function resolveStepTables(unit) {
-  const raw = (unit && unit.step1_tables) || (unit && unit.note_example && unit.note_example.step1_tables);
-  const given = draft.sanitizeStepTables(raw);
+  const given = draft.sanitizeStepTables(unit.step1_tables);
   if (given.length) return given;
-  if (beFormulaUnit(unit)) return beVerbTables();
-  const title = unit && unit.note_example && unit.note_example.display_title;
-  return linesToTables(unit && unit.note_example && unit.note_example.lines, title);
+  const legacy = draft.sanitizeStepTables(unit.note_example.step1_tables);
+  if (legacy.length) return legacy;
+  return linesToTables(unit.note_example.lines, unit.note_example.display_title);
 }
 
-function stepCell(text, edition, punch) {
-  const src = punch ? punchCellTerms(text) : text;
-  const body = inline(src, edition);
-  const latin = (String(src || '').match(/[A-Za-z]/g) || []).length;
-  const hangul = (String(src || '').match(/[가-힣]/g) || []).length;
-  return latin > hangul ? '<span class="step-en">' + body + '</span>' : body;
+function stepCell(text, edition) {
+  const body = inline(text, edition);
+  return scriptOf(text) === 'en' ? '<span class="step-en">' + body + '</span>' : body;
 }
 
-function stepTablesHtml(tables, edition) {
-  return tables.map((table) => {
-    const title = table.table_title
-      ? '<p class="table-kicker">' + escapeHtml(table.table_title) + '</p>'
-      : '';
-    const head = '<thead><tr>' + table.headers.map((cell) => '<th>' + stepCell(cell, edition) + '</th>').join('') + '</tr></thead>';
-    const body = '<tbody>' + table.rows.map((row) => (
-      '<tr>' + table.headers.map((header, index) => {
-        const tag = index === 0 ? 'th' : 'td';
-        const punch = edition === 'student' && index > 0 && !isExampleHeader(header);
-        return '<' + tag + '>' + stepCell(row[index] || '', edition, punch) + '</' + tag + '>';
-      }).join('') + '</tr>'
-    )).join('') + '</tbody>';
-    return title + '<table class="step-table">' + head + body + '</table>';
-  }).join('');
-}
-
-function groupKey(q) {
-  const text = tidyWritingQuestion(q.question);
-  const parsed = parseQuestion(text);
-  let inst = String(parsed.instruction || '').trim();
-  if (!inst) inst = String(text.split('\n').find((line) => /[가-힣]/.test(line)) || '').trim();
-  inst = inst.replace(/\s+/g, ' ');
-  const cut = inst.search(/[:：]|→/);
-  if (cut > 8) inst = inst.slice(0, cut).trim();
-  return inst;
+function stepTableHtml(table, edition) {
+  const title = table.table_title
+    ? '<p class="table-kicker">' + inline(table.table_title, edition) + '</p>'
+    : '';
+  const head = '<thead><tr>' + table.headers.map((cell) => '<th>' + stepCell(cell, edition) + '</th>').join('') + '</tr></thead>';
+  const body = '<tbody>' + table.rows.map((row) => (
+    '<tr>' + table.headers.map((_, index) => {
+      const tag = index === 0 ? 'th' : 'td';
+      return '<' + tag + '>' + stepCell(row[index] || '', edition) + '</' + tag + '>';
+    }).join('') + '</tr>'
+  )).join('') + '</tbody>';
+  return title + '<table class="step-table">' + head + body + '</table>';
 }
 
 function clustersOf(items) {
   const out = [];
   items.forEach((q) => {
-    const key = groupKey(q);
+    const parsed = parseQuestion(q.question);
+    const key = parsed.prompt || parsed.options.length ? collapseSpace(parsed.instruction) : '';
     const last = out[out.length - 1];
-    if (last && key && last.key === key) last.items.push(q);
-    else out.push({ key: key, items: [q] });
+    if (last && key && last.key === key) last.items.push({ q, parsed });
+    else out.push({ key, items: [{ q, parsed }] });
   });
   return out;
 }
 
 function pushQuestionGroup(specs, group) {
   const clusters = clustersOf(group.items || []);
-  let upcoming = 0;
   clusters.forEach((cluster, index) => {
     const shared = cluster.items.length >= 2 && cluster.key;
     if (shared) {
@@ -663,32 +567,34 @@ function pushQuestionGroup(specs, group) {
         span: 'full',
         role: 'head',
         step: group.stepId,
-        html: function () {
+        html: function (edition) {
           return '<div class="q-lead"><span class="q-range">{{LEAD:' + count + '}}</span><span>'
-            + escapeHtml(cluster.key) + '</span></div>';
+            + inline(cluster.key, edition) + '</span></div>';
         }
       });
     }
-    cluster.items.forEach((q) => {
-      const hide = shared;
+    cluster.items.forEach(({ q, parsed }) => {
+      const span = spanFor(q, parsed);
       specs.push({
-        id: q.id || (group.key + '-' + upcoming),
-        span: spanFor(q),
+        id: q.id,
+        span,
         role: 'q',
         step: group.stepId,
-        html: function (edition) { return questionHtml(q, edition, hide); }
+        html: function (edition) { return questionHtml(q, parsed, edition, shared, span === 'full'); }
       });
-      upcoming += 1;
     });
   });
 }
 
 function practiceSet(unit) {
-  const gate1 = [].concat(unit.problems.concept_check || []).concat(unit.problems.basic || []);
-  const advanced = [].concat(unit.problems.advanced || []);
-  const have = gate1.length + advanced.length;
-  const extra = have >= 26 ? [] : (unit.problems.reserve || []).slice(0, 26 - have);
-  return { gate1: gate1, gate2: advanced.concat(extra) };
+  // This order drives the workbook, diagnostic numbers and answer booklet.
+  // Reserve drafts are never numbered, even in a short preview.
+  const problems = unit.problems;
+  const gate1 = problems.concept_check.concat(problems.basic);
+  const gate2 = problems.advanced;
+  const item = problems.csat_preview;
+  const csat = !unit.preview && item && (item.question || item.passage) ? item : null;
+  return { gate1, gate2, csat, questions: gate1.concat(gate2, csat || []) };
 }
 
 function collapseSpace(text) {
@@ -711,8 +617,6 @@ function onePassage(text) {
     const again = flat.indexOf(head, 48);
     if (again > 0) return flat.slice(0, again).trim();
   }
-  const sentences = flat.split(/(?<=[.?!])\s+(?=[A-Z“"'])/);
-  if (sentences.length > 8) return sentences.slice(0, 8).join(' ');
   return flat;
 }
 
@@ -720,93 +624,115 @@ function stripPassageFromQuestion(passage, question) {
   const p = collapseSpace(passage);
   const q = String(question || '');
   if (p.length < 40) return q;
-  const head = p.slice(0, 42);
-  const flat = collapseSpace(q);
-  const at = flat.toLowerCase().indexOf(head.toLowerCase());
-  if (at < 0) return q;
-  let start = 0;
-  let seen = 0;
-  let prevSpace = false;
-  while (start < q.length && seen < at) {
-    const space = /\s/.test(q[start]);
-    if (space) {
-      if (!prevSpace && seen) seen += 1;
-      prevSpace = true;
-    } else {
-      seen += 1;
-      prevSpace = false;
-    }
-    start += 1;
-  }
-  let end = start;
-  let taken = 0;
-  prevSpace = false;
-  while (end < q.length && taken < p.length) {
-    const space = /\s/.test(q[end]);
-    if (space) {
-      if (!prevSpace && taken) taken += 1;
-      prevSpace = true;
-    } else {
-      taken += 1;
-      prevSpace = false;
-    }
-    end += 1;
-  }
-  return (q.slice(0, start) + '\n' + q.slice(end)).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-}
-
-function dropExtraEnglish(question) {
-  return String(question || '').split('\n').filter((line) => {
-    const t = line.trim();
-    if (!t) return false;
-    if (/^[①②③④⑤❶❷❸❹❺]/.test(t) || /^\(?[1-5][.)]\s/.test(t)) return true;
-    const en = (t.match(/[A-Za-z]/g) || []).length;
-    const ko = (t.match(/[가-힣]/g) || []).length;
-    return !(en > 55 && ko < 8);
-  }).join('\n').trim();
-}
-
-function normalizeCsat(csat) {
-  const passage = onePassage(csat && csat.passage);
-  let question = stripPassageFromQuestion(passage, csat && csat.question);
-  if (passage) question = dropExtraEnglish(question);
-  return {
-    id: csat && csat.id,
-    source_note: (csat && csat.source_note) || '',
-    passage: passage,
-    question: question,
-    answer: (csat && csat.answer) || ''
-  };
+  // Remove only a repeated passage, never a separate long English stem.
+  const exact = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
+  return q.replace(new RegExp(exact, 'gi'), '\n').trim();
 }
 
 function csatHtml(csat, edition) {
-  const box = normalizeCsat(csat || {});
-  const parsed = parseQuestion(box.question || '');
+  const { passage: text, question } = csat;
+  const parsed = parseQuestion(question);
   const options = parsed.options.slice(0, 5);
   const mc = options.length > 0;
-  const prompt = box.passage ? dropExtraEnglish(parsed.prompt || '') : (parsed.prompt || '');
   let ask = '';
   if (mc) {
     ask = (parsed.instruction ? '<p class="csat-ask">' + inline(parsed.instruction, edition) + '</p>' : '')
-      + (prompt ? lineBlocks(prompt, edition) : '')
-      + optionsHtml(options, box.answer, edition, true);
-  } else if (box.question) {
-    ask = '<div class="csat-ask">' + inline(box.question, edition) + '</div>';
+      + lineBlocks(parsed.prompt, edition)
+      + optionsHtml(options, csat.answer, edition, true);
+  } else if (question) {
+    ask = '<div class="csat-ask">' + inline(question, edition) + '</div>';
   }
-  const key = edition === 'teacher'
-    ? '<div class="q-key">' + stampChoiceNums(escapeHtml(box.answer || '')) + '</div>'
-    : (mc ? '' : '<div class="write-slot"><div class="write-line"></div></div>');
-  const passage = box.passage
-    ? '<div class="csat-passage">' + inline(box.passage, edition) + '</div>'
+  const key = mc && edition === 'student' ? '' : responseLines(csat, edition);
+  const passage = text
+    ? '<div class="csat-passage">' + inline(text, edition) + '</div>'
     : '';
-  return '<article class="csat" data-qid="' + escapeHtml(box.id || 'csat_1')
+  return '<article class="csat" data-qid="' + escapeHtml(csat.id)
     + '"><div class="csat-top"><span class="csat-label">수능 유형 맛보기 {{QNUM}}</span><span class="csat-source">'
-    + escapeHtml(box.source_note || '') + '</span></div>'
+    + escapeHtml(csat.source_note || '') + '</span></div>'
     + passage + ask + key + '</article>';
+}
+
+function sectionHeading(tag, title) {
+  return '<div class="sec-head"><span class="step-tag">' + tag + '</span><h2>' + escapeHtml(title) + '</h2></div>';
+}
+
+function conceptTitle(concept) {
+  return String(concept.subtitle || '').replace(/^\s*\d+\s*[.)]\s*/, '');
+}
+
+function pushStudyGuides(specs, unit) {
+  if (unit.preview) return;
+  unit.worked_examples.forEach((item, index) => {
+    specs.push({
+      id: 'worked-' + index, span: 'full', role: 'body', step: 's2',
+      html() {
+        const steps = (item.steps || []).map((step) => '<li>' + inline(step, 'answer') + '</li>').join('');
+        return '<article class="study-guide worked-example">'
+          + sectionHeading('HOW', '풀이 시범' + (unit.worked_examples.length > 1 ? ' ' + (index + 1) : ''))
+          + '<div class="worked-question">' + decorateBlanks(inline(item.question, 'student')) + '</div>'
+          + '<ol>' + steps + '</ol><strong>정답</strong> ' + inline(item.answer, 'answer') + '</article>';
+      }
+    });
+  });
+  if (unit.common_mistakes.length) {
+    specs.push({
+      id: 'mistakes', span: 'full', role: 'body', step: 's2',
+      html() {
+        return '<article class="study-guide">' + sectionHeading('TIP', '자주 틀리는 표현')
+          + unit.common_mistakes.map((item) =>
+            '<div class="mistake"><span class="mistake-wrong">× ' + inline(item.wrong, 'answer')
+            + '</span> → <strong>○ ' + inline(item.correct, 'answer') + '</strong>'
+            + '<div class="mistake-reason">' + inline(item.reason, 'answer') + '</div></div>'
+          ).join('') + '</article>';
+      }
+    });
+  }
+}
+
+function selfCheckHtml(unit, edition) {
+  const instruction = unit.preview
+    ? '예문에서 다음 표현을 알아볼 수 있으면 표시하시오.'
+    : '노트를 덮고 예문을 들어 설명할 수 있는 개념에 표시하시오.';
+  const checks = unit.concepts.map((concept, index) =>
+    '<li><i class="clinic-box"></i>' + String(index + 1).padStart(2, '0') + ' · '
+    + inline(conceptTitle(concept) || unit.title, edition) + '</li>'
+  );
+  return '<section class="study-guide self-check">' + sectionHeading('CHECK', '개념 자기 점검')
+    + instruction + '<ul>' + checks.join('') + '</ul></section>';
+}
+
+function pushDiagnostics(specs, unit, questions) {
+  if (unit.unit_kind !== 'review') return;
+  const grouped = new Map();
+  questions.forEach((q, index) => {
+    const n = Number(q.review_unit);
+    if (!Number.isInteger(n) || n < 1 || n >= unit.unit_number) return;
+    if (!grouped.has(n)) grouped.set(n, []);
+    grouped.get(n).push(String(index + 1).padStart(2, '0'));
+  });
+  // Bound the height of each block for cumulative reviews spanning many units.
+  const units = [...grouped.keys()].sort((a, b) => a - b);
+  for (let offset = 0; offset < units.length; offset += 8) {
+    const chunk = units.slice(offset, offset + 8);
+    specs.push({
+      id: 'diagnosis-' + offset, span: 'full', role: 'body', step: 's4',
+      html() {
+        const rows = chunk.map((n) => {
+          const record = curriculumUnit(n);
+          return '<li><strong>' + grouped.get(n).join(', ') + '번 → UNIT ' + String(n).padStart(3, '0')
+            + '</strong> ' + escapeHtml(record && record.title) + '</li>';
+        });
+        const heading = offset ? '' : sectionHeading('REVIEW', '오답 진단 · 복습 가이드')
+          + '한 묶음에서 2문항 이상 틀리면 해당 단원의 STEP 01과 STEP 02를 복습하시오. 한 문항뿐이면 틀린 즉시 복습하시오.';
+        return '<section class="study-guide diagnosis">' + heading + '<ul>' + rows.join('') + '</ul></section>';
+      }
+    });
+  }
 }
 
 function bookSpecs(unit) {
   const specs = [];
+  const review = unit.unit_kind === 'review';
   specs.push({
     id: 'hero',
     span: 'full',
@@ -817,18 +743,15 @@ function bookSpecs(unit) {
       return heroHtml('UNIT', code, unit.part_title, unit.title);
     }
   });
-  specs.push({
-    id: 'note',
-    span: 'full',
-    role: 'body',
-    step: 's1',
-    html: function (edition) {
-      const review = unit.unit_kind === 'review';
-      const notes = stepTablesHtml(resolveStepTables(unit), edition);
-      return '<div class="sec-head"><span class="step-tag">STEP 1</span><h2>'
-        + (review ? '이달의 핵심 정리' : '한눈에 보는 구조화 노트') + '</h2></div>'
-        + '<section class="note-block note-plain">' + notes + '</section>';
-    }
+  unit.step1_tables.forEach((table, index) => {
+    specs.push({
+      id: 'note-' + index, span: 'full', role: 'body', step: 's1',
+      html(edition) {
+        const title = review ? '이달의 핵심 정리' : '한눈에 보는 구조화 노트';
+        return (index ? '' : sectionHeading('STEP 01', title))
+          + '<section class="note-block note-plain">' + stepTableHtml(table, edition) + '</section>';
+      }
+    });
   });
   specs.push({
     id: 'step2',
@@ -836,8 +759,7 @@ function bookSpecs(unit) {
     role: 'head',
     step: 's2',
     html: function () {
-      const title = unit.unit_kind === 'review' ? '이번 달 단원 정리' : '핵심 개념 &amp; 대표 예문';
-      return '<div class="sec-head"><span class="step-tag">STEP 2</span><h2>' + title + '</h2></div>';
+      return sectionHeading('STEP 02', review ? '이번 달 단원 정리' : '핵심 개념 & 대표 예문');
     }
   });
   unit.concepts.forEach((concept, index) => {
@@ -847,81 +769,74 @@ function bookSpecs(unit) {
       role: 'body',
       step: 's2',
       html: function (edition) {
-        const sentences = groupParagraphs(concept.explanation).map((s) => {
-          const body = edition === 'student' ? studyBlanks(s) : s;
-          return '<p class="concept-sentence">' + inline(body, edition) + '</p>';
-        }).join('');
-        const examples = (concept.examples || []).map((ex) => exampleHtml(ex, edition)).join('');
+        const sentences = groupParagraphs(concept.explanation).map((s) =>
+          '<p class="concept-sentence">' + inline(s, edition) + '</p>'
+        ).join('');
+        const examples = concept.examples.map((ex) => exampleHtml(ex, edition)).join('');
         const no = String(index + 1).padStart(2, '0');
-        const title = String(concept.subtitle || '').replace(/^\s*\d+\s*[.)]\s*/, '');
         return '<article class="concept"><h3 class="concept-heading"><span class="concept-no">' + no
-          + '</span>' + stampChoiceNums(escapeHtml(title)) + '</h3>'
+          + '</span>' + inline(conceptTitle(concept), edition) + '</h3>'
           + '<div class="concept-desc">' + sentences + '</div>'
           + (concept.teacher_cue ? cueHtml(concept.teacher_cue, edition) : '')
           + examples + '</article>';
       }
     });
   });
-  specs.push({
+  pushStudyGuides(specs, unit);
+  const box = unit.self_sentence_prompt;
+  if (box.instruction || (box.prompts && box.prompts.length)) specs.push({
     id: 'writing',
     span: 'full',
     role: 'body',
     step: 's2',
     html: function (edition) {
-      const box = unit.self_sentence_prompt || {};
       const prompts = (box.prompts || []).map((p) =>
         '<div class="write-prompt"><div>' + inline(p, edition) + '</div><div class="write-line"></div></div>'
       ).join('');
-      const criteria = box.grading_criteria && edition === 'teacher'
-        ? '<p class="criteria"><strong>채점</strong> ' + escapeHtml(box.grading_criteria) + '</p>'
+      const criteria = !unit.preview && box.grading_criteria && edition === 'teacher'
+        ? '<p class="criteria"><strong>채점 기준</strong> ' + inline(box.grading_criteria, edition) + '</p>'
         : '';
-      const review = unit.unit_kind === 'review';
       return '<div class="sec-head"><span class="step-tag write-mark">'
         + (review ? 'FIX' : 'WRITE') + '</span><h2 class="write-title">'
-        + (review ? '틀린 문장 다시 쓰기' : '나만의 예문 만들기') + '</h2>'
+        + (unit.preview ? '눈에 띄는 표현 기록하기' : review ? '틀린 문장 다시 쓰기' : '나만의 예문 만들기') + '</h2>'
         + '<span class="write-check">선생님 확인</span></div>'
         + '<section class="write-block"><p class="self-inst">' + inline(box.instruction || '', edition) + '</p>'
         + prompts + criteria + '</section>';
     }
   });
 
-  const review = unit.unit_kind === 'review';
-  const practice = practiceSet(unit);
-  const gate1 = practice.gate1;
-  const gate2 = practice.gate2;
-  const csat = unit.problems.csat_preview;
+  const { gate1, gate2, csat, questions } = practiceSet(unit);
   const groups = [
     {
       key: 'gate1',
-      step: 'STEP 3',
+      step: 'STEP 03',
       stepId: 's3',
-      title: review ? '이번 달 확인' : '1차 관문: 기초 & 유형 훈련',
+      title: unit.preview ? '문장 속 표현 찾아보기' : review ? '이번 달 확인' : '기초 & 유형 훈련',
       items: gate1
     },
     {
       key: 'gate2',
-      step: 'STEP 4',
+      step: 'STEP 04',
       stepId: 's4',
-      title: review ? '혼합 실전' : '2차 관문: 서술형 & 수능 맛보기',
+      title: unit.preview ? '새로운 문장에서 알아보기' : review ? '혼합 실전' : (csat ? '서술형 & 수능 맛보기' : '서술형 & 응용'),
       items: gate2
     }
   ];
   groups.forEach((group) => {
-    if (!group.items.length) return;
+    if (!group.items.length && !(group.stepId === 's4' && csat)) return;
     specs.push({
       id: 'head-' + group.key,
       span: 'full',
       role: 'break',
       step: group.stepId,
       html: function () {
-        const badge = String(group.step).replace(/STEP\s+(\d)/, function (_, n) { return 'STEP 0' + n; });
-        return '<div class="sec-head gate-head"><span class="step-badge">' + badge
+        return '<div class="sec-head gate-head"><span class="step-badge">' + group.step
           + '</span><h2>' + escapeHtml(group.title) + '</h2></div>';
       }
     });
     pushQuestionGroup(specs, group);
   });
-  if (csat && (csat.question || csat.passage)) {
+  if (csat) {
     specs.push({
       id: 'csat',
       span: 'full',
@@ -932,56 +847,72 @@ function bookSpecs(unit) {
       }
     });
   }
+  if (unit.concepts.length) specs.push({
+    id: 'self-check', span: 'full', role: 'body', step: 's4',
+    html: (edition) => selfCheckHtml(unit, edition)
+  });
+  pushDiagnostics(specs, unit, questions);
   return specs;
 }
 
-function answerRow(q) {
-  return '<article class="ans-row" data-qid="' + escapeHtml(q.id || '') + '"><div class="ans-badge">{{QNUM}}</div><div><div class="ans-key">정답 '
-    + stampChoiceNums(escapeHtml(q.answer || '')) + '</div><div class="ans-exp">' + escapeHtml(q.explanation || '') + '</div>'
-    + (q.wrong_note_guide ? '<div class="wrong-note">' + escapeHtml(q.wrong_note_guide) + '</div>' : '')
+function answerRow(q, preview) {
+  const alternatives = [...new Set(q.accepted_answers || [])].filter((s) => s && s !== q.answer);
+  return '<article class="ans-row" data-qid="' + escapeHtml(q.id || '') + '"><div class="ans-badge">{{QNUM}}</div><div><div class="ans-key">'
+    + (preview ? '관찰 예시 ' : '정답 ')
+    + inline(q.answer, 'answer') + '</div>'
+    + (alternatives.length ? '<div class="ans-exp"><strong>인정 답안</strong> '
+      + alternatives.map((s) => inline(s, 'answer')).join(' / ') + '</div>' : '')
+    + (!preview && q.grading_criteria ? '<div class="ans-exp"><strong>채점 기준</strong> '
+      + inline(q.grading_criteria, 'answer') + '</div>' : '')
+    + '<div class="ans-exp">' + inline(q.explanation, 'answer') + '</div>'
+    + (q.high_school_bridge ? '<div class="wrong-note"><strong>고등 어법 연결</strong> ' + inline(q.high_school_bridge, 'answer') + '</div>' : '')
+    + (q.wrong_note_guide ? '<div class="wrong-note">' + inline(q.wrong_note_guide, 'answer') + '</div>' : '')
     + '</div></article>';
 }
 
 function answerSpecs(unit) {
-  const specs = [];
   const code = String(unit.unit_number).padStart(3, '0');
-  specs.push({
-    id: 'ans-hero',
-    span: 'full',
-    role: 'hero',
-    step: 'a',
-    html: function () {
-      return heroHtml('UNIT', code, '정답 및 해설', unit.title);
-    }
+  const specs = [];
+  const title = unit.preview ? '관찰 예시와 참고 표현' : '정답 및 해설';
+  function add(id, role, html) {
+    specs.push({ id: 'ans-' + id, span: 'full', role, step: 'a', html });
+  }
+  add('hero', 'hero', () => heroHtml('UNIT', code, title, unit.title));
+  unit.step1_tables.forEach((table, index) => {
+    add('table-' + index, 'body', () => '<section class="answer-notes">'
+      + (index ? '' : sectionHeading('STEP 01', unit.preview ? '구조화 노트 확인' : '구조화 노트 빈칸 정답'))
+      + stepTableHtml(table, 'answer') + '</section>');
   });
-  specs.push({
-    id: 'ans-head-all',
-    span: 'full',
-    role: 'head',
-    step: 'a',
-    html: function () {
-      return '<div class="sec-head"><span class="step-tag">KEY</span><h2>정답 및 해설</h2></div>';
-    }
+  let firstCard = true;
+  unit.concepts.forEach((concept, index) => {
+    const blanks = Array.from(String(concept.explanation || '').matchAll(BLANK_TOKEN), (m) => inline(m[1], 'answer'));
+    const dictation = concept.examples.find((ex) => ex.type === 'lecture_only');
+    if (!dictation && !blanks.length) return;
+    const heading = firstCard ? sectionHeading('STEP 02', '개념 빈칸과 받아쓰기') : '';
+    firstCard = false;
+    add('card-' + index, 'body', () => heading + '<article class="answer-card"><strong>'
+      + String(index + 1).padStart(2, '0') + ' · ' + inline(conceptTitle(concept), 'answer') + '</strong>'
+      + (blanks.length ? '<div><strong>빈칸</strong> ' + blanks.join(' / ') + '</div>' : '')
+      + (dictation ? '<div><strong>받아쓰기</strong> <span class="step-en">'
+        + inline(dictation.en, 'answer') + '</span></div>' : '') + '</article>');
   });
-  const practice = practiceSet(unit);
-  practice.gate1.concat(practice.gate2).forEach((q, index) => {
-      specs.push({
-        id: 'ans-' + (q.id || index),
-        span: 'full',
-        role: 'q',
-        step: 'a',
-        html: function () { return answerRow(q); }
-      });
-    });
-  if (unit.problems.csat_preview) {
-    const csat = unit.problems.csat_preview;
-    specs.push({
-      id: 'ans-csat',
-      span: 'full',
-      role: 'body',
-      step: 'a',
-      html: function () { return answerRow(csat); }
-    });
+  const box = unit.self_sentence_prompt;
+  const models = box.model_answers || [];
+  const criteria = box.grading_criteria;
+  const criteriaLabel = unit.preview ? '확인할 점' : '채점 기준';
+  const modelLabel = unit.preview ? '기록 예시' : '모범 답안';
+  if (models.length || criteria) {
+    add('writing', 'body', () => '<section class="answer-card">'
+      + sectionHeading(unit.unit_kind === 'review' ? 'FIX' : 'WRITE', models.length ? modelLabel : criteriaLabel)
+      + (models.length ? '<ol>' + models.map((s) => '<li>' + inline(s, 'answer') + '</li>').join('') + '</ol>' : '')
+      + (criteria ? '<div>' + (models.length ? '<strong>' + criteriaLabel + '</strong> ' : '') + inline(criteria, 'answer') + '</div>' : '')
+      + '</section>');
+  }
+  const { gate1, gate2, csat, questions } = practiceSet(unit);
+  if (questions.length) {
+    const tags = [gate1.length && 'STEP 03', (gate2.length || csat) && 'STEP 04'].filter(Boolean);
+    add('head-all', 'head', () => sectionHeading(tags.join(' · '), title));
+    questions.forEach((q) => add(q.id, 'q', () => answerRow(q, unit.preview)));
   }
   return specs;
 }
@@ -1033,6 +964,8 @@ function styles() {
   .flow-row + .flow-lead, .q-row + .flow-lead { margin-top: var(--lead-gap, 22px); }
   .q-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; align-items: stretch; position: relative; min-width: 0; }
   .q-row::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--line); }
+  .q-row:has(> :only-child)::before { display: none; }
+  .q-row > .q-item:only-child { grid-column: 1 / -1; }
   .sheet-fit { display: flex; flex-direction: column; min-width: 0; }
   .unit-hero { display: flex; align-items: center; gap: 14px; margin: 0 0 12px; padding: 14px 16px 16px; background: #1B365D; color: #fff; }
   .sheet-open .unit-hero { margin: 0 -13mm 12px; padding: 16px 13mm 18px; }
@@ -1062,7 +995,7 @@ function styles() {
   .step-table tbody th { background: #E2E8F0; color: #1B365D; font-weight: 700; text-align: left; width: 16%; }
   .step-en { font-family: var(--font-en); letter-spacing: 0; }
   mark.hl { background: none; color: inherit; font-weight: 700; box-shadow: inset 0 -2px 0 var(--gold); }
-  .blank-line { display: inline-block; border-bottom: 1.5px solid #1B365D; min-width: 75px; margin: 0 2px; line-height: 1; vertical-align: baseline; }
+  .blank-line { display: inline-block; border-bottom: 1.5px solid #1B365D; min-width: 75px; margin: 0 2px; height: 1em; vertical-align: baseline; }
   .blank-line.long { min-width: 110px; }
   .note-line .blank-line, .concept-sentence .blank-line, .step-table .blank-line, table.rule .blank-line { min-width: 75px; }
   .note-line .blank-line.long, .concept-sentence .blank-line.long, .step-table .blank-line.long, table.rule .blank-line.long { min-width: 110px; }
@@ -1071,27 +1004,38 @@ function styles() {
   .sym { font-size: 9pt; }
   .sym-star { color: var(--gold); }
   .sym-trap { color: var(--teacher); }
-  .sym-hold, .ghost, .cue-quiet { visibility: hidden; }
+  .sym-hold { visibility: hidden; }
   .concept { margin: 0 0 18px; padding-bottom: 6px; border-bottom: 1px solid var(--line); break-inside: avoid; }
   .concept-heading { display: flex; align-items: baseline; gap: 8px; margin: 0 0 6px; padding-bottom: 3px; border-bottom: 1.5px solid var(--navy); font-family: var(--font-ko); font-size: 11pt; font-weight: 700; color: var(--navy); letter-spacing: -0.03em; }
   .concept-no { font-family: var(--font-label); font-weight: 700; color: #D97706; letter-spacing: 0; }
   .concept-sentence { margin: 0; font-size: 10.5pt; line-height: 1.65; }
   .concept-sentence + .concept-sentence { margin-top: 3px; }
-  .teacher-cue { margin: 4px 0 0; font-size: 8.5pt; line-height: 1.45; color: var(--teacher); }
+  .teacher-cue { margin: 4px 0 0; font-size: 9pt; line-height: 1.5; color: var(--teacher); }
   .ex { margin-top: 6px; break-inside: avoid; }
   .ex-en { margin: 0; font-family: var(--font-en); font-size: 11pt; font-weight: 400; letter-spacing: 0; line-height: 1.65; color: var(--ink); }
-  .ex-ko { margin: 1px 0 0; font-family: var(--font-ko); font-size: 8.5pt; line-height: 1.45; letter-spacing: -0.02em; color: var(--muted); }
+  .ex-ko { margin: 1px 0 0; font-family: var(--font-ko); font-size: 9.5pt; line-height: 1.5; letter-spacing: -0.02em; color: #475569; }
   .ex + .ex { margin-top: 5px; }
-  .dictation, .gap.wide { border-bottom: 1px dotted #CBD5E1; }
+  .dictation strong, .study-guide strong, .answer-card strong, .ans-exp strong { color: var(--navy); }
+  .study-guide, .answer-card { font-size: 9.5pt; line-height: 1.5; padding: 7px 10px; border-left: 3px solid var(--gold); background: var(--tint); }
+  .study-guide .sec-head, .answer-card .sec-head { margin-bottom: 3px; }
+  .study-guide h2, .answer-card h2 { font-size: 10.5pt; }
+  .study-guide ol, .answer-card ol { margin: 3px 0; padding-left: 20px; }
+  .study-guide ul { list-style: none; margin: 4px 0 0; padding: 0; }
+  .self-check ul { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; }
+  .diagnosis li + li, .mistake + .mistake { margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--line); }
+  .worked-question, .q-key, .ans-key, .ans-exp, .wrong-note { white-space: pre-line; }
+  .worked-question, .mistake { font-size: 10pt; }
+  .mistake-wrong { color: #9A3412; }
+  .mistake-reason { font-size: 9.5pt; color: #475569; }
+  .answer-notes .step-table { font-size: 9.5pt; }
+  .answer-notes .step-table th, .answer-notes .step-table td { padding: 3px 5px; line-height: 1.5; }
+  .answer-card { border-left-color: var(--navy); }
   .write-block { margin-top: 4px; break-inside: avoid; }
   .write-check { margin-left: auto; font-family: var(--font-ko); font-size: 8pt; color: var(--muted); letter-spacing: -0.02em; }
   .self-inst { margin: 0 0 6px; font-size: 10.5pt; line-height: 1.65; }
   .write-prompt { margin-top: 8px; font-size: 10.5pt; line-height: 1.65; }
-  .write-slot { margin-top: var(--writing-line-gap, 26px); }
-  .write-prompt .write-line, .write-slot .write-line { margin-top: var(--writing-line-gap, 26px); }
-  .write-line { height: 0; border: 0; border-bottom: 1px solid #64748B; }
-  .write-line + .write-line { display: none; }
-  .criteria { margin: 6px 0 0; font-size: 8.5pt; color: var(--muted); }
+  .write-line { height: var(--writing-line-gap, 26px); border-bottom: 1px solid #64748B; }
+  .criteria { margin: 6px 0 0; font-size: 9.5pt; color: #475569; }
   .q-lead { display: flex; gap: 8px; align-items: baseline; margin: 0; padding: 6px 8px; background: #F1F5F9; border-left: 3.5px solid #1B365D; color: var(--navy); font-weight: 700; font-size: 10.5pt; line-height: 1.65; break-after: avoid; page-break-after: avoid; }
   .q-row, .flow-row, .concept, .step-table, .write-block { break-inside: avoid; page-break-inside: avoid; }
   .q-range { font-family: var(--font-label); letter-spacing: 0.02em; color: #D97706; flex: 0 0 auto; }
@@ -1108,10 +1052,9 @@ function styles() {
   .choice-num { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin-right: 4px; border: 1px solid #475569; border-radius: 50%; font-family: "Noto Sans KR", sans-serif; font-size: 8.5pt; font-weight: 600; line-height: 1; color: #1E293B; vertical-align: -2px; flex: 0 0 15px; }
   .mc-key { color: var(--teacher); font-weight: 700; }
   .mc-key .choice-num { border-color: var(--teacher); color: var(--teacher); }
+  .unit-hero .choice-num { color: inherit; border-color: currentColor; font-size: .7em; width: 1.3em; height: 1.3em; vertical-align: .08em; }
   .gap { display: inline-block; min-width: 75px; border-bottom: 1.5px solid #1B365D; height: 0.9em; vertical-align: baseline; }
-  .gap.wide { display: block; width: 100%; height: 0; margin-top: var(--writing-line-gap, 26px); border-bottom: 1px solid #64748B; }
-  .q-key { margin-top: 2px; font-size: 8.5pt; line-height: 1.4; color: var(--teacher); font-weight: 700; }
-  .q-key-blank { border-bottom: 1px solid #E2E8F0; color: transparent; min-height: 14px; }
+  .q-key { margin-top: 2px; font-size: 9.5pt; line-height: 1.5; color: var(--teacher); font-weight: 700; }
   .csat { margin: 0; padding-top: 10px; break-inside: avoid; page-break-inside: avoid; }
   .csat-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
   .csat-label { display: inline-block; background: #1B365D; color: #fff; font-family: var(--font-label); font-size: 8pt; font-weight: 700; letter-spacing: 0.04em; padding: 3px 8px; }
@@ -1121,10 +1064,10 @@ function styles() {
   .csat .mc-stack { margin-top: 6px; gap: 5px; }
   .csat .mc-opt { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 4px; align-items: start; }
   .csat .choice-num { margin-right: 0; margin-top: 4px; }
-  .ans-row { display: grid; grid-template-columns: 28px 1fr; gap: 6px; padding: 3px 0; border-bottom: 1px solid var(--line); break-inside: avoid; }
+  .ans-row { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 6px; padding: 3px 0; border-bottom: 1px solid var(--line); break-inside: avoid; }
   .ans-badge { font-family: var(--font-label); font-weight: 700; color: var(--navy); }
   .ans-key { font-weight: 700; font-size: 9.5pt; }
-  .ans-exp, .wrong-note { font-size: 8.5pt; color: var(--muted); line-height: 1.45; }
+  .ans-exp, .wrong-note { font-size: 9.5pt; color: #475569; line-height: 1.5; }
   .wrong-note { color: var(--teacher); }
   .toc-row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); font-size: 9.5pt; }
   .toc-missing { margin-top: 8px; color: var(--teacher); font-size: 9pt; font-weight: 700; }
@@ -1252,67 +1195,59 @@ function clinicBody(label) {
     + '<th>문법 규칙 및 오답 이유</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>';
 }
 
-function clinicSheet(unit, edition, page, total) {
-  const code = String(unit.unit_number).padStart(3, '0');
-  return '<section class="a4-sheet clinic-sheet" style="--clinic-rows:' + CLINIC_ROWS + '">'
-    + clinicRunning(edition, 'UNIT ' + code)
-    + '<div class="sheet-body">' + clinicBody('') + '</div>'
-    + chromeFooter(unit, page, total) + '</section>';
-}
-
 function reviewSheet(unit, edition, page, total) {
   const code = String(unit.unit_number).padStart(3, '0');
   const rows = [];
   for (let row = 1; row <= 10; row++) {
     rows.push('<tr' + (row % 2 === 0 ? ' class="zebra"' : '') + '><td class="review-num"></td><td></td><td></td></tr>');
   }
-  const checks = [
-    '이번 단원의 핵심 형태를 보고 규칙을 말할 수 있다.',
-    '대표 예문을 보고 왜 그 형태인지 설명할 수 있다.',
-    '틀린 문항의 이유를 한 줄로 적을 수 있다.'
-  ].map((line) => '<li><i></i>' + line + '</li>').join('');
+  // This optional duplex leaf is a practice log. The concept checklist and
+  // review-unit diagnosis are measured blocks, present with or without it.
+  const checks = (unit.preview ? [
+    'STEP 01에서 처음 본 표현을 골랐다.',
+    'STEP 02에서 그 표현이 쓰인 예문을 찾았다.',
+    '다음에 더 알아보고 싶은 표현을 적었다.'
+  ] : [
+    'STEP 01 표의 빈칸을 정답과 대조했다.',
+    'STEP 02 받아쓰기를 완성하고 빠뜨린 단어를 확인했다.',
+    'STEP 03과 STEP 04에서 틀린 문장을 고치고 이유를 적었다.'
+  ]).map((line) => '<li><i></i>' + line + '</li>').join('');
+  const title = unit.preview ? '미리보기 기록' : 'UNIT REVIEW & 미니 오답 정리';
+  const columns = unit.preview ? ['예문 번호', '새로운 표현', '궁금한 점'] : ['문항 번호', '바른 문장', '틀린 이유'];
   return '<section class="a4-sheet review-sheet">' + chromeHeader(unit, edition)
-    + '<div class="sheet-body"><div class="sec-head"><span class="step-tag">REVIEW</span><h2>UNIT REVIEW &amp; 미니 오답 정리</h2></div>'
+    + '<div class="sheet-body">' + sectionHeading('REVIEW', title)
     + '<p class="review-unit">UNIT ' + code + ' · ' + stampChoiceNums(escapeHtml(unit.title)) + '</p>'
     + '<ul class="review-check">' + checks + '</ul>'
-    + '<table class="review-table"><thead><tr><th class="review-num">문항 번호</th><th>바른 문장</th><th>틀린 이유</th></tr></thead><tbody>'
+    + '<table class="review-table"><thead><tr><th class="review-num">' + columns.join('</th><th>') + '</th></tr></thead><tbody>'
     + rows.join('') + '</tbody></table>'
     + '<p class="review-sign">선생님 확인: <i></i></p></div>'
     + chromeFooter(unit, page, total) + '</section>';
 }
 
-function sheetHtml(unit, edition, rows, page, total) {
-  if (rows.length === 1 && rows[0].role === 'clinic') return clinicSheet(unit, edition, page, total);
-  if (rows.length === 1 && rows[0].role === 'review') return reviewSheet(unit, edition, page, total);
-  if (rows.length === 1 && rows[0].role === 'pad') return blankLeaf(page, total);
-  const anchor = rows.some((row) => row.role === 'anchor');
-  const pad = rows.reduce((max, row) => Math.max(max, row.qPad || 0), 0);
-  const gap = rows.reduce((max, row) => Math.max(max, row.qGap || 28), 28);
-  const flow = rows.reduce((max, row) => Math.max(max, row.flowGap || 8), 8);
-  const lead = rows.reduce((max, row) => Math.max(max, row.leadGap || 22), 22);
-  const inner = rows.map((row) => {
-    const html = row.blocks.map((b) => b.html).join('');
-    if (row.blocks.length === 2 || row.singleHalf) return '<div class="q-row">' + html + '</div>';
-    const lead = row.blocks.some((block) => String(block.html || '').indexOf('q-lead') >= 0);
-    const cls = (row.role === 'anchor' ? 'flow-row anchor' : 'flow-row') + (lead ? ' flow-lead' : '');
-    return '<div class="' + cls + '">' + html + '</div>';
+function sheetHtml(unit, edition, sheet, page, total, printedIds) {
+  if (sheet.review) return reviewSheet(unit, edition, page, total);
+  const { rows, squeeze, extra } = sheet;
+  const inner = rows.map((row, index) => {
+    const html = row.blocks.map((b) => b[edition]).join('');
+    const cls = row.half ? 'q-row' : (row.lead ? 'flow-row flow-lead' : 'flow-row');
+    // Wide questions use the same vertical rhythm as the two-column grid.
+    const margin = index && row.question && rows[index - 1].question
+      ? ' style="margin-top:var(--question-gap)"' : '';
+    return '<div class="' + cls + '"' + margin + '>' + html + '</div>';
   }).join('');
-  const write = rows.reduce((max, row) => Math.max(max, row.writeGap || 26), 26);
+  // Zoom applies to margins and writing lines too. Keep their *printed*
+  // dimensions above the same floors used for the unscaled probes.
   const vars = [
-    '--q-gap:' + gap + 'px',
-    '--question-gap:' + gap + 'px',
-    '--flow-gap:' + flow + 'px',
-    '--section-gap:' + flow + 'px',
-    '--lead-gap:' + lead + 'px',
-    '--writing-line-gap:' + write + 'px'
+    '--question-gap:' + (Math.ceil(28 / squeeze) + extra) + 'px',
+    '--section-gap:' + (Math.ceil(8 / squeeze) + extra) + 'px',
+    '--lead-gap:' + (Math.ceil(22 / squeeze) + extra) + 'px',
+    '--writing-line-gap:' + Math.ceil(26 / squeeze) + 'px'
   ];
-  if (pad) vars.push('--q-pad:' + pad + 'px');
-  const style = vars.length ? ' style="' + vars.join(';') + '"' : '';
-  const zoom = rows.squeeze && rows.squeeze < 0.995 ? ' style="zoom:' + rows.squeeze + '"' : '';
-  const opener = rows.some((row) => row.role === 'hero');
-  return '<section class="a4-sheet' + (opener ? ' sheet-open' : '') + '"' + style + '>'
+  const opener = rows[0].role === 'hero';
+  const manifest = opener ? ' data-printed-ids="' + escapeHtml(JSON.stringify(printedIds)) + '"' : '';
+  return '<section class="a4-sheet' + (opener ? ' sheet-open' : '') + '" style="' + vars.join(';') + '"' + manifest + '>'
     + (opener ? '' : chromeHeader(unit, edition))
-    + '<div class="sheet-body' + (anchor ? ' has-anchor' : '') + '"><div class="sheet-fit"' + zoom + '>' + inner + '</div></div>'
+    + '<div class="sheet-body"><div class="sheet-fit" style="flex:none;zoom:' + squeeze + '">' + inner + '</div></div>'
     + chromeFooter(unit, page, total) + '</section>';
 }
 
@@ -1335,7 +1270,7 @@ function fontLinks() {
 }
 
 function renumberSheet(sheet, page, total) {
-  return String(sheet).replace(/PAGE\s+\d+\s*\/\s*\d+/, 'PAGE ' + page + ' / ' + total);
+  return String(sheet).replace(/(<span class="page-pill">)PAGE\s+\d+\s*\/\s*\d+/, '$1PAGE ' + page + ' / ' + total);
 }
 
 function blankLeaf() {
@@ -1423,7 +1358,7 @@ function bookClinicSheet(volume, edition, page, total, index, count) {
 }
 
 function stitchBook(volume, edition, parts, missing, clinicPages, theme) {
-  const extra = Math.max(0, Math.min(12, Number(clinicPages) || 0));
+  const extra = Math.max(0, Math.min(12, Math.floor(Number(clinicPages) || 0)));
   const front = 2;
   let next = 2 + front;
   const placed = parts.map((part) => {
@@ -1433,7 +1368,9 @@ function stitchBook(volume, edition, parts, missing, clinicPages, theme) {
     return { code: part.code, title: part.title, start, sheets };
   });
   const total = next - 1 + extra;
-  const sheets = [coverSheet(volume, edition, placed, missing, total, theme)];
+  // Chapter sheets already have bound phrases. Applying finishHtml twice can
+  // change line breaks after the chapter has been measured.
+  const sheets = [finishHtml(coverSheet(volume, edition, placed, missing, total, theme))];
   for (let n = 0; n < front; n++) sheets.push(blankLeaf());
   placed.forEach((part) => {
     part.sheets.forEach((sheet, index) => {
@@ -1441,13 +1378,13 @@ function stitchBook(volume, edition, parts, missing, clinicPages, theme) {
     });
   });
   for (let i = 0; i < extra; i++) {
-    sheets.push(bookClinicSheet(volume, edition, next + i, total, i + 1, extra));
+    sheets.push(finishHtml(bookClinicSheet(volume, edition, next + i, total, i + 1, extra)));
   }
   const label = edition === 'teacher' ? '교사용' : (edition === 'answer' ? '정답' : '학생용');
-  const html = finishHtml('<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>'
-    + escapeHtml(volume.volume + '권 ' + volume.title + ' ' + label)
+  const html = '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>'
+    + escapeHtml(volume.volume + '권 ' + plainMarks(scrubTarget(volume.title)) + ' ' + label)
     + '</title>' + fontLinks()
-    + '<style>' + styles() + '</style></head><body>' + sheets.join('') + '</body></html>');
+    + '<style>' + styles() + '</style></head><body>' + sheets.join('') + '</body></html>';
   return { html, pageCount: total, toc: placed.map((p) => ({ code: p.code, title: p.title, page: p.start })) };
 }
 
@@ -1459,518 +1396,72 @@ function wrapHtml(unit, edition, sheets) {
     + '<style>' + styles() + '</style></head><body>' + sheets + '</body></html>');
 }
 
-function blockHtml(block) {
-  return String((block && (block.html || block.studentHtml || block.teacherHtml)) || '');
-}
+const MIN_PRINT_ZOOM = 0.94;
 
-function rowHasLead(row) {
-  return !!(row && row.blocks && row.blocks.some((block) => blockHtml(block).indexOf('q-lead') >= 0));
-}
-
-function usedOf(rows) {
-  return rows.reduce((sum, row, idx) => {
-    let gap = 0;
-    if (idx) {
-      const prev = rows[idx - 1];
-      if (row.role === 'q' && prev.role === 'q') gap = Math.max(28, row.qGap || 0, prev.qGap || 0);
-      else if (rowHasLead(row)) gap = Math.max(22, row.leadGap || 0, prev.leadGap || 0);
-      else gap = Math.max(8, row.flowGap || 0, prev.flowGap || 0);
-    }
-    return sum + row.h + gap;
-  }, 0);
-}
-
-function rowsFrom(blocks) {
+function rowsFrom(blocks, editions, heights) {
   const rows = [];
   for (let i = 0; i < blocks.length; i++) {
     const block = blocks[i];
     const next = blocks[i + 1];
-    const sameStep = next && (block.step || '') === (next.step || '');
-    if (block.span === 'half' && next && next.span === 'half' && sameStep) {
-      rows.push({
-        blocks: [block, next],
-        h: Math.max(block.h, next.h),
-        role: 'q',
-        step: block.step || ''
-      });
-      i += 1;
-    } else {
-      rows.push({
-        blocks: [block],
-        h: block.h,
-        role: block.role,
-        step: block.step || ''
-      });
-    }
+    const half = block.span === 'half';
+    const pair = half && next && next.span === 'half' && block.step === next.step;
+    const group = pair ? [block, next] : [block];
+    if (pair) i++;
+    const lead = block[editions[0]].includes('class="q-lead"');
+    rows.push({
+      blocks: group,
+      role: block.role,
+      half,
+      lead,
+      question: editions[0] !== 'answer' && block.role === 'q',
+      keepNext: lead || ['hero', 'head', 'break'].includes(block.role),
+      heights: editions.map((edition) => Math.max(...group.map((b) => heights[edition + ':' + b.index])))
+    });
   }
   return rows;
 }
 
-function packRows(rows, budget) {
-  const pages = [];
-  let cur = [];
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i];
-    const next = rows[i + 1];
-    if (cur.length) {
-      const withRow = usedOf(cur.concat([row]));
-      const headNeedsNext = (row.role === 'head' || row.role === 'break') && next;
-      const withNext = headNeedsNext ? usedOf(cur.concat([row, next])) : withRow;
-      if ((headNeedsNext ? withNext : withRow) > budget) {
-        pages.push(cur);
-        cur = [];
-      }
-    }
-    cur.push(row);
-  }
-  if (cur.length) pages.push(cur);
-  return pages;
-}
-
-function stickHeads(pages, budget) {
-  const out = pages.map((p) => p.slice());
-  for (let i = 0; i < out.length - 1; i++) {
-    const page = out[i];
-    if (!page.length || (page[page.length - 1].role !== 'head' && page[page.length - 1].role !== 'break')) continue;
-    const head = page[page.length - 1];
-    const next = out[i + 1];
-    if (head.step && next[0] && next[0].step && head.step !== next[0].step) continue;
-    if (usedOf([head].concat(next)) > budget) continue;
-    next.unshift(page.pop());
-    if (!page.length) {
-      out.splice(i, 1);
-      i -= 1;
-    }
-  }
-  return out.filter((p) => p.length);
-}
-
-function pullForward(pages, budget) {
-  const out = pages.map((page) => page.slice());
-  for (let i = 0; i < out.length - 1; i++) {
-    while (out[i + 1] && out[i + 1].length) {
-      const next = out[i + 1];
-      const row = next[0];
-      const here = out[i].length ? out[i][out[i].length - 1].step : '';
-      if (isSectionOpener(row) && row.step && here && row.step !== here) break;
-      const follow = (row.role === 'head' || row.role === 'break') && next[1] ? next[1] : null;
-      const count = follow ? 2 : 1;
-      if (usedOf(out[i].concat(next.slice(0, count))) > budget) break;
-      out[i].push.apply(out[i], next.splice(0, count));
-      if (!next.length) out.splice(i + 1, 1);
-    }
-  }
-  return out.filter((page) => page.length);
-}
-
-function balanceShortPages(pages, budget) {
-  for (let i = 1; i < pages.length; i++) {
-    const page = pages[i];
-    const prev = pages[i - 1];
-    if (!page.length || !prev || prev.length < 2) continue;
-    while (usedOf(page) / budget < 0.7 && prev.length > 1) {
-      const kept = prev.slice(0, -1);
-      const tail = kept[kept.length - 1];
-      if (!tail || tail.role === 'head' || tail.role === 'break' || tail.role === 'hero') break;
-      const moving = prev[prev.length - 1];
-      if (moving.role === 'hero' || moving.role === 'head' || moving.role === 'break') break;
-      if (usedOf(kept) / budget < 0.72) break;
-      if (usedOf([moving].concat(page)) > budget) break;
-      page.unshift(prev.pop());
-    }
-  }
-  return pages.filter((page) => page.length);
-}
-
-function absorbReserve(pages, poolBlocks, budget) {
-  const pool = poolBlocks.slice();
-  function targets() {
-    const found = [];
-    ['s3', 's4', 's5'].forEach((step) => {
-      let idx = -1;
-      pages.forEach((page, i) => {
-        if (page.some((row) => row.step === step)) idx = i;
+// Keep the best even and odd partition of each prefix. No later pass moves
+// rows, so a chain of STEP → shared instruction → first questions stays
+// together, and a review leaf never loses an earlier sheet's zoom or gaps.
+function fitEvenPages(rows, measured) {
+  const best = Array.from({ length: rows.length + 1 }, () => []);
+  best[0][0] = { cost: 0, pages: [] };
+  for (let start = 0; start < rows.length; start++) {
+    if (!best[start].length) continue;
+    const cap = (start ? measured.budget : measured.opening) - 8;
+    const used = rows[start].heights.map(() => 0);
+    for (let end = start; end < rows.length; end++) {
+      const row = rows[end];
+      const gap = start === end ? 0 : row.lead ? 22 : row.question && rows[end - 1].question ? 28 : 8;
+      used.forEach((height, i) => { used[i] = height + gap + row.heights[i]; });
+      const tallest = Math.max(...used);
+      if (tallest > cap / MIN_PRINT_ZOOM) break;
+      if (row.keepNext) continue;
+      const shortest = Math.min(...used);
+      const gaps = end - start;
+      const slack = Math.min(cap - tallest, 0.88 * cap - shortest);
+      const extra = gaps ? Math.max(0, Math.min(40, Math.floor(slack / gaps))) : 0;
+      const squeeze = Math.min(1, Math.floor(cap / tallest * 1000) / 1000);
+      const fill = (shortest + extra * gaps) * squeeze / cap;
+      // Prefer a balanced spread with normal-size type. A little extra white
+      // space is cheaper than a forced reduction or a nearly empty last page.
+      const cost = 1 + (1 - shortest / cap) ** 2 + 100 * Math.max(0, 0.73 - fill) ** 2
+        + 20 * (1 - squeeze);
+      best[start].forEach((prior, parity) => {
+        const target = best[end + 1];
+        const score = prior.cost + cost;
+        if (target[1 - parity] && target[1 - parity].cost <= score) return;
+        const sheet = { rows: rows.slice(start, end + 1), extra, squeeze };
+        target[1 - parity] = { cost: score, pages: prior.pages.concat(sheet) };
       });
-      if (idx >= 0) found.push({ step, idx });
-    });
-    return found.sort((a, b) => usedOf(pages[a.idx]) - usedOf(pages[b.idx]));
-  }
-  function place(page, step, blocks) {
-    const row = {
-      blocks,
-      h: blocks.reduce((max, block) => Math.max(max, block.h), 0),
-      role: 'q',
-      step,
-      qPad: 0
-    };
-    if (usedOf(page.concat([row])) > budget) return false;
-    const csatAt = page.findIndex((existing) => existing.blocks.some((block) => block.id === 'csat'));
-    if (csatAt < 0) page.push(row);
-    else page.splice(csatAt, 0, row);
-    return true;
-  }
-  while (pool.length) {
-    let placed = false;
-    const order = targets();
-    for (let i = 0; i < order.length; i++) {
-      const page = pages[order[i].idx];
-      if (budget - usedOf(page) < budget * 0.16) continue;
-      const first = pool[0];
-      const second = pool[1];
-      if (second && first.span === 'half' && second.span === 'half'
-        && place(page, order[i].step, [first, second])) {
-        pool.splice(0, 2);
-        placed = true;
-        break;
-      }
-      if (place(page, order[i].step, [first])) {
-        pool.splice(0, 1);
-        placed = true;
-        break;
-      }
-    }
-    if (!placed) break;
-  }
-  return pages;
-}
-
-function isSectionOpener(row) {
-  return !!(row && (row.role === 'head' || row.role === 'break'));
-}
-
-function splitAtSectionHeads(pages, budget) {
-  const out = [];
-  pages.forEach((page) => {
-    let cur = [];
-    page.forEach((row) => {
-      const before = cur.length ? cur[cur.length - 1] : null;
-      const opener = before && isSectionOpener(row) && row.step && before.step && before.step !== row.step;
-      const gate = opener && /^s[3-9]$/.test(row.step);
-      const filled = gate && budget && usedOf(cur) / budget >= 0.72;
-      if (gate && filled) {
-        out.push(cur);
-        cur = [];
-      }
-      cur.push(row);
-    });
-    if (cur.length) out.push(cur);
-  });
-  return out;
-}
-
-function reclaimSectionTails(pages, budget) {
-  const minZoom = 1;
-  for (let i = 1; i < pages.length; i++) {
-    const page = pages[i];
-    const prev = pages[i - 1];
-    if (!page.length || !prev.length) continue;
-    const prevStep = prev[prev.length - 1].step;
-    if (!prevStep) continue;
-    const tail = [];
-    while (page[0] && page[0].step === prevStep && page[0].role !== 'break' && page[0].role !== 'hero') {
-      tail.push(page.shift());
-    }
-    if (!tail.length) continue;
-    const combined = usedOf(prev.concat(tail));
-    const zoom = combined <= budget ? 1 : budget / combined;
-    if (zoom + 1e-6 >= minZoom) {
-      prev.push.apply(prev, tail);
-      if (zoom < 0.995) prev.squeeze = Math.round(zoom * 1000) / 1000;
-      if (!page.length) {
-        pages.splice(i, 1);
-        i -= 1;
-      }
-    } else {
-      for (let k = tail.length - 1; k >= 0; k--) page.unshift(tail[k]);
     }
   }
-  return pages.filter((page) => page.length);
-}
-
-function applySqueeze(pages, budget) {
-  pages.forEach((page) => {
-    const used = usedOf(page);
-    // Measured rows run a few pixels shorter than the printed sheet, so a
-    // page packed to the budget still clips. Shrink any page within 12px of
-    // full so that slack survives into print.
-    if (!budget || used <= budget - 12) {
-      delete page.squeeze;
-      return;
-    }
-    const zoom = (budget - 8) / Math.max(used, 1);
-    if (zoom >= 0.96) page.squeeze = Math.round(Math.min(zoom, 0.992) * 1000) / 1000;
-  });
-  return pages;
-}
-
-function easeQuestionGaps(pages) {
-  pages.forEach((page) => {
-    page.forEach((row) => {
-      if (!row.qGap || row.qGap < 28) row.qGap = 28;
-    });
-  });
-  return pages;
-}
-
-function rowIsCsat(row) {
-  return !!(row && row.blocks && row.blocks.some((block) => block.id === 'csat'));
-}
-
-function parkCsat(pages, budget) {
-  const out = pages.map((page) => page.slice());
-  for (let i = 0; i < out.length; i++) {
-    const page = out[i];
-    const at = page.findIndex(rowIsCsat);
-    if (at < 0 || page.length === 1) continue;
-    if (budget && usedOf(page) <= budget) continue;
-    const row = page.splice(at, 1)[0];
-    if (!page.length) {
-      page.push(row);
-      continue;
-    }
-    out.splice(i + 1, 0, [row]);
-  }
-  return out.filter((page) => page.length);
-}
-
-function usedIds(pages) {
-  const ids = [];
-  pages.forEach((page) => page.forEach((row) => row.blocks.forEach((block) => {
-    const html = block.studentHtml || block.html || '';
-    const match = html.match(/data-qid="([^"]+)"/);
-    if (match && html.indexOf('{{QNUM}}') >= 0) ids.push(match[1]);
-  })));
-  return ids;
-}
-
-function stampQuestions(pages) {
-  let n = 0;
-  const pad = (value) => String(value).padStart(2, '0');
-  pages.forEach((page) => page.forEach((row) => row.blocks.forEach((block) => {
-    ['studentHtml', 'teacherHtml', 'html'].forEach((key) => {
-      if (!block[key] || block[key].indexOf('{{LEAD:') < 0) return;
-      block[key] = block[key].replace(/\{\{LEAD:(\d+)\}\}/g, (_, count) => {
-        const from = n + 1;
-        const to = n + Number(count);
-        return pad(from) + '–' + pad(to);
-      });
-    });
-    const html = block.studentHtml || block.html || '';
-    if (html.indexOf('{{QNUM}}') < 0) return;
-    n += 1;
-    const label = pad(n);
-    ['studentHtml', 'teacherHtml', 'html'].forEach((key) => {
-      if (block[key]) block[key] = block[key].replaceAll('{{QNUM}}', label);
-    });
-  })));
-}
-
-function answerBlocksFor(all, ids) {
-  const keep = all.filter((block) => block.role === 'hero' || block.id === 'ans-head-all');
-  const byId = new Map();
-  all.forEach((block) => {
-    const match = (block.html || '').match(/data-qid="([^"]+)"/);
-    if (match) byId.set(match[1], block);
-  });
-  const rows = [];
-  ids.forEach((id) => {
-    if (byId.has(id)) rows.push(byId.get(id));
-  });
-  return keep.concat(rows);
-}
-
-function fitAt(fit, index) {
-  return (fit && fit.pages[index] && fit.pages[index].fill) || 0;
-}
-
-function shorterFill(studentFit, teacherFit, index) {
-  const student = fitAt(studentFit, index);
-  const teacher = fitAt(teacherFit, index);
-  if (!student) return teacher;
-  if (!teacher) return student;
-  return Math.min(student, teacher);
-}
-
-function rowShare(row, budget) {
-  return budget ? (row.h || 0) / budget : 0;
-}
-
-function minContentFill(page, budget) {
-  const gaps = Math.max(0, (page ? page.length : 0) - 1);
-  const room = budget ? Math.min(0.22, (gaps * 28) / budget) : 0;
-  return Math.max(0.48, 0.70 - room);
-}
-
-function takeBack(page) {
-  if (page.length < 2) return [];
-  const row = page[page.length - 1];
-  if (row.role === 'hero' || row.role === 'break') return [];
-  const prev = page[page.length - 2];
-  if ((prev.role === 'head' || prev.role === 'break') && prev.step === row.step && page.length > 2) {
-    return page.slice(-2);
-  }
-  if (row.role === 'head') return [];
-  return [row];
-}
-
-function fillEstimates(pages, studentFit, teacherFit) {
-  return pages.map((_, index) => shorterFill(studentFit, teacherFit, index));
-}
-
-// A short page borrows rows from the previous page. If that page cannot
-// spare a whole row without falling under 70%, the spare is pulled forward
-// from earlier pages first. One or two rows is enough for a 30% hole; a
-// deeper hole keeps borrowing until the page clears 70%.
-function topUpShortPages(pages, studentFit, teacherFit, budget) {
-  const est = fillEstimates(pages, studentFit, teacherFit);
-  let moved = false;
-
-  function giveOne(target, guard) {
-    if (target <= 0 || guard > 24) return false;
-    const chunk = takeBack(pages[target - 1]);
-    if (!chunk.length) return false;
-    const delta = chunk.reduce((sum, row) => sum + rowShare(row, budget), 0);
-    if (delta <= 0 || est[target] + delta > 0.96) return false;
-    if (est[target - 1] - delta < minContentFill(pages[target - 1], budget)) {
-      if (!giveOne(target - 1, guard + 1)) return false;
-      return giveOne(target, guard + 1);
-    }
-    pages[target - 1].splice(pages[target - 1].length - chunk.length, chunk.length);
-    for (let k = chunk.length - 1; k >= 0; k--) pages[target].unshift(chunk[k]);
-    est[target] += delta;
-    est[target - 1] -= delta;
-    moved = true;
-    return true;
-  }
-
-  for (let i = pages.length - 1; i >= 1; i--) {
-    let borrowed = 0;
-    while (est[i] < minContentFill(pages[i], budget) + 0.04 && borrowed < 14) {
-      if (!giveOne(i, 0)) break;
-      borrowed += 1;
-    }
-  }
-  return moved;
-}
-
-function contentFill(page, budget) {
-  if (!budget || !page) return 0;
-  return usedOf(page) / budget;
-}
-
-function projectedFill(page, budget) {
-  return contentFill(page, budget);
-}
-
-// Even page count keeps the next chapter on the left. Rows only move
-// forward or the last page joins the one before it, so question order
-// stays put. A blank leaf is the fallback when that reflow would clip
-// or leave a page under 70% full.
-function makeEvenFilled(pages, studentFit, teacherFit, budget) {
-  if (pages.length % 2 === 0 || pages.length < 2) return false;
-  const est = fillEstimates(pages, studentFit, teacherFit);
-  const last = pages.length - 1;
-  if (est[last] > 0 && est[last - 1] + est[last] <= 0.92) {
-    pages[last - 1].push.apply(pages[last - 1], pages[last]);
-    pages.pop();
-    return true;
-  }
-  const snap = pages.map((page) => page.slice());
-  pages.push([]);
-  topUpShortPages(pages, studentFit, teacherFit, budget);
-  const reachable = pages.length % 2 === 0 && pages.every((page) => (
-    page.length > 0 && projectedFill(page, budget) >= 0.70
-  ));
-  if (!reachable) {
-    pages.splice(0, pages.length, ...snap);
-    return false;
-  }
-  return true;
-}
-
-function flatRows(pages) {
-  return pages.reduce((all, page) => all.concat(page), []);
-}
-
-function setGaps(rows, gaps) {
-  rows.forEach((row) => {
-    row.qGap = gaps.q;
-    row.flowGap = gaps.flow;
-    row.leadGap = gaps.lead;
-    row.writeGap = gaps.write;
-  });
-}
-
-function repackRows(rows, budget) {
-  return parkCsat(pullForward(stickHeads(packRows(rows, budget), budget), budget), budget);
-}
-
-async function fitEvenPages(pages, budget, fitOne, paired) {
-  let student = paired ? await fitOne('student', pages) : await fitOne('answer', pages);
-  let teacher = paired ? await fitOne('teacher', pages) : student;
-  if (pages.length % 2 === 0) return { pages, student, teacher };
-
-  const last = pages.length - 1;
-  const lastFill = Math.max(fitAt(student, last), fitAt(teacher, last));
-  if (lastFill <= 0.35 && pages.length >= 2) {
-    const scales = [0.96, 0.92, 0.88];
-    for (let i = 0; i < scales.length; i++) {
-      const scale = scales[i];
-      const trial = pages.map((page) => page.map((row) => Object.assign({}, row, {
-        qGap: Math.max(1, Math.round((row.qGap || 28) * scale)),
-        flowGap: Math.max(1, Math.round((row.flowGap || 8) * scale)),
-        leadGap: Math.max(1, Math.round((row.leadGap || 22) * scale)),
-        writeGap: Math.max(1, Math.round((row.writeGap || 26) * scale))
-      })));
-      const merged = trial.slice(0, -1);
-      merged[merged.length - 1] = merged[merged.length - 1].concat(trial[trial.length - 1]);
-      const s = paired ? await fitOne('student', merged) : await fitOne('answer', merged);
-      const t = paired ? await fitOne('teacher', merged) : s;
-      if (Math.max(s.max, t.max) <= 1.5) {
-        pages.splice(0, pages.length, ...merged);
-        return { pages, student: s, teacher: t };
-      }
-    }
-  }
-
-  const closed = pages.map((page) => page.slice());
-  closed.push([{ role: 'review', h: 0, blocks: [] }]);
-  const s = paired ? await fitOne('student', closed) : await fitOne('answer', closed);
-  const t = paired ? await fitOne('teacher', closed) : s;
-  pages.splice(0, pages.length, ...closed);
-  return { pages, student: s, teacher: t };
-}
-
-function spreadSlack(pages, studentFit, teacherFit, budget) {
-  const est = fillEstimates(pages, studentFit, teacherFit);
-  pages.forEach((page, index) => {
-    const fill = est[index];
-    const gaps = page.length - 1;
-    let extra = 0;
-    if (budget && gaps >= 1 && fill >= 0.4 && fill < 0.88) {
-      extra = Math.round(Math.min(40, ((0.88 - fill) * budget) / gaps));
-      if (extra < 2) extra = 0;
-    }
-    page.forEach((row) => {
-      row.qGap = 28 + extra;
-      row.flowGap = 8 + extra;
-      row.leadGap = 22 + extra;
-    });
-  });
-}
-
-function finalizeBook(blocks, pool, budget) {
-  let pages = stickHeads(packRows(rowsFrom(blocks), budget), budget);
-  pages = pullForward(pages, budget);
-  pages = balanceShortPages(pages, budget);
-  pages = splitAtSectionHeads(pages, budget);
-  pages = reclaimSectionTails(pages, budget);
-  pages = absorbReserve(pages, pool, budget);
-  pages = pullForward(pages, budget);
-  pages = reclaimSectionTails(pages, budget);
-  pages = easeQuestionGaps(pages, budget);
-  pages = parkCsat(pages, budget);
-  return applySqueeze(pages, budget);
+  const [even, odd] = best[rows.length];
+  if (even && (!odd || even.cost <= odd.cost + 1)) return even.pages;
+  if (odd) return odd.pages.concat({ review: true });
+  const at = best.findLastIndex((entry) => entry.length);
+  throw new Error('A4 한 쪽에 제목과 본문을 함께 배치할 수 없습니다: ' + rows[at].blocks[0].id);
 }
 
 async function launchBrowser() {
@@ -1984,10 +1475,12 @@ async function launchBrowser() {
 async function preparePage(page, html) {
   await page.setViewport({ width: 1200, height: 1600, deviceScaleFactor: 1 });
   await page.emulateMediaType('print');
-  await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  // Wait for stylesheet loading before querying fonts. A late font swap
+  // between the geometry check and printToPDF can move an entire row.
+  await page.setContent(html, { waitUntil: 'load', timeout: 45000 });
   await page.evaluate(() => Promise.race([
     document.fonts.ready,
-    new Promise((resolve) => setTimeout(resolve, 8000))
+    new Promise((_, reject) => setTimeout(() => reject(new Error('인쇄용 글꼴 로딩 지연')), 15000))
   ]));
 }
 
@@ -2009,15 +1502,18 @@ async function withBrowserRetry(work) {
 }
 
 function measureHtml(blocks, unit) {
-  const full = blocks.filter((b) => b.span !== 'half').map((b) =>
-    '<div data-bid="' + escapeHtml(b.measureId) + '">' + b.html + '</div>'
-  ).join('');
-  const half = blocks.filter((b) => b.span === 'half').map((b) =>
-    '<div data-bid="' + escapeHtml(b.measureId) + '">' + b.html + '</div>'
-  ).join('');
+  // Contain child margins just like a flex item on the final sheet.
+  const probe = (b) => '<div style="display:flow-root" data-bid="' + escapeHtml(b.measureId) + '">'
+    + b.html + '</div>';
+  const full = blocks.filter((b) => b.span !== 'half' && b.role !== 'hero').map(probe).join('');
+  const half = blocks.filter((b) => b.span === 'half').map(probe).join('');
+  const heroes = blocks.filter((b) => b.role === 'hero').map(probe).join('');
   const budgetSheet = '<section class="a4-sheet" id="budget-sheet">' + chromeHeader(unit, 'student')
-    + '<div class="sheet-body" id="budget-body"></div>' + chromeFooter(unit, 1, 1) + '</section>';
+    + '<div class="sheet-body" id="budget-body"></div>' + chromeFooter(unit, 1, 1) + '</section>'
+    + '<section class="a4-sheet sheet-open"><div class="sheet-body" id="opening-body"></div>'
+    + chromeFooter(unit, 1, 1) + '</section>';
   return wrapHtml(unit, 'student', budgetSheet
+    + '<div class="probe-full sheet-open">' + heroes + '</div>'
     + '<div class="probe-full">' + full + '</div><div class="probe-half">' + half + '</div>');
 }
 
@@ -2028,237 +1524,127 @@ async function measureBlocks(page, blocks, unit) {
     document.querySelectorAll('[data-bid]').forEach((el) => {
       heights[el.getAttribute('data-bid')] = el.getBoundingClientRect().height;
     });
-    const body = document.getElementById('budget-body');
-    const cs = body ? getComputedStyle(body) : null;
-    const padY = cs ? ((parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)) : 0;
-    return { heights, budget: body ? Math.max(0, body.clientHeight - padY) : 0 };
+    function capacity(id) {
+      const body = document.getElementById(id);
+      const cs = getComputedStyle(body);
+      return body.getBoundingClientRect().height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    }
+    return { heights, budget: capacity('budget-body'), opening: capacity('opening-body') };
   });
 }
 
-async function readFit(page, html) {
-  await preparePage(page, html);
-  return page.evaluate(() => {
-    const pages = [...document.querySelectorAll('.a4-sheet')].map((sheet, index) => {
-    const body = sheet.querySelector('.sheet-body');
-    const cs = body ? getComputedStyle(body) : null;
-    const padY = cs ? ((parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)) : 0;
-    const cap = body ? Math.max(0, body.clientHeight - padY) : 0;
-    const fit = body && body.querySelector('.sheet-fit');
-    const used = fit
-      ? fit.getBoundingClientRect().height
-      : (body ? [...body.children].reduce((sum, el) => {
-        return sum + el.getBoundingClientRect().height + (parseFloat(getComputedStyle(el).marginTop) || 0);
-      }, 0) : 0);
-    const scrollOver = body ? Math.max(0, body.scrollHeight - body.clientHeight) : 0;
-    const overflow = Math.max(scrollOver, Math.max(0, used - cap));
-    return {
-      page: index + 1,
-      overflow: Math.round(overflow * 10) / 10,
-      fill: cap ? Math.round((used / cap) * 1000) / 1000 : 0
-    };
-    });
-    return {
-      pages,
-      max: pages.reduce((m, p) => Math.max(m, p.overflow), 0)
-    };
+const { inspectPrint, assertFits, verifyPdf, MAX_OVERFLOW } = require('./printCheck');
+
+async function checkedPdf(rendered) {
+  const { pdf, sheets } = await withBrowserRetry(async (browser) => {
+    const page = await browser.newPage();
+    await preparePage(page, rendered.html);
+    const check = await inspectPrint(page, rendered);
+    assertFits(check.fit, rendered.edition);
+    const bytes = await page.pdf({ printBackground: true, preferCSSPageSize: true });
+    return { pdf: Buffer.from(bytes), sheets: check.sheets };
   });
+  await verifyPdf(pdf, sheets, rendered.edition);
+  return pdf;
 }
 
-function renderPages(unit, edition, pages) {
-  const sheets = pages.map((rows, index) => sheetHtml(unit, edition, rows, index + 1, pages.length)).join('');
-  return wrapHtml(unit, edition, sheets);
+function expectedIds(unit) {
+  const { questions, csat } = practiceSet(unit);
+  if (!unit.preview && unit.problems.csat_preview && !csat) throw new Error('수능 맛보기 문항 누락');
+  const ids = questions.map((q) => {
+    if (!String(q.question || '').trim() || !String(q.answer || '').trim()) {
+      throw new Error('문항 또는 정답 누락: ' + q.id);
+    }
+    return String(q.id);
+  });
+  if (!ids.length || ids.some((id) => !id.trim()) || new Set(ids).size !== ids.length) {
+    throw new Error('인쇄 문항 ID 누락 또는 중복: UNIT ' + unit.unit_number);
+  }
+  return ids;
 }
 
-function materialize(specs, edition) {
-  return specs.map((spec) => ({
-    id: spec.id,
-    span: spec.span,
-    role: spec.role,
-    step: spec.step || '',
-    optional: !!spec.optional,
-    html: spec.html(edition)
-  }));
-}
-
-function resolveDocument(unitNumber, source) {
-  const n = Number(unitNumber);
-  if (source === 'sample') return SAMPLE_UNITS[n] || null;
-  if (source === 'generated') return generatedUnits.get(n) || null;
-  return generatedUnits.get(n) || SAMPLE_UNITS[n] || null;
+// Column pairing and pagination preserve source order. Stamp *before*
+// measuring so the probes contain real numbers and ranges, not longer tokens.
+function numberedBlocks(specs, editions, measureList) {
+  const pad = (n) => String(n).padStart(2, '0');
+  let numbered = 0;
+  return specs.map(({ id, span, role, step, html }, index) => {
+    const block = { id, index, span, role, step };
+    for (const edition of editions) {
+      let content = html(edition);
+      if (content.includes('data-qid="')) content = content.replace('{{QNUM}}', pad(numbered + 1));
+      if (content.includes('class="q-lead"')) {
+        content = content.replace(/\{\{LEAD:(\d+)\}\}/, (_, count) => pad(numbered + 1) + '–' + pad(numbered + Number(count)));
+      }
+      block[edition] = content;
+      measureList.push({ measureId: edition + ':' + index, role, span, html: block[edition] });
+    }
+    if (block[editions[0]].includes('data-qid="')) numbered++;
+    return block;
+  });
 }
 
 async function buildUnit(doc) {
   const unit = normalizeUnit(doc);
-  const cacheKey = crypto.createHash('sha1').update(JSON.stringify(unit)).digest('hex');
+  for (const key of ['concept_check', 'basic', 'advanced']) {
+    if (doc.problems?.[key]?.length > unit.problems[key].length) throw new Error('빈 문항 누락: ' + key);
+  }
+  // Binding, sealing and database key ordering do not change the layout.
+  // Keep the run's own generation timestamp so force runs always measure anew.
+  const { curriculum_hash, curriculum_version, publication_id, generation_id, content_hash, pipeline_qa, ...copy } = unit;
+  const cacheKey = publication.digest([copy, pipeline_qa?.generated_at]);
   if (buildCache.has(cacheKey)) return buildCache.get(cacheKey);
 
-  const specs = bookSpecs(unit);
-  const answers = answerSpecs(unit);
-  const student = materialize(specs, 'student');
-  const teacher = materialize(specs, 'teacher');
-  const answer = materialize(answers, 'answer');
-  const measureList = []
-    .concat(student.map((b) => Object.assign({ measureId: 's:' + b.id }, b)))
-    .concat(teacher.map((b) => Object.assign({ measureId: 't:' + b.id }, b)))
-    .concat(answer.map((b) => Object.assign({ measureId: 'a:' + b.id }, b)));
+  const printedIds = expectedIds(unit);
+  const measureList = [];
+  const paired = ['student', 'teacher'];
+  const book = numberedBlocks(bookSpecs(unit), paired, measureList);
+  const answers = numberedBlocks(answerSpecs(unit), ['answer'], measureList);
 
   const built = await withBrowserRetry(async (browser) => {
     const page = await browser.newPage();
     const measured = await measureBlocks(page, measureList, unit);
-    const budget = Math.max(200, measured.budget - 4);
-    const bookBlocks = student.map((block, index) => ({
-      id: block.id,
-      span: block.span,
-      role: block.role,
-      step: block.step,
-      optional: block.optional,
-      h: Math.max(measured.heights['s:' + block.id] || 0, measured.heights['t:' + block.id] || 0),
-      studentHtml: block.html,
-      teacherHtml: teacher[index].html
-    }));
-    const mainBlocks = bookBlocks.filter((block) => !block.optional);
-    const poolBlocks = bookBlocks.filter((block) => block.optional);
-    const answerBlocks = answer.map((block) => Object.assign({}, block, {
-      h: measured.heights['a:' + block.id] || 0
-    }));
-
-    function shapePages(pages, edition) {
-      return pages.map((page) => {
-        const shaped = page.map((row) => ({
-          role: row.role,
-          qPad: row.qPad || 0,
-          qGap: row.qGap || 0,
-          flowGap: row.flowGap || 0,
-          leadGap: row.leadGap || 0,
-          writeGap: row.writeGap || 0,
-          h: row.h,
-          singleHalf: row.blocks.length === 1 && row.blocks[0].span === 'half',
-          blocks: row.blocks.map((b) => ({
-            html: edition === 'teacher' ? b.teacherHtml : (edition === 'answer' ? b.html : b.studentHtml)
-          }))
-        }));
-        if (page.squeeze) shaped.squeeze = page.squeeze;
-        return shaped;
-      });
-    }
-
-    async function fitEdition(edition, pages) {
-      return readFit(page, renderPages(unit, edition, shapePages(pages, edition)));
-    }
-
-    let bookPages = finalizeBook(mainBlocks, poolBlocks, budget);
-    let studentFit = await fitEdition('student', bookPages);
-    let teacherFit = await fitEdition('teacher', bookPages);
-    for (let round = 0; round < 5; round++) {
-      const short = bookPages.some((_, index) => shorterFill(studentFit, teacherFit, index) < 0.72);
-      if (short && topUpShortPages(bookPages, studentFit, teacherFit, budget)) {
-        studentFit = await fitEdition('student', bookPages);
-        teacherFit = await fitEdition('teacher', bookPages);
-        continue;
-      }
-      if (bookPages.length % 2 === 1 && makeEvenFilled(bookPages, studentFit, teacherFit, budget)) {
-        studentFit = await fitEdition('student', bookPages);
-        teacherFit = await fitEdition('teacher', bookPages);
-        continue;
-      }
-      break;
-    }
-    spreadSlack(bookPages, studentFit, teacherFit, budget);
-    studentFit = await fitEdition('student', bookPages);
-    teacherFit = await fitEdition('teacher', bookPages);
-    if (Math.max(studentFit.max, teacherFit.max) > 1.5) {
-      bookPages.forEach((page, index) => {
-        const over = Math.max(
-          (studentFit.pages[index] && studentFit.pages[index].overflow) || 0,
-          (teacherFit.pages[index] && teacherFit.pages[index].overflow) || 0
-        );
-        if (over > 1.5) page.forEach((row) => {
-          row.qGap = Math.max(28, Math.floor((row.qGap || 28) * 0.85));
-          row.flowGap = Math.max(8, Math.floor((row.flowGap || 8) * 0.85));
-          row.leadGap = Math.max(22, Math.floor((row.leadGap || 22) * 0.85));
+    const editions = {};
+    async function paginate(blocks, names) {
+      const rows = rowsFrom(blocks, names, measured.heights);
+      const pages = fitEvenPages(rows, measured);
+      for (let attempt = 0; attempt <= 3; attempt++) {
+        for (const edition of names) {
+          const sheets = pages.map((sheet, i) => sheetHtml(unit, edition, sheet, i + 1, pages.length, printedIds));
+          const html = wrapHtml(unit, edition, sheets.join(''));
+          await preparePage(page, html);
+          const { fit } = await inspectPrint(page, { edition, pageCount: pages.length, printedIds });
+          editions[edition] = { html, fit };
+        }
+        if (names.every((name) => editions[name].fit.max <= MAX_OVERFLOW)) return;
+        if (attempt === 3) break;
+        // Tighten once per shared sheet, not once per edition. Remove only
+        // discretionary spacing before attempting a small type adjustment.
+        pages.forEach((sheet, index) => {
+          const over = Math.max(...names.map((name) => editions[name].fit.pages[index].overflow));
+          if (sheet.review || over <= MAX_OVERFLOW) return;
+          if (sheet.extra) sheet.extra = 0;
+          else {
+            const cap = index ? measured.budget : measured.opening;
+            sheet.squeeze = Math.max(MIN_PRINT_ZOOM, Math.floor(sheet.squeeze * cap / (cap + over + 6) * 1000) / 1000);
+          }
         });
-      });
-      studentFit = await fitEdition('student', bookPages);
-      teacherFit = await fitEdition('teacher', bookPages);
-    }
-    // A page that still clips is tightened in place. Repacking onto a shorter
-    // budget strands a section tail on its own page, so the type only shrinks
-    // enough to clear the measured overflow.
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      const overflow = Math.max(studentFit.max, teacherFit.max);
-      if (overflow <= 1.5) break;
-      [studentFit, teacherFit].forEach((fit) => {
-        fit.pages.forEach((info, index) => {
-          if (info.overflow <= 1.5 || !bookPages[index]) return;
-          const current = bookPages[index].squeeze || 1;
-          const next = current * budget / (budget + info.overflow + 6);
-          bookPages[index].squeeze = Math.round(Math.max(0.92, next) * 1000) / 1000;
-        });
-      });
-      studentFit = await fitEdition('student', bookPages);
-      teacherFit = await fitEdition('teacher', bookPages);
-    }
-    const evenBook = await fitEvenPages(bookPages, budget, fitEdition, true);
-    bookPages = evenBook.pages;
-    studentFit = evenBook.student;
-    teacherFit = evenBook.teacher;
-    const placedIds = usedIds(bookPages);
-    stampQuestions(bookPages);
-
-    function layAnswers(limit) {
-      return applySqueeze(easeQuestionGaps(
-        pullForward(stickHeads(packRows(rowsFrom(answerBlocksFor(answerBlocks, placedIds)), limit), limit), limit),
-        limit
-      ), limit);
-    }
-
-    let answerPages = layAnswers(budget);
-    let answerFit = await fitEdition('answer', answerPages);
-    for (let round = 0; round < 4; round++) {
-      const short = answerPages.some((_, index) => fitAt(answerFit, index) < 0.72);
-      if (short && topUpShortPages(answerPages, answerFit, answerFit, budget)) {
-        answerFit = await fitEdition('answer', answerPages);
-        continue;
       }
-      if (answerPages.length % 2 === 1 && makeEvenFilled(answerPages, answerFit, answerFit, budget)) {
-        answerFit = await fitEdition('answer', answerPages);
-        continue;
-      }
-      break;
-    }
-    spreadSlack(answerPages, answerFit, answerFit, budget);
-    answerFit = await fitEdition('answer', answerPages);
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      if (answerFit.max <= 1.5) break;
-      answerFit.pages.forEach((info, index) => {
-        if (info.overflow <= 1.5 || !answerPages[index]) return;
-        const current = answerPages[index].squeeze || 1;
-        const next = current * budget / (budget + info.overflow + 6);
-        answerPages[index].squeeze = Math.round(Math.max(0.9, next) * 1000) / 1000;
-      });
-      answerFit = await fitEdition('answer', answerPages);
-    }
-    const evenAnswer = await fitEvenPages(answerPages, budget, fitEdition, false);
-    answerPages = evenAnswer.pages;
-    answerFit = evenAnswer.student;
-    stampQuestions(answerPages);
-
-    function htmlFor(edition, pages) {
-      return renderPages(unit, edition, shapePages(pages, edition));
+      for (const name of names) assertFits(editions[name].fit, name);
     }
 
+    await paginate(book, paired);
+    await paginate(answers, ['answer']);
     return {
       unitNumber: unit.unit_number,
       title: unit.title,
       phase: 1,
-      budget,
-      editions: {
-        student: { html: htmlFor('student', bookPages), fit: studentFit },
-        teacher: { html: htmlFor('teacher', bookPages), fit: teacherFit },
-        answer: { html: htmlFor('answer', answerPages), fit: answerFit }
-      }
+      budget: measured.budget,
+      printedIds,
+      editions
     };
   });
+  if (buildCache.size >= 32) buildCache.delete(buildCache.keys().next().value);
   buildCache.set(cacheKey, built);
   return built;
 }
@@ -2270,11 +1656,9 @@ async function renderUnit(unitNumber, edition, source) {
     err.statusCode = 404;
     throw err;
   }
-  if (!generatedUnits.has(Number(unitNumber))) {
-    const stored = await store.getDocument(unitNumber);
-    if (stored) generatedUnits.set(Number(unitNumber), stored);
-  }
-  const doc = resolveDocument(unitNumber, source);
+  const units = volumeUnits(record.volume);
+  const snapshot = await store.snapshot(units.map((u) => u.number));
+  const doc = source === 'sample' ? SAMPLE_UNITS[record.number] : snapshot.get(record.number).document;
   if (!doc) {
     const err = new Error(record.code + '강 본문은 아직 없습니다. 개념 단원이면 이 단원 생성으로 만듭니다.');
     err.statusCode = 409;
@@ -2284,9 +1668,13 @@ async function renderUnit(unitNumber, edition, source) {
   const editionName = edition === 'teacher' || edition === 'answer' ? edition : 'student';
   const built = await buildUnit(doc);
   const picked = built.editions[editionName];
-  const usedGenerated = generatedUnits.has(Number(unitNumber)) && source !== 'sample';
+  const usedGenerated = source !== 'sample';
+  const stale = usedGenerated && !publication.isCurrent(doc, volumeContexts(units, snapshot).get(record.number));
   return {
     ready: true,
+    stale,
+    revision: doc.generation_id,
+    summary: summarizeUnitDoc(record, doc, picked.fit.pages.length, built.printedIds),
     phase: usedGenerated ? 2 : 1,
     source: usedGenerated ? 'generated' : 'sample',
     unit: record,
@@ -2303,7 +1691,7 @@ async function renderUnit(unitNumber, edition, source) {
   };
 }
 
-function summarizeUnitDoc(unitRecord, doc, pageCount) {
+function summarizeUnitDoc(unitRecord, doc, pageCount, printedIds) {
   const code = String((unitRecord && unitRecord.code) || (doc && doc.unit_number) || '').padStart(3, '0');
   const qa = (doc && doc.pipeline_qa) || {};
   const totalQuestions = qa.total_questions != null
@@ -2319,18 +1707,28 @@ function summarizeUnitDoc(unitRecord, doc, pageCount) {
     : conceptExamples.reduce((sum, n) => sum + n, 0);
   const ruleQaPassed = qa.rule_qa_passed != null
     ? !!qa.rule_qa_passed
-    : (draft.ruleQa(doc || {}).length === 0);
+    : false;
   const geminiSkipped = !!qa.gemini_skipped;
   const geminiIssues = qa.gemini_issues != null ? Number(qa.gemini_issues) : null;
   const pages = Number(pageCount) || 0;
   return {
     code,
     pipelineVersion: Number(doc && doc.pipeline_version) || 0,
+    generationId: doc?.generation_id,
     totalQuestions,
+    printedQuestions: printedIds ? printedIds.length : qa.printed_questions,
+    reserveQuestions: qa.reserve_questions,
     step2Examples,
+    step2Printed: qa.step2_printed,
+    step2Dictation: qa.step2_dictation,
     step2ConceptExamples: conceptExamples,
     ruleQaPassed,
     geminiIssues,
+    geminiAnswered: qa.gemini_answered,
+    geminiMismatches: qa.gemini_mismatches,
+    replaced: qa.replaced_ids?.length,
+    rechecked: qa.rechecked_ids?.length,
+    unresolved: qa.unresolved_ids?.length,
     geminiSkipped,
     pageCount: pages,
     even: pages > 0 && pages % 2 === 0
@@ -2340,20 +1738,22 @@ function summarizeUnitDoc(unitRecord, doc, pageCount) {
 function formatVolumeSummaryTable(volumeNumber, rows) {
   const lines = [
     '=== [VOLUME ' + volumeNumber + ' 파이프라인 QA 요약표] ===',
-    '| 단원 | 총 문항 수 | STEP 2 예문 개수 | 5단계 코드 QA 통과 | 6단계 제미나이 issues | 최종 페이지 수(짝수 여부) |',
-    '|---|---|---|---|---|---|'
+    '| 단원 | 생성 / 예비 / 인쇄 | STEP 2 예문 개수 (인쇄+필기) | 5단계 코드 QA 통과 | 6단계 제미나이 issues | 응답 / 불일치 | 교체 / 재검수 / 미해결 | 최종 페이지 수(짝수 여부) | 생성 ID |',
+    '|---|---|---|---|---|---|---|---|---|'
   ];
   (rows || []).forEach((row) => {
-    const exDetail = (row.step2ConceptExamples && row.step2ConceptExamples.length)
-      ? (row.step2Examples + ' (' + row.step2ConceptExamples.join('/') + ')')
+    const exDetail = row.step2Printed != null
+      ? (row.step2Examples + ' (' + row.step2Printed + '+' + row.step2Dictation + ')')
       : String(row.step2Examples);
     const qaLabel = row.ruleQaPassed ? 'PASS' : 'FAIL';
     const gemLabel = row.geminiSkipped
       ? 'SKIP (키 없음)'
       : (row.geminiIssues == null ? 'N/A (구버전)' : (row.geminiIssues + '건'));
     const pageLabel = row.pageCount + '쪽 (' + (row.even ? '짝수 OK' : '홀수 FAIL') + ')';
-    lines.push('| UNIT ' + row.code + ' | ' + row.totalQuestions + '문항 | ' + exDetail
-      + ' | ' + qaLabel + ' | ' + gemLabel + ' | ' + pageLabel + ' |');
+    const fields = (values) => values.map((v) => v ?? '—').join(' / ');
+    lines.push('| UNIT ' + row.code + ' | ' + fields([row.totalQuestions, row.reserveQuestions, row.printedQuestions]) + ' | ' + exDetail
+      + ' | ' + qaLabel + ' | ' + gemLabel + ' | ' + fields([row.geminiAnswered, row.geminiMismatches])
+      + ' | ' + fields([row.replaced, row.rechecked, row.unresolved]) + ' | ' + pageLabel + ' | ' + (row.generationId || '—') + ' |');
   });
   return lines.join('\n');
 }
@@ -2371,42 +1771,35 @@ async function renderVolume(volumeNumber, edition, clinicPages, theme) {
     err.statusCode = 404;
     throw err;
   }
+  const units = volumeUnits(volume.volume);
+  const snapshot = await store.snapshot(units.map((u) => u.number));
+  const contexts = volumeContexts(units, snapshot);
+  publication.assertVolume(units, contexts, snapshot);
+  return bindVolume(volume, units, snapshot, edition, clinicPages, theme);
+}
+
+async function bindVolume(volume, units, snapshot, edition, clinicPages, theme) {
   const editionName = edition === 'teacher' || edition === 'answer' ? edition : 'student';
-  const units = curriculum.units
-    .filter((unit) => unit.volume === volume.volume)
-    .slice()
-    .sort((a, b) => a.number - b.number);
   const parts = [];
-  const missing = [];
   const summary = [];
   for (const unit of units) {
-    const stored = generatedUnits.get(unit.number) || await store.getDocument(unit.number);
-    if (!stored) {
-      missing.push({ code: unit.code, title: unit.title });
-      continue;
-    }
-    generatedUnits.set(unit.number, stored);
+    const stored = snapshot.get(unit.number).document;
     const built = await buildUnit(stored);
+    if (stored.pipeline_qa.printed_questions !== built.printedIds.length) {
+      throw new Error(unit.code + '강의 인쇄 문항 수가 검수 기록과 다릅니다.');
+    }
     const sheets = extractSheets(built.editions[editionName].html);
-    summary.push(summarizeUnitDoc(unit, stored, sheets.length));
+    summary.push(summarizeUnitDoc(unit, stored, sheets.length, built.printedIds));
     parts.push({
       code: unit.code,
       title: (stored && stored.title) || unit.title,
       sheets
     });
   }
-  if (missing.length || !parts.length) {
-    const names = missing.map((unit) => unit.code).join(', ');
-    const err = new Error(names
-      ? (names + '강을 아직 만들지 못했습니다. 이 달 책 만들기가 그 단원을 다시 만들고, 모두 생긴 뒤에 책을 묶습니다.')
-      : (volume.volume + '권에 저장된 단원이 없습니다. 단원을 먼저 만드세요.'));
-    err.statusCode = 409;
-    throw err;
-  }
-  logVolumeSummary(volume.volume, summary);
   const book = stitchBook(volume, editionName, parts, [], clinicPages, theme);
   return {
     volume: volume.volume,
+    revision: snapshot.get(units[0].number).document.publication_id,
     title: volume.title,
     theme: coverTheme(theme),
     edition: editionName,
@@ -2414,27 +1807,29 @@ async function renderVolume(volumeNumber, edition, clinicPages, theme) {
     pageCount: book.pageCount,
     toc: book.toc,
     summary,
-    missing: missing.map((unit) => unit.code)
+    missing: []
   };
 }
 
-async function renderVolumePdf(volumeNumber, edition, clinicPages, theme) {
+function checkPreviewRevision(rendered, revision) {
+  if (revision && revision !== rendered.revision) {
+    throw Object.assign(new Error('미리보기 이후 원고가 변경됐습니다. 새 미리보기를 열고 인쇄하세요.'), { statusCode: 409 });
+  }
+}
+
+async function renderVolumePdf(volumeNumber, edition, clinicPages, theme, revision) {
   const rendered = await renderVolume(volumeNumber, edition, clinicPages, theme);
-  const pdf = await withBrowserRetry(async (browser) => {
-    const page = await browser.newPage();
-    await preparePage(page, rendered.html);
-    return Buffer.from(await page.pdf({ printBackground: true, preferCSSPageSize: true }));
-  });
+  checkPreviewRevision(rendered, revision);
+  logVolumeSummary(rendered.volume, rendered.summary);
+  const pdf = await checkedPdf(rendered);
   return { pdf, rendered };
 }
 
-async function renderUnitPdf(unitNumber, edition, source) {
+async function renderUnitPdf(unitNumber, edition, source, revision) {
   const rendered = await renderUnit(unitNumber, edition, source);
-  const pdf = await withBrowserRetry(async (browser) => {
-    const page = await browser.newPage();
-    await preparePage(page, rendered.html);
-    return Buffer.from(await page.pdf({ printBackground: true, preferCSSPageSize: true }));
-  });
+  if (rendered.stale) throw Object.assign(new Error('이전 원고는 미리보기만 가능합니다. 새 검수 기준으로 다시 생성하세요.'), { statusCode: 409 });
+  checkPreviewRevision(rendered, revision);
+  const pdf = await checkedPdf(rendered);
   return { pdf, rendered };
 }
 
@@ -2448,16 +1843,7 @@ function geminiModel() {
 
 async function liveAsk(stage, payload) {
   const provider = stage === 'blind' ? 'gemini' : 'claude';
-  if (provider === 'gemini' && !hasGeminiKey()) {
-    const err = new Error('Gemini 키가 없어 정답 가리고 다시 풀기를 건너뜁니다.');
-    err.code = 'SKIP_BLIND';
-    throw err;
-  }
-  if (provider === 'claude' && !isClaudeConfigured()) {
-    const err = new Error('Claude is not configured (set ANTHROPIC_API_KEY).');
-    err.statusCode = 503;
-    throw err;
-  }
+  requireModels();
   let prompt = payload.prompt;
   let lastErr = null;
   for (let attempt = 1; attempt <= 2; attempt++) {
@@ -2487,7 +1873,6 @@ async function liveAsk(stage, payload) {
         len: String(text).length
       });
     } catch (e) {
-      if (e && e.code === 'SKIP_BLIND') throw e;
       const status = e && Number(e.statusCode);
       if (status && status !== 408 && status !== 429 && status < 500) throw e;
       lastErr = status ? e : new Error(formatGeminiClientError(e));
@@ -2499,14 +1884,27 @@ async function liveAsk(stage, payload) {
   throw lastErr;
 }
 
-function contextFor(record) {
-  const volume = curriculum.volumes.find((v) => v.volume === record.volume) || null;
-  const ctx = draft.buildContext(record, volume);
-  draft.attachNeighbors(ctx, curriculum.units);
-  ctx.monthUnits = curriculum.units
-    .filter((u) => u.part === record.part && u.kind === 'concept' && u.number < record.number)
-    .map((u) => ({ code: u.code, title: u.title, objective: u.objective || '' }));
-  return ctx;
+function requireModels() {
+  if (!isClaudeConfigured() || !hasGeminiKey()) {
+    throw Object.assign(new Error('교재 생성에는 Claude와 Gemini 검수 설정이 모두 필요합니다.'), { statusCode: 503 });
+  }
+}
+
+function volumeUnits(volume) {
+  return curriculum.units.filter((u) => u.volume === volume).sort((a, b) => a.number - b.number);
+}
+
+function volumeContexts(units, snapshot) {
+  const records = units.map((u) => applyStoredCurriculum(u, snapshot.get(u.number)?.curriculum));
+  return new Map(records.map((record) => {
+    const volume = curriculum.volumes.find((v) => v.volume === record.volume);
+    const ctx = draft.attachNeighbors(draft.buildContext(record, volume), records);
+    if (record.kind === 'review') {
+      ctx.monthUnits = records.filter((u) => u.kind === 'concept' && !u.preview && u.number < record.number)
+        .map(({ code, title, objective, mastery, points }) => ({ code, title, objective, mastery, points }));
+    }
+    return [record.number, ctx];
+  }));
 }
 
 async function saveCurriculum(unitNumber, input) {
@@ -2540,7 +1938,7 @@ async function persistJob(job) {
         job.status,
         JSON.stringify(job.progress || {}),
         JSON.stringify({
-          kind: 'textbook',
+          kind: job.kind === 'candidate' ? 'textbook-candidate' : 'textbook',
           unitNumber: job.unitNumber,
           warnings: job.warnings || [],
           pages: job.pages || null,
@@ -2628,6 +2026,7 @@ function publicJob(job, edition) {
     progress: job.progress || {},
     error: job.error || null,
     unitNumber: job.unitNumber,
+    summary: job.summary || null,
     warnings: job.warnings || [],
     ready: job.status === 'done',
     pages: job.pages || null,
@@ -2643,20 +2042,22 @@ async function startGenerateJob(unitNumber, ownerKey, input) {
     err.statusCode = 404;
     throw err;
   }
-  if (input && (input.title != null || input.points != null || input.prerequisite != null)) {
-    await store.saveCurriculum(base.number, input);
-  }
-  const record = await applyStoredCurriculum(base);
-  if (!isClaudeConfigured()) {
-    const err = new Error('Claude is not configured (set ANTHROPIC_API_KEY).');
-    err.statusCode = 503;
-    throw err;
-  }
+  requireModels();
   for (const existing of jobs.values()) {
-    if (existing.status === 'running' && existing.unitNumber === record.number) {
+    if (existing.status === 'running' && existing.volume === base.volume) {
+      throw Object.assign(new Error('이 권을 생성 중입니다. 완료한 뒤 다시 시도하세요.'), { statusCode: 409 });
+    }
+    if (existing.status === 'running' && existing.unitNumber === base.number) {
       return { jobId: existing.id, already: true };
     }
   }
+  if (input && (input.title != null || input.points != null || input.prerequisite != null)) {
+    await store.saveCurriculum(base.number, input);
+  }
+  const units = volumeUnits(base.volume);
+  const before = await store.snapshot(units.map((u) => u.number));
+  const ctx = volumeContexts(units, before).get(base.number);
+  const record = ctx.unit;
   const job = {
     id: crypto.randomBytes(8).toString('hex'),
     ownerKey: ownerKey || '',
@@ -2671,7 +2072,7 @@ async function startGenerateJob(unitNumber, ownerKey, input) {
   jobs.set(job.id, job);
   persistJob(job);
   setImmediate(() => {
-    runGenerateJob(job, record).catch((e) => {
+    runGenerateJob(job, ctx, before).catch((e) => {
       touchJob(job, {
         status: 'error',
         error: e.message || '생성에 실패했습니다.',
@@ -2683,18 +2084,11 @@ async function startGenerateJob(unitNumber, ownerKey, input) {
   return { jobId: job.id, already: false };
 }
 
-async function runGenerateJob(job, record, onProgress) {
-  const ctx = contextFor(record);
-  const run = record.kind === 'review' ? draft.runReviewDraft : draft.runDraft;
-  const report = (progress) => {
-    touchJob(job, { progress });
-    persistJob(job);
-    if (typeof onProgress === 'function') onProgress(progress);
-  };
-  const drafted = await run(ctx, liveAsk, report);
-  report({ pct: 98, message: record.code + '강 조판 중…' });
-  generatedUnits.set(record.number, drafted.doc);
-  const built = await buildUnit(drafted.doc);
+async function generateCandidate(ctx, generationId, report) {
+  const { doc, warnings } = await draft.runDraft(ctx, liveAsk, report);
+  report({ pct: 98, message: ctx.unit.code + '강 조판 중…' });
+  const built = await buildUnit(doc);
+  publication.seal(doc, ctx, generationId, built.printedIds);
   const editions = {};
   ['student', 'teacher', 'answer'].forEach((name) => {
     const fit = built.editions[name].fit;
@@ -2709,18 +2103,23 @@ async function runGenerateJob(job, record, onProgress) {
     teacher: editions.teacher.pageCount,
     answer: editions.answer.pageCount
   };
-  drafted.doc.curriculum_version = CURRICULUM_VERSION;
-  drafted.doc.pipeline_version = PIPELINE_VERSION;
-  if (drafted.qa) drafted.doc.pipeline_qa = drafted.qa;
-  await store.saveDocument(record.number, drafted.doc, {
-    warnings: drafted.warnings,
-    pages
+  return { unitNumber: ctx.unit.number, document: doc, warnings, pages, editions };
+}
+
+async function runGenerateJob(job, ctx, before) {
+  const candidate = await generateCandidate(ctx, job.id, (progress) => {
+    touchJob(job, { progress });
+    persistJob(job);
   });
-  const unitSummary = summarizeUnitDoc(record, drafted.doc, editions.student.pageCount);
+  const { document, pages, editions, warnings } = candidate;
+  const record = ctx.unit;
+  const unitSummary = summarizeUnitDoc(record, document, pages.student);
+  for (const [edition, rendered] of Object.entries(editions)) await checkedPdf({ ...rendered, edition });
+  await store.saveDocuments([candidate], before);
   touchJob(job, {
     status: 'done',
-    document: drafted.doc,
-    warnings: drafted.warnings,
+    document,
+    warnings,
     editions,
     pages,
     summary: unitSummary,
@@ -2736,31 +2135,25 @@ async function runGenerateJob(job, record, onProgress) {
 async function startVolumeJob(volumeNumber, ownerKey, options) {
   options = options || {};
   const force = !!options.force;
-  const buildPdfAfter = !!options.buildPdfAfter;
   const volume = curriculum.volumes.find((item) => item.volume === Number(volumeNumber));
   if (!volume) {
     const err = new Error('권을 찾을 수 없습니다.');
     err.statusCode = 404;
     throw err;
   }
-  if (!isClaudeConfigured()) {
-    const err = new Error('Claude is not configured (set ANTHROPIC_API_KEY).');
-    err.statusCode = 503;
-    throw err;
-  }
+  requireModels();
   for (const existing of jobs.values()) {
+    if (existing.status === 'running' && curriculumUnit(existing.unitNumber)?.volume === volume.volume) {
+      throw Object.assign(new Error('이 권의 단원을 생성 중입니다. 완료한 뒤 다시 시도하세요.'), { statusCode: 409 });
+    }
     if (existing.kind === 'volume' && existing.status === 'running' && existing.volume === volume.volume) {
+      if (force && !existing.force) {
+        throw Object.assign(new Error('이미 일반 생성 중입니다. 완료한 뒤 강제 재생성을 실행하세요.'), { statusCode: 409 });
+      }
       return { jobId: existing.id, already: true };
     }
   }
-  const units = curriculum.units
-    .filter((unit) => unit.volume === volume.volume)
-    .slice()
-    .sort((a, b) => a.number - b.number);
-  if (force) {
-    units.forEach((unit) => generatedUnits.delete(unit.number));
-    buildCache.clear();
-  }
+  const units = volumeUnits(volume.volume);
   const job = {
     id: crypto.randomBytes(8).toString('hex'),
     kind: 'volume',
@@ -2783,7 +2176,7 @@ async function startVolumeJob(volumeNumber, ownerKey, options) {
   };
   jobs.set(job.id, job);
   setImmediate(() => {
-    runVolumeJob(job, units, { force, buildPdfAfter }).catch((e) => {
+    runVolumeJob(job, units).catch((e) => {
       touchJob(job, {
         status: 'error',
         error: e.message || '권 생성에 실패했습니다.',
@@ -2794,42 +2187,44 @@ async function startVolumeJob(volumeNumber, ownerKey, options) {
   return { jobId: job.id, already: false };
 }
 
-async function runVolumeJob(job, units, options) {
-  options = options || {};
-  const force = !!(options.force || job.force);
-  const buildPdfAfter = !!options.buildPdfAfter;
+// Interrupted ordinary jobs can resume without publishing incomplete books.
+// Force jobs neither read nor populate this staging pool.
+async function loadCandidate(number) {
+  if (candidates.has(number)) return candidates.get(number);
+  if (!isOpsDbEnabled()) return null;
+  const result = await query(
+    'SELECT result FROM ' + table('grammar_clinic_jobs') +
+    " WHERE result->>'kind'='textbook-candidate' AND result->>'unitNumber'=$1 AND status='done' " +
+    "AND updated_at > now() - interval '24 hours' ORDER BY updated_at DESC LIMIT 1", [String(number)]
+  );
+  return result.rows[0]?.result;
+}
+
+async function runVolumeJob(job, units) {
+  const force = job.force;
+  const before = await store.snapshot(units.map((u) => u.number));
+  const contexts = volumeContexts(units, before);
+  const staged = new Map();
   const summaries = new Map();
+  function stage(unit, row) {
+    const document = { ...row.document, publication_id: job.id };
+    staged.set(unit.number, { unitNumber: unit.number, document, pages: { ...row.pages }, warnings: row.warnings });
+    summaries.set(unit.code, summarizeUnitDoc(unit, document, row.pages.student));
+  }
   const result = await runVolumeSequence(units, {
     hasDocument: async (unit) => {
       if (force) return false;
-      const cached = generatedUnits.get(unit.number);
-      if (cached && (Number(cached.pipeline_version) || 0) >= PIPELINE_VERSION) {
-        const built = await buildUnit(cached);
-        summaries.set(unit.code, summarizeUnitDoc(unit, cached, built.editions.student.fit.pages.length));
-        return true;
-      }
-      const stored = await store.getDocument(unit.number);
-      if (!stored || (Number(stored.pipeline_version) || 0) < PIPELINE_VERSION) return false;
-      generatedUnits.set(unit.number, stored);
-      const built = await buildUnit(stored);
-      summaries.set(unit.code, summarizeUnitDoc(unit, stored, built.editions.student.fit.pages.length));
+      const ctx = contexts.get(unit.number);
+      let row = before.get(unit.number);
+      if (!publication.isCurrent(row.document, ctx)) row = await loadCandidate(unit.number);
+      if (!row?.pages || !publication.isCurrent(row.document, ctx)) return false;
+      stage(unit, row);
       return true;
     },
     generate: async (unit) => {
-      generatedUnits.delete(unit.number);
-      const record = await applyStoredCurriculum(unit);
-      const child = {
-        id: job.id + '-' + unit.code,
-        ownerKey: job.ownerKey,
-        status: 'running',
-        progress: {},
-        warnings: [],
-        createdAt: Date.now(),
-        updatedAt: Date.now()
-      };
       const cursor = job._cursor || { index: 0, total: units.length, code: unit.code };
-      const unitSummary = await runGenerateJob(child, record, (progress) => {
-        const span = 100 / Math.max(1, cursor.total);
+      const candidate = await generateCandidate(contexts.get(unit.number), job.id, (progress) => {
+        const span = 90 / Math.max(1, cursor.total);
         const inner = Number(progress && progress.pct) || 0;
         const pct = Math.min(99, Math.round(cursor.index * span + (inner / 100) * span));
         const detail = progress && progress.message ? progress.message : '생성 중';
@@ -2840,14 +2235,18 @@ async function runVolumeJob(job, units, options) {
           }
         });
       });
-      if (unitSummary) {
-        summaries.set(unit.code, unitSummary);
-        console.log('[textbook] UNIT ' + unit.code + ' done:', JSON.stringify(unitSummary));
+      stage(unit, candidate);
+      if (!force) {
+        const { unitNumber, document, warnings, pages } = candidate;
+        const partial = { unitNumber, document, warnings, pages };
+        candidates.set(unitNumber, partial);
+        await persistJob({ ...partial, id: job.id + '-' + unit.code, kind: 'candidate', status: 'done',
+          ownerKey: job.ownerKey, createdAt: job.createdAt, updatedAt: Date.now() });
       }
     },
     onProgress: (info) => {
       job._cursor = info;
-      const pct = Math.max(1, Math.round((info.index / info.total) * 100));
+      const pct = Math.max(1, Math.round((info.index / info.total) * 90));
       const again = info.attempt > 1 ? (' 다시 시도 ' + info.attempt + '/' + info.attempts) : '';
       const why = info.error ? (' · 이전 시도: ' + info.error) : '';
       const message = info.phase === 'skip'
@@ -2857,12 +2256,11 @@ async function runVolumeJob(job, units, options) {
     }
   });
   const orderedSummary = units.map((unit) => summaries.get(unit.code)).filter(Boolean);
-  if (orderedSummary.length) logVolumeSummary(job.volume, orderedSummary);
   if (result.failed.length) {
     const detail = result.failed.map((item) => item.code + '강 ' + item.error).join(' / ');
     touchJob(job, {
       status: 'error',
-      error: detail + ' 이 달 책 만들기를 다시 누르면 없는 단원만 이어서 만듭니다.',
+      error: detail + ' 기존 완성본은 바뀌지 않았습니다.' + (force ? ' 강제 재생성은 전 단원을 다시 만듭니다.' : ' 이 달 책 만들기로 이어서 진행하세요.'),
       made: result.made,
       skipped: result.skipped,
       failed: result.failed,
@@ -2874,29 +2272,26 @@ async function runVolumeJob(job, units, options) {
     });
     return;
   }
-  if (buildPdfAfter) {
-    try {
-      const builtPdf = await renderVolumePdf(job.volume, 'student', 0, 'light');
-      const html = builtPdf.rendered.html;
-      const hasBrokenAmp = html.indexOf('&;') >= 0;
-      const hasEmptySemicolon = /<td[^>]*>\s*;\s*<\/td>/i.test(html);
-      console.log('[textbook] Volume ' + job.volume + ' PDF verified:', JSON.stringify({
-        pageCount: builtPdf.rendered.pageCount,
-        bytes: builtPdf.pdf.length,
-        hasBrokenAmp,
-        hasEmptySemicolon,
-        toc: builtPdf.rendered.toc
-      }));
-    } catch (e) {
-      console.error('[textbook] Volume ' + job.volume + ' PDF build failed:', e && e.message ? e.message : e);
+  publication.assertVolume(units, contexts, staged, force && job.id);
+  const volume = curriculum.volumes.find((v) => v.volume === job.volume);
+  const editions = { student: '학생용', teacher: '교사용', answer: '정답 별책' };
+  for (const [index, [edition, label]] of Object.entries(editions).entries()) {
+    touchJob(job, { progress: { pct: 91 + index * 3, message: label + ' 합본 PDF 검수 중…' } });
+    const rendered = await bindVolume(volume, units, staged, edition, 0, 'light');
+    if (edition === 'student') {
+      job.summary = rendered.summary;
+      logVolumeSummary(job.volume, rendered.summary);
     }
+    await checkedPdf(rendered);
+    for (const row of rendered.summary) staged.get(Number(row.code)).pages[edition] = row.pageCount;
   }
+  await store.saveDocuments([...staged.values()], before);
+  for (const n of staged.keys()) candidates.delete(n);
   touchJob(job, {
     status: 'done',
     made: result.made,
     skipped: result.skipped,
     failed: [],
-    summary: orderedSummary,
     progress: {
       pct: 100,
       message: job.volume + '권 끝 · 만듦 ' + result.made.length
@@ -2906,8 +2301,8 @@ async function runVolumeJob(job, units, options) {
 }
 
 async function upgradeVolumeOnBoot(volumeNumber) {
-  if (process.env.DISABLE_TEXTBOOK_BOOT_UPGRADE === '1') return { skipped: 'disabled' };
-  if (!isOpsDbEnabled() || !isClaudeConfigured()) return { skipped: 'unconfigured' };
+  if (process.env.ENABLE_TEXTBOOK_BOOT_UPGRADE !== '1' || process.env.DISABLE_TEXTBOOK_BOOT_UPGRADE === '1') return { skipped: 'disabled' };
+  if (!isOpsDbEnabled() || !isClaudeConfigured() || !hasGeminiKey()) return { skipped: 'unconfigured' };
   const volume = curriculum.volumes.find((item) => item.volume === Number(volumeNumber));
   if (!volume) return { skipped: 'missing-volume' };
   const units = curriculum.units
@@ -2929,8 +2324,7 @@ async function upgradeVolumeOnBoot(volumeNumber) {
   console.log('[textbook] Volume ' + volume.volume + ' starting pipeline v' + PIPELINE_VERSION
     + ' regeneration for outdated units:', outdated.join(', '));
   return startVolumeJob(volume.volume, 'system:pipeline-v' + PIPELINE_VERSION, {
-    force: false,
-    buildPdfAfter: true
+    force: false
   });
 }
 
@@ -2969,6 +2363,5 @@ module.exports = {
   runVolumeSequence,
   upgradeVolumeOnBoot,
   getGenerateJob,
-  saveCurriculum,
-  generatedUnits
+  saveCurriculum
 };
