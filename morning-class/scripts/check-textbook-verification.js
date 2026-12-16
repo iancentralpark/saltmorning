@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
-  sameAnswer, choiceCount, csatReady, ruleQa, listProblems, verifyQuestions
+  sameAnswer, choiceCount, csatReady, normalizeCsat, ruleQa, listProblems, verifyQuestions
 } = require('../src/services/grammarTextbook/verification');
 
 const ctx = {
@@ -125,6 +125,16 @@ test('CSAT requires a single English paragraph and five real, matching grammar c
     { passage: underline.passage.replace('4) ', '3) ') },
     { passage: underline.passage.replace('<u>lives</u>', 'lives') }
   ]) assert.equal(csatReady({ ...underline, ...patch }), false);
+  const circled = {
+    ...abc,
+    question: abc.question
+      .replace('1) ', '① ').replace('2) ', '② ').replace('3) ', '③ ')
+      .replace('4) ', '④ ').replace('5) ', '⑤ ').replace(/–/g, '—'),
+    answer: '①'
+  };
+  assert.ok(csatReady(circled));
+  assert.match(normalizeCsat(circled).question, /^다음[\s\S]*\n1\) /);
+  assert.equal(normalizeCsat(circled).answer, '1');
 });
 
 test('blind solve uses scope, reviews teaching and hides every key, rubric and blank token', async () => {

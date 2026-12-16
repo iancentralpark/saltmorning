@@ -2291,6 +2291,7 @@ async function runVolumeJob(job, units) {
     summaries.set(unit.code, summarizeUnitDoc(unit, document, row.pages.student));
   }
   const result = await runVolumeSequence(units, {
+    attempts: force ? 5 : 4,
     hasDocument: async (unit) => {
       if (force) return false;
       const ctx = contexts.get(unit.number);

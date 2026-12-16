@@ -145,9 +145,34 @@ function csatFault(box) {
   return '';
 }
 
+// Fix only surface formatting that models commonly get wrong. Never invent
+// sentences, answers or missing choices.
+function normalizeCsat(raw) {
+  const nested = raw && (raw.csat_preview || raw.csatPreview);
+  if (nested) {
+    const key = raw.csat_preview ? 'csat_preview' : 'csatPreview';
+    return { ...raw, [key]: normalizeCsat(nested) };
+  }
+  if (!raw || typeof raw !== 'object') return raw;
+  const box = { ...raw };
+  const note = text(box.source_note);
+  // Fill a missing note, but keep invented sources so csatFault can reject them.
+  if (!note || note === CSAT_SOURCE) box.source_note = CSAT_SOURCE;
+  if (typeof box.question === 'string') {
+    box.question = box.question
+      .replace(/[—―]/g, '–')
+      .replace(/^[①②③④⑤]\s*/gm, (mark) => (DIGITS.indexOf(mark.trim()) + 1) + ') ')
+      .replace(/^([1-5])\.\s+/gm, '$1) ');
+  }
+  if (typeof box.answer === 'string') {
+    box.answer = box.answer.trim().replace(/^[①②③④⑤]$/, (mark) => String(DIGITS.indexOf(mark) + 1));
+  }
+  return box;
+}
+
 function csatReady(raw) {
-  const box = raw && (raw.csat_preview || raw.csatPreview || raw);
-  return !!box && !csatFault(box);
+  const box = normalizeCsat(raw && (raw.csat_preview || raw.csatPreview || raw));
+  return !!box && typeof box === 'object' && !csatFault(box);
 }
 
 function asksToPick(item, lead) {
@@ -322,8 +347,10 @@ function replacement(original, row, csat) {
   // Only copy editable fields. In particular a model cannot move an item to
   // another review target, change its type, or invent a CSAT source.
   if (csat) {
-    next.source_note = CSAT_SOURCE;
+    Object.assign(next, normalizeCsat({ ...next, source_note: CSAT_SOURCE }));
     if ('high_school_bridge' in original || 'high_school_bridge' in row) next.high_school_bridge = text(row.high_school_bridge);
+    const fault = csatFault(next);
+    if (fault) fail(id + ': ' + fault, [id]);
   } else {
     if (row.accepted_answers != null && (!Array.isArray(row.accepted_answers) || row.accepted_answers.some((a) => !text(a)))) {
       fail(id + ' 허용 답안은 비어 있지 않은 문자열 배열이어야 합니다.', [id]);
@@ -421,4 +448,6 @@ async function verifyQuestions(doc, ctx, ask, report) {
   };
 }
 
-module.exports = { sameAnswer, ruleQa, csatReady, choiceCount, listProblems, verifyQuestions };
+module.exports = {
+  sameAnswer, ruleQa, csatReady, csatFault, normalizeCsat, choiceCount, listProblems, verifyQuestions
+};

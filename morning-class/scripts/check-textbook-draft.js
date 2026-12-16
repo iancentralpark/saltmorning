@@ -48,6 +48,22 @@ async function main() {
     throw new Error('csat prompt still allows a second passage');
   }
   if (!csatPrompt.includes('1) 2) 3) 4) 5)')) throw new Error('csat prompt still asks for circled digits');
+  const longLead = '다음 글의 (A), (B), (C)에 들어갈 말로 어법상 옳은 것을 고르시오. ' + '설명'.repeat(200);
+  const longCsat = draft.assembleDoc(draft.buildContext(be, curriculum.volumes[0]), teach(), {
+    concept_check: { items: items(1, 'a') },
+    basic: { items: items(1, 'b') },
+    advanced: {
+      items: items(1, 'c'),
+      csat_preview: {
+        passage: 'My family lives near a park. The park (A) [is / are] quiet. A small pond (B) [has / have] clear water. Many ducks (C) [is / are] on the pond. I watch them every day.',
+        question: longLead + '\n1) is – has – are\n2) is – have – are\n3) are – have – is\n4) are – has – are\n5) is – has – is',
+        answer: '1', explanation: 'park와 pond는 단수이고 ducks는 복수다.',
+        source_note: '수능 유형 연습 지문'
+      }
+    }
+  }, { concept_check: 1, basic: 1, advanced: 1, reserve: 0 });
+  assert.equal(draft.csatReady(longCsat.problems.csat_preview), true);
+  assert.match(longCsat.problems.csat_preview.question, /\n5\) is – has – is$/);
   const clipped = draft.assembleDoc(draft.buildContext(be, curriculum.volumes[0]), {
     concepts: [{
       subtitle: '잘린 토큰',

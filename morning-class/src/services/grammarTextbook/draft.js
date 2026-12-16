@@ -9,7 +9,9 @@
  */
 
 const { chapterFocus, formatPlan, reviewTargets } = require('./pedagogy');
-const { listProblems, sameAnswer, ruleQa, csatReady, verifyQuestions } = require('./verification');
+const {
+  listProblems, sameAnswer, ruleQa, csatReady, csatFault, normalizeCsat, verifyQuestions
+} = require('./verification');
 const curriculum = require('./curriculum.json');
 const PIPELINE_VERSION = 3;
 const BUCKETS = ['concept_check', 'basic', 'advanced'];
@@ -416,17 +418,37 @@ function assembleDoc(ctx, teach, buckets, counts) {
     }
   };
   if (csatRaw && (csatRaw.question || csatRaw.passage)) {
-    doc.problems.csat_preview = {
+    const box = normalizeCsat({
       id: 'csat_1',
       source_note: '수능 유형 연습 지문',
-      passage: cleanText(csatRaw.passage, 1600),
-      question: cleanText(csatRaw.question, 1200),
+      passage: cleanText(csatRaw.passage, 2400),
+      question: cleanCsatQuestion(csatRaw.question, 2400),
       answer: cleanText(csatRaw.answer, 300),
-      explanation: cleanText(csatRaw.explanation, 400),
+      explanation: cleanText(csatRaw.explanation, 600),
       high_school_bridge: cleanText(csatRaw.high_school_bridge, 240)
-    };
+    });
+    doc.problems.csat_preview = box;
   }
   return doc;
+}
+
+// Prefer complete 1)~5) lines over a mid-choice character cut. Truncating
+// choice 5 made assembled manuscripts fail after a passing draft check.
+function cleanCsatQuestion(value, max) {
+  const choice = /^(?:[1-5]\)|[①②③④⑤])\s*/;
+  const lines = String(value == null ? '' : value).replace(/\r\n/g, '\n').split('\n');
+  const kept = [];
+  let size = 0;
+  for (const line of lines) {
+    const next = cleanText(line, max);
+    const cost = (kept.length ? 1 : 0) + next.length;
+    if (size + cost > max) break;
+    kept.push(next);
+    size += cost;
+  }
+  while (kept.length && !choice.test(kept[kept.length - 1]) &&
+      kept.some((line) => choice.test(line))) kept.pop();
+  return kept.join('\n').trim();
 }
 
 function studentBlob(doc) {
@@ -657,8 +679,8 @@ async function writeTeaching(ctx, counts, outline, ask, report) {
   const system = '중등 영문법 참고서 편집자. 이번 학습 범위만 다룬다.\n' + RULES;
   let faults = [];
   let doc;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    if (attempt) report({ pct: 30, message: '개념·예문·풀이 조건을 확인해 개념 쪽만 다시 씁니다.' });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) report({ pct: 30, message: '개념·예문·표 빈칸 조건을 확인해 개념 쪽만 다시 씁니다.' });
     const prompt = brief + (attempt ? '\n다시 쓸 때 고칠 점: ' + faults.join(' ') : '');
     doc = assembleDoc(ctx, await ask(stage, { system, prompt }), {}, counts);
     repairTeachBlanks(doc);
@@ -666,16 +688,43 @@ async function writeTeaching(ctx, counts, outline, ask, report) {
     if (!faults.length) break;
   }
   rejectDraft(blockingTeachFaults(doc));
-  const missing = missingSubpoints(doc, outline.subpoints);
-  if (missing.length) {
+  let missing = missingSubpoints(doc, outline.subpoints);
+  for (let coverTry = 0; coverTry < 2 && missing.length; coverTry++) {
     report({ pct: 36, message: '개요에만 있고 본문에 없는 요소를 채웁니다.' });
-    const covered = await ask('cover', { system, prompt: coverPrompt(missing, doc) + '\n' + lessonBrief(ctx) });
+    const covered = await ask('cover', {
+      system,
+      prompt: coverPrompt(missing, doc) + '\n' + lessonBrief(ctx) +
+        (coverTry ? '\n아직 빠진 키워드: ' + missing.map((sp) => (sp.keywords || []).join(', ') || sp.text).join(' / ') : '')
+    });
     doc.concepts = asArray(covered && covered.concepts).slice(0, 4).map(sanitizeConcept);
     repairTeachBlanks(doc);
     rejectDraft(blockingTeachFaults(doc));
-    if (missingSubpoints(doc, outline.subpoints).length) rejectDraft(['보충 후에도 개요의 필수 개념이 빠졌습니다.']);
+    missing = missingSubpoints(doc, outline.subpoints);
   }
+  if (missing.length) rejectDraft(['보충 후에도 개요의 필수 개념이 빠졌습니다.']);
   return doc;
+}
+
+async function ensureCsat(ask, system, ctx, report, current) {
+  let box = normalizeCsat(current && (current.csat_preview || current.csatPreview || current));
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (csatReady(box)) return normalizeCsat(box.csat_preview || box);
+    const fault = csatFault(normalizeCsat(box.csat_preview || box)) || '수능 어법 지문·선지 형식이 기준을 충족하지 않습니다.';
+    report({ pct: 64, message: '수능 어법 지문과 선지만 다시 씁니다. (' + (attempt + 1) + '/4)' });
+    const retry = await ask('problems', {
+      system, bucket: 'advanced', count: 1,
+      prompt: [
+        'csat_preview 객체만 반환하라. {"csat_preview":{...}}',
+        CSAT_BRIEF,
+        '직전 초안의 문제점: ' + fault,
+        '형식 1 또는 형식 2 중 하나만 완전하게 지켜라. 선지는 반드시 줄바꿈한 1) 2) 3) 4) 5) 다섯 줄이다.',
+        lessonBrief(ctx)
+      ].join('\n')
+    });
+    box = normalizeCsat(retry && (retry.csat_preview || retry));
+  }
+  if (!csatReady(box)) rejectDraft(['수능 어법 지문·선지 형식이 기준을 충족하지 않습니다.']);
+  return normalizeCsat(box.csat_preview || box);
 }
 
 async function writeProblems(ctx, counts, outline, teaching, ask, report) {
@@ -698,14 +747,8 @@ async function writeProblems(ctx, counts, outline, teaching, ask, report) {
       if (!faults.length) break;
     }
     rejectDraft(faults);
-    if (bucket === 'advanced' && !ctx.unit.preview && !csatReady(result.csat_preview)) {
-      report({ pct: 64, message: '수능 어법 지문과 선지만 다시 씁니다.' });
-      const retry = await ask('problems', {
-        system, bucket, count: 1,
-        prompt: 'csat_preview 객체만 반환하라. {"csat_preview":{...}}\n' + CSAT_BRIEF + '\n' + lessonBrief(ctx)
-      });
-      if (!csatReady(retry && retry.csat_preview)) rejectDraft(['수능 어법 지문·선지 형식이 기준을 충족하지 않습니다.']);
-      result.csat_preview = retry.csat_preview;
+    if (bucket === 'advanced' && !ctx.unit.preview) {
+      result.csat_preview = await ensureCsat(ask, system, ctx, report, result.csat_preview);
     }
     buckets[bucket] = result;
     prior.push(...priorLines(result.items));
@@ -726,6 +769,14 @@ async function runDraft(ctx, ask, onProgress) {
   const teaching = await writeTeaching(ctx, counts, outline, ask, report);
   const buckets = await writeProblems(ctx, counts, outline, teaching, ask, report);
   const doc = assembleDoc(ctx, teaching, buckets, counts);
+  if (doc.problems.csat_preview && !csatReady(doc.problems.csat_preview)) {
+    const system = '중등 영문법 교재 문항 작성자.\n' + RULES;
+    doc.problems.csat_preview = {
+      ...await ensureCsat(ask, system, ctx, report, doc.problems.csat_preview),
+      id: 'csat_1'
+    };
+    if (!csatReady(doc.problems.csat_preview)) rejectDraft(['수능 어법 지문·선지 형식이 기준을 충족하지 않습니다.']);
+  }
   report({ pct: 72, message: '문항 형식과 정답을 검수합니다.' });
   const verification = await verifyQuestions(doc, ctx, ask, report);
   const lint = lintUnit(doc, counts);
