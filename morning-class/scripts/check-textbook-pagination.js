@@ -68,11 +68,6 @@ async function checkEditions(built) {
   // without demanding automatic redaction of unrelated words or highlights.
   sample.step1_tables[0].rows.forEach((row) => { row[1] = '{{blank:' + row[1] + '}}'; });
   sample.concepts[3].explanation = sample.concepts[3].explanation.replaceAll('{{hl:', '{{blank:');
-  sample.worked_examples = [{
-    question: '빈칸에 알맞은 말을 고르시오. She (have / has) visited Jeju twice.',
-    steps: ['주어 She를 찾는다.', '3인칭 단수가 주어이므로 has를 선택한다.'],
-    answer: 'has'
-  }];
   sample.common_mistakes = [{
     wrong: 'I have been there yesterday.', correct: 'I went there yesterday.',
     reason: 'yesterday는 과거 시점을 나타낸다.'
@@ -112,7 +107,7 @@ async function checkEditions(built) {
   if (!html.includes('<u>She</u>') || !html.includes('<u>comes</u>')) throw new Error('underlines were not rendered');
   if (/[①②③④⑤⑥⑦⑧⑨⑩❶❷❸❹❺☑]/.test(html)) throw new Error('circled or ballot marks remain');
   if (html.includes('오답노트')) throw new Error('clinic page was inserted into the unit');
-  if (!html.includes('blank-line') || !html.includes('min-width: 75px') || !html.includes('min-width: 110px')) {
+  if (!html.includes('blank-line') || !html.includes('min-width: 75px') || !html.includes('min-width: 104px') || !html.includes('min-width: 132px')) {
     throw new Error('blanks were not widened');
   }
   if (!html.includes('font-size: 10.5pt') || !html.includes('font-size: 11pt') || !html.includes('line-height: 1.65')) {
@@ -157,14 +152,13 @@ async function checkEditions(built) {
   assert.match(built.editions.answer.html, /class="answer-card"/);
   assert.match(built.editions.answer.html, /인정 답안/);
   assert.match(built.editions.answer.html, /현재완료의 형태와 since의/);
-  if (student.pages.length % 2 === 0 && html.includes('UNIT REVIEW')) {
-    if (!html.includes('review-table') || !html.includes('선생님 확인') || (html.match(/class="review-check"[\s\S]*?<\/ul>/) || [''])[0].split('<li>').length - 1 !== 3) {
-      throw new Error('unit review page is incomplete');
-    }
-    if ((html.match(/<tr/g) || []).length && (html.slice(html.indexOf('review-table')).match(/<tr/g) || []).length < 11) {
-      throw new Error('unit review table is short');
-    }
-  }
+  assert.ok(!/UNIT REVIEW|HOW|풀이 시범|받아쓰기/.test(html), 'retired sections must not print');
+  assert.ok(!html.includes('review-sheet'), 'no stray review leaf');
+  const lectureCount = service.normalizeUnit(sample).concepts.flatMap((c) => c.examples).filter((ex) => ex.type === 'lecture_only').length;
+  assert.equal((html.match(/class="ex-write"/g) || []).length, lectureCount);
+  assert.equal((html.match(/✎ 강의 예문/g) || []).length, lectureCount);
+  assert.match(html, /--writing-line-gap:\s*(?:2[89]|[3-9]\d)px/);
+  assert.match(html, /\.ex-write \{ height: var\(--writing-line-gap/);
   const csatChunk = html.slice(html.lastIndexOf('<article class="csat"'));
   if (!csatChunk.includes('class="mc-stack"') || !csatChunk.includes('class="choice-num"')) {
     throw new Error('csat choices are not stacked');

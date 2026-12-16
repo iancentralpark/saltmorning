@@ -37,8 +37,10 @@ for (const s of slides) {
     assert.ok(s.script.includes(s.reveals[0]));
   }
 }
-assert.equal(slides.filter(s => s.blockType === 'DICTATION').length, sample.concepts.length);
-assert.equal(slides.flatMap(s => s.examples).length, sample.concepts.length * 2);
+const lectureExamples = normalizeUnit(sample).concepts.flatMap(c => c.examples).filter(ex => ex.type === 'lecture_only');
+assert.equal(slides.filter(s => s.blockType === 'DICTATION').length, lectureExamples.length);
+assert.equal(slides.flatMap(s => s.examples).length, sample.concepts.length);
+assert.ok(!slides.some(s => s.blockType === 'WORKED'));
 assert.ok(slides.some(s => s.sourceKey === 'writing'));
 const picker = questionSlides(sample, pages);
 const p = normalizeUnit(sample).problems;
@@ -68,7 +70,7 @@ const doc = {
   concepts: [{ subtitle: '규칙', explanation: '먼저 {{blank：첫 단서}} 다음 {{blank:둘째}}. ' + '형태를 대조한다. '.repeat(40),
     teacher_cue: '교사용 지시', examples: [
       { type: 'printed', en: '<u>She</u> runs.', ko: '그녀가 달린다.' },
-      { type: 'printed', en: 'I run.', ko: '나는 달린다.' },
+      { type: 'lecture_only', en: 'I run.', ko: '나는 달린다.' },
       { type: 'lecture_only', en: 'We {{blank:run}}.', ko: '우리가 달린다.' }
     ] }],
   worked_examples: [{ question: '빈칸을 채우세요.', steps: ['주어를 찾는다.', '수를 본다.'], answer: 'runs' }],
@@ -90,8 +92,9 @@ assert.ok(rules.length > 1);
 assert.deepEqual(rules.flatMap(s => s.reveals), ['첫 단서', '둘째']);
 assert.equal(rules[0].notes, '교사용 지시');
 assert.doesNotMatch(visible(rules[0]), /첫 단서|둘째|교사용/);
-assert.deepEqual(custom.find(s => s.blockType === 'DICTATION').reveals, ['We run.']);
-assert.deepEqual(custom.find(s => s.sourceKey === 'worked-0').reveals, ['1. 주어를 찾는다.', '2. 수를 본다.', 'runs']);
+assert.deepEqual(custom.filter(s => s.blockType === 'DICTATION').map(s => s.reveals[0]), ['I run.', 'We run.']);
+assert.deepEqual(custom.filter(s => s.blockType === 'DICTATION').map(s => s.heading), ['강의 예문 1', '강의 예문 2']);
+assert.ok(!custom.some(s => s.sourceKey === 'worked-0'), 'HOW 풀이 시범 slides are retired');
 const trap = custom.find(s => s.sourceKey === 'mistakes');
 assert.doesNotMatch(visible(trap), /She runs/);
 assert.equal(trap.reveals[0], 'She runs.');

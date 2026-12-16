@@ -6,6 +6,8 @@ const draft = require(path.join(__dirname, '..', 'src', 'services', 'grammarText
 const service = require(path.join(__dirname, '..', 'src', 'services', 'grammarTextbook', 'service'));
 const curriculum = require(path.join(__dirname, '..', 'src', 'services', 'grammarTextbook', 'curriculum.json'));
 
+const { planned, declare } = require('./textbook-fixture');
+
 function items(n, label) {
   const out = [];
   for (let i = 0; i < n; i++) {
@@ -13,7 +15,7 @@ function items(n, label) {
     if (label === 'advanced') {
       out.push({
         type: i % 2 ? '문장 전환' : '오류 수정',
-        question: (i % 2 ? '복수형으로 바꾸시오.\nA dog barks' : '잘못된 곳을 고치고 이유를 쓰시오.\nDogs barks') + ' by gate ' + (i + 1) + '.',
+        question: (i % 2 ? '복수형으로 바꾸시오.\nA dog barks' : '잘못된 곳을 고쳐 쓰시오.\nDogs barks') + ' by gate ' + (i + 1) + '.',
         answer: 'Dogs bark by gate ' + (i + 1) + '.',
         explanation: '복수 주어에는 동사원형을 쓴다.',
         wrong_note_guide: '주어가 단수인지 확인한다.'
@@ -72,12 +74,11 @@ function items(n, label) {
           teacher_cue: '정리표만 가리킨다.',
           examples: [
             { type: 'printed', en: 'Dogs bark loudly ' + n + '.', ko: '개들이 크게 짖는다.' },
-            { type: 'printed', en: ['The cat is quiet.', 'My friend is kind.', 'We are ready.', 'Jin is tall.'][n - 1],
+            { type: 'lecture_only', en: ['The cat is very quiet.', 'My best friend is kind.', 'We are ready for class.', 'Jin is tall and strong.'][n - 1],
               ko: ['고양이는 조용하다.', '내 친구는 친절하다.', '우리는 준비가 되었다.', '진은 키가 크다.'][n - 1] },
             { type: 'lecture_only', en: 'Cats sleep quietly ' + n + '.', ko: '고양이들이 조용히 잔다.' }
           ]
         })),
-        worked_examples: [{ question: 'They (is / are) sad.', steps: ['주어를 확인한다.', '복수 주어에는 are를 쓴다.'], answer: 'are' }],
         common_mistakes: [
           { wrong: 'I is tall.', correct: 'I am tall.', reason: 'I에는 am을 쓴다.' },
           { wrong: 'He sing.', correct: 'He sings.', reason: '3인칭 단수 주어에 맞춘다.' }
@@ -91,11 +92,11 @@ function items(n, label) {
       };
     }
     if (stage === 'problems') {
-      const made = items(payload.count, payload.bucket);
+      const made = declare(items(payload.count, payload.bucket), planned(payload.prompt), 1);
       const prefix = { concept_check: 'cc', basic: 'bs', advanced: 'adv' }[payload.bucket];
       made.forEach((q, i) => keys.set(prefix + '_' + (i + 1), q.answer));
       if (payload.bucket !== 'advanced') return { items: made };
-      const reserve = items(counts.reserve, 'reserve');
+      const reserve = declare(items(counts.reserve, 'reserve'), [], 2);
       reserve.forEach((q, i) => keys.set('rsv_' + (i + 1), q.answer));
       return {
         items: made,
@@ -106,7 +107,8 @@ function items(n, label) {
           question: '다음 글에서 어법상 알맞은 표현의 조합을 고르시오.\n1) bark – is – likes\n2) barks – are – like\n3) bark – are – likes\n4) barks – is – like\n5) bark – is – like',
           answer: '1',
           explanation: '주어가 복수라 bark를 쓴다.',
-          high_school_bridge: '수 일치는 이후 어법으로 이어진다.'
+          high_school_bridge: '수 일치는 이후 어법으로 이어진다.',
+          source_unit: 4
         }
       };
     }
@@ -143,6 +145,20 @@ function items(n, label) {
   assert.deepEqual([...new Set(targets)].sort(), [1, 2, 3, 4, 5, 6, 7]);
   const built = await service.buildUnit(drafted.doc);
   const html = built.editions.student.html;
+  // The printed diagnosis is built from each item's declared source_unit.
+  const declared = new Map();
+  [...drafted.doc.problems.concept_check, ...drafted.doc.problems.basic, ...drafted.doc.problems.advanced,
+    drafted.doc.problems.csat_preview].forEach((q, index) => {
+    assert.ok(Number.isInteger(q.source_unit) && q.source_unit >= 1 && q.source_unit < 8, q.id);
+    if (q.review_unit) assert.equal(q.source_unit, q.review_unit, q.id);
+    const key = q.source_unit;
+    declared.set(key, (declared.get(key) || []).concat(String(index + 1).padStart(2, '0')));
+  });
+  const guide = html.split('class="study-guide diagnosis"')[1].split('</section>')[0].replace(/<[^>]*>/g, '');
+  for (const [unit, numbers] of declared) {
+    assert.ok(guide.includes(numbers.join(', ') + '번 → UNIT ' + String(unit).padStart(3, '0')), 'diagnosis for UNIT ' + unit);
+  }
+  assert.equal(drafted.qa.source_unit_checked > 0, true);
   if (!html.includes('이달의 핵심 정리')) throw new Error('summary heading missing');
   if (!html.includes('이번 달 확인')) throw new Error('test heading missing');
   if (html.includes('나만의 예문 만들기')) throw new Error('concept writing heading leaked into review');

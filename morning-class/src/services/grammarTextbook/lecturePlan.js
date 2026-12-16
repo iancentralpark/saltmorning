@@ -153,21 +153,21 @@ function conceptSlides(unit, pages) {
         ].join('\n')
       }));
     }
-    const dictation = concept.examples.find(ex => ex.type === 'lecture_only');
-    if (dictation) {
-      const en = text(dictation.en);
-      const ko = text(dictation.ko, []);
+    concept.examples.filter(ex => ex.type === 'lecture_only').forEach((ex, n, all) => {
+      const en = text(ex.en);
+      const ko = text(ex.ko, []);
+      const label = all.length > 1 ? ` ${n + 1}` : '';
       slides.push(slide(pages, key, 2, {
-        id: `${key}-dictation`, blockType: 'DICTATION', heading: '받아쓰기',
-        lines: [dictation.repeat ? '두 번째 예문을 가리고 다시 쓰세요.' : ko || '잘 듣고 영어 문장을 쓰세요.'],
+        id: `${key}-dictation-${n}`, blockType: 'DICTATION', heading: `강의 예문${label}`,
+        lines: [ko || '잘 듣고 영어 문장을 쓰세요.'],
         reveals: [en],
         script: [
-          dictation.repeat ? '두 번째 예문을 손으로 가려 주세요.' : '처음에는 연필을 내려놓고 뜻만 떠올리세요.',
-          en, '이번에는 들으면서 적어 볼게요.', en,
+          '교재에는 우리말 뜻만 있어요. 연필을 내려놓고 뜻부터 떠올려 보세요.',
+          en, '이번에는 들으면서 한 줄에 적어 볼게요.', en,
           '다 썼나요? 이제 화면과 비교하고, 다르게 쓴 부분에 동그라미를 쳐 보세요.'
         ].join('\n')
       }));
-    }
+    });
     return slides;
   });
 }
@@ -175,7 +175,7 @@ function conceptSlides(unit, pages) {
 function practiceSlides(unit, pages) {
   const slides = [];
   if (!unit.preview) {
-    unit.worked_examples.forEach((item, i) => {
+    (unit.worked_examples || []).forEach((item, i) => {
       const reveals = [];
       const lines = [text(item.question, reveals)];
       const steps = (item.steps || []).map((step, j) => `${j + 1}. ${text(step)}`);

@@ -18,30 +18,44 @@ function items(n, label) {
     ];
     const scene = scenes[i % scenes.length] + ' in the ' + label + ' set number ' + (i + 1);
     if (label === 'advanced') {
+      const kind = i % 4;
       out.push({
-        type: i % 2 ? '오류 수정' : '문장 전환',
-        question: i % 2
-          ? '오류를 바로잡고 이유를 설명하시오.\nShe have seen the ' + scene + '.'
-          : '다음 문장을 부정문으로 바꾸시오.\nShe has seen the ' + scene + '.',
-        answer: 'She has ' + (i % 2 ? '' : 'not ') + 'seen the ' + scene + '.',
+        type: ['문장 전환', '오류 수정', '서술형', '영작'][kind],
+        question: [
+          '다음 문장을 부정문으로 바꾸시오.\nShe has seen the ' + scene + '.',
+          '오류를 바로잡아 쓰시오.\nShe have seen the ' + scene + '.',
+          '다음 문장을 의문문으로 쓰시오.\nShe has seen the ' + scene + '.',
+          '다음 우리말을 현재완료를 사용하여 영작하시오.\n그녀는 ' + (i + 1) + '번 장면을 본 적이 있다.'
+        ][kind],
+        answer: ['She has not seen the ' + scene + '.', 'She has seen the ' + scene + '.', 'Has she seen the ' + scene + '?',
+          'She has seen scene ' + (i + 1) + '.'][kind],
+        grading_criteria: 'have/has와 과거분사를 확인한다.',
         explanation: '주어가 3인칭 단수이므로 has를 쓰며 부정문에서는 뒤에 not을 둔다.',
         wrong_note_guide: '주어의 수와 부정어의 위치를 확인한다.'
       });
-    } else if (i % 2 === 0) {
+    } else if (i % 4 === 3) {
       out.push({
-        type: '단답형',
-        question: label + ' 단답 ' + (i + 1) + '. 빈칸에 알맞은 말을 쓰시오.\nThey have seen ' + scene + '.',
-        answer: 'p.p.',
-        explanation: '경험은 have/has + 과거분사다.',
-        wrong_note_guide: '경험: ever, never'
+        type: '정오 판단',
+        question: label + ' 판단 ' + (i + 1) + '. 맞으면 O, 틀리면 X를 쓰시오.\nShe has seen ' + scene + '.',
+        answer: 'O',
+        explanation: '현재완료는 has + 과거분사다.',
+        wrong_note_guide: '주어와 has'
       });
-    } else {
+    } else if (i % 4 === 1) {
       out.push({
         type: '객관식',
         question: label + ' 선택 ' + (i + 1) + '. 다음 중 경험 용법에 알맞은 것은?\nShe _______ ' + scene + '.\n1) has visited\n2) visited\n3) visit\n4) visiting',
         answer: '1',
         explanation: 'once는 경험이라 has visited를 쓴다.',
         wrong_note_guide: 'once는 경험'
+      });
+    } else {
+      out.push({
+        type: i % 4 === 0 ? '단답형' : '빈칸 채우기',
+        question: label + ' 단답 ' + (i + 1) + '. 빈칸에 알맞은 말을 쓰시오.\nThey have seen ' + scene + '.',
+        answer: 'p.p.',
+        explanation: '경험은 have/has + 과거분사다.',
+        wrong_note_guide: '경험: ever, never'
       });
     }
   }
@@ -58,12 +72,12 @@ function teach() {
     ][n - 1],
     teacher_cue: '시간 단서를 먼저 확인한다.',
     examples: [
-      { type: 'printed', en: ['I {{target:have visited}} Jeju.', 'She has lived here since 2015.', 'We have not met before.'][n - 1],
-        ko: ['나는 제주에 가 본 적이 있다.', '그녀는 2015년부터 여기 살고 있다.', '우리는 전에 만난 적이 없다.'][n - 1] },
-      { type: 'printed', en: ['Have you ever tried this?', 'I have known him for years.', 'She has never been abroad.'][n - 1],
-        ko: ['이것을 해 본 적이 있니?', '나는 그를 여러 해 동안 알고 지냈다.', '그녀는 해외에 가 본 적이 없다.'][n - 1] },
-      { type: 'lecture_only', en: ['They have tried ice skating.', 'We have lived here for a year.', 'He has never seen snow.'][n - 1],
-        ko: ['그들은 스케이트를 타 본 적이 있다.', '우리는 여기서 일 년 동안 살고 있다.', '그는 눈을 본 적이 없다.'][n - 1] }
+      { type: 'printed', en: ['I {{target:have visited}} Jeju.', 'She has lived here since 2015.', 'We have not tried it before.'][n - 1],
+        ko: ['나는 제주에 가 본 적이 있다.', '그녀는 2015년부터 여기 살고 있다.', '우리는 전에 그것을 해 본 적이 없다.'][n - 1] },
+      { type: 'lecture_only', en: ['They have tried ice skating.', 'I have known him for years.', 'She has never been abroad.'][n - 1],
+        ko: ['그들은 스케이트를 타 본 적이 있다.', '나는 그를 여러 해 동안 알고 지냈다.', '그녀는 해외에 가 본 적이 없다.'][n - 1] },
+      { type: 'lecture_only', en: ['Have you ever tried this?', 'We have lived here for a year.', 'He has never seen snow.'][n - 1],
+        ko: ['이것을 해 본 적이 있니?', '우리는 여기서 일 년 동안 살고 있다.', '그는 눈을 본 적이 없다.'][n - 1] }
     ]
   });
   return {
@@ -81,18 +95,28 @@ function teach() {
       lines: ['1. 공식 {{hl:have / has + p.p.}}', '2. 경험 ever, never', '3. 계속 for, since']
     },
     concepts: [concept(1), concept(2), concept(3)],
-    worked_examples: [{ question: 'Jo (have / has) been to Busan.', steps: ['주어 Jo는 단수이다.', '3인칭 단수에는 has를 쓴다.'], answer: 'has' }],
     common_mistakes: [
       { wrong: 'I has seen it.', correct: 'I have seen it.', reason: 'I에는 have를 쓴다.' },
-      { wrong: 'He has ate.', correct: 'He has eaten.', reason: 'has 뒤에는 과거분사가 온다.' }
+      { wrong: 'He has eat it.', correct: 'He has eaten it.', reason: 'has 뒤에는 과거분사가 온다.' }
     ],
     self_sentence_prompt: {
       instruction: '경험과 계속으로 문장 3개를 쓰시오.',
       prompts: ['1) 경험', '2) 계속', '3) 과거'],
-      model_answers: ['I have tried skiing.', 'I have lived here for years.', 'I left yesterday.'],
+      model_answers: ['I have tried skiing.', 'I have lived here for years.', 'I have never tried sushi.'],
       grading_criteria: 'have/has와 for, since를 확인한다.'
     }
   };
+}
+
+// Review units plan one earlier unit per item; the author echoes it back.
+function planned(prompt) {
+  const line = String(prompt || '').match(/강 번호는 발문에 쓰지 마라\.\n(\[\[.*\]\])/);
+  return line ? JSON.parse(line[1]).map((row) => row[0]) : [];
+}
+
+function declare(list, targets, fallback) {
+  list.forEach((q, i) => { q.source_unit = targets[i] || fallback; });
+  return list;
 }
 
 function fixtureAsk(stages = []) {
@@ -105,11 +129,15 @@ function fixtureAsk(stages = []) {
     }
     if (stage === 'teach') return teach();
     if (stage === 'problems') {
+      const targets = planned(payload.prompt);
+      const review = /review 문항은 JSON의 모든 문항/.test(payload.prompt);
       const made = items(payload.count, payload.bucket);
+      if (review) declare(made, targets, 1);
       const prefix = { concept_check: 'cc', basic: 'bs', advanced: 'adv' }[payload.bucket];
       made.forEach((q, i) => keys.set(prefix + '_' + (i + 1), q.answer));
       if (payload.bucket === 'advanced') {
         const reserve = items(payload.prompt.includes('reserve 2개') ? 2 : 4, 'reserve');
+        if (review) declare(reserve, [], 1);
         reserve.forEach((q, i) => keys.set('rsv_' + (i + 1), q.answer));
         keys.set('csat_1', '2');
         return {
@@ -117,11 +145,12 @@ function fixtureAsk(stages = []) {
           reserve,
           csat_preview: {
             source_note: '수능 유형 연습 지문',
-            passage: 'We planted a tree last year. The oak (A) [grew / has grown] since that spring. My friends (B) [have / has] watered it every week since then. It (C) [has / have] never lost a branch. The leaves are green.',
+            passage: 'We planted a tree in our yard. The oak (A) [grew / has grown] since that spring. My friends (B) [have / has] watered it every week since then. It (C) [has / have] never lost a branch. The leaves are green.',
             question: '다음 글의 괄호 안에서 어법상 알맞은 것을 고르시오.\n1) grew – have – has\n2) has grown – have – has\n3) grew – has – have\n4) has grown – has – has\n5) has grown – have – have',
             answer: '2',
             explanation: 'since는 계속이므로 has grown이다.',
-            high_school_bridge: 'since와 현재완료 호응은 고등 어법으로 이어진다.'
+            high_school_bridge: 'since와 현재완료 호응은 고등 어법으로 이어진다.',
+            ...(review ? { source_unit: 1 } : {})
           }
         };
       }
@@ -155,4 +184,4 @@ function fixtureAsk(stages = []) {
   };
 }
 
-module.exports = { fixtureAsk, items, teach };
+module.exports = { fixtureAsk, items, teach, planned, declare };

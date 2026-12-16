@@ -4,7 +4,8 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
-  sameAnswer, choiceCount, csatReady, normalizeCsat, ruleQa, listProblems, verifyQuestions
+  sameAnswer, choiceCount, csatReady, csatFault, normalizeCsat, ruleQa, listProblems, verifyQuestions,
+  isWriting, fixChoiceBrackets, restoreBracketWord, referenceBoxFault, doubleAskFault
 } = require('../src/services/grammarTextbook/verification');
 
 const ctx = {
@@ -142,7 +143,6 @@ test('blind solve uses scope, reviews teaching and hides every key, rubric and b
     id: 'x', question: '빈칸을 채우시오.\nShe {{blank:hidden}} a dog.', answer: 'hidden', explanation: 'hidden'
   });
   draft.concepts = [{ explanation: '시제 개념 설명', examples: [{ en: 'The train is late.', ko: '기차가 늦다.' }] }];
-  draft.worked_examples = [{ question: 'Cats (run / runs).', steps: ['주어 확인', '복수형 확인'], answer: 'run' }];
   draft.self_sentence_prompt = { model_answers: ['The bus is early.'] };
   const original = structuredClone(draft);
   const qa = await verifyQuestions(draft, ctx, async (stage, payload) => {
@@ -151,7 +151,7 @@ test('blind solve uses scope, reviews teaching and hides every key, rubric and b
     for (const q of payload.items) {
       for (const field of ['answer', 'accepted_answers', 'explanation', 'grading_criteria']) assert.ok(!(field in q));
     }
-    for (const value of ['수동태 제외', '과거형', '시제 개념 설명', 'The train is late.', 'Cats (run / runs).', 'The bus is early.']) assert.ok(payload.prompt.includes(value));
+    for (const value of ['수동태 제외', '과거형', '시제 개념 설명', 'The train is late.', 'The bus is early.']) assert.ok(payload.prompt.includes(value));
     for (const value of [writing.answer, ...writing.accepted_answers, writing.explanation, writing.grading_criteria, 'hidden']) {
       assert.ok(!JSON.stringify(payload).includes(value));
     }
@@ -382,7 +382,7 @@ test('reject a malformed CSAT replacement and blind-solve only the corrected pas
       assert.match(items[0].reason, /밑줄/);
       return { items: [underline] };
     }
-    assert.equal(items[0].passage, underline.passage);
+    assert.equal(items[0].passage, normalizeCsat(underline).passage);
     return solution(items, '3');
   });
   assert.deepEqual(calls, [['blind', choice.id, abc.id], ['rewrite', abc.id], ['rewrite', abc.id], ['blind', abc.id]]);
@@ -408,4 +408,158 @@ test('a later editorial issue alone requires another material rewrite and an err
   assert.deepEqual(calls, ['blind', 'rewrite', 'blind', 'rewrite', 'blind']);
   assert.deepEqual(qa.rechecked_ids, [choice.id]);
   assert.match(draft.problems.basic[0].question, /This puppy/);
+});
+
+const reviewDoc = (...questions) => ({
+  unit_number: 8, unit_kind: 'review',
+  problems: { basic: questions.map((q) => structuredClone(q)) }
+});
+
+test('a <보기> mention needs a real box, and a question never asks twice', () => {
+  assert.match(referenceBoxFault('다음 <보기>를 읽고 알맞은 것을 고르시오.\nShe ___ happy.\n1) is\n2) are\n3) am'), /<보기> 박스가 없습니다/);
+  assert.match(referenceBoxFault('다음 <보기>를 보고 답하시오.\n<보기>\n'), /내용이 없습니다/);
+  assert.equal(referenceBoxFault('<보기>의 문장을 고치시오.\n<보기>\nShe go to school.\nShe ___ to school.'), '');
+  assert.equal(referenceBoxFault('<보기> She goes to school.\n위 문장을 부정문으로 바꾸시오.'), '');
+  assert.equal(referenceBoxFault('다음 중 알맞은 것은?\n1) is\n2) are\n3) am'), '');
+  assert.ok(doubleAskFault('다음 중 어법상 알맞은 것은? 고르시오.'));
+  assert.ok(doubleAskFault('빈칸에 알맞은 말은?\n고르시오.'));
+  assert.ok(doubleAskFault('다음 문장은 무엇을 뜻할까? 알맞은 것을 쓰시오.'));
+  assert.equal(doubleAskFault('다음 중 알맞은 것은?\n1) is\n2) are\n3) am'), '');
+  assert.equal(doubleAskFault("'Are you a student?'를 영어로 쓰시오."), '');
+  assert.equal(doubleAskFault('빈칸에 알맞은 말을 고르시오.\nShe ___ kind.'), '');
+  const flagged = ruleQa(doc({ ...choice, id: 'bad_1', question: '다음 <보기>를 참고하여 고르시오.\nMy dog _____ friendly.\n1) is\n2) am\n3) are' }));
+  assert.ok(flagged.some((i) => /<보기> 박스가 없습니다/.test(i.reason)));
+  const twice = ruleQa(doc({ ...choice, id: 'bad_2', question: '다음 중 알맞은 것은? 고르시오.\nMy dog _____ friendly.\n1) is\n2) am\n3) are' }));
+  assert.ok(twice.some((i) => /이중 발문/.test(i.reason)));
+});
+
+test('mismatched choice brackets are repaired and underline labels become circled digits', () => {
+  assert.equal(fixChoiceBrackets('She (is / are] kind. He [go / goes) home.'), 'She [is / are] kind. He [go / goes] home.');
+  assert.equal(fixChoiceBrackets('Plain (aside) and [list] stay.'), 'Plain (aside) and [list] stay.');
+  const box = normalizeCsat(underline);
+  assert.match(box.passage, /Mr\. Yun ①<u>lives<\/u> near the sea\./);
+  assert.match(box.passage, /It ⑤<u>runs<\/u> into/);
+  assert.equal(csatReady(box), true);
+  const broken = normalizeCsat({ ...abc, passage: abc.passage.replace('[is / are] quiet', '(is / are] quiet') });
+  assert.match(broken.passage, /\(A\) \[is \/ are\] quiet/);
+  assert.equal(csatReady(broken), true);
+  assert.ok(ruleQa(doc({ ...choice, id: 'br', question: 'She (is / are] kind. 알맞은 것을 고르시오.\n1) is\n2) am\n3) are' }))
+    .some((i) => /짝이 맞지 않습니다/.test(i.reason)));
+});
+
+test('unit 5 accepts a sentence-component CSAT question', () => {
+  const component = {
+    id: 'csat_1', source_note: abc.source_note,
+    passage: 'Mina ①<u>likes</u> apples. Her brother ②<u>is</u> ③<u>tall</u>. They ④<u>eat</u> lunch ⑤<u>at noon</u>. We walk home after school. It is a sunny day. The sky is blue.',
+    question: '다음 글의 밑줄 친 부분 중 문장 성분이 나머지와 다른 것은?\n1) likes\n2) is\n3) tall\n4) eat\n5) at noon',
+    answer: '5', explanation: 'at noon은 수식어(M)이고 나머지는 동사(V) 또는 보어(C)다.'
+  };
+  assert.equal(csatFault(normalizeCsat(component)), '');
+  const complement = { ...component, question: component.question.replace('문장 성분이 나머지와 다른 것은', '보어(C)인 것은'), answer: '3' };
+  assert.equal(csatFault(normalizeCsat(complement)), '');
+  const reading = { ...component, question: component.question.replace('문장 성분이 나머지와 다른 것은', '글의 주제로 알맞은 것은') };
+  assert.match(csatFault(normalizeCsat(reading)), /어법/);
+});
+
+test('writing items are detected by type and stay on one printed line', () => {
+  assert.equal(isWriting({ type: '영작', question: '영작하시오.' }, 0), true);
+  assert.equal(isWriting({ type: '단어 배열', question: '배열하시오.' }, 0), true);
+  assert.equal(isWriting({ type: '오류 수정', question: '고치시오.' }, 0), true);
+  assert.equal(isWriting({ type: '서술형', question: '쓰시오.' }, 0), true);
+  assert.equal(isWriting({ type: '객관식', question: '고르시오.' }, 3), false);
+  assert.equal(isWriting({ type: '단답', question: '서술어를 쓰시오.' }, 0), false);
+  const long = { ...writing, id: 'adv_9', answer: 'I am at home now and I am doing my English homework with my younger brother in our room before dinner every day.' };
+  assert.ok(ruleQa(doc(long)).some((i) => /한 줄 필기선/.test(i.reason)));
+  assert.deepEqual(ruleQa(doc(writing)), []);
+  assert.equal(restoreBracketWord('다음 문장의 ( ) 안에서 알맞은 것을 고르시오.'), '다음 문장의 괄호 안에서 알맞은 것을 고르시오.');
+  assert.equal(restoreBracketWord('다음 문장의 [ ] 속에서 고르시오.'), '다음 문장의 괄호 속에서 고르시오.');
+  assert.equal(restoreBracketWord('빈칸 ( )에 알맞은 말을 쓰시오.'), '빈칸 ( )에 알맞은 말을 쓰시오.');
+});
+
+test('volume 1 scope guards reject past tense, 4형식 and form names', () => {
+  const unit = (n, q) => ({ unit_number: n, problems: { basic: [{ ...writing, id: 'adv_1', ...q }] } });
+  assert.ok(ruleQa(unit(8, { question: '다음 문장을 영작하시오.\nShe gave me a book.', answer: 'She gave me a book.' })).length);
+  assert.ok(ruleQa(unit(8, { question: '‘나는 어제 학교에 갔다.’를 영작하시오.', answer: 'I went to school yesterday.' })).length);
+  assert.ok(ruleQa(unit(5, { question: '다음 문장의 형식을 쓰시오. (3형식)', answer: '3형식' })).length);
+  assert.deepEqual(ruleQa(unit(5, { question: '밑줄 친 부분의 문장 성분을 쓰시오.\nMina likes <u>apples</u>.', answer: 'O' })), []);
+  assert.deepEqual(ruleQa(unit(21, { question: '‘나는 어제 학교에 갔다.’를 영작하시오.', answer: 'I went to school yesterday.' })), []);
+});
+
+test('review items declare source_unit and the solver classifies independently', async () => {
+  const item = (id, extra) => ({ ...choice, id, ...extra });
+  assert.ok(ruleQa(reviewDoc(item('cc_1', {}))).some((i) => /source_unit/.test(i.reason)));
+  assert.ok(ruleQa(reviewDoc(item('cc_1', { source_unit: 9 }))).some((i) => /source_unit/.test(i.reason)));
+  assert.ok(ruleQa(reviewDoc(item('cc_1', { source_unit: 2, review_unit: 1 }))).some((i) => /계획 1강/.test(i.reason)));
+  assert.deepEqual(ruleQa(reviewDoc(item('cc_1', { source_unit: 1, review_unit: 1 }))), []);
+
+  const draft = reviewDoc(item('cc_1', { source_unit: 1, review_unit: 1 }));
+  const calls = [];
+  const qa = await verifyQuestions(draft, ctx, (stage, payload) => {
+    calls.push(stage);
+    if (stage === 'blind') {
+      for (const q of payload.items) {
+        assert.ok(!('source_unit' in q) && !('review_unit' in q), 'solver must not see the declared unit');
+      }
+      assert.match(payload.prompt, /source_unit/);
+      const answer = { id: 'cc_1', answer: '1)' };
+      return { issues: [], answers: [calls.length === 1 ? { ...answer, source_unit: 4 } : { ...answer, source_unit: 1 }] };
+    }
+    return { items: [{ ...draft.problems.basic[0], question: choice.question.replace('My dog', 'Our dog') }] };
+  });
+  assert.deepEqual(calls, ['blind', 'rewrite', 'blind']);
+  assert.equal(draft.problems.basic[0].source_unit, 1, 'a rewrite never changes the declared unit');
+  assert.equal(qa.source_unit_reclassified, 1);
+  assert.equal(qa.source_unit_checked, 1);
+});
+
+test('a replacement is not held to the solver reclassifying its source_unit', async () => {
+  const draft = reviewDoc({ ...choice, id: 'cc_1', source_unit: 1, review_unit: 1 });
+  const calls = [];
+  const qa = await verifyQuestions(draft, ctx, (stage, payload) => {
+    calls.push(stage);
+    if (stage === 'blind') return { issues: [], answers: [{ id: 'cc_1', answer: '1)', source_unit: 4 }] };
+    return { items: [{ ...draft.problems.basic[0], question: choice.question.replace('My dog', 'Our dog') }] };
+  });
+  assert.deepEqual(calls, ['blind', 'rewrite', 'blind']);
+  assert.equal(draft.problems.basic[0].source_unit, 1);
+  assert.equal(qa.source_unit_reclassified, 1);
+});
+
+test('choice-bracket and answer-line checks ignore parentheses and blanks inside the stem', () => {
+  const component = {
+    ...choice, id: 'cc_6', type: '괄호 선택', review_unit: 1,
+    question: '밑줄 친 부분의 문장성분으로 알맞은 것을 고르시오.\nThe girl is <u>my cousin</u>.\n밑줄 친 부분은 [ 목적어(O) / 보어(C) / 수식어(M) ]이다.',
+    answer: '보어(C)'
+  };
+  assert.equal(ruleQa(doc(component)).some((i) => /짝이 맞지 않습니다/.test(i.reason)), false);
+  const parts = {
+    ...choice, id: 'bs_10', type: '서술형', review_unit: 1,
+    question: '다음 문장에서 밑줄 친 두 단어의 품사를 각각 쓰시오.\nThe <u>tall</u> boy <u>runs</u> fast.\n1) tall: __________\n2) runs: __________',
+    answer: '형용사, 동사', explanation: 'tall은 명사 boy를 꾸민다.'
+  };
+  assert.equal(ruleQa(doc(parts)).some((i) => /객관식 보기/.test(i.reason)), false);
+});
+
+test('an underlined paragraph printed inside the CSAT question moves to the passage', () => {
+  const stem = '다음 글의 밑줄 친 부분 중 문장 성분이 나머지와 다른 것은?';
+  const paragraph = 'My uncle is ①<u>a farmer</u> there. We see ②<u>many animals</u>. I feed ③<u>a goat</u>. My sister picks ④<u>apples</u>. We eat ⑤<u>lunch</u> here.';
+  const box = normalizeCsat({
+    ...underline,
+    passage: paragraph.replace(/[①-⑤]|<\/?u>/g, ''),
+    question: stem + '\n\n' + paragraph + '\n\n1) ① a farmer\n2) ② many animals\n3) ③ a goat\n4) ④ apples\n5) ⑤ lunch',
+    answer: '1'
+  });
+  assert.equal(box.passage, paragraph);
+  assert.equal(box.question, stem + '\n1) a farmer\n2) many animals\n3) a goat\n4) apples\n5) lunch');
+  assert.equal(csatReady(box), true);
+});
+
+test('equivalent spellings of one short answer match, different answers do not', () => {
+  assert.equal(sameAnswer('No, it isn\'t.', 'No, it is not'), true);
+  assert.equal(sameAnswer('V: reads, O: a comic book', 'reads, a comic book'), true);
+  assert.equal(sameAnswer('1) 수식, 2) 보어', '수식, 보어'), true);
+  assert.equal(sameAnswer('C: hungry, M: before lunch', 'hungry, before lunch'), true);
+  assert.equal(sameAnswer('reads, a comic book', 'a comic book, reads'), false);
+  assert.equal(sameAnswer('is', 'are'), false);
+  assert.equal(sameAnswer('2', '3'), false);
 });

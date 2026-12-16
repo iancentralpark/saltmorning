@@ -8,12 +8,12 @@
  * model; tests pass a stub.
  */
 
-const { chapterFocus, formatPlan, reviewTargets } = require('./pedagogy');
+const { chapterFocus, formatPlan, reviewTargets, unitGuard, scopeFaults } = require('./pedagogy');
 const {
-  listProblems, sameAnswer, ruleQa, csatReady, csatFault, normalizeCsat, verifyQuestions
+  listProblems, sameAnswer, ruleQa, csatReady, csatFault, normalizeCsat, verifyQuestions, fixChoiceBrackets, restoreBracketWord
 } = require('./verification');
 const curriculum = require('./curriculum.json');
-const PIPELINE_VERSION = 3;
+const PIPELINE_VERSION = 4;
 const BUCKETS = ['concept_check', 'basic', 'advanced'];
 const BANNED = /인강|강의\s*시청|노트필기표준|뼈대잡기|Ch\.?\s*0/i;
 
@@ -71,7 +71,8 @@ function buildContext(record, volume) {
       mastery: record.mastery || '',
       focus: record.focus || '',
       boundary: record.boundary || '',
-      cycle: record.cycle || ''
+      cycle: record.cycle || '',
+      guard: unitGuard(record)
     },
     volume: volume ? {
       volume: volume.volume,
@@ -129,7 +130,8 @@ const RULES = [
   '단어 배열은 모든 단원에서 [ word / word / word ] 형식만 쓴다.',
   '밑줄이라는 말이 발문에 있으면 문장이나 보기에 <u>단어</u>를 반드시 넣어라.',
   '영어는 대소문자를 지켜라. 문장 첫 글자는 대문자. 대명사 I는 항상 대문자. she, he, it은 문장 중간에서 소문자, 문장 처음에서만 대문자. 약어는 p.p.로 통일한다.',
-  '예문 type은 printed 또는 lecture_only. lecture_only는 학생 페이지에서 빈 줄로 받아 적는다.',
+  '예문 type은 printed(대표 예문) 또는 lecture_only(강의 예문). lecture_only는 학생 페이지에 한글 해석만 보이고 학생이 한 줄에 영어를 받아 적는다.',
+  '독자는 초등 5학년이다. 연필로 직접 쓰며 푼다. 정답과 모범 답안은 한 줄(95자 이내)에 쓸 수 있는 길이로 하고, 긴 복문·접속사 연결 문장을 쓰지 마라.',
   '이 강의보다 뒤에 있는 강의의 핵심은 설명·예문·문제로 가르치지 마라. 이름만 예고해도 된다.',
   '출력은 JSON 한 객체. 마크다운 금지.'
 ].join('\n');
@@ -147,6 +149,7 @@ function lessonBrief(ctx) {
     '제외 범위: ' + (unit.boundary || ''),
     '선행 강의: ' + (unit.prerequisite || '')
   ];
+  if (unit.guard) lines.push('이 강의의 절대 규칙(어기면 폐기된다):\n' + unit.guard);
   if (unit.preview) {
     lines.push('이 강의는 미리보기다. 정의, 규칙, 풀이 절차를 가르치지 마라. 앞으로 배울 구조가 문장에서 어떻게 보이는지만 보여 주고, 점수를 매기는 평가 문항으로 만들지 마라.');
   }
@@ -172,11 +175,11 @@ function outlinePrompt(ctx) {
 function referenceBrief(unit) {
   return [
     'concepts의 각 카드는 subtitle, explanation, teacher_cue, examples를 가진다. 설명에는 필기할 핵심어를 최소 1개 남기되 짧은 문장에 빈칸 수를 억지로 늘리지 마라.',
-    '카드마다 서로 다른 영어 예문 3개를 순서대로 쓴다: type="printed" 2개(기본형, 응용·대조형), type="lecture_only" 1개(받아쓰기). 다른 카드의 예문도 반복하지 마라. 모두 en은 빈칸 없는 완전한 영어 문장, ko는 자연스러운 한글 해석이다.',
+    '카드마다 서로 다른 영어 예문 3개를 순서대로 쓴다: ① type="printed" 대표 예문 1개(영어와 한글 모두 인쇄됨), ② type="lecture_only" 강의 예문 2개(학생에게는 한글 해석만 보이고 영어는 학생이 연필로 받아 적음). 강의 예문 en은 4~7단어의 짧은 문장이고 문법 포인트가 한눈에 드러나야 하며 긴 복문은 금지다. 다른 카드의 예문도 반복하지 마라. 모두 en은 빈칸 없는 완전한 영어 문장, ko는 자연스러운 한글 해석이다.',
     'self_sentence_prompt는 instruction, prompts(짧은 지시문 3개), model_answers(같은 순서의 영어 모범 문장 3개), grading_criteria(확인할 핵심 요소) 필수다.',
     unit.preview
       ? '미리보기에서는 문장 속 형태를 관찰하고 따라 쓴다. 평가, 풀이 시범, 오류 비교는 생략한다.'
-      : '최상위 worked_examples에 풀이 시범 1~2개 {question,steps:[판단 단서,규칙 적용],answer}, common_mistakes에 오개념 대조 2~3개 {wrong,correct,reason}를 넣어라. wrong과 correct는 차이가 명확한 영어 문장, reason은 왜 틀리는지 설명하는 짧은 한국어다. 연습 문제와 문장을 재사용하지 마라.'
+      : '풀이 시범(worked_examples)은 만들지 마라. 최상위 common_mistakes에 오개념 대조 2~3개 {wrong,correct,reason}를 넣어라. wrong과 correct는 차이가 명확한 영어 문장, reason은 왜 틀리는지 설명하는 짧은 한국어다. 연습 문제와 문장을 재사용하지 마라.'
   ].join('\n');
 }
 
@@ -185,7 +188,7 @@ function teachPrompt(ctx, subpoints, counts) {
     '개념 페이지 JSON을 작성하라. 문제 배열은 넣지 마라.',
     'STEP 1은 절대 줄글로 쓰지 마라. 단원 핵심을 step1_tables 1개 또는 2개로만 설계하라. be동사, 시제, 조동사, to부정사, 관계대명사도 같은 구조다. 주제마다 열 이름을 새로 정해라.',
     '각 표는 table_title, headers, rows를 가진다. headers는 3열 또는 4열. rows는 3행 이상 6행 이하다. 셀은 짧은 구, 공식, 예문 한 줄이다. 셀 안에 문단을 넣지 마라.',
-    '형태·공식 칸과 의미 및 쓰임 칸은 학생이 강의를 보며 채우도록 핵심 키워드를 {{blank:정답}}으로 뚫어라. 한 행에 빈칸을 1개 이상 넣어라. 대표 예문 칸은 빈칸 없이 완전한 문장으로 둬라. 밑줄은 <u>단어</u>만 쓰고 {{target}}는 쓰지 마라.',
+    '형태·공식 칸과 의미 및 쓰임 칸은 학생이 강의를 보며 채우도록 핵심 키워드를 {{blank:정답}}으로 뚫어라. 한 행의 빈칸은 1개 또는 2개다(3개 이상 금지). 첫 열(품사·구분)과 둘째 열(역할·형태)을 같은 행에서 함께 뚫지 마라. 대표 예문 칸은 빈칸 없이 완전한 문장으로 둬라. 밑줄은 <u>단어</u>만 쓰고 {{target}}는 쓰지 마라.',
     '예시: {"step1_tables":[{"table_title":"to부정사의 3가지 용법","headers":["구분","형태·공식","의미 및 쓰임","대표 예문"],"rows":[["명사적 용법","to + {{blank:동사원형}} (주어·목적어·보어)","~하는 것, ~하기","To study English is fun."],["형용사적 용법","명사 + to + {{blank:동사원형}}","~할, ~하는","I have a book to read."],["부사적 용법","to + {{blank:동사원형}}","~하기 위해서 (목적)","He ran to catch the bus."]]}]}',
     'note_example.lines는 비우거나 생략하라. 파이프 줄글로 표를 대신하지 마라.',
     '개념 카드는 3개 또는 4개. 각 카드 explanation은 2~3문장의 문단 하나 또는 둘이다.',
@@ -204,12 +207,42 @@ function priorLines(items) {
   return asArray(items).map((item) => cleanText(item && item.question, 180)).filter(Boolean);
 }
 
-const CSAT_BRIEF = [
+const CSAT_LINES = [
   'csat_preview는 지문 1개, 발문 1개, 선지 5개다. 주제·요지·제목·목적 독해 금지. 정답 근거는 이 단원 문법이다. 쉬운 어휘와 배운 구조만 쓴다.',
   'passage는 직접 쓴 영어 5~8문장의 한 문단이다. 두 번째 지문을 붙이지 마라. question은 지문을 복사하지 않고 한국어 어법 발문 + 1) 2) 3) 4) 5)로 시작하는 서로 다른 선지 5줄이다.',
-  '형식 1: 지문에 (A) [is / are], (B) [go / goes], (C) [do / does]처럼 각 두 표현을 주고 선지는 그 표현을 A – B – C 순서로 묶는다. 형식 2: 지문의 1) <u>표현</u>부터 5) <u>표현</u> 중 어법상 틀린 하나를 묻고 각 선지에 해당 표현을 그대로 인용한다.',
-  'answer는 유일한 선지 번호, explanation은 판단 근거와 오답 해설, high_school_bridge는 한 줄이다. 기출·연도 추정 금지. source_note는 "수능 유형 연습 지문"이다.'
-].join('\n');
+  '형식 1: 지문에 (A) [is / are], (B) [go / goes], (C) [do / does]처럼 각 두 표현을 주고 선지는 그 표현을 A – B – C 순서로 묶는다. 형식 2: 지문의 ①<u>표현</u>부터 ⑤<u>표현</u> 중 어법상 틀린 하나를 묻고 각 선지에 해당 표현을 그대로 인용한다. 선택 괄호는 반드시 [ ]로 열고 닫는다.',
+  'answer는 유일한 선지 번호, explanation은 판단 근거와 오답 해설, high_school_bridge는 한 줄이다. 기출·연도 추정 금지. source_note는 "수능 유형 연습 지문"이다.',
+  '발문은 물음표로 끝내면 "고르시오"를 다시 붙이지 마라. 둘 중 하나만 쓴다.'
+];
+
+function csatBrief(ctx) {
+  const unit = (ctx && ctx.unit) || {};
+  const lines = CSAT_LINES.slice();
+  if (Number(unit.number) === 5) {
+    lines.push('이 강의는 형식 3을 쓴다: 지문의 ①<u>구</u>~⑤<u>구</u> 밑줄 다섯 곳 중 정확히 한 곳만 be동사 뒤 보어(C)이고 나머지 네 곳은 모두 일반동사 뒤 목적어(O)(또는 모두 수식어(M))가 되게 쓴다. 한 문장에 밑줄을 둘 이상 두지 마라. 발문 예: 다음 글의 밑줄 친 부분 중 보어(C)인 것은? 선지 1)~5)는 각 밑줄 표현을 그대로 인용한다. 해설에 다섯 밑줄의 성분을 모두 적어라. 문장 형식 이름과 두 목적어는 쓰지 마라.');
+  }
+  if (unit.kind === 'review') {
+    lines.push('csat_preview 객체에 source_unit(이 문항이 평가하는 강 번호, 1~' + (Number(unit.number) - 1) + ' 중 정수 하나)을 반드시 넣어라.');
+  }
+  return lines.join('\n');
+}
+
+const TYPE_POOL = {
+  concept_check: ['객관식', '괄호 선택', '단답', '빈칸'],
+  basic: ['객관식', '괄호 선택', '단답', '빈칸', '영작', '문장 고쳐 쓰기', '단어 배열'],
+  advanced: ['문장 고쳐 쓰기', '영작', '단어 배열', '서술형', '단답', '괄호 선택']
+};
+
+// Models default to one catch-all label ("서술형"), so the prompt states a
+// concrete spread instead of only forbidding repetition.
+function typeQuota(bucket, count) {
+  const pool = TYPE_POOL[bucket];
+  if (!pool || !(count >= 4)) return '';
+  const kinds = Math.min(pool.length, Math.max(3, Math.ceil(count / 2)));
+  const share = pool.slice(0, kinds).map((name) => [name, 0]);
+  for (let i = 0; i < count; i++) share[i % kinds][1]++;
+  return '유형 분배(type 이름 그대로, 한 유형은 최대 ' + share[0][1] + '개): ' + share.map(([name, n]) => name + ' ' + n).join(', ') + '. 소재와 문법 포인트에 맞게 순서는 바꿔도 된다.';
+}
 
 function problemsPrompt(ctx, bucket, count, subpoints, opts) {
   opts = opts || {};
@@ -217,7 +250,7 @@ function problemsPrompt(ctx, bucket, count, subpoints, opts) {
   const extra = bucket === 'advanced'
     ? (ctx.unit.preview
       ? 'items ' + count + '개와 reserve 2개만 넣어라. csat_preview는 null로 둬라.'
-      : 'items ' + count + '개와 별도로 reserve 4개, csat_preview 1개를 넣어라.\n' + CSAT_BRIEF)
+      : 'items ' + count + '개와 별도로 reserve 4개, csat_preview 1개를 넣어라.\n' + csatBrief(ctx))
     : 'items ' + count + '개만 넣어라.';
   const prior = asArray(opts.prior);
   return [
@@ -233,6 +266,10 @@ function problemsPrompt(ctx, bucket, count, subpoints, opts) {
         const u = (ctx.monthUnits || []).find((x) => Number(x.code) === n) || curriculum.units[n - 1];
         return [n, u.title, u.mastery || u.objective];
       })) : '',
+    targets.length ? 'items 배열의 i번째 문항의 source_unit은 아래 배열의 i번째 값과 정확히 같아야 한다(오름차순으로 다시 정렬하지 마라): ' + JSON.stringify(targets) : '',
+    targets.length ? 'review 문항은 JSON의 모든 문항(items·reserve·csat_preview)에 source_unit(그 문항이 실제로 평가하는 강 번호 정수)을 넣어라. items는 위 순서의 강 번호와 정확히 같아야 하고, reserve는 범위 안의 강을 고른다. 한 문항은 한 강의 성취 기준만 평가한다.' : '',
+    ctx.unit.preview ? '' : '유형 이름(type)은 객관식, 괄호 선택, 단답, 빈칸, 영작, 단어 배열, 문장 고쳐 쓰기, 서술형 중 하나로 일관되게 적어라. 영작·배열·고쳐 쓰기·서술형 정답은 95자 이내 한 줄이어야 한다(학생이 한 줄에 연필로 쓴다). 발문에 <보기>를 쓰면 반드시 "<보기>" 한 줄 다음에 보기 내용을 적어라. 같은 유형을 한 관문에서 절반 넘게 쓰지 마라.' ,
+    ctx.unit.preview ? '' : typeQuota(bucket, count),
     '유형 이름은 학생에게 보여 주지 않는다. type은 내부 분류로만 적어라.',
     '한 관문에 열 가지 형식을 넣지 마라. 아래 형식은 그 관문에 둘 이상 나오게 하고, 한 형식으로만 채우지 마라. 같은 형식의 지시문은 맞춘다.',
     formatPlan(ctx.unit, bucket),
@@ -242,8 +279,8 @@ function problemsPrompt(ctx, bucket, count, subpoints, opts) {
     '배제: ' + JSON.stringify(ctx.later),
     '',
     bucket === 'advanced' && !ctx.unit.preview
-      ? '스키마: {"items":[],"reserve":[],"csat_preview":{"passage":"","question":"","answer":"","explanation":"","high_school_bridge":"","source_note":""}}'
-      : '스키마: {"items":[],"reserve":[],"csat_preview":null}'
+      ? '스키마: {"items":[],"reserve":[],"csat_preview":{"passage":"","question":"","answer":"","explanation":"","high_school_bridge":"","source_note":""' + (ctx.unit.kind === 'review' ? ',"source_unit":0' : '') + '}}'
+      : '스키마: {"items":[' + (ctx.unit.kind === 'review' ? '{"type":"","source_unit":0}' : '') + '],"reserve":[],"csat_preview":null}'
   ].join('\n');
 }
 
@@ -254,7 +291,7 @@ function reviewSummaryPrompt(ctx) {
     '이번 권에서 새로 다룬 개념은 monthUnits다. 명세가 더 앞선 강의를 포함하면 그 범위도 표본으로만 다룬다.',
     'STEP 1은 step1_tables 1개 또는 2개다. 줄글로 쓰지 마라. 각 표는 table_title(제목), headers(3~4열의 열 이름 배열), rows(4~6행의 셀 문자열 배열들)로 구성한다.',
     'concepts는 개념 단원 묶음 3개 또는 4개.',
-    'STEP 1 표의 각 행마다 첫 열과 대표 예문 열을 제외한 형태·공식이나 의미 칸에서 핵심 문법 용어를 1개 이상 {{blank:정답}}으로 뚫어라. 대표 예문 열에는 빈칸을 넣지 마라. 빈칸 글자 수는 공식·의미 칸 전체의 12% 이상 30% 이하다.',
+    'STEP 1 표의 각 행마다 형태·공식이나 의미 칸에서 핵심 문법 용어를 1개 또는 2개(3개 이상 금지) {{blank:정답}}으로 뚫어라. 첫 열과 둘째 열을 같은 행에서 함께 뚫지 마라. 대표 예문 열에는 빈칸을 넣지 마라.',
     '각 카드 subtitle은 강 번호와 단원명. explanation은 이미 배운 내용의 짧은 회상이고, 핵심 문법 용어만 {{blank:정답}}으로 뚫어 빈칸 글자 수를 설명의 12% 이상 30% 이하로 맞춰라. 조사와 일반 서술어는 남긴다.',
     referenceBrief(ctx.unit),
     'self_sentence_prompt는 틀린 문장을 다시 쓰는 지시와 칸 3개다.',
@@ -282,7 +319,7 @@ function asArray(value) {
 }
 
 function cleanText(value, max) {
-  let s = String(value == null ? '' : value).replace(/[ \t]+\n/g, '\n').trim();
+  let s = restoreBracketWord(fixChoiceBrackets(String(value == null ? '' : value))).replace(/[ \t]+\n/g, '\n').trim();
   s = s.replace(/\{\{\s*target\s*[:：]\s*([^{}]*?)\s*\}\}/g, '<u>$1</u>');
   s = s.replace(/\{\{\s*(hl|blank|symbol)\s*[:：]\s*([^{}]*?)\s*\}\}/gi, (_, kind, term) => '{{' + kind.toLowerCase() + ':' + term + '}}');
   s = s.replace(/\{\{\s*target\b[^}<]{0,80}/g, '');
@@ -322,8 +359,10 @@ function sanitizeConcept(raw) {
 }
 
 function sanitizeProblem(raw, id) {
+  const source = Number(raw && raw.source_unit);
   return {
     id,
+    ...(Number.isInteger(source) && source > 0 ? { source_unit: source } : {}),
     type: cleanText(raw && raw.type, 24),
     question: cleanText(raw && raw.question, 800),
     answer: cleanText(raw && raw.answer, 400),
@@ -336,6 +375,23 @@ function sanitizeProblem(raw, id) {
 
 function textList(values, maxLength, count) {
   return asArray(values).map((value) => cleanText(value, maxLength)).filter(Boolean).slice(0, count);
+}
+
+// Review items must declare which earlier unit they test. The planned target
+// is the contract; the declared number is what the diagnosis guide prints.
+function sourceFaults(ctx, bucket, count, items) {
+  if (ctx.unit.kind !== 'review') return [];
+  const targets = bucket === 'reserve' ? [] : reviewTargets(ctx, bucket, count);
+  const faults = [];
+  items.forEach((item, i) => {
+    const declared = Number(item && item.source_unit);
+    if (!Number.isInteger(declared) || declared < 1 || declared >= ctx.unit.number) {
+      faults.push(bucket + ' ' + (i + 1) + '번 문항에 source_unit(1~' + (ctx.unit.number - 1) + ' 정수)이 없다.');
+    } else if (targets[i] && declared !== targets[i]) {
+      faults.push(bucket + ' ' + (i + 1) + '번 문항은 ' + targets[i] + '강을 평가해야 하는데 source_unit이 ' + declared + '이다.');
+    }
+  });
+  return faults;
 }
 
 function takeProblems(ctx, buckets, counts, key, prefix) {
@@ -394,11 +450,7 @@ function assembleDoc(ctx, teach, buckets, counts) {
     },
     step1_tables: sanitizeStepTables((teach && teach.step1_tables) || note.step1_tables),
     concepts: asArray(rawConcepts).map(sanitizeConcept).filter((c) => c.subtitle || c.explanation).slice(0, 4),
-    worked_examples: ctx.unit.preview ? [] : asArray(teach.worked_examples).slice(0, 2).map((item) => ({
-      question: cleanText(item && item.question, 280),
-      steps: textList(item && item.steps, 140, 4),
-      answer: cleanText(item && item.answer, 200)
-    })),
+    worked_examples: [],
     common_mistakes: ctx.unit.preview ? [] : asArray(teach.common_mistakes).slice(0, 3).map((item) => ({
       wrong: cleanText(item && item.wrong, 200),
       correct: cleanText(item && item.correct, 200),
@@ -425,7 +477,8 @@ function assembleDoc(ctx, teach, buckets, counts) {
       question: cleanCsatQuestion(csatRaw.question, 2400),
       answer: cleanText(csatRaw.answer, 300),
       explanation: cleanText(csatRaw.explanation, 600),
-      high_school_bridge: cleanText(csatRaw.high_school_bridge, 240)
+      high_school_bridge: cleanText(csatRaw.high_school_bridge, 240),
+      ...(Number.isInteger(Number(csatRaw.source_unit)) && Number(csatRaw.source_unit) > 0 ? { source_unit: Number(csatRaw.source_unit) } : {})
     });
     doc.problems.csat_preview = box;
   }
@@ -455,7 +508,6 @@ function studentBlob(doc) {
   return JSON.stringify({
     note: doc.note_example,
     step1_tables: doc.step1_tables,
-    worked_examples: doc.worked_examples,
     common_mistakes: doc.common_mistakes,
     concepts: (doc.concepts || []).map((c) => ({ subtitle: c.subtitle, explanation: c.explanation, examples: c.examples })),
     writing: doc.self_sentence_prompt,
@@ -464,11 +516,15 @@ function studentBlob(doc) {
 }
 
 function missingSubpoints(doc, subpoints) {
-  const blob = JSON.stringify([doc.step1_tables, doc.concepts, doc.worked_examples]).toLowerCase();
+  const blob = JSON.stringify([doc.step1_tables, doc.concepts]).toLowerCase();
   return asArray(subpoints).filter((sp) => {
     const keys = asArray(sp.keywords).map((k) => String(k).toLowerCase()).filter((k) => k.length >= 2);
     if (!keys.length) return false;
-    return !keys.some((k) => blob.includes(k));
+    return !keys.some((k) => {
+      if (blob.includes(k)) return true;
+      const words = k.split(/[\s·,/]+/).filter((w) => w.length >= 2);
+      return words.length > 1 && words.filter((w) => blob.includes(w)).length > words.length / 2;
+    });
   });
 }
 
@@ -477,6 +533,7 @@ function lintUnit(doc, counts) {
   const soft = [];
   const blob = studentBlob(doc);
   if (BANNED.test(blob)) hard.push('학생용 문장에 금지 표현이 있습니다.');
+  scopeFaults({ number: doc.unit_number }, [blob.replace(/"/g, ' ')]).forEach((why) => hard.push('학습 범위 위반 - ' + why));
   if (brokenMarkup(doc.problems)) hard.push('문제·해설에 잘못된 토큰이나 밑줄이 있습니다.');
   if (!!(doc.problems && doc.problems.csat_preview) === !!doc.preview) {
     hard.push(doc.preview ? '미리보기에는 수능 문항을 넣지 않습니다.' : '수능 맛보기 문항이 없습니다.');
@@ -484,7 +541,7 @@ function lintUnit(doc, counts) {
   if (doc.problems?.csat_preview && !doc.problems.csat_preview.explanation) hard.push('수능 맛보기 해설이 없습니다.');
   BUCKETS.concat('reserve').forEach((key) => {
     const list = asArray(doc.problems && doc.problems[key]);
-    hard.push(...bucketFaults(key, list, counts && counts[key], doc.preview));
+    hard.push(...bucketFaults(key, list, counts && counts[key], doc.preview, doc.unit_number));
     list.forEach((item) => {
       if (!item.question || !item.answer || !item.explanation) hard.push((item.id || key) + ' 문항 또는 해설이 비어 있습니다.');
       if (/영작/.test(item.type) && !item.grading_criteria) hard.push(item.id + ' 영작 채점 기준이 없습니다.');
@@ -520,6 +577,33 @@ function blankRatio(text) {
   const total = visibleText(text).length;
   if (!total) return 0;
   return blankChars(text) / total;
+}
+
+function blankCount(text) {
+  return (String(text || '').match(/\{\{\s*blank\s*[:：]/g) || []).length;
+}
+
+function unblank(text, keep) {
+  let seen = 0;
+  return String(text || '').replace(/\{\{\s*blank\s*[:：]\s*([^{}]+?)\s*\}\}/g, (token, inner) => (++seen > keep ? inner : token));
+}
+
+// A pencil-and-lecture note needs a clue in every row: at most two blanks, and
+// the first (part-of-speech / category) column stays printed whenever any other
+// cell in the row is blank.
+function limitRowBlanks(row, headers) {
+  const examples = exampleColumnIndexes(headers);
+  let cells = asArray(row).map((cell) => String(cell || ''));
+  const others = cells.reduce((sum, cell, col) => (col === 0 || examples.includes(col) ? sum : sum + blankCount(cell)), 0);
+  if (others && blankCount(cells[0])) cells[0] = unblank(cells[0], 0);
+  let left = 2;
+  cells = cells.map((cell, col) => {
+    if (examples.includes(col)) return unblank(cell, 0);
+    const kept = Math.min(blankCount(cell), left);
+    left -= kept;
+    return unblank(cell, kept);
+  });
+  return cells;
 }
 
 function exampleColumnIndexes(headers) {
@@ -563,13 +647,37 @@ function fitBlankRatio(text) {
   });
 }
 
+function tableBody(table) {
+  const examples = exampleColumnIndexes(table.headers);
+  return asArray(table.rows).map((row) => asArray(row).filter((cell, col) => col > 0 && !examples.includes(col)).join('')).join('');
+}
+
+// Too many cues in a short table leaves nothing to read: drop the second blank
+// of the busiest rows until the table is under the 30% cap.
+function thinTableBlanks(table) {
+  const examples = exampleColumnIndexes(table.headers);
+  for (let guard = 0; guard < 40 && blankRatio(tableBody(table)) > 0.29; guard++) {
+    const rows = asArray(table.rows);
+    const target = rows.findIndex((row) => asArray(row).reduce((sum, cell, col) => (col > 0 && !examples.includes(col) ? sum + blankCount(cell) : sum), 0) > 1);
+    if (target < 0) return;
+    const cells = asArray(rows[target]).map((cell) => String(cell || ''));
+    for (let col = cells.length - 1; col > 0; col--) {
+      if (examples.includes(col) || !blankCount(cells[col])) continue;
+      cells[col] = unblank(cells[col], blankCount(cells[col]) - 1);
+      break;
+    }
+    rows[target] = cells;
+  }
+}
+
 function repairTeachBlanks(teach) {
   const root = teachRoot(teach);
   for (const concept of asArray(root.concepts || root.concept_cards || root.cards)) {
     if (concept) concept.explanation = fitBlankRatio(concept.explanation);
   }
   for (const table of asArray(root.step1_tables)) {
-    table.rows = asArray(table.rows).map((row) => asArray(row).map(preserveCues));
+    table.rows = asArray(table.rows).map((row) => limitRowBlanks(asArray(row).map(preserveCues), table.headers));
+    thinTableBlanks(table);
   }
   return teach;
 }
@@ -577,39 +685,60 @@ function repairTeachBlanks(teach) {
 function blockingTeachFaults(teach) {
   // A low ratio after a targeted retry is advisory. A card with zero cues,
   // a broken token, or a blanked-out sentence is never publishable.
-  return teachProblems(teach).filter((line) => !line.includes('빈칸 비율'));
+  return teachProblems(teach).filter((line) => !/빈칸 비율|\(권장\)/.test(line));
+}
+
+function lectureWords(sentence) {
+  return String(sentence || '').replace(/<[^>]+>|\{\{[^}]*\}\}/g, ' ').replace(/[^A-Za-z0-9'\s-]/g, ' ').split(/\s+/).filter(Boolean).length;
+}
+
+function teachTexts(root) {
+  const out = [];
+  asArray(root.step1_tables).forEach((t) => out.push(t.table_title, ...asArray(t.headers), ...asArray(t.rows).flat()));
+  asArray(root.concepts || root.concept_cards || root.cards).forEach((c) => {
+    out.push(c && c.subtitle, c && c.explanation);
+    asArray(c && c.examples).forEach((ex) => out.push(ex && ex.en, ex && ex.ko));
+  });
+  asArray(root.common_mistakes).forEach((m) => out.push(m && m.wrong, m && m.correct, m && m.reason));
+  const w = root.self_sentence_prompt || {};
+  out.push(w.instruction, ...asArray(w.prompts), ...asArray(w.model_answers));
+  return out.filter(Boolean).map(String);
 }
 
 function teachProblems(teach) {
   const root = teachRoot(teach);
   const problems = [];
+  scopeFaults({ number: root.unit_number }, teachTexts(root)).forEach((why) => problems.push('개념 페이지 범위 위반 - ' + why));
   const writing = root.self_sentence_prompt || {};
   if (!writing.instruction || !writing.grading_criteria || asArray(writing.prompts).length !== 3 ||
       asArray(writing.model_answers).length !== 3 || writing.model_answers.some((s) => !/[a-z]/i.test(s))) {
     problems.push('직접 쓰기 지시문·과제 3개·영어 모범 답안 3개·확인 기준이 필요하다.');
   }
   if (!root.preview) {
-    const worked = asArray(root.worked_examples);
-    if (!worked.length || worked.some((x) => !x.question || asArray(x.steps).length < 2 || !x.answer)) {
-      problems.push('풀이 시범에 문제, 판단 과정 두 단계 이상, 정답이 필요하다.');
-    }
     const mistakes = asArray(root.common_mistakes);
     if (mistakes.length < 2 || mistakes.some((x) => !x.wrong || !x.correct || x.wrong === x.correct || !x.reason)) {
       problems.push('틀린 표현·바른 표현·이유를 갖춘 오개념 비교가 두 개 이상 필요하다.');
     }
   }
   const concepts = asArray(root.concepts || root.concept_cards || root.cards);
-  if (brokenMarkup([concepts, root.step1_tables, root.worked_examples, root.common_mistakes, writing])) {
+  if (brokenMarkup([concepts, root.step1_tables, root.common_mistakes, writing])) {
     problems.push('깨진 빈칸 토큰 또는 밑줄이 있다.');
   }
   if (concepts.length < 3) problems.push('개념 카드가 3개보다 적다.');
   const seenExamples = new Set();
   concepts.forEach((concept, index) => {
     const examples = asArray(concept && concept.examples);
-    if (examples.length !== 3 || examples.some((ex, i) => !ex || ex.type !== (i < 2 ? 'printed' : 'lecture_only') ||
+    if (examples.length !== 3 || examples.some((ex, i) => !ex || ex.type !== (i < 1 ? 'printed' : 'lecture_only') ||
       !/[a-z]/i.test(visibleText(ex.en)) || !/[가-힣]/.test(ex.ko || '') || /\{\{blank:|_{3}/.test(ex.en))) {
-      problems.push((index + 1) + '번 카드에 서로 다른 완전한 영어 예문과 해석이 필요하다(printed 2개, lecture_only 1개 순서).');
+      problems.push((index + 1) + '번 카드에 서로 다른 완전한 영어 예문과 해석이 필요하다(printed 대표 1개, lecture_only 강의 예문 2개 순서).');
+    } else if (examples.slice(1).some((ex) => lectureWords(ex.en) < 3 || lectureWords(ex.en) > 8)) {
+      problems.push((index + 1) + '번 카드 강의 예문은 4~7단어의 짧은 문장이어야 한다: ' +
+        examples.slice(1).map((ex) => ex.en + '(' + lectureWords(ex.en) + ')').join(' / '));
     } else {
+      if (examples.slice(1).some((ex) => lectureWords(ex.en) < 4 || lectureWords(ex.en) > 7)) {
+        problems.push((index + 1) + '번 카드 강의 예문은 4~7단어가 권장이다(권장): ' +
+          examples.slice(1).map((ex) => ex.en + '(' + lectureWords(ex.en) + ')').join(' / '));
+      }
       for (const ex of examples) {
         const key = visibleText(ex.en).toLowerCase();
         if (seenExamples.has(key)) problems.push((index + 1) + '번 카드의 영어 예문이 중복된다: ' + ex.en);
@@ -636,6 +765,12 @@ function teachProblems(teach) {
       if (!asArray(row).some((cell, col) => col > 0 && !examples.includes(col) && blankChars(cell))) {
         problems.push('STEP 01 표 ' + (tableIndex + 1) + '의 ' + (rowIndex + 1) + '행에 핵심어 빈칸이 없다.');
       }
+      const counts = asArray(row).map((cell, col) => (examples.includes(col) ? 0 : blankCount(cell)));
+      const rowBlanks = counts.reduce((a, b) => a + b, 0);
+      if (rowBlanks > 2) problems.push('STEP 01 표 ' + (tableIndex + 1) + '의 ' + (rowIndex + 1) + '행 빈칸이 ' + rowBlanks + '개다. 한 행에 1~2개만 뚫어라.');
+      if (counts[0] && rowBlanks > counts[0]) {
+        problems.push('STEP 01 표 ' + (tableIndex + 1) + '의 ' + (rowIndex + 1) + '행은 첫 열과 다른 칸을 함께 뚫었다. 한 행에서 첫 열은 단서로 남겨라.');
+      }
       asArray(row).forEach((cell, col) => {
         if (examples.indexOf(col) >= 0) {
           if (/\{\{\s*blank\s*[:：]/.test(String(cell || ''))) {
@@ -656,12 +791,23 @@ function teachProblems(teach) {
   return problems;
 }
 
-function bucketFaults(key, items, count, preview) {
+function bucketFaults(key, items, count, preview, unitNumber) {
   const issues = [];
   if (!items.length || (count && items.length !== count)) issues.push(key + ' 문항 수 ' + items.length + '개 / 목표 ' + count + '개');
   const types = items.map((q) => String(q && q.type || '').trim());
   if (types.some((t) => !t)) issues.push(key + ' 문항 유형이 비었습니다.');
   if (key !== 'reserve' && count > 1 && new Set(types).size < 2) issues.push(key + ' 유형은 최소 두 가지여야 합니다.');
+  if (!preview && key !== 'reserve' && items.length >= 8) {
+    const tally = new Map();
+    types.filter(Boolean).forEach((t) => tally.set(t, (tally.get(t) || 0) + 1));
+    const cap = Number(unitNumber) === 7 ? 4 : Math.ceil(items.length * 0.5);
+    const [worst, most] = [...tally.entries()].sort((a, b) => b[1] - a[1])[0] || ['', 0];
+    if (most > cap) issues.push(key + ' 유형 "' + worst + '"이 ' + most + '개다. 한 유형은 최대 ' + cap + '개이며 서로 다른 유형을 섞어라.');
+  }
+  if (!preview && Number(unitNumber) <= 8) {
+    const reasons = items.filter((q) => /(?:이유|까닭|차이|비교)[^.\n?]{0,24}(?:서술|쓰시오|설명|말하시오|밝히시오)|(?:서술|설명)하시오/.test(String(q && q.question || '')));
+    if (reasons.length) issues.push(key + ' 이유·차이를 서술시키는 문항이 있다. 정답이 하나로 정해지는 쓰기 문항으로 바꾸고 이유는 explanation에만 적어라.');
+  }
   if (!preview && key === 'advanced' && items.some((q) => /객관식|[345]지선다/.test(q && q.type))) {
     issues.push('심화 관문은 단순 객관식 대신 서술·응용형을 사용합니다.');
   }
@@ -689,7 +835,7 @@ async function writeTeaching(ctx, counts, outline, ask, report) {
         blockingTeachFaults(doc).every((s) => s.startsWith('STEP 01 표'))) {
       report({ pct: 32, message: '빈칸이 빠진 표의 핵심어만 다시 표시합니다.' });
       const repair = await ask(stage, { system, prompt: [
-        '다음 표에서 첫 열과 예문을 제외한 각 행의 핵심 문법 용어를 {{blank:정답}}으로 표시하라.',
+        '다음 표에서 첫 열과 예문을 제외한 각 행의 핵심 문법 용어를 1개 또는 2개 {{blank:정답}}으로 표시하라. 첫 열은 뚫지 마라.',
         '원래 글자·순서·예문은 바꾸지 말고 빈칸 비율 12~30%를 지켜라. {"step1_tables":[...]}만 반환하라.',
         faults.join(' '), JSON.stringify(doc.step1_tables)
       ].join('\n') });
@@ -701,7 +847,7 @@ async function writeTeaching(ctx, counts, outline, ask, report) {
         faults = teachProblems(doc);
       }
     }
-    if (!faults.length) break;
+    if (!faults.length || (attempt >= 1 && !blockingTeachFaults(doc).length)) break;
   }
   rejectDraft(blockingTeachFaults(doc));
   let missing = missingSubpoints(doc, outline.subpoints);
@@ -731,10 +877,12 @@ async function ensureCsat(ask, system, ctx, report, current) {
       system, bucket: 'advanced', count: 1,
       prompt: [
         'csat_preview 객체만 반환하라. {"csat_preview":{...}}',
-        CSAT_BRIEF,
+        csatBrief(ctx),
         '직전 초안의 문제점: ' + fault,
         '직전 초안: ' + JSON.stringify(box || {}),
-        '형식 1만 사용하라. 밑줄 없이 지문에 (A) [표현 / 표현], (B), (C)를 넣고 각 쌍에서 하나씩 골라 1) 표현 – 표현 – 표현 형태로 다섯 줄을 써라. 발문: 다음 글의 (A), (B), (C)에 들어갈 말로 어법상 가장 적절한 것을 고르시오.',
+        Number(ctx.unit.number) === 5
+          ? '형식 3만 사용하라. 지문에 ①<u>구</u>~⑤<u>구</u> 밑줄 다섯 곳을 두되, 정확히 한 곳만 be동사 뒤 보어(C)이고 나머지 네 곳은 모두 일반동사 뒤 목적어(O)이거나 모두 수식어(M)가 되게 하라. 발문: 다음 글의 밑줄 친 부분 중 보어(C)인 것은? (또는 나머지와 다른 것은?) 선지는 1)~5)로 각 밑줄 표현을 그대로 적고, 해설에 다섯 밑줄의 성분을 모두 적어라.'
+          : '형식 1만 사용하라. 밑줄 없이 지문에 (A) [표현 / 표현], (B), (C)를 넣고 각 쌍에서 하나씩 골라 1) 표현 – 표현 – 표현 형태로 다섯 줄을 써라. 발문: 다음 글의 (A), (B), (C)에 들어갈 말로 어법상 가장 적절한 것을 고르시오.',
         lessonBrief(ctx)
       ].join('\n')
     });
@@ -746,7 +894,7 @@ async function ensureCsat(ask, system, ctx, report, current) {
 
 async function writeProblems(ctx, counts, outline, teaching, ask, report) {
   const buckets = {};
-  const prior = teaching.concepts.flatMap((c) => c.examples.map((ex) => ex.en)).concat(priorLines(teaching.worked_examples));
+  const prior = teaching.concepts.flatMap((c) => c.examples.map((ex) => ex.en));
   const system = '중등 영문법 교재 문항 작성자.\n' + RULES;
   for (const [index, bucket] of BUCKETS.entries()) {
     const count = counts[bucket];
@@ -757,9 +905,11 @@ async function writeProblems(ctx, counts, outline, teaching, ask, report) {
     for (let attempt = 0; attempt < 2; attempt++) {
       const prompt = brief + (attempt ? '\n이 묶음만 다시 작성합니다: ' + faults.join(' ') : '');
       result = await ask('problems', { system, prompt, bucket, count });
-      faults = bucketFaults(bucket, asArray(result && result.items), count, ctx.unit.preview);
+      faults = bucketFaults(bucket, asArray(result && result.items), count, ctx.unit.preview, ctx.unit.number);
+      faults.push(...sourceFaults(ctx, bucket, count, asArray(result && result.items)));
       if (bucket === 'advanced') {
-        faults.push(...bucketFaults('reserve', asArray(result?.reserve), counts.reserve, ctx.unit.preview));
+        faults.push(...bucketFaults('reserve', asArray(result?.reserve), counts.reserve, ctx.unit.preview, ctx.unit.number));
+        faults.push(...sourceFaults(ctx, 'reserve', counts.reserve, asArray(result?.reserve)));
       }
       if (!faults.length) break;
     }
@@ -805,8 +955,8 @@ async function runDraft(ctx, ask, onProgress) {
     total_questions: listProblems(doc).length,
     reserve_questions: doc.problems.reserve.length,
     step2_examples: examples.length,
-    step2_printed: examples.filter((ex) => ex.type === 'printed').length,
-    step2_dictation: examples.filter((ex) => ex.type === 'lecture_only').length,
+    step2_representative: examples.filter((ex) => ex.type === 'printed').length,
+    step2_lecture: examples.filter((ex) => ex.type === 'lecture_only').length,
     step2_concept_examples: doc.concepts.map((c) => c.examples.length),
     generated_at: new Date().toISOString()
   };
@@ -838,6 +988,7 @@ module.exports = {
   listProblems,
   ruleQa,
   teachProblems,
+  blockingTeachFaults,
   csatReady,
   blankRatio,
   fitBlankRatio,

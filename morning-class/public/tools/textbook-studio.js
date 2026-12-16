@@ -9,7 +9,7 @@
     HOOK: '도입', FORMULA: '핵심 공식', ONE_LINER: '한 줄 예문', USAGE: '용법',
     PAIR: '짝 표현', FORMS: '형태 변화', TRAP: '오류 교정', BAN: '주의 사항',
     TRANSFORM: '문장 전환', FUN: '읽을거리', CONCEPT_CHECK: '개념 확인',
-    QUIZ: '퀴즈', CLOSER: '마무리', TABLE: '표', DICTATION: '받아쓰기',
+    QUIZ: '퀴즈', CLOSER: '마무리', TABLE: '표', DICTATION: '강의 예문',
     WORKED: '풀이', REVIEW: '복습'
   };
   const formats = { html: '강의 HTML', script: '강의 대본', pdf: 'PDF', pptx: 'PPTX', editable: '편집용 PPTX', json: 'JSON' };

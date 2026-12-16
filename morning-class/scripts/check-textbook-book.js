@@ -52,6 +52,9 @@ const longBook = service.stitchBook(volume, 'student', [
   const row = new RegExp('cover-code">' + code + '<[\\s\\S]*?cover-page">' + page + '<');
   if (!row.test(longBook.html)) throw new Error('long title ' + code + ' lost page ' + page);
 });
+if (!longBook.html.includes('<span class="cover-name">일반동사 현재시제와 <span class="nowrap">do/does</span></span>')) {
+  throw new Error('cover title may break inside do/does');
+}
 const leaked = service.stitchBook(Object.assign({}, volume, { title: '테스트 {{target: comes}} {{target' }), 'student', parts, []);
 if (leaked.html.includes('{{target')) throw new Error('target token survived the book');
 if (!leaked.html.includes('<u>comes</u>')) throw new Error('target was not underlined on the cover');
@@ -80,6 +83,32 @@ if (boundCheck.includes('&;') || !boundCheck.includes('&amp;')) throw new Error(
 if (!boundCheck.includes('<span class="nowrap">(a), (b)</span>')) throw new Error('bindPhrases did not keep (a), (b) together');
 if (!boundCheck.includes('plays,') || !boundCheck.includes('reads.')) throw new Error('bindPhrases dropped punctuation');
 console.log(JSON.stringify({ pages: book.pageCount, toc: book.toc, clinic: withClinic.pageCount, rows: blanks.length }));
+
+(async function checkCoverSlash() {
+  // A line break inside "do/does" extracted as "dodoes/" in a printed book.
+  const toc = service.stitchBook(volume, 'student', [
+    { code: '002', title: '일반동사 현재시제와 do/does', sheets: [sheet(1, 1, '002')] }
+  ], []);
+  const browser = await launchChromium();
+  try {
+    const page = await browser.newPage();
+    await page.emulateMediaType('print');
+    await page.setContent(toc.html);
+    await page.addStyleTag({ content: '.cover-name { max-width: 38mm; }' });
+    await page.evaluate(() => document.fonts.ready);
+    const pdf = await page.pdf({ printBackground: true, preferCSSPageSize: true });
+    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const first = await (await getDocument({ data: new Uint8Array(pdf) }).promise).getPage(1);
+    const words = (await first.getTextContent()).items.map((item) => item.str).join('');
+    assert.ok(words.includes('do/does'), 'cover text: ' + words);
+    assert.ok(!/dodoes/.test(words));
+  } finally {
+    await browser.close();
+  }
+}()).catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});
 
 (async function checkBoundPdf() {
   const sample = require('../src/services/grammarTextbook/sample-unit-021.json');

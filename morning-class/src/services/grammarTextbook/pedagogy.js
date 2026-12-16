@@ -38,20 +38,20 @@ const TASKS = {
     '짧은 구의 경계를 묶고 그 안의 지정된 단어 하나의 품사를 밝힌다. 품사와 구 전체를 답하는 발문을 구분한다.',
     '어색하게 끊은 단어 덩어리를 고치고 같은 낱말이 두 문장에서 서로 다른 품사로 쓰인 근거를 찾는다. 문장성분 기호는 쓰지 않는다.'],
   5: ['analysis',
-    '품사 이름 대신 문장성분 S·V·O·C·M을 고르게 한다. C는 be동사 뒤 주격 보어로 제한한다.',
-    '주어·동사는 물론 목적어·보어·수식어의 범위를 덩어리째 표시한다. SVO와 SVOO에서 목적어 하나와 둘(받는 사람·주는 것)도 짧게 대조한다.',
-    '주어를 설명하는 C와 동작의 대상인 O, 덧붙인 M을 혼동한 분석을 고친다. 두 목적어를 전치사로 전환하지 않는다.'],
+    '품사 이름 대신 문장성분 S·V·O·C·M을 고르게 한다. C는 be동사 뒤 주격 보어로 제한하고 문장 형식 이름이나 두 개의 목적어는 쓰지 않는다.',
+    '주어·동사는 물론 목적어·보어·수식어의 범위를 덩어리째 표시한다. 같은 동사 뒤에서도 목적어(O)와 수식어(M)를 구별시킨다.',
+    '주어를 설명하는 C와 동작의 대상인 O, 덧붙인 M을 혼동한 분석을 고친다. O·C·M 구별을 새 문장에서 다시 묻는다.'],
   6: ['contrast',
     '형용사는 명사를 수식하거나 문장에서 보어로 쓰인다. 명사 앞과 be동사 뒤의 두 쓰임을 구별한다.',
     '형용사와 부사를 선택하고 부사의 수식 대상이 동사·형용사·다른 부사·문장 전체 중 무엇인지 찾는다.',
-    '명사를 수식하는 형용사와 be동사 뒤 보어인 형용사를 바꾸어 써 보고 동작을 꾸미는 부사의 형태 오류를 고친다.'],
+    '형용사와 부사의 자리를 바로잡고 형용사 또는 부사 하나를 넣어 완성하는 짧은 기본 문장을 쓴다. 품사를 바꿔 문장을 다시 쓰는 전환은 내지 않는다.'],
   7: ['analysis',
     '1형식(SV)과 2형식(SVC)을 구별하고 주격 보어가 주어를 어떻게 설명하는지 확인한다.',
     'be동사 뒤 명사·형용사 보어와 감각동사 look/sound/taste/feel 뒤 형용사 보어를 찾아 주어와 연결한다.',
     '1형식의 수식어와 2형식의 보어를 혼동한 분석을 바로잡고 감각동사 뒤에서 주어의 상태를 나타내는 형용사가 필요한 근거를 밝힌다.'],
   8: ['review',
     'be동사와 일반동사, 명사의 수와 대명사의 격, 품사와 문장성분 등 서로 혼동하기 쉬운 개념을 진단한다.',
-    '동사의 부정·의문 전환, 명사·대명사의 형태, 구의 경계, S·V·O·C·M, 수식 대상과 주격 보어를 해당 목표에 맞게 확인한다.',
+    '동사의 부정·의문 전환, 명사·대명사의 형태, 구의 경계, S·V·O·C·M, 수식 대상과 주격 보어를 해당 목표에 맞게 확인한다. 모든 문장은 현재시제로만 쓴다.',
     '일치·어순·격·수식 관계·1형식과 2형식 중 어디서 혼동했는지 드러나는 오류를 낸다. 문장 자체와 성분 분석의 오류를 구분한다.'],
 
   9: ['form', 'was/were와 규칙·불규칙 과거형을 구분한다.', '시간 표현을 바꾸어 현재 문장을 과거 문장으로 쓴다.', 'be동사의 과거형과 일반동사의 과거 부정·의문문에서 did 뒤 원형을 대조한다.'],
@@ -162,6 +162,47 @@ function numberOf(unit) {
   return Number(unit && (unit.number || unit.code));
 }
 
+// Extra instructions that make a unit's level and scope unambiguous. They are
+// part of the unit context, so every model call (drafting, rewriting, solving)
+// sees them and changing one makes the saved manuscript stale.
+const GUARDS = {
+  5: '5강은 문장성분 S·V·O·C·M의 뜻과 구별만 다룬다. 문장 형식 이름(몇 형식)과 SVO 같은 형식 기호, 목적어가 둘 이상 오는 문형은 설명·표·예문·문제 어디에도 쓰지 마라. 이를 다루지 않는다는 문구도 학생용 글에 쓰지 마라. 목적어(O)는 동사 뒤 동작의 대상, 보어(C)는 be동사 뒤에서 주어를 설명하는 말, 수식어(M)는 덧붙이는 말이다. 특히 O와 C와 M을 구별시키는 문항을 고루 넣어라. 수능 맛보기도 수 일치가 아니라 지문 속 밑줄 친 어구의 문장성분(S/V/O/C/M) 판별 또는 O/C/M 구별 문제로 낸다. 분석 오류를 고치는 문항은 문장 아래 분석 줄(예: We(S) – eat(V) – lunch(O) – at noon(C))을 주고 “분석 줄 전체를 바르게 고쳐 쓰시오”로 묻고, 정답에는 고친 분석 줄 전체를 적어라. 선택 괄호는 [ A / B / C ] 하나의 대괄호로만 묶는다. 이유를 말하게 하는 서술형은 내지 마라(정답이 하나로 정해지는 성분 분석·고쳐 쓰기만).',
+  6: '초등 5학년 입문 수준이다. 형용사·부사의 자리와 형태를 구별하고 기본 문장을 완성하는 문제만 낸다. 품사를 바꿔 문장을 다시 쓰는 전환·바꿔 쓰기(예: Our neighbor is friendly.를 We have a friendly neighbor.로, She is a quick learner.를 She learns quickly.로)는 만들지 마라. 영작은 4~7단어의 짧은 문장에 형용사나 부사 하나를 넣는 정도로 제한한다.',
+  7: '유형을 고루 쓴다. 문장 형식 쓰기, 주격 보어 찾기, look 영작처럼 같은 모양의 문항이 STEP 03과 STEP 04에 되풀이되면 안 된다. 오류 수정, be동사 1형식(He is here.)과 2형식(He is tall.) 대조, 감각동사 look·sound·taste·feel 네 개만 골고루 사용하라(smell·seem·become 등 다른 동사는 쓰지 마라). 같은 type은 한 관문에서 되도록 2개, 최대 3개까지만 쓰고, 앞 관문에서 쓴 type은 뒤 관문에서 반복하지 마라.',
+  8: '1~7강 현재시제 범위 안에서만 출제한다. 과거시제(was, were, did, gave, went 등 모든 과거형과 yesterday, ago)와 3·4·5형식, 목적어가 둘 이상 오는 문형은 문항·지문·보기 어디에도 쓰지 마라. 이를 다루지 않는다는 문구도 쓰지 마라. 모든 문항과 수능 맛보기에 실제로 평가하는 강 번호 source_unit(1~7 정수)을 넣어라.'
+};
+
+const PRESENT_ONLY = '이유·차이를 말로 서술하게 하는 문항은 내지 마라(이유는 explanation에 적고, 정답은 하나로 정해지게 한다). 모든 영어 문장(예문·문항·수능 지문 포함)은 현재시제로만 쓴다. was·were·did·과거형 동사, yesterday, last week/Sunday, ago, 과거 이야기체 지문은 쓰지 마라.';
+
+function unitGuard(unit) {
+  const n = numberOf(unit);
+  const guard = GUARDS[n] || '';
+  return n >= 1 && n <= 8 ? (guard ? guard + ' ' : '') + PRESENT_ONLY : guard;
+}
+
+const PAST = /\b(?:was|were|did|had|went|came|saw|took|made|ate|wrote|bought|sent|told|gave|said|got|found|knew|met|ran|sat|stood|felt|heard|thought|brought|taught|began|drank|spoke|swam|flew|drew|won)\b|\byesterday\b|\blast\s+(?:night|week|year|month|summer|winter|weekend)\b|\b\d+\s+(?:days?|weeks?|months?|years?|hours?)\s+ago\b|\b(?:a|an|two|three|few)\s+(?:days?|weeks?|months?|years?|hours?)\s+ago\b/i;
+const DITRANSITIVE = /\b(?:give|gives|send|sends|show|shows|teach|teaches|buy|buys|tell|tells|bring|brings|lend|lends|cook|cooks|make|makes)\s+(?:me|you|him|her|us|them)\s+(?:a|an|the|some|any|my|your|his|her|our|their|\d+)\b/i;
+const FORM_NAMES_EARLY = /[1-5]\s*형식|(?<![A-Za-z])SV(?:C|O|OO|OC)?(?![A-Za-z])/;
+const FORM_NAMES_LATE = /[3-5]\s*형식|(?<![A-Za-z])SV(?:O|OO|OC)(?![A-Za-z])/;
+const OBJECT_TERMS = /수여동사|간접\s*목적어|직접\s*목적어|두\s*(?:개의\s*)?목적어/;
+const PARAPHRASE = /바꿔\s*쓰|바꾸어\s*쓰|같은\s*뜻|품사를?\s*바꿔|paraphrase/i;
+
+// Volume 1 precedes the past tense (9강) and the 3rd to 5th sentence patterns
+// (31~33강). Report the first thing a learner could not have seen yet.
+function scopeFaults(unit, texts) {
+  const n = numberOf(unit);
+  if (!(n >= 1 && n <= 8)) return [];
+  const blob = [].concat(texts).filter((t) => t != null).map(String).join('\n');
+  const hits = [];
+  const test = (re, why) => { const m = blob.match(re); if (m) hits.push(why + ': ' + m[0].trim()); };
+  test(PAST, '아직 배우지 않은 과거시제 표현');
+  test(DITRANSITIVE, '아직 배우지 않은 4·5형식 문장');
+  test(OBJECT_TERMS, '아직 배우지 않은 수여동사·목적어 용어');
+  test(n <= 6 ? FORM_NAMES_EARLY : FORM_NAMES_LATE, '아직 배우지 않은 문장 형식 용어');
+  if (n === 6) test(PARAPHRASE, '6강에서 금지한 문장 전환·바꿔 쓰기');
+  return hits;
+}
+
 function chapterFocus(unit) {
   if (unit && unit.preview) return 'preview';
   if (unit && unit.kind === 'review') return 'review';
@@ -250,4 +291,4 @@ function reviewTargets(ctx, bucket, count) {
   return Array.from({ length: count }, (_, i) => deck[i % deck.length]);
 }
 
-module.exports = { chapterFocus, formatPlan, reviewTargets };
+module.exports = { chapterFocus, formatPlan, reviewTargets, unitGuard, scopeFaults };

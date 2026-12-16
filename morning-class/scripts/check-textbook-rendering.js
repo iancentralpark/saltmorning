@@ -18,11 +18,10 @@ const fixture = {
     explanation: '{{hl:주어}}가 하나이면 {{blank：단수}}이다. (문장 성분을 확인한다.)',
     examples: [
       { type: 'printed', en: 'You are happy.', ko: '너는 행복하다.' },
-      { type: 'printed', en: 'I am here.', ko: '나는 여기 있다.' },
+      { type: 'lecture_only', en: 'I am here.', ko: '나는 여기 있다.' },
       { type: 'lecture_only', en: 'They are friends.', ko: '그들은 친구다.' }
     ]
   }],
-  worked_examples: [{ question: 'She ___ happy.', steps: ['주어를 찾는다.', '단수형을 쓴다.'], answer: 'is' }],
   common_mistakes: [{ wrong: 'We is here.', correct: 'We are here.', reason: '주어가 복수다.' }],
   self_sentence_prompt: {
     instruction: '자신을 소개하시오.', prompts: ['이름'], model_answers: ['I am Mina.'], grading_criteria: '이름과 am을 확인한다.'
@@ -35,7 +34,8 @@ const fixture = {
     })),
     basic: [
       { id: 'short', review_unit: 2, type: '단답', question: '형태를 쓰시오: He ___ here.', answer: '<u>is</u>' },
-      { id: 'order', review_unit: 1, type: '문장 배열', question: '배열하시오: [ happy / I / am ]', answer: 'I am happy.' }
+      { id: 'order', review_unit: 1, source_unit: 3, type: '문장 배열', question: '배열하시오: [ happy / I / am ]', answer: 'I am happy.' },
+      { id: 'paren', review_unit: 2, type: '괄호 선택', question: '다음 문장의 ( ) 안에서 알맞은 것을 고르시오.\nShe [ is / are ] kind.', answer: 'is' }
     ],
     advanced: [
       {
@@ -57,12 +57,13 @@ const item = (s, id) => s.split('data-qid="' + id + '"')[1].split('</article>')[
 (async () => {
   const normalized = service.normalizeUnit(legacy);
   for (const card of normalized.concepts) {
-    assert.deepEqual(card.examples.map((e) => e.type), ['printed', 'printed', 'lecture_only']);
+    assert.deepEqual(card.examples.map((e) => e.type), ['printed', 'lecture_only', 'lecture_only'].slice(0, card.examples.length));
+    assert.ok(card.examples.length >= 2 && card.examples.length <= 3);
     assert.ok(card.examples.every((e) => !e.en.includes('{{blank')));
   }
   const { editions } = await service.buildUnit(fixture);
   const { student: { html: student }, teacher: { html: teacher }, answer: { html: key } } = editions;
-  const order = ['mc0', 'mc1', 'mc2', 'short', 'order', 'compose', 'error', 'csat_1'];
+  const order = ['mc0', 'mc1', 'mc2', 'short', 'order', 'paren', 'compose', 'error', 'csat_1'];
   for (const html of [student, teacher, key]) {
     assert.deepEqual(ids(html), order);
     assert.doesNotMatch(html, /Spare |&lt;\/?u&gt;|\{\{|STEP [1-4]\b/);
@@ -71,12 +72,19 @@ const item = (s, id) => s.split('data-qid="' + id + '"')[1].split('</article>')[
   }
   assert.equal((student.match(/class="blank-line/g) || []).length, 2);
   assert.equal((teacher.match(/class="blank-answer"/g) || []).length, 2);
-  assert.equal((student.match(/class="ex-en"/g) || []).length, 2);
+  assert.equal((student.match(/class="ex-en"/g) || []).length, 1);
+  assert.equal((student.match(/class="ex-write"/g) || []).length, 2);
+  assert.equal((student.match(/✎ 강의 예문/g) || []).length, 2);
+  assert.match(student, /class="ex-dot">•<\/span>You are /);
+  assert.doesNotMatch(student, /받아쓰기|HOW|풀이 시범/);
   assert.match(student, /class="hl">주어/);
-  assert.doesNotMatch(text(student), /They are friends|I am Mina/);
-  assert.match(text(teacher), /They are friends/);
-  assert.match(text(student), /풀이 시범[\s\S]*자주 틀리는 표현[\s\S]*개념 자기 점검[\s\S]*주어에 따른 변화/);
-  assert.match(text(key), /단수[\s\S]*They are friends[\s\S]*I am Mina[\s\S]*이름과 am/);
+  assert.doesNotMatch(text(student), /They are friends|I am here|I am Mina/);
+  assert.match(text(teacher), /I am here[\s\S]*They are friends/);
+  assert.match(text(student), /자주 틀리는 표현[\s\S]*개념 자기 점검[\s\S]*주어에 따른 변화/);
+  assert.match(text(key), /단수[\s\S]*I am here[\s\S]*They are friends[\s\S]*I am Mina[\s\S]*이름과 am/);
+  const paren = item(student, 'paren');
+  assert.match(text(paren), /다음 문장의 괄호 안에서 알맞은 것을 고르시오\./);
+  assert.doesNotMatch(paren.split('q-en')[0], /class="gap"/);
   assert.match(key, /class="blank-answer">are/);
   assert.match(item(key, 'compose'), /<u>prepared<\/u>[\s\S]*의문문 어순[\s\S]*<u>Are<\/u> &amp; <u>you<\/u>/);
   assert.ok(item(teacher, 'short').includes('<u>is</u>'));
@@ -84,14 +92,18 @@ const item = (s, id) => s.split('data-qid="' + id + '"')[1].split('</article>')[
     assert.ok(item(student, 'mc' + i).includes(name));
     assert.match(item(teacher, 'mc' + i), /mc-key"><span class="choice-num">2<\/span>/);
   }
-  for (const [id, lines] of Object.entries({ short: 1, order: 1, compose: 2, error: 3 })) {
-    assert.equal((item(student, id).match(/class="write-line"/g) || []).length, lines, id);
-    if (lines > 1) assert.ok(student.includes('class="q-item q-wide" data-qid="' + id + '"'));
+  for (const id of ['short', 'order', 'compose', 'error']) {
+    assert.equal((item(student, id).match(/class="write-line"/g) || []).length, 1, id);
   }
+  // Writing, ordering and 서술형 items own a full-width row; short answers may pair up.
+  for (const id of ['order', 'compose', 'error']) {
+    assert.ok(student.includes('class="q-item q-wide" data-qid="' + id + '"'), id + ' must be full width');
+  }
+  assert.ok(!student.includes('class="q-item q-wide" data-qid="short"'));
   const review = await service.buildUnit({ ...fixture, unit_number: 8, unit_kind: 'review' });
   for (const { html } of [review.editions.student, review.editions.teacher]) {
     const guide = text(html.split('class="study-guide diagnosis"')[1].split('</section>')[0]);
-    assert.match(guide, /2문항 이상.*01, 03, 05번 → UNIT 001.*02, 04번 → UNIT 002.*06번 → UNIT 003/);
+    assert.match(guide, /2문항 이상.*01, 03번 → UNIT 001.*02, 04, 06번 → UNIT 002.*05, 07번 → UNIT 003/);
     assert.doesNotMatch(guide, /UNIT 00[78]/);
   }
   const preview = await service.buildUnit({ ...fixture, unit_number: 30, preview: true });

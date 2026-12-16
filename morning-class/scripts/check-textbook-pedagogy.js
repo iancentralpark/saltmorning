@@ -80,8 +80,9 @@ assert.equal(chapterFocus(at(96)), 'error');
 assert.equal(chapterFocus(at(30)), 'preview');
 assert.match(at(6).objective, /^형용사는 명사를 수식하거나 문장에서 보어로 쓰인다\./);
 assert.doesNotMatch(JSON.stringify(units), /명사·보어를 수식/);
-assert.match(at(5).objective, /3형식\(SVO\).*4형식\(SVOO\)/);
-assert.match(at(5).boundary, /31강.*33강/);
+assert.match(at(5).objective, /주어\(S\).*목적어\(O\).*보어\(C\).*수식어\(M\)/);
+assert.doesNotMatch(at(5).objective + at(5).mastery + at(5).points.split('이번 강의에서 미루는 내용')[0], /3형식|4형식|SVOO|SVO\b|두 목적어|수여동사/);
+assert.match(at(5).boundary, /몇 형식.*목적어가 둘 이상.*넣지 않는다.*31강.*33강/);
 for (const n of [6, 31, 33]) assert.ok(at(n).prerequisite.includes(`5강 ${at(5).title}`));
 
 for (const [n, terms] of [
@@ -89,7 +90,7 @@ for (const [n, terms] of [
   [2, ['3인칭 단수', '-s', '-es', '-ies', 'do/does', '동사원형']],
   [3, ['불규칙 복수형', '주격', '목적격', '소유격']],
   [4, ['품사', '구의 경계', '단어 덩어리']],
-  [5, ['S·V·O·C·M', '목적어', '수식어', 'SVOO']],
+  [5, ['S·V·O·C·M', '목적어', '수식어', '보어']],
   [6, ['명사를 수식', '보어로 쓰인다', '부사의 수식 대상']],
   [7, ['1형식', '2형식', '주격 보어', '감각동사']],
   [8, ['진단', '문장 분석', '오류 수정', '오개념']],
@@ -146,4 +147,20 @@ for (const review of reviews) {
     assert.ok(targets.every((n) => allowed.has(n)));
   }
 }
+const { scopeFaults, unitGuard } = require('../src/services/grammarTextbook/pedagogy');
+assert.match(unitGuard(at(5)), /문장 형식 이름.*목적어가 둘 이상/);
+assert.match(unitGuard(at(6)), /바꿔 쓰|문장 전환|품사 전환|paraphrase|패러프레이즈/i);
+assert.match(unitGuard(at(7)), /3개|세 번|최대/);
+assert.match(unitGuard(at(8)), /현재시제/);
+assert.equal(unitGuard(at(21)), '');
+assert.match(unitGuard(at(1)), /현재시제로만/);
+assert.deepEqual(scopeFaults(at(21), ['I went home yesterday.']), []);
+assert.ok(scopeFaults(at(8), ['She gave me a book.']).length);
+assert.ok(scopeFaults(at(8), ['I visited Busan last summer.']).length);
+assert.ok(scopeFaults(at(5), ['이 문장은 3형식(SVO)이다.']).length);
+assert.ok(scopeFaults(at(5), ['Mina gives her friend a gift. 수여동사와 두 목적어']).length);
+assert.ok(scopeFaults(at(6), ['같은 뜻이 되도록 바꿔 쓰시오.']).length);
+assert.equal(scopeFaults(at(7), ['1형식은 S+V, 2형식은 S+V+C이다.']).length, 0);
+assert.ok(scopeFaults(at(7), ['목적어를 가진 3형식 문장']).length);
+assert.equal(scopeFaults(at(6), ['She buys them every day.']).length, 0);
 console.log(`Pedagogy OK: ${volumes.length} volumes, ${plans.size} stage plans, ${questions} review assignments.`);

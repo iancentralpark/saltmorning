@@ -8,7 +8,7 @@
     HOOK: '도입예문', FORMULA: '핵심 규칙', ONE_LINER: '한줄 예문', USAGE: '용법 구분',
     PAIR: '짝꿍 표현', FORMS: '형태 변화', TRAP: '비문 ↔ 정문', BAN: '예외·금지',
     TRANSFORM: '전환 공식', FUN: '어원·배경', CONCEPT_CHECK: '개념 확인',
-    QUIZ: '내신 퀴즈', CLOSER: '마무리', TABLE: '정리표', DICTATION: '받아쓰기',
+    QUIZ: '내신 퀴즈', CLOSER: '마무리', TABLE: '정리표', DICTATION: '강의 예문',
     WORKED: '문제 풀이', REVIEW: '복습'
   };
 
