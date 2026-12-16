@@ -19,7 +19,8 @@ async function main() {
     const posts = [];
     const studio = [];
     const summary = { printedQuestions: 28, totalQuestions: 32, reserveQuestions: 4, rechecked: 1, unresolved: 0 };
-    const catalog = { units, volumes, savedUnits: [1, 2], staleUnits: [1], unboundVolumes: [1] };
+    const catalog = { units, volumes, savedUnits: [1, 2], staleUnits: [1], unboundVolumes: [1],
+      draftUnits: [2, 4], recentJobs: { 1: { status: 'error', failed: [{ code: '003', error: '재검수 불일치' }] } } };
     page.on('pageerror', (e) => errors.push(e.message));
     await page.setRequestInterception(true);
     page.on('request', (request) => {
@@ -47,12 +48,16 @@ async function main() {
         return json({ jobId: 'new-book' });
       }
       if (endpoint.endsWith('/jobs/new-book')) {
+        catalog.savedUnits = units.slice(0, 8).map((u) => u.number);
+        catalog.staleUnits = catalog.draftUnits = catalog.unboundVolumes = [];
+        catalog.recentJobs = {};
         return json({ status: 'done', volume: 1, made: units.slice(0, 8).map((u) => u.code), summary: [summary] });
       }
       if (endpoint.endsWith('/book')) {
         return json({ volume: 1, html: 'Book', revision: 'new-book', pageCount: 51, summary: [summary] });
       }
       if (endpoint.endsWith('/preview')) {
+        if (url.searchParams.get('source') === 'draft') return json({ stale: true, html: 'Draft' });
         const stale = endpoint.includes('/units/1/');
         return json({ stale, edition: url.searchParams.get('edition'), revision: 'new-unit', summary,
           html: stale ? 'Old' : 'New', pageCount: 6, pages: { student: 6, teacher: 6, answer: 4 } });
@@ -75,6 +80,19 @@ async function main() {
     await status('이전 원고 미리보기');
     assert.equal(await canPrint(), false);
     assert.ok(await page.$eval('#btnOpenTab', (button) => button.disabled));
+    await page.click('#tbWork summary');
+    assert.match(await page.$eval('#tbWork details', (e) => e.innerText), /재검수 불일치/);
+    await page.evaluate(() => [...document.querySelectorAll('#tbWork button')].find((b) => b.textContent === '작업본').click());
+    await status('2강 작업본 미리보기');
+    assert.equal(await canPrint(), false);
+    assert.equal(await page.$eval('#previewFrame', (e) => e.srcdoc), 'Draft');
+    if (process.env.TEXTBOOK_SCREENSHOT) {
+      const panel = await page.$('#textbookBox .tb-lecture');
+      await panel.screenshot({ path: process.env.TEXTBOOK_SCREENSHOT });
+    }
+    await page.evaluate(() => [...document.querySelectorAll('#tbWork button')].find((b) => b.parentElement.textContent.includes('002강') && b.textContent === '저장본').click());
+    await status('인쇄 28문항');
+    assert.equal(await canPrint(), true);
     await page.select('#tbUnit', '2');
     await status('인쇄 28문항');
     assert.equal(await canPrint(), true);
@@ -90,6 +108,9 @@ async function main() {
     assert.equal(await canPrint(), false);
     assert.ok(await page.$eval('#tbSlides', (button) => button.disabled));
     assert.deepEqual(posts, []);
+    await page.click('#tbResume');
+    await status('표지·목차 포함');
+    assert.deepEqual(posts, [{ resume: true }]);
     await page.click('#btnTbForceMonth');
     await status('표지·목차 포함');
     await page.click('[data-edition="teacher"]');
@@ -101,7 +122,7 @@ async function main() {
     await status('검수된 PDF');
     assert.deepEqual(downloads[1], ['/api/grammar-clinic/textbook/volumes/1/pdf',
       { edition: 'teacher', clinic: '2', theme: 'navy', revision: 'new-book' }]);
-    assert.deepEqual(posts, [{ force: true }]);
+    assert.deepEqual(posts, [{ resume: true }, { force: true }]);
     assert.deepEqual(errors, []);
     console.log('Textbook UI: stale and missing manuscripts blocked; print matches the selected revision and edition.');
   } finally {

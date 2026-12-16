@@ -80,6 +80,10 @@
     }
     #textbookBox { min-width: 0; }
     #textbookBox .btn { width: 100%; text-align: center; white-space: normal; }
+    #textbookBox #tbWork .btn, #textbookBox #tbRefreshWork { width:auto; padding:.3rem .48rem; font-size:.76rem; }
+    #tbWork { margin-top:.4rem; max-height:15rem; overflow:auto; font-size:.8rem; }
+    #tbWork details { overflow-wrap:anywhere; }
+    #tbResume[hidden] { display:none; }
     .tb-lecture { background:#f0f7f3; border:1px solid #c6ddd1; padding:.75rem; border-radius:12px; color:#245540; }
     .tb-lecture header { display:flex; align-items:center; justify-content:space-between; gap:.4rem; font-size:.86rem; }
     #tbLectureStatus { font-size:.75rem; }
@@ -211,6 +215,12 @@
             <label>권
               <select id="tbVolume"></select>
             </label>
+            <section class="tb-lecture">
+              <header><strong>저장본 · 작업 내역</strong><button type="button" class="btn btn-ghost btn-sm" id="tbRefreshWork">새로고침</button></header>
+              <div id="tbWork"></div>
+              <p class="hint" id="tbDraftHint">작업본은 단원 검수를 통과한 임시 원고입니다. 합본 저장 전에는 미리보기만 가능합니다.</p>
+              <button type="button" class="btn btn-ghost" id="tbResume" hidden>작업본으로 이어 만들기</button>
+            </section>
             <label>단원
               <select id="tbUnit"></select>
             </label>
@@ -1215,6 +1225,78 @@
       return '<option value="' + u.number + '">' + u.code + ' ' + u.title + mark + '</option>';
     }).join('');
     if (units.some(function (u) { return u.number === prev; })) $('tbUnit').value = String(prev);
+    showTbWork();
+  }
+
+  function showTbWork() {
+    var vol = Number($('tbVolume').value);
+    var job = (tbCatalog.recentJobs || {})[vol];
+    var root = $('tbWork');
+    root.replaceChildren();
+    function button(parent, label, action) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn btn-ghost btn-sm';
+      b.textContent = label;
+      b.onclick = action;
+      parent.appendChild(b);
+    }
+    if (job && job.status === 'running' && !tbPoll) {
+      button(root, '진행 상황 보기 · ' + job.message, function () {
+        if (tbPoll) return;
+        if (job.unitNumber) $('tbUnit').value = job.unitNumber;
+        fillTbEditors();
+        rememberTbSelection();
+        watchTbJob(job.id, job.kind);
+      });
+    }
+    var anyDraft = false;
+    tbCatalog.units.filter(function (u) { return u.volume === vol; }).forEach(function (u) {
+      var saved = (tbCatalog.savedUnits || []).includes(u.number);
+      var draft = (tbCatalog.draftUnits || []).includes(u.number);
+      var failure = job && (job.failed || []).find(function (f) { return f.code === u.code; });
+      if (!saved && !draft && !failure) return;
+      var row = document.createElement('div');
+      row.style.cssText = 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:5px 0;font-size:13px';
+      row.textContent = u.code + '강';
+      function open(source) {
+        if ($('tbUnit').disabled) return renderTextbook(source, u.number);
+        $('tbUnit').value = u.number;
+        selectTbUnit(source);
+      }
+      if (saved) button(row, '저장본', function () { open('saved'); });
+      if (draft) button(row, '작업본', function () { open('draft'); });
+      anyDraft = anyDraft || draft;
+      root.appendChild(row);
+      if (failure) {
+        var detail = document.createElement('details');
+        var title = document.createElement('summary');
+        title.textContent = '검수 실패';
+        title.style.cssText = 'color:#ba4439;cursor:pointer';
+        detail.append(title, document.createTextNode(failure.error));
+        row.appendChild(detail);
+      }
+    });
+    if (job && job.status === 'error' && !job.failed.length) {
+      var message = document.createElement('p');
+      message.textContent = job.message;
+      root.appendChild(message);
+    }
+    if (!root.childElementCount) root.textContent = '이 권에 저장된 원고가 없습니다.';
+    var failed = job && job.failed && job.failed.length;
+    $('tbResume').hidden = (!anyDraft && !failed) || !!tbPoll || !!(job && job.status === 'running');
+    $('tbResume').textContent = failed ? '실패 단원 재시도 · 이어 만들기' : '작업본으로 이어 만들기';
+    $('tbDraftHint').textContent = tbCatalog.draftsUnavailable ? '작업본을 조회하지 못했습니다. 새로고침해 주세요.'
+      : anyDraft || failed ? '작업본은 24시간 동안 미리볼 수 있습니다. 이어 만들기는 유효한 작업본과 최신 저장본을 사용하고 실패·누락·이전 단원만 새로 생성합니다.'
+      : '저장본은 새로 생성하지 않고 바로 열 수 있습니다.';
+  }
+
+  function refreshTbWork() {
+    return toolFetch('/api/grammar-clinic/textbook').then(function (data) {
+      if (mode !== 'textbook') return;
+      tbCatalog = data;
+      fillTbUnits();
+    }).catch(function () { $('tbDraftHint').textContent = '작업 내역을 불러오지 못했습니다. 새로고침해 주세요.'; });
   }
 
   function tbUnitRecord() {
@@ -1348,6 +1430,7 @@
   }
 
   function lockTb() {
+    $('tbResume').disabled = true;
     ++tbPreviewRequest;
     $('tbSlides').disabled = $('tbScript').disabled = true;
     $('tbVolume').disabled = $('tbUnit').disabled = true;
@@ -1405,10 +1488,12 @@
           if (job.status !== 'done' && job.status !== 'error') return;
           stopTbPoll();
           forgetTbJob();
+          ++tbPreviewRequest;
+          if (kind === 'volume' || job.status === 'error') refreshTbWork();
           if (job.status === 'error') {
             hideTbBar();
             rememberBookAfter(false);
-            setStatus(job.error || '생성 실패', 'error');
+            setStatus((job.error || '생성 실패') + (job.failed && job.failed.length ? ' 단원별 사유는 작업 내역의 검수 실패를 눌러 확인하세요.' : ''), 'error');
             unlockTb();
             return;
           }
@@ -1457,11 +1542,13 @@
           hideTbBar();
           setStatus(err.message || '생성 상태를 확인하지 못했습니다.', 'error');
           unlockTb();
+          refreshTbWork();
         });
     }, 2000);
   }
 
   function unlockTb() {
+    $('tbResume').disabled = false;
     showLectureStatus();
     $('tbVolume').disabled = $('tbUnit').disabled = false;
     document.querySelectorAll('#tbEdition .tab').forEach(function (el) { el.disabled = false; });
@@ -1553,6 +1640,8 @@
       } else if ((data.savedUnits || []).indexOf(n) >= 0) {
         setStatus(n + '강 저장된 본문을 다시 엽니다.');
         renderTextbook();
+      } else if ((data.draftUnits || []).includes(n)) {
+        renderTextbook('draft');
       }
     }).catch(function (err) {
       if (request === tbPreviewRequest) setStatus(err.message || '교재 목록을 불러오지 못했습니다.', 'error');
@@ -1596,7 +1685,7 @@
     showTbMeta();
   }
 
-  function startTbMonth(force) {
+  function startTbMonth(force, resume) {
     var vol = Number($('tbVolume').value);
     if (!vol) return;
     stopTbPoll();
@@ -1605,12 +1694,13 @@
     var isForce = force === true;
     setStatus(isForce
       ? (vol + '권 전체 단원을 기존 캐시 없이 새 1~7단계 파이프라인으로 강제 재생성합니다.')
+      : resume ? (vol + '권 작업본을 확인하고 실패·누락·이전 단원을 다시 만듭니다.')
       : (bookAfterOn()
         ? (vol + '권의 없거나 구버전인 단원을 새 파이프라인으로 만든 뒤 표지와 목차를 붙입니다.')
         : (vol + '권에서 없거나 구버전인 단원을 찾기 시작합니다.')));
     toolFetch('/api/grammar-clinic/textbook/volumes/' + vol + '/generate', {
       method: 'POST',
-      body: isForce ? { force: true } : {}
+      body: isForce ? { force: true } : resume ? { resume: true } : {}
     })
       .then(function (data) {
         if (!data.jobId) throw new Error('권 작업을 시작하지 못했습니다.');
@@ -1682,9 +1772,10 @@
       });
   }
 
-  function renderTextbook() {
-    tbView = 'unit';
-    var n = Number($('tbUnit').value);
+  function renderTextbook(source, previewNumber) {
+    var draft = source === 'draft';
+    tbView = draft ? 'draft' : 'unit';
+    var n = previewNumber || Number($('tbUnit').value);
     if (!n) return;
     var request = ++tbPreviewRequest;
     $('btnOpenTab').disabled = $('btnTbPrint').disabled = true;
@@ -1692,11 +1783,12 @@
     if (!tbPoll) showTbBar(45);
     $('btnGenerate').disabled = true;
     $('btnGenerate2').disabled = true;
-    toolFetch('/api/grammar-clinic/textbook/units/' + n + '/preview?edition=' + encodeURIComponent(tbEdition))
+    toolFetch('/api/grammar-clinic/textbook/units/' + n + '/preview?edition=' + encodeURIComponent(tbEdition) + (draft ? '&source=draft' : ''))
       .then(function (data) {
         if (request !== tbPreviewRequest) return;
-        last = { htmlPreview: data.html, pdfUrl: data.stale ? null : unitPdfUrl(n, data.edition, data.revision) };
+        last = { htmlPreview: data.html, pdfUrl: draft || data.stale || previewNumber ? null : unitPdfUrl(n, data.edition, data.revision) };
         showPreview();
+        if (draft) return setStatus(n + '강 작업본 미리보기 · 합본 검수 전이라 인쇄할 수 없습니다.');
         if (data.stale) {
           setStatus(n + '강 이전 원고 미리보기 · 인쇄하려면 새 기준으로 다시 만드세요.');
           return;
@@ -1721,7 +1813,7 @@
 
   function generate() {
     if (mode === 'textbook') {
-      renderTextbook();
+      renderTextbook(tbView);
       return;
     }
     if (mode === 'lecture') {
@@ -1853,7 +1945,7 @@
     });
   });
 
-  function selectTbUnit() {
+  function selectTbUnit(source) {
     ++tbPreviewRequest;
     tbView = 'unit';
     last = null;
@@ -1864,7 +1956,9 @@
     showTbMeta();
     rememberTbSelection();
     var n = Number($('tbUnit').value);
-    if (tbCatalog && (tbCatalog.savedUnits || []).indexOf(n) >= 0) renderTextbook();
+    if (source === 'draft') renderTextbook('draft');
+    else if (tbCatalog && (tbCatalog.savedUnits || []).indexOf(n) >= 0) renderTextbook();
+    else if (tbCatalog && (tbCatalog.draftUnits || []).includes(n)) renderTextbook('draft');
     else setStatus('아직 생성하지 않은 단원입니다.');
   }
   $('tbVolume').addEventListener('change', function () { fillTbUnits(); selectTbUnit(); });
@@ -1874,6 +1968,7 @@
       applyTbEdition(btn.getAttribute('data-edition') || 'student');
       rememberTbSelection();
       if (tbView === 'book') fetchBook();
+      else if (tbView === 'draft') renderTextbook('draft');
       else if (tbCatalog && (tbCatalog.savedUnits || []).indexOf(Number($('tbUnit').value)) >= 0) renderTextbook();
     });
   });
@@ -1891,6 +1986,11 @@
     });
   }
   $('btnTbMonth').addEventListener('click', function () { startTbMonth(false); });
+  $('tbRefreshWork').addEventListener('click', refreshTbWork);
+  $('tbResume').addEventListener('click', function () {
+    rememberBookAfter(true);
+    startTbMonth(false, true);
+  });
   if ($('btnTbForceMonth')) {
     $('btnTbForceMonth').addEventListener('click', function () {
       rememberBookAfter(true);

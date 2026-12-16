@@ -4426,7 +4426,9 @@ router.get('/grammar-clinic/textbook/jobs/:id', requireRole('teacher', 'admin'),
 router.post('/grammar-clinic/textbook/volumes/:n/generate', requireRole('teacher', 'admin'), async (req, res) => {
   try {
     const force = !!(req.body && req.body.force);
-    const started = await grammarTextbook.startVolumeJob(req.params.n, grammarOwnerKey(req), { force });
+    const started = await grammarTextbook.startVolumeJob(req.params.n, grammarOwnerKey(req), {
+      force, resume: req.body?.resume === true
+    });
     res.status(202).json(started);
   } catch (e) {
     res.status(e.statusCode || 500).json({ error: e.message || 'Could not start the monthly draft.' });

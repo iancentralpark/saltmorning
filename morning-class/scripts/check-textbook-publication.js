@@ -115,7 +115,20 @@ async function main() {
   assert.deepEqual(await store.snapshot(numbers), before);
   for (const n of numbers) assert.equal((await lectures.get(await service.lectureSource(n))).revision, lessonRevisions[n - 1]);
   assert.equal((await service.renderVolume(1, 'teacher')).pageCount, book.pageCount);
+  const recovery = await service.listTextbook();
+  assert.deepEqual(recovery.draftUnits, numbers);
+  assert.equal(recovery.recentJobs[1].status, 'error');
+  assert.equal((await service.renderUnit(1, 'student', 'draft')).revision, failed.id);
+  assert.equal((await service.renderUnit(1)).revision, forced.id);
+  await assert.rejects(service.renderUnitPdf(1, 'student', 'draft', failed.id), { statusCode: 409 });
   failEdition = null;
+
+  const resumed = await finish(await service.startVolumeJob(1, 'test', { resume: true }));
+  assert.equal(resumed.status, 'done', resumed.error);
+  assert.equal(resumed.summary.length, 8);
+  assert.ok(resumed.summary.every((row) => row.generationId === failed.id));
+  assert.deepEqual((await service.listTextbook()).draftUnits, []);
+  assert.equal(generated.length, 16);
 
   const fourth = before.get(4);
   await store.saveDocument(4, { ...fourth.document, publication_id: 'other-run' }, { pages: fourth.pages });
@@ -147,6 +160,20 @@ async function main() {
   assert.equal(generated.length, 17, 'lecture retry must not regenerate the manuscript');
   assert.ok(!preview.html.includes('수능 맛보기'));
   assert.equal(preview.summary.printedQuestions, 14);
+  const normalDraft = draft.runDraft;
+  draft.runDraft = async (ctx, ...args) => {
+    if (ctx.unit.number === 3) throw new Error('simulated review mismatch');
+    return normalDraft(ctx, ...args);
+  };
+  const partial = await finish(await service.startVolumeJob(1, 'test', { force: true }));
+  assert.equal(partial.status, 'error');
+  assert.deepEqual(partial.failed.map((f) => f.code), ['003']);
+  assert.deepEqual((await service.listTextbook()).draftUnits, [1, 2, 4, 5, 6, 7, 8]);
+  draft.runDraft = normalDraft;
+  const count = generated.length;
+  const retry = await finish(await service.startVolumeJob(1, 'test', { resume: true }));
+  assert.equal(retry.status, 'done', retry.error);
+  assert.deepEqual(generated.slice(count), [3]);
   console.log(JSON.stringify({ generated, editions, toc: book.toc.map((part) => part.page), rollback: true }));
 }
 

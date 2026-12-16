@@ -94,6 +94,20 @@ function applyStoredCurriculum(record, saved) {
 
 async function listTextbook() {
   const saved = await store.listSaved();
+  pruneJobs();
+  const draftUnits = [];
+  const recentJobs = await recentVolumes().catch((e) => {
+    console.warn('textbook history unavailable', e.message);
+    return {};
+  });
+  for (const job of jobs.values()) {
+    const volume = job.volume || curriculumUnit(job.unitNumber)?.volume;
+    if (volume && (job.kind === 'volume' || job.status === 'running')) recentJobs[volume] = jobInfo(job);
+  }
+  const drafts = await recentCandidates().catch((e) => {
+    console.warn('textbook draft list unavailable', e.message);
+    return null;
+  });
   const stale = new Set(saved.staleUnits);
   const unboundVolumes = [];
   const lectureStatus = {};
@@ -109,6 +123,8 @@ async function listTextbook() {
     const ids = new Set();
     for (const unit of units) {
       const meta = saved.metadata.get(unit.number);
+      const draftRow = drafts?.get(unit.number);
+      if (draftRow && draftRow.document?.generation_id !== meta?.generationId) draftUnits.push(unit.number);
       ids.add(meta?.publicationId);
       if (meta?.hasDocument && meta.curriculumHash !== publication.digest(contexts.get(unit.number))) stale.add(unit.number);
       if (saved.overrides[unit.number]) {
@@ -137,6 +153,7 @@ async function listTextbook() {
     sampleUnits: Object.keys(SAMPLE_UNITS).map(Number),
     generatedUnits: saved.savedUnits,
     savedUnits: saved.savedUnits,
+    draftUnits, recentJobs, draftsUnavailable: !drafts,
     overrides: saved.overrides,
     staleUnits: [...stale],
     lectureStatus,
@@ -1733,7 +1750,9 @@ async function renderUnit(unitNumber, edition, source) {
   }
   const units = volumeUnits(record.volume);
   const snapshot = await store.snapshot(units.map((u) => u.number));
-  const doc = source === 'sample' ? SAMPLE_UNITS[record.number] : snapshot.get(record.number).document;
+  const doc = source === 'sample' ? SAMPLE_UNITS[record.number]
+    : source === 'draft' ? (await recentCandidates(record.number)).get(record.number)?.document
+    : snapshot.get(record.number).document;
   if (!doc) {
     const err = new Error(record.code + '강 본문은 아직 없습니다. 개념 단원이면 이 단원 생성으로 만듭니다.');
     err.statusCode = 409;
@@ -1744,14 +1763,14 @@ async function renderUnit(unitNumber, edition, source) {
   const built = await buildUnit(doc);
   const picked = built.editions[editionName];
   const usedGenerated = source !== 'sample';
-  const stale = usedGenerated && !publication.isCurrent(doc, volumeContexts(units, snapshot).get(record.number));
+  const stale = source === 'draft' || (usedGenerated && !publication.isCurrent(doc, volumeContexts(units, snapshot).get(record.number)));
   return {
     ready: true,
     stale,
     revision: doc.generation_id,
     summary: summarizeUnitDoc(record, doc, picked.fit.pages.length, built.printedIds),
     phase: usedGenerated ? 2 : 1,
-    source: usedGenerated ? 'generated' : 'sample',
+    source: source === 'draft' ? 'draft' : usedGenerated ? 'generated' : 'sample',
     unit: record,
     edition: editionName,
     html: picked.html,
@@ -2012,8 +2031,10 @@ async function persistJob(job) {
         job.ownerKey || '',
         job.status,
         JSON.stringify(job.progress || {}),
-        JSON.stringify({
+        JSON.stringify(job.kind === 'volume' ? { ...jobInfo(job), kind: 'textbook-volume' } : {
           kind: job.kind === 'candidate' ? 'textbook-candidate' : 'textbook',
+          baseGeneration: job.baseGeneration,
+          forced: job.forced,
           unitNumber: job.unitNumber,
           warnings: job.warnings || [],
           pages: job.pages || null,
@@ -2240,6 +2261,7 @@ async function startVolumeJob(volumeNumber, ownerKey, options) {
     status: 'running',
     volume: volume.volume,
     force,
+    resume: !force && !!options.resume,
     createdAt: Date.now(),
     updatedAt: Date.now(),
     made: [],
@@ -2261,26 +2283,54 @@ async function startVolumeJob(volumeNumber, ownerKey, options) {
         error: e.message || '권 생성에 실패했습니다.',
         progress: { pct: 100, message: e.message || '권 생성에 실패했습니다.' }
       });
-    });
+    }).finally(() => persistJob(job));
   });
   return { jobId: job.id, already: false };
 }
 
-// Interrupted ordinary jobs can resume without publishing incomplete books.
-// Force jobs neither read nor populate this staging pool.
-async function loadCandidate(number) {
-  if (candidates.has(number)) return candidates.get(number);
-  if (!isOpsDbEnabled()) return null;
-  const result = await query(
-    'SELECT result FROM ' + table('grammar_clinic_jobs') +
-    " WHERE result->>'kind'='textbook-candidate' AND result->>'unitNumber'=$1 AND status='done' " +
-    "AND updated_at > now() - interval '24 hours' ORDER BY updated_at DESC LIMIT 1", [String(number)]
+function jobInfo(job) {
+  return {
+    id: job.id, kind: job.kind || 'unit', volume: job.volume, status: job.status,
+    unitNumber: job.unitNumber, message: job.progress?.message, failed: job.failed || []
+  };
+}
+
+async function recentVolumes() {
+  if (!isOpsDbEnabled()) return {};
+  const { rows } = await query(
+    "SELECT DISTINCT ON (result->>'volume') result FROM " + table('grammar_clinic_jobs') +
+    " WHERE result->>'kind'='textbook-volume' AND updated_at > now() - interval '24 hours'" +
+    " ORDER BY result->>'volume', updated_at DESC"
   );
-  return result.rows[0]?.result;
+  return Object.fromEntries(rows.map(({ result }) => [result.volume, { ...result, kind: 'volume' }]));
+}
+
+// List only lightweight metadata for the catalog; load the manuscript on demand.
+async function recentCandidates(number) {
+  const recent = new Map();
+  for (const [n, row] of candidates) {
+    if (Date.now() - row.updatedAt > JOB_TTL_MS) candidates.delete(n);
+    else if (!number || n === number) recent.set(n, row);
+  }
+  if (!isOpsDbEnabled() || recent.has(number)) return recent;
+  const fields = number ? 'result' : `jsonb_build_object('unitNumber', result->'unitNumber',
+    'document', jsonb_build_object('generation_id',result->'document'->'generation_id')) AS result`;
+  const { rows } = await query(
+    "SELECT DISTINCT ON (result->>'unitNumber') " + fields + ' FROM ' + table('grammar_clinic_jobs') +
+    " WHERE result->>'kind'='textbook-candidate' AND status='done' " +
+    (number ? "AND result->>'unitNumber'=$1 " : '') +
+    "AND updated_at > now() - interval '24 hours' ORDER BY result->>'unitNumber', updated_at DESC",
+    number ? [String(number)] : []
+  );
+  for (const { result } of rows) if (!recent.has(result.unitNumber)) recent.set(result.unitNumber, result);
+  return recent;
 }
 
 async function runVolumeJob(job, units) {
   const force = job.force;
+  const previous = job.resume && ([...jobs.values()].reverse().find((j) =>
+    j !== job && j.kind === 'volume' && j.volume === job.volume) || (await recentVolumes())[job.volume]);
+  const retry = new Map((previous?.failed || []).map((f) => [f.code, f.baseGeneration]));
   const before = await store.snapshot(units.map((u) => u.number));
   const contexts = volumeContexts(units, before);
   const staged = new Map();
@@ -2296,7 +2346,14 @@ async function runVolumeJob(job, units) {
       if (force) return false;
       const ctx = contexts.get(unit.number);
       let row = before.get(unit.number);
-      if (!publication.isCurrent(row.document, ctx)) row = await loadCandidate(unit.number);
+      if (retry.get(unit.code) === (row.document?.generation_id || null)) return false;
+      const current = publication.isCurrent(row.document, ctx);
+      if (!current || job.resume) {
+        const draftRow = (await recentCandidates(unit.number)).get(unit.number);
+        if (draftRow?.pages && (!draftRow.forced || job.resume) &&
+            (draftRow.baseGeneration === undefined ? !current : draftRow.baseGeneration === (row.document?.generation_id || null)) &&
+            publication.isCurrent(draftRow.document, ctx)) row = draftRow;
+      }
       if (!row?.pages || !publication.isCurrent(row.document, ctx)) return false;
       stage(unit, row);
       return true;
@@ -2316,13 +2373,12 @@ async function runVolumeJob(job, units) {
         });
       });
       stage(unit, candidate);
-      if (!force) {
-        const { unitNumber, document, warnings, pages } = candidate;
-        const partial = { unitNumber, document, warnings, pages };
-        candidates.set(unitNumber, partial);
-        await persistJob({ ...partial, id: job.id + '-' + unit.code, kind: 'candidate', status: 'done',
-          ownerKey: job.ownerKey, createdAt: job.createdAt, updatedAt: Date.now() });
-      }
+      const { unitNumber, document, warnings, pages } = candidate;
+      const partial = { unitNumber, document, warnings, pages, forced: force, updatedAt: Date.now(),
+        baseGeneration: before.get(unitNumber).document?.generation_id || null };
+      candidates.set(unitNumber, partial);
+      await persistJob({ ...partial, id: job.id + '-' + unit.code, kind: 'candidate', status: 'done',
+        ownerKey: job.ownerKey, createdAt: job.createdAt });
     },
     onProgress: (info) => {
       job._cursor = info;
@@ -2337,13 +2393,16 @@ async function runVolumeJob(job, units) {
   });
   const orderedSummary = units.map((unit) => summaries.get(unit.code)).filter(Boolean);
   if (result.failed.length) {
-    const detail = result.failed.map((item) => item.code + '강 ' + item.error).join(' / ');
+    const detail = result.failed.map((item) => item.code).join(', ') + '강 검수 실패. ' +
+      (orderedSummary.length ? '통과한 ' + orderedSummary.length + '개 단원은 작업본 또는 저장본에서 확인하세요.' : result.failed[0].error);
     touchJob(job, {
       status: 'error',
-      error: detail + ' 기존 완성본은 바뀌지 않았습니다.' + (force ? ' 강제 재생성은 전 단원을 다시 만듭니다.' : ' 이 달 책 만들기로 이어서 진행하세요.'),
+      error: detail + ' 기존 완성본은 바뀌지 않았습니다.',
       made: result.made,
       skipped: result.skipped,
-      failed: result.failed,
+      failed: result.failed.map((f) => ({
+        ...f, baseGeneration: before.get(Number(f.code))?.document?.generation_id || null
+      })),
       summary: orderedSummary,
       progress: {
         pct: 100,
