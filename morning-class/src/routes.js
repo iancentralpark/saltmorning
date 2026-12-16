@@ -5565,6 +5565,79 @@ router.delete('/debrief/books/:id', requireRole('admin'), async (req, res) => {
   }
 });
 
+/* ── Novel-Linked Cross-Curricular Project Workbooks ────────── */
+const novelProject = require('./services/novelProject/novelProjectService');
+const novelProjectPhotos = require('./services/novelProject/photoSearchService');
+
+router.post('/debrief/books/:id/project-proposals', requireRole('teacher', 'admin'), novelStudyJobLimiter, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    res.json(await novelProject.proposeProjects(req.params.id));
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not generate project proposals.' });
+  }
+});
+
+router.get('/debrief/books/:id/projects', requireRole('teacher', 'admin'), async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    res.json({ projects: await novelProject.listByBook(req.params.id) });
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not list project workbooks.' });
+  }
+});
+
+router.post('/debrief/books/:id/projects', requireRole('teacher', 'admin'), novelStudyJobLimiter, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const rec = await novelProject.startGenerateProject(req.params.id, req.body || {}, debriefTeacherId(req));
+    res.status(202).json(rec);
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not start workbook generation.' });
+  }
+});
+
+router.get('/novel-projects/photos/search', requireRole('teacher', 'admin'), async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const q = String(req.query.q || '').trim();
+    if (!q) return res.json({ photos: [] });
+    const photos = await novelProjectPhotos.searchPhotos(q, Math.min(8, Number(req.query.limit) || 5));
+    res.json({ photos });
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Could not search photographs.' });
+  }
+});
+
+router.get('/novel-projects/:projectId', requireRole('teacher', 'admin'), async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const rec = await novelProject.getProject(req.params.projectId);
+    if (!rec) return res.status(404).json({ error: 'Project workbook not found.' });
+    res.json(rec);
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not load project workbook.' });
+  }
+});
+
+router.put('/novel-projects/:projectId', requireRole('teacher', 'admin'), async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    res.json(await novelProject.updateProject(req.params.projectId, req.body || {}));
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not save project workbook.' });
+  }
+});
+
+router.delete('/novel-projects/:projectId', requireRole('teacher', 'admin'), async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    res.json(await novelProject.deleteProject(req.params.projectId));
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not delete project workbook.' });
+  }
+});
+
 /* ── Oral Debrief Assignments (Phase 2) ─────────────────────── */
 const debriefAssignments = require('./services/debriefAssignmentService');
 

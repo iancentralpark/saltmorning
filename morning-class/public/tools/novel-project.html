@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Novel Project Workbook Studio — Salt Academy</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/tools/novel-project.css?v=1">
+</head>
+<body>
+  <!-- Fixed Print & Studio Toolbar (hidden on print) -->
+  <header class="studio-bar no-print">
+    <div class="bar-left">
+      <a href="/tools/debrief-books" class="bar-back">Books</a>
+      <span class="bar-sep">/</span>
+      <span class="bar-brand">SALT ACADEMY</span>
+      <span class="bar-novel" id="barNovelTitle">Project Workbook Studio</span>
+    </div>
+    <div class="bar-right" id="barActions">
+      <button type="button" class="sbtn sbtn-ghost hidden" id="btnNewIdea">New Project</button>
+      <button type="button" class="sbtn sbtn-ghost hidden" id="btnSavedList">Saved</button>
+      <button type="button" class="sbtn sbtn-ghost hidden" id="btnEditToggle">Quick Edit Mode</button>
+      <button type="button" class="sbtn sbtn-ghost hidden" id="btnSaveWorkbook">Save</button>
+      <button type="button" class="sbtn sbtn-outline hidden" id="btnPrintStudent">Print Student Workbook</button>
+      <button type="button" class="sbtn sbtn-primary hidden" id="btnPrintFull">Print Full Packet (with Teacher Key)</button>
+    </div>
+  </header>
+
+  <div class="toast no-print hidden" id="studioToast" role="status"></div>
+
+  <!-- Step 1 & 2: Proposals & Configuration View -->
+  <main class="setup-shell no-print" id="setupView">
+    <section class="setup-head">
+      <div class="mono-kicker">CROSS-CURRICULAR PROJECT WORKBOOK GENERATOR</div>
+      <h1 id="setupNovelHeading">Loading novel...</h1>
+      <p class="setup-sub" id="setupNovelMeta"></p>
+      <div class="saved-strip hidden" id="savedProjectsStrip"></div>
+    </section>
+
+    <section class="proposal-section" id="proposalSection">
+      <div class="section-row">
+        <div>
+          <div class="mono-kicker">STEP 01 / PROJECT PROPOSALS</div>
+          <h2>Recommended Inquiry Projects</h2>
+        </div>
+        <button type="button" class="sbtn sbtn-ghost" id="btnRefreshProposals">Regenerate Ideas</button>
+      </div>
+
+      <div class="proposal-loading hidden" id="proposalLoading">
+        <div class="pulse-line"></div>
+        <p>Analyzing novel themes, scenes, and cross-curricular connections...</p>
+      </div>
+
+      <div class="proposal-grid" id="proposalGrid"></div>
+
+      <div class="custom-box">
+        <div class="mono-kicker">OR DEFINE A CUSTOM TOPIC</div>
+        <div class="custom-row">
+          <input type="text" id="customTitle" placeholder="Project title (e.g. Saltwater Desalination & Coastal Survival)">
+          <input type="text" id="customSubject" placeholder="Subject tag (e.g. Environmental Engineering)">
+          <button type="button" class="sbtn sbtn-outline" id="btnUseCustom">Configure Custom Project</button>
+        </div>
+        <textarea id="customConnection" rows="2" placeholder="Optional: describe how this topic connects to a scene or theme in the novel and what hands-on activity students will do."></textarea>
+      </div>
+    </section>
+
+    <!-- Progress Panel during Stage 2 generation -->
+    <section class="progress-panel hidden" id="progressPanel">
+      <div class="mono-kicker">STAGE 02 / BUILDING EDITORIAL WORKBOOK</div>
+      <h2 id="progressTitle">Generating Workbook...</h2>
+      <p class="progress-step" id="progressStep">Initializing...</p>
+      <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+      <ul class="progress-stages" id="progressStages">
+        <li data-threshold="10">01 / Planning project outline, 15 key terms, and photo queries</li>
+        <li data-threshold="30">02 / Drafting reading articles, comprehension sets, and CER guides in parallel</li>
+        <li data-threshold="60">03 / Sourcing documentary landscape photography and captions</li>
+        <li data-threshold="85">04 / Formatting zero-clipping A4 editorial pagination</li>
+      </ul>
+      <p class="progress-error hidden" id="progressError"></p>
+    </section>
+  </main>
+
+  <!-- Step 2: Quick Config Drawer / Modal -->
+  <dialog class="studio-dialog no-print" id="configDialog">
+    <form method="dialog" class="dialog-card" id="configForm">
+      <div class="dialog-head">
+        <div>
+          <div class="mono-kicker">STEP 02 / WORKBOOK OPTIONS</div>
+          <h3 id="cfgProjectTitle">Configure Workbook</h3>
+        </div>
+        <button type="button" class="sbtn sbtn-ghost" id="btnCloseConfig">Close</button>
+      </div>
+      <p class="dialog-note" id="cfgProjectConnection"></p>
+
+      <div class="cfg-grid">
+        <label class="cfg-field">
+          <span>Target Grade / Reading Level</span>
+          <select id="cfgGrade">
+            <option value="g4_5">Elementary (G4–5)</option>
+            <option value="g5_6" selected>Upper Elementary (G5–6)</option>
+            <option value="g7_8">Middle School (G7–8)</option>
+          </select>
+        </label>
+        <label class="cfg-field">
+          <span>Article Depth</span>
+          <select id="cfgDepth">
+            <option value="standard">Standard (300–350 words)</option>
+            <option value="deep" selected>Deep Reading (450–550 words — A4 Full Page)</option>
+          </select>
+        </label>
+        <label class="cfg-field">
+          <span>Number of Articles</span>
+          <select id="cfgArticles">
+            <option value="3" selected>3 Articles (Background → Case Study → Core Principle)</option>
+            <option value="2">2 Articles (Background → Core Principle)</option>
+          </select>
+        </label>
+        <label class="cfg-field">
+          <span>Editorial Accent Theme</span>
+          <select id="cfgAccent">
+            <option value="navy">Deep Slate Navy (#1E3A5F)</option>
+            <option value="sage">Forest Sage (#2D5A4C)</option>
+            <option value="terracotta">Warm Terracotta (#9A4A35)</option>
+            <option value="ochre">Muted Ochre (#8C6226)</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="cfg-modules">
+        <div class="mono-kicker">INCLUDE MODULES</div>
+        <label class="cfg-check"><input type="checkbox" id="modReading" checked> Reading Articles &amp; Comprehension (MCQs 5 + Short Answer 2 + Critical Thinking CER 1)</label>
+        <label class="cfg-check"><input type="checkbox" id="modVocab" checked> Integrated Vocabulary Review (15 Key Terms: Matching + Fill-in-the-Blank + Sentence Writing)</label>
+        <label class="cfg-check"><input type="checkbox" id="modLab" checked> Hands-on Project / Lab Guide &amp; Student Report Worksheet</label>
+        <label class="cfg-check"><input type="checkbox" id="modPres" checked> Final Presentation Planner &amp; Rubric</label>
+        <label class="cfg-check"><input type="checkbox" id="modTeacher" checked> Teacher's Answer Key &amp; Classroom Prep Guide</label>
+      </div>
+
+      <div class="dialog-foot">
+        <button type="button" class="sbtn sbtn-ghost" id="btnCancelConfig">Cancel</button>
+        <button type="submit" class="sbtn sbtn-primary" id="btnStartGenerate">Generate Workbook</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Swap Photo Modal (hidden on print) -->
+  <dialog class="studio-dialog no-print" id="photoDialog">
+    <div class="dialog-card">
+      <div class="dialog-head">
+        <div>
+          <div class="mono-kicker">EDITORIAL PHOTOGRAPHY</div>
+          <h3>Swap Photograph</h3>
+        </div>
+        <button type="button" class="sbtn sbtn-ghost" id="btnClosePhoto">Close</button>
+      </div>
+
+      <div class="photo-search-row">
+        <input type="text" id="photoSearchInput" placeholder="Search documentary photographs (English keywords)">
+        <button type="button" class="sbtn sbtn-outline" id="btnPhotoSearch">Search</button>
+      </div>
+      <div class="photo-candidates" id="photoCandidates"></div>
+
+      <div class="photo-custom">
+        <div class="mono-kicker">DIRECT IMAGE URL OR UPLOAD</div>
+        <div class="photo-search-row">
+          <input type="url" id="photoCustomUrl" placeholder="https://...">
+          <button type="button" class="sbtn sbtn-outline" id="btnPhotoApplyUrl">Use URL</button>
+        </div>
+        <div class="photo-upload-row">
+          <input type="file" id="photoFileInput" accept="image/*">
+          <span class="photo-hint">Local images are compressed automatically for crisp A4 printing.</span>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Step 3: WYSIWYG A4 Workbook Preview & Print Root -->
+  <section class="workbook-desk hidden" id="workbookView">
+    <div class="edit-banner no-print hidden" id="editBanner">
+      Quick Edit Mode is active. Click any text to edit inline, adjust writing line counts, or hover photographs to swap. Click <strong>Save</strong> to store changes.
+    </div>
+    <div id="workbookPages" class="workbook-pages"></div>
+  </section>
+
+  <script src="/tools/novel-project.js?v=1"></script>
+</body>
+</html>
