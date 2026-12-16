@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
-const MIN_PORTAL_BUILD = '2026-12-11.2';
+const MIN_PORTAL_BUILD = '2026-12-16.1';
 
 function fail(msg) {
   console.error(`[assert-fresh-deploy] REFUSING BOOT: ${msg}`);
@@ -67,7 +67,13 @@ for (const rel of requiredFiles) {
 }
 
 const teacher = fs.readFileSync(path.join(ROOT, 'public', 'Teacher.html'), 'utf8');
-for (const needle of ['cerHomeworkBtn', 'adminOpenCerHomeworkBtn', 'openCerHomeworkWindow']) {
+for (const needle of [
+  'cerHomeworkBtn',
+  'adminOpenCerHomeworkBtn',
+  'openCerHomeworkWindow',
+  'dollarLogTabBalancesBtn',
+  'setDollarLogTab',
+]) {
   if (!teacher.includes(needle)) {
     fail(`Teacher.html missing expected marker: ${needle}`);
   }

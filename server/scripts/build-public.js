@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const PORTAL_BUILD = '2026-12-11.1';
+const PORTAL_BUILD = '2026-12-16.1';
 
 const serverDir = path.join(__dirname, '..');
 const repoRoot = path.join(serverDir, '..');
@@ -19,10 +19,21 @@ function read(file) {
 }
 
 function resolveRepoFile(name) {
-  const candidates = [
-    path.join(repoRoot, name),
-    path.join(teacherSrcDir, name)
-  ];
+  // Prefer server/teacher-src for teacher/student portal HTML. Repo-root
+  // Apps Script snapshots are often older and would wipe CER and related UI
+  // when Railway or a local rebuild runs build-public.js.
+  const preferTeacherSrc = (
+    name === 'Index.html' ||
+    name === 'Student.html' ||
+    name === 'Timer.html' ||
+    name === 'Dice.html' ||
+    name === 'Roulette.html' ||
+    name === 'LuckyDraw.html' ||
+    name === 'UnluckyDraw.html'
+  );
+  const candidates = preferTeacherSrc
+    ? [path.join(teacherSrcDir, name), path.join(repoRoot, name)]
+    : [path.join(repoRoot, name), path.join(teacherSrcDir, name)];
   for (const candidate of candidates) {
     if (fs.existsSync(candidate)) return candidate;
   }
@@ -30,11 +41,8 @@ function resolveRepoFile(name) {
 }
 
 function syncTeacherSourceFiles() {
-  const indexSrc = path.join(repoRoot, 'Index.html');
-  if (fs.existsSync(indexSrc)) {
-    fs.mkdirSync(teacherSrcDir, { recursive: true });
-    fs.copyFileSync(indexSrc, path.join(teacherSrcDir, 'Index.html'));
-  }
+  // Do NOT copy repo-root Index.html onto teacher-src — that stale Apps Script
+  // snapshot lacks CER and other teacher tools Railway serves from teacher-src.
   const snailSrc = path.join(repoRoot, 'SnailSprite.html');
   if (fs.existsSync(snailSrc)) {
     fs.mkdirSync(teacherSrcDir, { recursive: true });
@@ -46,8 +54,12 @@ function syncTeacherSourceFiles() {
   for (const name of toolNames) {
     const src = path.join(repoRoot, name + '.html');
     if (!fs.existsSync(src)) continue;
+    const dest = path.join(teacherSrcDir, name + '.html');
+    // Keep Railway/teacher-src copies when already present — root Apps Script
+    // snapshots are often older and would wipe CER / student portal features.
+    if (fs.existsSync(dest)) continue;
     fs.mkdirSync(teacherSrcDir, { recursive: true });
-    fs.copyFileSync(src, path.join(teacherSrcDir, name + '.html'));
+    fs.copyFileSync(src, dest);
   }
 }
 
