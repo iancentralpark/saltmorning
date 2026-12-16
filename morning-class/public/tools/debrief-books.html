@@ -191,6 +191,7 @@
             <button type="button" class="btn btn-ghost btn-sm" id="btnBackLib">← 도서관</button>
             <h2 id="detailTitle">프로필 미리보기</h2>
             <div class="actions" style="margin:0">
+              <button type="button" class="btn btn-primary btn-sm" id="btnGenProject" disabled>Generate Project</button>
               <button type="button" class="btn btn-ok btn-sm" id="btnVerify" disabled>Verified 표시</button>
               <button type="button" class="btn btn-ghost btn-sm" id="btnUnverify" disabled>검수 취소</button>
               <button type="button" class="btn btn-primary btn-sm hidden" id="btnResume">이어서 만들기</button>
@@ -233,7 +234,9 @@
   function token() {
     try {
       return localStorage.getItem('salt_admin_token') ||
-        sessionStorage.getItem('salt_admin_token') || '';
+        sessionStorage.getItem('salt_admin_token') ||
+        localStorage.getItem('salt_teacher_token') ||
+        sessionStorage.getItem('salt_teacher_token') || '';
     } catch (e) { return ''; }
   }
 
@@ -385,18 +388,29 @@
     }
     mount.innerHTML =
       '<table class="book-table"><thead><tr>' +
-      '<th>책</th><th class="col-grade hide-sm">학년</th><th class="col-status">상태</th><th class="col-when num hide-sm">갱신</th>' +
+      '<th>책</th><th class="col-grade hide-sm">학년</th><th class="col-status">상태</th><th class="col-when num hide-sm">갱신</th><th class="num">프로젝트</th>' +
       '</tr></thead><tbody>' +
       list.map(function (b) {
         var on = current && current.id === b.id ? ' active' : '';
+        var canProj = b.status === 'ready';
         return '<tr class="' + on + '" data-id="' + escapeHtml(b.id) + '">' +
           '<td><div class="title">' + escapeHtml(b.title) + '</div>' +
           '<div class="sub">' + escapeHtml(b.author || '저자 미상') + '</div></td>' +
           '<td class="col-grade hide-sm">' + escapeHtml(GRADE[b.gradeBand] || b.gradeBand || '—') + '</td>' +
           '<td class="col-status">' + statusPill(b) + '</td>' +
-          '<td class="col-when num hide-sm">' + fmtWhen(b.updatedAt || b.createdAt) + '</td></tr>';
+          '<td class="col-when num hide-sm">' + fmtWhen(b.updatedAt || b.createdAt) + '</td>' +
+          '<td class="num">' + (canProj
+            ? '<button type="button" class="btn btn-ghost btn-sm" data-project-book="' + escapeHtml(b.id) + '">Generate Project</button>'
+            : '<span class="hint">—</span>') + '</td></tr>';
       }).join('') +
       '</tbody></table>';
+    mount.querySelectorAll('button[data-project-book]').forEach(function (btn) {
+      btn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        var bid = btn.getAttribute('data-project-book');
+        window.open('/tools/novel-project?bookId=' + encodeURIComponent(bid), '_blank', 'noopener');
+      });
+    });
     mount.querySelectorAll('tr[data-id]').forEach(function (el) {
       el.addEventListener('click', function () { selectBook(el.getAttribute('data-id')); });
     });
@@ -463,6 +477,7 @@
     showDetail();
     $('detailTitle').textContent = book.title || '프로필 미리보기';
     var ready = book.status === 'ready' && book.debriefProfile;
+    if ($('btnGenProject')) $('btnGenProject').disabled = !ready;
     $('btnVerify').disabled = !ready || !!book.isVerified;
     $('btnUnverify').disabled = !ready || !book.isVerified;
     $('btnDelete').disabled = !book.id;
@@ -594,9 +609,31 @@
     html += '<h3>Critical thinking</h3>' + qList(p.questionBank && p.questionBank.criticalThinking);
     html += '<h3>Socratic follow-ups</h3>' + qList(p.questionBank && p.questionBank.socraticFollowups);
     html += '<h3>Proper nouns (STT hints)</h3><p>' + escapeHtml((p.properNouns || []).join(', ')) + '</p>';
+    html += '<h3>Cross-Curricular Project Workbooks</h3><div id="bookProjectsMount"><p class="hint">불러오는 중…</p></div>';
     $('detailMount').innerHTML = html;
     wireHostControls(book);
+    loadBookProjects(book.id);
     if (hostSnap) restoreHostForm(hostSnap);
+  }
+
+  function loadBookProjects(bookId) {
+    var mount = $('bookProjectsMount');
+    if (!mount || !bookId) return;
+    api('/api/debrief/books/' + encodeURIComponent(bookId) + '/projects').then(function (data) {
+      var list = (data && data.projects) || [];
+      if (!list.length) {
+        mount.innerHTML = '<p class="hint">생성된 프로젝트 워크북이 없습니다. 상단 <strong>Generate Project</strong> 버튼으로 새 워크북을 만들어 보세요.</p>';
+        return;
+      }
+      mount.innerHTML = '<ul>' + list.map(function (p) {
+        var url = '/tools/novel-project?bookId=' + encodeURIComponent(bookId) + '&projectId=' + encodeURIComponent(p.id);
+        return '<li><a href="' + escapeHtml(url) + '" target="_blank" rel="noopener"><strong>' +
+          escapeHtml(p.title || 'Untitled Project') + '</strong></a> ' +
+          '<span class="pill">' + escapeHtml(p.subjectTag || p.status) + '</span></li>';
+      }).join('') + '</ul>';
+    }).catch(function () {
+      mount.innerHTML = '<p class="hint">프로젝트 목록을 불러오지 못했습니다.</p>';
+    });
   }
 
   function applyBookUpdate(book) {
@@ -995,6 +1032,13 @@
         }
       }).catch(function () { /* keep polling */ });
     }, 2500);
+  }
+
+  if ($('btnGenProject')) {
+    $('btnGenProject').addEventListener('click', function () {
+      if (!current || !current.id) return;
+      window.open('/tools/novel-project?bookId=' + encodeURIComponent(current.id), '_blank', 'noopener');
+    });
   }
 
   if ($('btnHostBackfill')) {
