@@ -54,7 +54,7 @@
         // deploy; on mismatch we force exactly one hard reload (with a cache-busting
         // query param) so the home-screen icon can never get stuck on stale UI.
         (function() {
-            var APP_BUILD = '2026-12-11.1';
+            var APP_BUILD = '2026-12-16.1';
             window.MRPARK_BUILD = APP_BUILD;
             var KEY = 'mrpark_app_build';
             try {
@@ -7024,7 +7024,7 @@
                 <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" id="openClassLogBtn">
                     <i class="fa-solid fa-book-open"></i> Class Log
                 </button>
-                <button type="button" class="btn btn-sm btn-outline-warning rounded-pill px-3" id="openDollarLogBtn" title="See who gained or lost dollars">
+                <button type="button" class="btn btn-sm btn-outline-warning rounded-pill px-3" id="openDollarLogBtn" title="See student balances and dollar history">
                     <i class="fa-solid fa-dollar-sign"></i> Dollar Log
                 </button>
                 <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-3" id="addStudentBtn">
@@ -8673,51 +8673,80 @@
     <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title"><i class="fa-solid fa-clock-rotate-left"></i> Dollar Log</h5>
+                <h5 class="modal-title"><i class="fa-solid fa-dollar-sign"></i> Dollar Log</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <p class="small text-muted mb-3">
+                <p class="small text-muted mb-2">
                     Class: <strong id="dollarLogModalClassName">—</strong>
-                    · Newest first · Manual adjusts, Lucky Draw, Vocab bonuses, Stamp Board, etc.
+                    <span id="dollarLogSubtitle"> · Highest balance first</span>
                 </p>
-                <div class="row g-2 align-items-end mb-3">
-                    <div class="col-md-5">
-                        <label class="form-label small fw-bold mb-1" for="dollarLogStudentFilter">Student</label>
-                        <select class="form-select form-select-sm" id="dollarLogStudentFilter">
-                            <option value="">All students</option>
-                        </select>
-                    </div>
-                    <div class="col-md-3">
-                        <label class="form-label small fw-bold mb-1" for="dollarLogLimit">Show</label>
-                        <select class="form-select form-select-sm" id="dollarLogLimit">
-                            <option value="50">Last 50</option>
-                            <option value="100" selected>Last 100</option>
-                            <option value="200">Last 200</option>
-                            <option value="500">Last 500</option>
-                        </select>
-                    </div>
-                    <div class="col-md-4 d-flex gap-2">
-                        <button type="button" class="btn btn-sm btn-outline-secondary" id="dollarLogRefreshBtn">
+                <div class="abuse-hub-tabs mb-3" role="tablist" id="dollarLogTabs">
+                    <button type="button" class="abuse-hub-tab active" id="dollarLogTabBalancesBtn" data-dollar-log-tab="balances">Balances</button>
+                    <button type="button" class="abuse-hub-tab" id="dollarLogTabLogBtn" data-dollar-log-tab="log">Transactions</button>
+                </div>
+
+                <div id="dollarLogBalancesPane">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                        <p class="small text-muted mb-0" id="dollarLogBalancesSummary">—</p>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="dollarLogBalancesRefreshBtn">
                             <i class="fa-solid fa-rotate"></i> Refresh
                         </button>
                     </div>
+                    <div id="dollarLogBalancesEmpty" class="text-muted small py-3 d-none">No students in this class.</div>
+                    <div class="table-responsive d-none" id="dollarLogBalancesWrap">
+                        <table class="table table-sm table-hover align-middle app-table mb-0">
+                            <thead>
+                                <tr>
+                                    <th style="width: 10%;">#</th>
+                                    <th>Student</th>
+                                    <th style="width: 22%;" class="text-end">Balance</th>
+                                </tr>
+                            </thead>
+                            <tbody id="dollarLogBalancesBody"></tbody>
+                        </table>
+                    </div>
                 </div>
-                <div id="dollarLogLoading" class="text-muted small py-3">Loading…</div>
-                <div id="dollarLogEmpty" class="text-muted small py-3 d-none">No dollar transactions yet for this filter.</div>
-                <div class="table-responsive d-none" id="dollarLogTableWrap">
-                    <table class="table table-sm table-hover align-middle app-table mb-0">
-                        <thead>
-                            <tr>
-                                <th style="width: 18%;">When (KST)</th>
-                                <th style="width: 18%;">Student</th>
-                                <th style="width: 12%;" class="text-end">Amount</th>
-                                <th style="width: 12%;" class="text-end">Balance</th>
-                                <th>Reason</th>
-                            </tr>
-                        </thead>
-                        <tbody id="dollarLogBody"></tbody>
-                    </table>
+
+                <div id="dollarLogTransactionsPane" class="d-none">
+                    <div class="row g-2 align-items-end mb-3">
+                        <div class="col-md-5">
+                            <label class="form-label small fw-bold mb-1" for="dollarLogStudentFilter">Student</label>
+                            <select class="form-select form-select-sm" id="dollarLogStudentFilter">
+                                <option value="">All students</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold mb-1" for="dollarLogLimit">Show</label>
+                            <select class="form-select form-select-sm" id="dollarLogLimit">
+                                <option value="50">Last 50</option>
+                                <option value="100" selected>Last 100</option>
+                                <option value="200">Last 200</option>
+                                <option value="500">Last 500</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4 d-flex gap-2">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="dollarLogRefreshBtn">
+                                <i class="fa-solid fa-rotate"></i> Refresh
+                            </button>
+                        </div>
+                    </div>
+                    <div id="dollarLogLoading" class="text-muted small py-3">Loading…</div>
+                    <div id="dollarLogEmpty" class="text-muted small py-3 d-none">No dollar transactions yet for this filter.</div>
+                    <div class="table-responsive d-none" id="dollarLogTableWrap">
+                        <table class="table table-sm table-hover align-middle app-table mb-0">
+                            <thead>
+                                <tr>
+                                    <th style="width: 18%;">When (KST)</th>
+                                    <th style="width: 18%;">Student</th>
+                                    <th style="width: 12%;" class="text-end">Amount</th>
+                                    <th style="width: 12%;" class="text-end">Balance</th>
+                                    <th>Reason</th>
+                                </tr>
+                            </thead>
+                            <tbody id="dollarLogBody"></tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
             <div class="modal-footer">
@@ -10895,8 +10924,14 @@
         document.getElementById('openClassLogBtn').addEventListener('click', openClassLogModal);
         document.getElementById('openDollarLogBtn').addEventListener('click', function() { openDollarLogModal(); });
         document.getElementById('dollarLogRefreshBtn').addEventListener('click', loadDollarLog);
+        document.getElementById('dollarLogBalancesRefreshBtn').addEventListener('click', renderDollarBalances);
         document.getElementById('dollarLogStudentFilter').addEventListener('change', loadDollarLog);
         document.getElementById('dollarLogLimit').addEventListener('change', loadDollarLog);
+        document.querySelectorAll('[data-dollar-log-tab]').forEach(function(btn) {
+            btn.addEventListener('click', function() {
+                setDollarLogTab(btn.getAttribute('data-dollar-log-tab') || 'balances');
+            });
+        });
         document.getElementById('saveClassLogBtn').addEventListener('click', saveClassLogFromModal);
         ['classLogLessonInput', 'classLogHomeworkInput', 'classLogWritingInput'].forEach(function(id) {
             document.getElementById(id).addEventListener('input', scheduleClassLogDraftSave);
@@ -17292,6 +17327,8 @@
         return s.slice(0, 16);
     }
 
+    var dollarLogActiveTab = 'balances';
+
     function populateDollarLogStudentFilter(preferredStudentId) {
         const sel = document.getElementById('dollarLogStudentFilter');
         if (!sel) return;
@@ -17312,6 +17349,93 @@
         }).join('');
         if (pref && seen[pref]) sel.value = pref;
         else sel.value = '';
+    }
+
+    function collectDollarBalanceRows() {
+        const seen = {};
+        const rows = [];
+        (lastRenderedStudents || []).concat(loadedStudents || []).forEach(function(s) {
+            const sid = String(s && s.id || '');
+            if (!sid || seen[sid]) return;
+            seen[sid] = true;
+            let bal = Number(s.dollars);
+            if (!Number.isFinite(bal)) {
+                const el = document.querySelector(
+                    '#studentTableBody tr[data-student-id="' + sid + '"] [data-dollar-balance], ' +
+                    '.tm-student-card[data-student-id="' + sid + '"] [data-dollar-balance]'
+                );
+                bal = el ? Number(String(el.textContent || '').replace(/[^0-9.\-]/g, '')) : 0;
+            }
+            if (!Number.isFinite(bal)) bal = 0;
+            rows.push({ id: sid, name: s.name || sid, dollars: Math.round(bal * 10) / 10 });
+        });
+        rows.sort(function(a, b) {
+            if (b.dollars !== a.dollars) return b.dollars - a.dollars;
+            return String(a.name).localeCompare(String(b.name), 'ko');
+        });
+        return rows;
+    }
+
+    function renderDollarBalances() {
+        const empty = document.getElementById('dollarLogBalancesEmpty');
+        const wrap = document.getElementById('dollarLogBalancesWrap');
+        const body = document.getElementById('dollarLogBalancesBody');
+        const summary = document.getElementById('dollarLogBalancesSummary');
+        const rows = collectDollarBalanceRows();
+        if (!rows.length) {
+            if (empty) empty.classList.remove('d-none');
+            if (wrap) wrap.classList.add('d-none');
+            if (body) body.innerHTML = '';
+            if (summary) summary.textContent = '0 students · $0 total';
+            return;
+        }
+        if (empty) empty.classList.add('d-none');
+        if (wrap) wrap.classList.remove('d-none');
+        const total = rows.reduce(function(sum, row) { return sum + row.dollars; }, 0);
+        if (summary) {
+            summary.textContent = rows.length + ' students · $' + formatDollars(total) + ' total';
+        }
+        body.innerHTML = rows.map(function(row, index) {
+            return '<tr class="dollar-balance-row" role="button" tabindex="0" data-student-id="' + escapeHtml(row.id) + '" title="Open transactions for this student">' +
+                '<td class="text-muted">' + (index + 1) + '</td>' +
+                '<td>' + escapeHtml(row.name) + '</td>' +
+                '<td class="text-end fw-semibold">$' + escapeHtml(formatDollars(row.dollars)) + '</td>' +
+                '</tr>';
+        }).join('');
+        body.querySelectorAll('.dollar-balance-row').forEach(function(tr) {
+            function openTx() {
+                const sid = tr.getAttribute('data-student-id') || '';
+                populateDollarLogStudentFilter(sid);
+                setDollarLogTab('log');
+            }
+            tr.addEventListener('click', openTx);
+            tr.addEventListener('keydown', function(e) {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openTx();
+                }
+            });
+        });
+    }
+
+    function setDollarLogTab(tab) {
+        dollarLogActiveTab = tab === 'log' ? 'log' : 'balances';
+        const balancesBtn = document.getElementById('dollarLogTabBalancesBtn');
+        const logBtn = document.getElementById('dollarLogTabLogBtn');
+        const balancesPane = document.getElementById('dollarLogBalancesPane');
+        const logPane = document.getElementById('dollarLogTransactionsPane');
+        const subtitle = document.getElementById('dollarLogSubtitle');
+        if (balancesBtn) balancesBtn.classList.toggle('active', dollarLogActiveTab === 'balances');
+        if (logBtn) logBtn.classList.toggle('active', dollarLogActiveTab === 'log');
+        if (balancesPane) balancesPane.classList.toggle('d-none', dollarLogActiveTab !== 'balances');
+        if (logPane) logPane.classList.toggle('d-none', dollarLogActiveTab !== 'log');
+        if (subtitle) {
+            subtitle.textContent = dollarLogActiveTab === 'balances'
+                ? ' · Highest balance first · Tap a student to see their transactions'
+                : ' · Newest first · Manual adjusts, Lucky Draw, Vocab bonuses, Stamp Board, etc.';
+        }
+        if (dollarLogActiveTab === 'balances') renderDollarBalances();
+        else loadDollarLog();
     }
 
     function renderDollarLogRows(transactions) {
@@ -17398,7 +17522,8 @@
         const modalEl = document.getElementById('dollarLogModal');
         elevateAppDialogModal(modalEl);
         bootstrap.Modal.getOrCreateInstance(modalEl).show();
-        loadDollarLog();
+        // Student shortcut opens their transaction history; otherwise show balances first.
+        setDollarLogTab(studentId ? 'log' : 'balances');
     }
 
     function openClassPendingModal() {
