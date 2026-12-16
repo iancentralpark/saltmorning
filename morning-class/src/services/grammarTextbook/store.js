@@ -254,7 +254,7 @@ async function listSaved() {
   const list = isOpsDbEnabled() ? (await query(
     'SELECT unit_number AS "unitNumber", curriculum, pages, ' +
     "CASE WHEN document IS NOT NULL THEN jsonb_build_object(" +
-    "'content_hash',document->'content_hash'," +
+    "'content_hash',document->'content_hash','generation_id',document->'generation_id'," +
     "'curriculum_version',document->'curriculum_version','pipeline_version',document->'pipeline_version'," +
     "'curriculum_hash',document->'curriculum_hash','publication_id',document->'publication_id') END AS document " +
     'FROM ' + table('grammar_textbook_units')
@@ -262,7 +262,7 @@ async function listSaved() {
   list.forEach((row) => {
     const hasDocument = !!row.document;
     metadata.set(row.unitNumber, {
-      hasDocument, curriculum: row.curriculum, curriculumHash: row.document?.curriculum_hash,
+      hasDocument, generationId: row.document?.generation_id, curriculum: row.curriculum, curriculumHash: row.document?.curriculum_hash,
       publicationId: row.document?.publication_id, contentHash: row.document?.content_hash, pages: row.pages
     });
     if (hasDocument) saved.push(row.unitNumber);

@@ -179,7 +179,7 @@ test('missing, duplicate, skipped, and malformed provider results fail closed', 
   }
 });
 
-test('incomplete, no-op and rule-breaking rewrites cannot reach recheck', async () => {
+test('malformed rewrite responses abort immediately; persistent no-ops and rule faults exhaust their budget', async () => {
   for (const replacement of [
     [], [choice, choice], [{ ...choice, id: 'unknown' }], [{ id: choice.id }], [choice],
     [{ ...choice, type: '다른 유형', answer: '①', question: '   ' + choice.question, explanation: '해설만 변경' }],
@@ -190,7 +190,8 @@ test('incomplete, no-op and rule-breaking rewrites cannot reach recheck', async 
       stages.push(stage);
       return stage === 'blind' ? solution([choice], '2') : { items: replacement };
     }, /재작성/);
-    assert.deepEqual(stages, ['blind', 'rewrite']);
+    const repairable = replacement.length === 1 && replacement[0].id === choice.id && !!replacement[0].question;
+    assert.deepEqual(stages, ['blind', ...Array(repairable ? 3 : 1).fill('rewrite')]);
   }
 });
 
@@ -204,7 +205,8 @@ test('a valid-looking replacement cannot duplicate another item or waive a close
     assert.equal(items.length, 1);
     return { items: [{ ...untouched, id: choice.id }] };
   }, /같은 문장/);
-  assert.deepEqual(stages, ['blind', 'rewrite']);
+  assert.deepEqual(stages, ['blind', 'rewrite', 'rewrite', 'rewrite']);
+  assert.deepEqual(draft, doc({ ...choice, accepted_answers: ['2'] }, untouched));
 });
 
 test('every mismatch and editorial issue is batched and rechecked, including reserve', async () => {
@@ -281,7 +283,7 @@ test('a replacement cannot carry over notes or a rubric from its old question', 
   assert.equal(draft.problems.basic[0].grading_criteria, '');
 });
 
-test('recheck accepts only listed writing alternatives; mismatches, gaps or new issues abort', async () => {
+test('recheck accepts only listed writing alternatives; invalid blind envelopes abort without retries', async () => {
   const revised = {
     ...writing, question: '‘나는 지금 학교에 있다.’를 영작하시오.',
     answer: 'I am at school now.', accepted_answers: ["I'm at school now."]
@@ -301,7 +303,109 @@ test('recheck accepts only listed writing alternatives; mismatches, gaps or new 
       const qa = await verifyQuestions(draft, ctx, ask);
       assert.equal(qa.gemini_mismatches, 1);
       assert.deepEqual(draft.problems.basic[0], revised);
-    } else await rejects(doc(writing), ask, /Gemini/);
-    assert.equal(calls, 3, 'no edits after final verification');
+    } else await rejects(doc(writing), ask, /Gemini|재작성/);
+    const clean = last.answers[0]?.answer === revised.accepted_answers[0];
+    assert.equal(calls, clean || !last.answers.length ? 3 : 5);
   }
+});
+
+test('re-repair only unresolved IDs, carry feedback to the writer, and blind-check every final version', async () => {
+  const ids = ['untouched', 'passes', 'underline', 'noop', 'mismatch'];
+  const draft = doc(...ids.map(id => ({
+    ...choice, id, question: choice.question.replace('My dog', `My ${id} dog`)
+  })));
+  const original = structuredClone(draft);
+  const attempts = new Map();
+  const calls = [];
+  const qa = await verifyQuestions(draft, ctx, (stage, { items, prompt }) => {
+    calls.push([stage, items.map(q => q.id)]);
+    if (stage === 'blind') {
+      for (const q of items) {
+        assert.ok(!('answer' in q) && !('reason' in q) && !('issues' in q));
+        assert.ok(!q.question.includes('밑줄') || q.question.includes('<u>'));
+      }
+      assert.ok(!prompt.includes('WRITER_ONLY'));
+      const needsSecondSolve = attempts.get('mismatch') === 1;
+      const answers = items.map(({ id }) => {
+        const mismatch = (id !== 'untouched' && !attempts.has(id)) || (id === 'mismatch' && needsSecondSolve);
+        return { id, answer: mismatch ? '2' : '1' };
+      });
+      return { answers, issues: needsSecondSolve ? [{ id: 'mismatch', reason: 'WRITER_ONLY: ambiguous subject' }] : [] };
+    }
+    return { items: items.map(q => {
+      const n = (attempts.get(q.id) || 0) + 1;
+      attempts.set(q.id, n);
+      if (n === 1 && q.id === 'noop') return q;
+      if (q.id === 'underline') {
+        if (n === 2) assert.match(q.reason, /밑줄/);
+        const stimulus = n === 1 ? 'The hungry dog' : '<u>The hungry dog</u>';
+        return { ...q, question: `밑줄 친 주어에 알맞은 동사를 고르시오.\n${stimulus} _____ friendly.\n1) is\n2) am\n3) are` };
+      }
+      if (n === 2 && q.id === 'noop') assert.match(q.reason, /바뀌지|변경|동일/);
+      if (n === 2 && q.id === 'mismatch') assert.match(q.reason, /WRITER_ONLY/);
+      return { ...q, question: q.question.replace('dog', 'little dog'), explanation: 'WRITER_ONLY: 단수형을 쓴다.' };
+    }).reverse() };
+  });
+  assert.deepEqual(calls, [
+    ['blind', ids], ['rewrite', ids.slice(1)], ['rewrite', ['underline', 'noop']],
+    ['blind', ids.slice(1)], ['rewrite', ['mismatch']], ['blind', ['mismatch']]
+  ]);
+  assert.deepEqual(ruleQa(draft), []);
+  assert.deepEqual(draft.problems.basic[0], original.problems.basic[0]);
+  assert.deepEqual(qa.rechecked_ids, ids.slice(1));
+  assert.deepEqual(new Set(qa.replaced_ids), new Set(ids.slice(1)));
+  assert.deepEqual(qa.unresolved_ids, []);
+});
+
+test('one per-item budget covers initial rule repairs, first blind solve and subsequent rechecks', async () => {
+  const draft = doc({ ...choice, question: choice.question.replace('빈칸에', '밑줄에') });
+  const original = structuredClone(draft);
+  const calls = [];
+  await assert.rejects(verifyQuestions(draft, ctx, (stage, { items }) => {
+    calls.push(stage);
+    if (stage === 'blind') return solution(items, '2');
+    return { items: items.map(q => ({ ...q, question: q.question.replace('밑줄에', '빈칸에').replace('dog', 'small dog') })) };
+  }), err => err.statusCode === 502 && err.unresolved_ids.join() === choice.id && /정답 불일치/.test(err.message));
+  assert.deepEqual(calls, ['rewrite', 'blind', 'rewrite', 'blind', 'rewrite', 'blind']);
+  assert.deepEqual(draft, original, 'never expose unpublished partial repairs');
+});
+
+test('reject a malformed CSAT replacement and blind-solve only the corrected passage', async () => {
+  const draft = doc(choice);
+  draft.problems.csat_preview = structuredClone(abc);
+  const calls = [];
+  const qa = await verifyQuestions(draft, ctx, (stage, { items }) => {
+    calls.push([stage, ...items.map(q => q.id)]);
+    if (calls.length === 1) return solution(items, '1', [{ id: abc.id, reason: '지문을 명확히 하시오.' }]);
+    if (calls.length === 2) return { items: [{ ...underline, passage: underline.passage.replace('<u>walks</u>', 'walks') }] };
+    if (stage === 'rewrite') {
+      assert.match(items[0].reason, /밑줄/);
+      return { items: [underline] };
+    }
+    assert.equal(items[0].passage, underline.passage);
+    return solution(items, '3');
+  });
+  assert.deepEqual(calls, [['blind', choice.id, abc.id], ['rewrite', abc.id], ['rewrite', abc.id], ['blind', abc.id]]);
+  assert.equal(qa.gemini_mismatches, 0);
+  assert.equal(qa.gemini_issues, 1);
+  assert.deepEqual(qa.rechecked_ids, [abc.id]);
+  assert.equal(csatReady(draft.problems.csat_preview), true);
+});
+
+test('a later editorial issue alone requires another material rewrite and an error-free blind solve', async () => {
+  const draft = doc(choice);
+  const calls = [];
+  const qa = await verifyQuestions(draft, ctx, (stage, { items }) => {
+    calls.push(stage);
+    if (stage === 'rewrite') {
+      if (calls.length === 4) assert.match(items[0].reason, /두 가지 해석/);
+      const subject = calls.length === 2 ? 'The brown dog' : 'This puppy';
+      return { items: [{ ...choice, question: choice.question.replace('My dog', subject) }] };
+    }
+    if (calls.length === 1) return solution(items, '2');
+    return solution(items, '1', calls.length === 3 ? [{ id: choice.id, reason: '두 가지 해석이 가능합니다.' }] : []);
+  });
+  assert.deepEqual(calls, ['blind', 'rewrite', 'blind', 'rewrite', 'blind']);
+  assert.deepEqual(qa.rechecked_ids, [choice.id]);
+  assert.match(draft.problems.basic[0].question, /This puppy/);
 });

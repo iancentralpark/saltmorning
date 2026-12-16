@@ -685,6 +685,22 @@ async function writeTeaching(ctx, counts, outline, ask, report) {
     doc = assembleDoc(ctx, await ask(stage, { system, prompt }), {}, counts);
     repairTeachBlanks(doc);
     faults = teachProblems(doc);
+    if (faults.some((s) => s.includes('핵심어 빈칸이 없다')) &&
+        blockingTeachFaults(doc).every((s) => s.startsWith('STEP 01 표'))) {
+      report({ pct: 32, message: '빈칸이 빠진 표의 핵심어만 다시 표시합니다.' });
+      const repair = await ask(stage, { system, prompt: [
+        '다음 표에서 첫 열과 예문을 제외한 각 행의 핵심 문법 용어를 {{blank:정답}}으로 표시하라.',
+        '원래 글자·순서·예문은 바꾸지 말고 빈칸 비율 12~30%를 지켜라. {"step1_tables":[...]}만 반환하라.',
+        faults.join(' '), JSON.stringify(doc.step1_tables)
+      ].join('\n') });
+      const tables = sanitizeStepTables(repair?.step1_tables);
+      const withoutBlanks = (t) => JSON.stringify(t).replace(/\{\{blank:([^{}]+)\}\}/g, '$1');
+      if (withoutBlanks(tables) === withoutBlanks(doc.step1_tables)) {
+        doc.step1_tables = tables;
+        repairTeachBlanks(doc);
+        faults = teachProblems(doc);
+      }
+    }
     if (!faults.length) break;
   }
   rejectDraft(blockingTeachFaults(doc));
@@ -709,7 +725,7 @@ async function ensureCsat(ask, system, ctx, report, current) {
   let box = normalizeCsat(current && (current.csat_preview || current.csatPreview || current));
   for (let attempt = 0; attempt < 4; attempt++) {
     if (csatReady(box)) return normalizeCsat(box.csat_preview || box);
-    const fault = csatFault(normalizeCsat(box.csat_preview || box)) || '수능 어법 지문·선지 형식이 기준을 충족하지 않습니다.';
+    const fault = csatFault(box || {});
     report({ pct: 64, message: '수능 어법 지문과 선지만 다시 씁니다. (' + (attempt + 1) + '/4)' });
     const retry = await ask('problems', {
       system, bucket: 'advanced', count: 1,
@@ -717,13 +733,14 @@ async function ensureCsat(ask, system, ctx, report, current) {
         'csat_preview 객체만 반환하라. {"csat_preview":{...}}',
         CSAT_BRIEF,
         '직전 초안의 문제점: ' + fault,
-        '형식 1 또는 형식 2 중 하나만 완전하게 지켜라. 선지는 반드시 줄바꿈한 1) 2) 3) 4) 5) 다섯 줄이다.',
+        '직전 초안: ' + JSON.stringify(box || {}),
+        '형식 1만 사용하라. 밑줄 없이 지문에 (A) [표현 / 표현], (B), (C)를 넣고 각 쌍에서 하나씩 골라 1) 표현 – 표현 – 표현 형태로 다섯 줄을 써라. 발문: 다음 글의 (A), (B), (C)에 들어갈 말로 어법상 가장 적절한 것을 고르시오.',
         lessonBrief(ctx)
       ].join('\n')
     });
-    box = normalizeCsat(retry && (retry.csat_preview || retry));
+    box = normalizeCsat(retry && (retry.csat_preview || retry.csatPreview || retry));
   }
-  if (!csatReady(box)) rejectDraft(['수능 어법 지문·선지 형식이 기준을 충족하지 않습니다.']);
+  if (!csatReady(box)) rejectDraft(['수능 어법: ' + csatFault(box || {})]);
   return normalizeCsat(box.csat_preview || box);
 }
 

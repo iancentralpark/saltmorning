@@ -126,6 +126,29 @@ async function main() {
 
   const stages = [];
   const drafted = await draft.runDraft(ctx, fixtureAsk(stages));
+  const mock = fixtureAsk();
+  let repairedTable = false;
+  let repairedCsat = false;
+  await draft.runDraft(ctx, async (stage, payload) => {
+    const response = await mock(stage, payload);
+    if (stage === 'teach') {
+      if (payload.prompt.includes('원래 글자·순서')) {
+        repairedTable = true;
+        return { step1_tables: response.step1_tables };
+      }
+      response.step1_tables[0].rows[2][1] = 'have / has + not + p.p.';
+    }
+    if (response.csat_preview) {
+      if (payload.count === 1) {
+        assert.match(payload.prompt, /직전 초안:/);
+        repairedCsat = true;
+        return { csatPreview: response.csat_preview };
+      }
+      delete response.csat_preview;
+    }
+    return response;
+  });
+  assert.ok(repairedTable && repairedCsat);
 
   if (stages.indexOf('fact') >= 0) throw new Error('full-draft fact pass ran');
   if (stages.indexOf('blind') < 0) throw new Error('blind solve did not run');

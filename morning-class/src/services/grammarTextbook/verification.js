@@ -5,6 +5,7 @@ const BUCKETS = ['concept_check', 'basic', 'advanced', 'reserve'];
 const CSAT_SOURCE = '수능 유형 연습 지문';
 const DIGITS = '①②③④⑤⑥⑦⑧⑨⑩';
 const REWRITE_BATCH = 8;
+const MAX_REWRITES_PER_ID = 3; // First repair + two retries, shared across every verification stage.
 
 function listProblems(doc) {
   const groups = (doc && doc.problems) || {};
@@ -210,11 +211,15 @@ function stem(item) {
   return words.length >= 2 ? words.join(' ') : normalized(item.question);
 }
 
-function ruleQa(doc) {
+function ruleQa(doc, repairTargets) {
   const issues = [];
   const ids = new Set();
   const stems = new Map();
-  for (const item of listProblems(doc)) {
+  const items = listProblems(doc);
+  // If a rewrite copies an otherwise clean item, repair the new duplicate,
+  // even when it comes earlier in the book. Never rewrite its innocent peer.
+  if (repairTargets) items.sort((a, b) => Number(repairTargets.has(a.id)) - Number(repairTargets.has(b.id)));
+  for (const item of items) {
     const id = text(item && item.id);
     const flag = (reason) => issues.push({ id, reason: (id || '문항') + ': ' + reason });
     if (!id || id !== item.id || ids.has(id)) {
@@ -340,17 +345,13 @@ function replacement(original, row, csat) {
   const next = { question: text(row.question), answer: answerText(row.answer), explanation: text(row.explanation) };
   if (csat) next.passage = text(row.passage);
   if (Object.values(next).some((value) => !value)) fail(id + ' 재작성 문항에 필수 내용이 없습니다.', [id]);
-  if (normalized(original.question) === normalized(next.question) && sameAnswer(original.answer, next.answer) &&
-      (!csat || normalized(original.passage) === normalized(next.passage))) {
-    fail(id + ' 재작성 결과에서 문제·지문·정답이 바뀌지 않았습니다.', [id]);
-  }
   // Only copy editable fields. In particular a model cannot move an item to
   // another review target, change its type, or invent a CSAT source.
   if (csat) {
     Object.assign(next, normalizeCsat({ ...next, source_note: CSAT_SOURCE }));
     if ('high_school_bridge' in original || 'high_school_bridge' in row) next.high_school_bridge = text(row.high_school_bridge);
     const fault = csatFault(next);
-    if (fault) fail(id + ': ' + fault, [id]);
+    if (fault) return { reason: fault };
   } else {
     if (row.accepted_answers != null && (!Array.isArray(row.accepted_answers) || row.accepted_answers.some((a) => !text(a)))) {
       fail(id + ' 허용 답안은 비어 있지 않은 문자열 배열이어야 합니다.', [id]);
@@ -361,7 +362,12 @@ function replacement(original, row, csat) {
       if (field in original || field in row) next[field] = text(row[field]);
     }
   }
-  return next;
+  const prior = csat ? normalizeCsat(original) : original;
+  if (normalized(prior.question) === normalized(next.question) && sameAnswer(prior.answer, next.answer) &&
+      (!csat || normalized(prior.passage) === normalized(next.passage))) {
+    return { reason: '재작성 결과에서 문제·지문·정답이 바뀌지 않았습니다. 다른 소재와 예문으로 새로 출제하십시오.' };
+  }
+  return { patch: next };
 }
 
 function unresolved(stage, issues) {
@@ -371,25 +377,26 @@ function unresolved(stage, issues) {
   }
 }
 
-async function rewrite(doc, scope, issues, ask, changed) {
+async function rewrite(doc, scope, issues, ask, onChange) {
   const reasons = new Map();
   for (const { id, reason } of issues) {
-    if (!reasons.has(id)) reasons.set(id, []);
-    reasons.get(id).push(reason);
+    if (!reasons.has(id)) reasons.set(id, new Set());
+    reasons.get(id).add(reason);
   }
   const targets = listProblems(doc).filter((item) => reasons.has(item.id));
   const patches = [];
+  const rejected = [];
   for (let start = 0; start < targets.length; start += REWRITE_BATCH) {
     const batch = targets.slice(start, start + REWRITE_BATCH);
     const items = batch.map((q) => ({
-      ...q, printed_answer: q.answer, issues: reasons.get(q.id), reason: reasons.get(q.id).join(' '),
+      ...q, printed_answer: q.answer, issues: [...reasons.get(q.id)], reason: [...reasons.get(q.id)].join(' '),
       csat: q === doc.problems.csat_preview
     }));
     const result = await request(ask, 'rewrite', {
       system: '검수에 걸린 중등 영문법 문제만 새로 쓰는 출제자다. JSON 한 객체만 반환한다.',
       prompt: [
         '각 id를 한 번씩 다시 출제하라. type, review_unit, 난이도, 교육과정 목표·경계·선행 범위를 지켜라. later의 문법을 요구하지 마라.',
-        '문제·지문·정답을 실제로 고쳐라. 해설에 판단 근거와 오답 이유를 써라. 답 노출·문장 재사용 금지. 지시문은 ~하시오로 쓰고 영어 문장과 줄을 나눈다.',
+        '문제·지문·정답을 실제로 고쳐라. 이전 풀이에 정답만 맞추지 말고 문법 근거와 답의 유일성을 확인하라. 해설에 판단 근거와 오답 이유를 써라. 답 노출·문장 재사용 금지. 지시문은 ~하시오로 쓰고 영어 문장과 줄을 나눈다.',
         '밑줄은 <u>표현</u>, 단어 배열은 [ word / word / word ]다. {{target}}, ( 1 ), ☐, ☑ 금지. 객관식은 1)부터 서로 다른 보기 3~5줄, 정답은 번호 하나다.',
         '괄호 선택·빈칸은 표현만, 오류 수정은 고친 문장만 쓴다. 완성된 문장은 끝에 문장부호를 붙인다. 복수의 답은 순서대로 쉼표와 공백으로 구분한다. 이유는 explanation에만 넣어라.',
         '영작은 모범 문장과 명시적으로 인정할 다른 정답 배열 accepted_answers, 채점 기준 문자열 grading_criteria를 써라.',
@@ -401,19 +408,30 @@ async function rewrite(doc, scope, issues, ask, changed) {
       items
     });
     const rows = exactRows(result.items, batch.map((q) => q.id), '재작성 문항');
-    for (const q of batch) patches.push([q, replacement(q, rows.get(q.id), q === doc.problems.csat_preview)]);
+    for (const q of batch) {
+      const { patch, reason } = replacement(q, rows.get(q.id), q === doc.problems.csat_preview);
+      if (patch) patches.push([q, patch]);
+      else {
+        // The rejected candidate was not applied: the original complaint
+        // still needs fixing, not just the defect in the attempted rewrite.
+        for (const why of new Set([...reasons.get(q.id), reason])) rejected.push({ id: q.id, reason: why });
+      }
+    }
   }
   // Apply one complete round together, then check the entire document for
   // cross-batch duplicates and regressions before allowing another solve.
   for (const [q, patch] of patches) {
     Object.assign(q, patch);
-    changed.add(q.id);
+    onChange(q.id);
   }
-  unresolved('재작성 후 규칙 검수', ruleQa(doc));
+  return rejected.concat(ruleQa(doc, reasons));
 }
 
-async function verifyQuestions(doc, ctx, ask, report) {
+async function verifyQuestions(draft, ctx, ask, report) {
   const progress = typeof report === 'function' ? report : () => {};
+  // Failed or interrupted repairs must not leave the caller with a partly
+  // verified book. Teaching copy is read-only; only problem rows need staging.
+  const doc = { ...draft, problems: structuredClone(draft && draft.problems) };
   const all = listProblems(doc);
   if (!all.length) fail('검수할 문항이 없습니다.');
   const ids = new Set();
@@ -423,28 +441,46 @@ async function verifyQuestions(doc, ctx, ask, report) {
   }
   const scope = curriculum(doc, ctx);
   const changed = new Set();
+  const needsBlind = new Set();
+  const attempts = new Map();
+  async function repair(issues, stage) {
+    while (issues.length) {
+      const targets = new Set(issues.map(i => i.id));
+      if ([...targets].some(id => attempts.get(id) >= MAX_REWRITES_PER_ID)) {
+        unresolved(stage + ' 재작성 한도(' + MAX_REWRITES_PER_ID + '회)', issues);
+      }
+      for (const id of targets) attempts.set(id, (attempts.get(id) || 0) + 1);
+      issues = await rewrite(doc, scope, issues, ask, id => {
+        changed.add(id);
+        needsBlind.add(id);
+      });
+    }
+  }
   const initial = ruleQa(doc);
   if (initial.length) {
     progress({ pct: 74, message: '규칙 검수에서 지적된 문항을 다시 씁니다.' });
-    await rewrite(doc, scope, initial, ask, changed);
+    await repair(initial, '규칙 검수');
   }
   progress({ pct: 78, message: 'Gemini가 정답을 보지 않고 모든 문항을 다시 풉니다.' });
   const first = await solve(doc, scope, all, ask, false);
   if (first.issues.length) {
     progress({ pct: 87, message: '독립 풀이의 정답 불일치와 검수 지적을 고칩니다.' });
-    await rewrite(doc, scope, first.issues, ask, changed);
+    await repair(first.issues, 'Gemini 독립 풀이');
   }
-  const recheck = all.filter((q) => changed.has(q.id));
-  if (recheck.length) {
+  while (needsBlind.size) {
+    const recheck = all.filter(q => needsBlind.has(q.id));
+    needsBlind.clear();
     progress({ pct: 92, message: '교체 문항 ' + recheck.length + '개를 정답 없이 독립적으로 재검수합니다.' });
-    const second = await solve(doc, scope, recheck, ask, true);
-    unresolved('Gemini 재검수', second.issues);
+    const checked = await solve(doc, scope, recheck, ask, true);
+    await repair(checked.issues, 'Gemini 재검수');
   }
+  const originals = listProblems(draft);
+  all.forEach((q, i) => { if (changed.has(q.id)) Object.assign(originals[i], q); });
   return {
     total_questions: all.length,
     rule_qa_initial: initial.length, rule_qa_remaining: 0, rule_qa_passed: true,
     gemini_skipped: false, gemini_answered: all.length, gemini_mismatches: first.mismatches, gemini_issues: first.flagged,
-    replaced_ids: [...changed], rechecked_ids: recheck.map((q) => q.id), unresolved_ids: []
+    replaced_ids: [...changed], rechecked_ids: all.filter(q => changed.has(q.id)).map(q => q.id), unresolved_ids: []
   };
 }
 
