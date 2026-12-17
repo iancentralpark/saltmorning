@@ -5559,7 +5559,7 @@ router.post('/debrief/books/:id/resume', requireRole('admin'), async (req, res) 
   }
 });
 
-router.delete('/debrief/books/:id', requireRole('admin'), async (req, res) => {
+router.delete('/debrief/books/:id', requireRole('teacher', 'admin'), async (req, res) => {
   try {
     res.json(await debriefBooks.deleteBook(req.params.id, debriefTeacherId(req)));
   } catch (e) {

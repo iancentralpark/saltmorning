@@ -1211,36 +1211,39 @@ async function deleteBook(id, ownerKey) {
     err.statusCode = 404;
     throw err;
   }
-  // Avoid FK RESTRICT surprises when class assignments still reference this book.
-  if (isOpsDbEnabled()) {
-    const r = await query(
-      'SELECT COUNT(*)::int AS n FROM ' + table('debrief_assignments') + ' WHERE book_id = $1',
-      [String(id)]
-    );
-    if ((Number(r.rows[0] && r.rows[0].n) || 0) > 0) {
-      const err = new Error('반에 부여된 과제가 있어 삭제할 수 없습니다. 먼저 과제를 삭제하세요.');
-      err.statusCode = 409;
-      throw err;
+
+  // Assignments reference debrief_books with ON DELETE RESTRICT, so remove them
+  // first (sessions + targeted students cascade from assignments).
+  let removedAssignments = 0;
+  try {
+    const { listByBook, deleteAssignment } = require('./debriefAssignmentService');
+    const linked = await listByBook(id);
+    for (const a of linked) {
+      await deleteAssignment(a.id);
+      removedAssignments += 1;
     }
-  } else {
-    try {
-      const { countByBook } = require('./debriefAssignmentService');
-      if ((await countByBook(id)) > 0) {
-        const err = new Error('반에 부여된 과제가 있어 삭제할 수 없습니다. 먼저 과제를 삭제하세요.');
-        err.statusCode = 409;
-        throw err;
-      }
-    } catch (e) {
-      if (e.statusCode) throw e;
+  } catch (e) {
+    if (e && e.statusCode && e.statusCode !== 404) throw e;
+    if (!(e && e.statusCode === 404)) {
+      console.warn('[debrief] deleteBook assignment cleanup:', e && e.message ? e.message : e);
     }
   }
+
   book._cancelled = true;
   book.status = 'cancelled';
   books.delete(String(id));
   if (isOpsDbEnabled()) {
+    // Defense in depth if assignment cleanup missed a row.
+    await query('DELETE FROM ' + table('debrief_assignments') + ' WHERE book_id = $1', [String(id)]);
     await query('DELETE FROM ' + table('debrief_books') + ' WHERE id = $1', [String(id)]);
   }
-  return { ok: true, id: String(id) };
+  return { ok: true, id: String(id), removedAssignments };
+}
+
+function seedBookForTests(book) {
+  if (!book || !book.id) throw new Error('seedBookForTests requires book.id');
+  books.set(String(book.id), book);
+  return book;
 }
 
 module.exports = {
@@ -1261,6 +1264,7 @@ module.exports = {
   startHostBackfill,
   getHostBackfillJob,
   deleteBook,
+  seedBookForTests,
   setAskForTests,
   extractPdfText,
   extractEpubText,
