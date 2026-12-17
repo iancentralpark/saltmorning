@@ -63,8 +63,30 @@ function readSheets() {
   });
 }
 
+// Leftover bind tokens and broken entities. Applied to DOM text and to each
+// PDF text item (and to a spaced join of items).
+const MARKER_RE = /\{\{|\}\}|\{(?:QNUM|LEAD|blank|hl|symbol|target)\b|\bQNUM\b|&;/i;
+const CORRUPT_RE = /[\u0000\uFFFD]/;
+
 function checkText(text, label) {
-  if (/\{\{|\}\}|\{(?:QNUM|LEAD|blank|hl|symbol|target)\b|\bQNUM\b|&;|\u0000|\uFFFD/i.test(text)) {
+  if (MARKER_RE.test(text) || CORRUPT_RE.test(text)) {
+    throw new Error(label + ': 미처리 표식 또는 깨진 문자');
+  }
+}
+
+// pdf.js returns one item per glyph run. Joining with '' glues the end of one
+// block to the start of the next (e.g. "&" + ";" → false "&;"). DOM innerText
+// already inserts whitespace there. U+0000 / U+FFFD also appear when a CID
+// font lacks ToUnicode — not a leftover HTML token. Screen markers per item
+// and on a spaced join; leave corrupt-char detection to the DOM pass.
+function checkPdfText(items, label) {
+  for (const item of items) {
+    if (MARKER_RE.test(String(item.str || ''))) {
+      throw new Error(label + ': 미처리 표식 또는 깨진 문자');
+    }
+  }
+  const joined = items.map((item) => String(item.str || '').replace(CORRUPT_RE, '')).join(' ');
+  if (MARKER_RE.test(joined)) {
     throw new Error(label + ': 미처리 표식 또는 깨진 문자');
   }
 }
@@ -162,7 +184,7 @@ async function verifyPdf(pdf, sheets, edition) {
       }
       const { items } = await page.getTextContent();
       const text = items.map((item) => item.str).join('');
-      checkText(text, label);
+      checkPdfText(items, label);
       // A semicolon is also valid English punctuation. Fail only for a
       // semicolon-only table cell (DOM check) or one introduced in print.
       if (text.split(';').length > sheet.text.split(';').length) throw new Error(label + ': 세미콜론 오류');
