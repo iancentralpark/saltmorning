@@ -1469,6 +1469,27 @@
     } catch (e) { /* private mode */ }
   }
 
+  function recoverTbAfterLostJob(errMsg) {
+    stopTbPoll();
+    forgetTbJob();
+    rememberBookAfter(false);
+    hideTbBar();
+    unlockTb();
+    var gone = isJobGoneError(errMsg);
+    setStatus(
+      gone
+        ? '이전 생성 작업을 찾을 수 없습니다. 서버 재시작·로그인 만료로 끊긴 경우가 많습니다. 저장본이 있으면 조판 미리보기로 열고, 없으면 다시 만들어 주세요.'
+        : (errMsg || '생성 상태를 확인하지 못했습니다.'),
+      'error'
+    );
+    refreshTbCatalog().then(function () {
+      var n = Number($('tbUnit').value);
+      if (n && tbCatalog && (tbCatalog.savedUnits || []).indexOf(n) >= 0) {
+        setStatus(n + '강은 저장본이 있습니다. 조판 미리보기로 다시 열 수 있습니다.', 'ok');
+      }
+    }).catch(function () { /* ignore */ });
+  }
+
   function watchTbJob(jobId, kind) {
     stopTbPoll();
     rememberTbJob(jobId, kind);
@@ -1478,7 +1499,7 @@
     var fails = 0;
     var timer = tbPoll = setInterval(function () {
       var query = kind === 'unit' ? ('?edition=' + encodeURIComponent(tbEdition)) : '';
-      toolFetch('/api/grammar-clinic/textbook/jobs/' + jobId + query)
+      toolFetch('/api/grammar-clinic/textbook/jobs/' + encodeURIComponent(jobId) + query)
         .then(function (job) {
           if (timer !== tbPoll) return;
           fails = 0;
@@ -1506,14 +1527,26 @@
             if (d.status !== 'error') tbCatalog.lectureStatus[d.unitNumber] = d.status;
           });
           if (kind === 'unit') {
-            var n = job.unitNumber;
-            tbView = 'unit';
-            last = { htmlPreview: job.html, pdfUrl: unitPdfUrl(n, tbEdition, job.id) };
-            showPreview();
-            var warn = (job.warnings || []).length ? (' · 참고 ' + job.warnings.length) : '';
-            setStatus('저장 완료 · ' + (job.pageCount || '') + '쪽' + warn + qaText([job.summary]) + lectureNote, 'ok');
-            refreshTbCatalog().catch(function (err) { setStatus(err.message, 'error'); });
-            rememberTbSelection();
+            var n = job.unitNumber || Number($('tbUnit').value);
+            if (job.html) {
+              tbView = 'unit';
+              last = { htmlPreview: job.html, pdfUrl: unitPdfUrl(n, tbEdition, job.id) };
+              showPreview();
+              var warn = (job.warnings || []).length ? (' · 참고 ' + job.warnings.length) : '';
+              setStatus('저장 완료 · ' + (job.pageCount || '') + '쪽' + warn + qaText([job.summary]) + lectureNote, 'ok');
+              refreshTbCatalog().catch(function (err) { setStatus(err.message, 'error'); });
+              rememberTbSelection();
+              unlockTb();
+              setTimeout(hideTbBar, 800);
+            } else {
+              // DB에서 복구한 done job은 HTML이 없을 수 있음 → 저장본 미리보기로 연다.
+              setStatus('저장 완료 · 조판을 다시 엽니다…' + lectureNote, 'ok');
+              unlockTb();
+              refreshTbCatalog().then(function () { renderTextbook(); }).catch(function (err) {
+                setStatus(err.message, 'error');
+              });
+              setTimeout(hideTbBar, 800);
+            }
           } else {
             markSavedCodes((job.made || []).concat(job.skipped || []));
             tbCatalog.unboundVolumes = (tbCatalog.unboundVolumes || []).filter(function (v) { return v !== job.volume; });
@@ -1525,24 +1558,19 @@
             }
             var msg = (job.progress && job.progress.message) || '권 생성 완료';
             setStatus(msg + qaText(job.summary) + lectureNote, 'ok');
+            unlockTb();
+            setTimeout(hideTbBar, 800);
           }
-          unlockTb();
-          setTimeout(hideTbBar, 800);
         })
         .catch(function (err) {
           if (timer !== tbPoll) return;
           fails += 1;
-          if (fails < 4) {
-            setStatus('상태 확인을 다시 시도합니다. ' + (err.message || ''));
+          var msg = err && err.message ? err.message : '';
+          if (isJobGoneError(msg) || fails >= 6) {
+            recoverTbAfterLostJob(msg);
             return;
           }
-          stopTbPoll();
-          forgetTbJob();
-          rememberBookAfter(false);
-          hideTbBar();
-          setStatus(err.message || '생성 상태를 확인하지 못했습니다.', 'error');
-          unlockTb();
-          refreshTbWork();
+          setStatus('상태 확인을 다시 시도합니다. ' + msg);
         });
     }, 2000);
   }

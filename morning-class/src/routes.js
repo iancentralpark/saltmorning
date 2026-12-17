@@ -4417,10 +4417,14 @@ router.post('/grammar-clinic/textbook/units/:n/generate', requireRole('teacher',
   }
 });
 
-router.get('/grammar-clinic/textbook/jobs/:id', requireRole('teacher', 'admin'), (req, res) => {
-  const job = grammarTextbook.getGenerateJob(req.params.id, req.query.edition);
-  if (!job) return res.status(404).json({ error: 'Job not found.' });
-  res.json(job);
+router.get('/grammar-clinic/textbook/jobs/:id', requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    const job = await grammarTextbook.getGenerateJob(req.params.id, req.query.edition);
+    if (!job) return res.status(404).json({ error: 'Job not found.' });
+    res.json(job);
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not load textbook job.' });
+  }
 });
 
 router.post('/grammar-clinic/textbook/volumes/:n/generate', requireRole('teacher', 'admin'), async (req, res) => {

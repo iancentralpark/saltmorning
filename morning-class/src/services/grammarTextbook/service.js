@@ -2013,6 +2013,52 @@ function touchJob(job, patch) {
   job.updatedAt = Date.now();
 }
 
+function jobResultPayload(job) {
+  if (job.kind === 'volume') {
+    return Object.assign({}, jobInfo(job), {
+      kind: 'textbook-volume',
+      force: !!job.force,
+      resume: !!job.resume,
+      made: job.made || [],
+      skipped: job.skipped || [],
+      failed: job.failed || [],
+      summary: job.summary || [],
+      lectures: job.lectures || []
+    });
+  }
+  if (job.kind === 'candidate') {
+    return {
+      kind: 'textbook-candidate',
+      baseGeneration: job.baseGeneration,
+      forced: job.forced,
+      unitNumber: job.unitNumber,
+      warnings: job.warnings || [],
+      pages: job.pages || null,
+      document: job.document || null
+    };
+  }
+  const pageCounts = {};
+  if (job.editions) {
+    ['student', 'teacher', 'answer'].forEach((name) => {
+      if (job.editions[name] && job.editions[name].pageCount != null) {
+        pageCounts[name] = job.editions[name].pageCount;
+      }
+    });
+  }
+  return {
+    kind: 'textbook',
+    baseGeneration: job.baseGeneration,
+    forced: job.forced,
+    unitNumber: job.unitNumber,
+    warnings: job.warnings || [],
+    pages: job.pages || null,
+    document: job.document || null,
+    summary: job.summary || null,
+    lectures: job.lectures || [],
+    pageCounts
+  };
+}
+
 async function persistJob(job) {
   if (!job || !isOpsDbEnabled()) return;
   try {
@@ -2027,15 +2073,7 @@ async function persistJob(job) {
         job.ownerKey || '',
         job.status,
         JSON.stringify(job.progress || {}),
-        JSON.stringify(job.kind === 'volume' ? { ...jobInfo(job), kind: 'textbook-volume' } : {
-          kind: job.kind === 'candidate' ? 'textbook-candidate' : 'textbook',
-          baseGeneration: job.baseGeneration,
-          forced: job.forced,
-          unitNumber: job.unitNumber,
-          warnings: job.warnings || [],
-          pages: job.pages || null,
-          document: job.document || null
-        }),
+        JSON.stringify(jobResultPayload(job)),
         job.error || null,
         job.createdAt,
         job.updatedAt
@@ -2043,6 +2081,75 @@ async function persistJob(job) {
     );
   } catch (e) {
     console.warn('textbook job persist failed', job.id, e.message);
+  }
+}
+
+function schedulePersist(job) {
+  if (!job || !isOpsDbEnabled()) return;
+  const now = Date.now();
+  if (job._lastPersistAt && now - job._lastPersistAt < 2500 && job.status === 'running') return;
+  job._lastPersistAt = now;
+  persistJob(job);
+}
+
+async function loadJobFromDb(jobId) {
+  if (!isOpsDbEnabled()) return null;
+  try {
+    const r = await query(
+      'SELECT * FROM ' + table('grammar_clinic_jobs') + ' WHERE id = $1 LIMIT 1',
+      [String(jobId || '')]
+    );
+    const row = r.rows[0];
+    if (!row) return null;
+    const result = row.result || {};
+    const kindRaw = String(result.kind || '');
+    let kind = 'unit';
+    if (kindRaw === 'textbook-volume') kind = 'volume';
+    else if (kindRaw === 'textbook-candidate') kind = 'candidate';
+    else if (kindRaw === 'textbook' || result.unitNumber != null) kind = 'unit';
+    else return null; // exam/worksheet jobs share this table
+
+    const job = {
+      id: row.id,
+      ownerKey: row.owner_key || '',
+      status: row.status,
+      createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
+      updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : Date.now(),
+      progress: row.progress || {},
+      error: row.error || null,
+      kind,
+      fromDb: true,
+      volume: result.volume,
+      force: !!result.force,
+      resume: !!result.resume,
+      made: result.made || [],
+      skipped: result.skipped || [],
+      failed: result.failed || [],
+      summary: result.summary || (kind === 'volume' ? [] : null),
+      lectures: result.lectures || [],
+      unitNumber: result.unitNumber,
+      warnings: result.warnings || [],
+      pages: result.pages || null,
+      document: result.document || null,
+      baseGeneration: result.baseGeneration,
+      forced: result.forced,
+      pageCounts: result.pageCounts || null
+    };
+
+    // Process restart: a "running" row with no live worker is orphaned.
+    if (job.status === 'running' && !jobs.has(job.id)) {
+      job.status = 'error';
+      job.error = '서버가 재시작되어 교재 생성이 중단되었습니다. 같은 권/단원에서 다시 만들어 주세요.';
+      job.progress = Object.assign({}, job.progress, { pct: 100, message: job.error });
+      job.updatedAt = Date.now();
+      await persistJob(job);
+    }
+
+    jobs.set(job.id, job);
+    return job;
+  } catch (e) {
+    console.warn('textbook job load failed', jobId, e.message);
+    return null;
   }
 }
 
@@ -2113,8 +2220,12 @@ function publicJob(job, edition) {
   }
   const name = edition === 'teacher' || edition === 'answer' ? edition : 'student';
   const ed = job.editions && job.editions[name];
+  const pageCount = ed
+    ? ed.pageCount
+    : (job.pageCounts && job.pageCounts[name] != null ? job.pageCounts[name] : null);
   return {
     id: job.id,
+    kind: 'unit',
     status: job.status,
     progress: job.progress || {},
     error: job.error || null,
@@ -2124,8 +2235,10 @@ function publicJob(job, edition) {
     warnings: job.warnings || [],
     ready: job.status === 'done',
     pages: job.pages || null,
-    pageCount: ed ? ed.pageCount : null,
-    html: job.status === 'done' && ed ? ed.html : null
+    pageCount,
+    // Full HTML is only in the live worker; after reload the UI reopens via /preview.
+    html: job.status === 'done' && ed ? ed.html : null,
+    fromDb: !!job.fromDb
   };
 }
 
@@ -2272,6 +2385,7 @@ async function startVolumeJob(volumeNumber, ownerKey, options) {
     }
   };
   jobs.set(job.id, job);
+  persistJob(job);
   setImmediate(() => {
     runVolumeJob(job, units).catch((e) => {
       touchJob(job, {
@@ -2367,6 +2481,7 @@ async function runVolumeJob(job, units) {
             message: cursor.code + '강 · ' + detail + ' (' + (cursor.index + 1) + '/' + cursor.total + ')'
           }
         });
+        schedulePersist(job);
       });
       stage(unit, candidate);
       const { unitNumber, document, warnings, pages } = candidate;
@@ -2385,6 +2500,7 @@ async function runVolumeJob(job, units) {
         ? info.code + '강은 최신 파이프라인 본문이 있어 건너뜁니다. (' + (info.index + 1) + '/' + info.total + ')'
         : info.code + '강 생성 중' + again + ' (' + (info.index + 1) + '/' + info.total + ')' + why;
       touchJob(job, { progress: { pct, message } });
+      schedulePersist(job);
     }
   });
   const orderedSummary = units.map((unit) => summaries.get(unit.code)).filter(Boolean);
@@ -2468,9 +2584,11 @@ async function upgradeVolumeOnBoot(volumeNumber) {
   });
 }
 
-function getGenerateJob(jobId, edition) {
+async function getGenerateJob(jobId, edition) {
   pruneJobs();
-  const job = jobs.get(String(jobId || ''));
+  const id = String(jobId || '');
+  let job = jobs.get(id);
+  if (!job) job = await loadJobFromDb(id);
   if (!job) return null;
   return publicJob(job, edition);
 }
