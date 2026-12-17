@@ -460,6 +460,15 @@ body.theme-salt .concept { border-left: 3px solid #efc311; background: #f4f8fc; 
 body.theme-salt .example, body.theme-salt .solution { border-color: #d5e2f2; }
 body.theme-salt .rulebox { background: #eef4fb; border-color: #d5e2f2; }
 body.theme-salt .ans .lab, body.theme-salt .exhead, body.theme-salt .def .term { color: #054b9d; }
+.ws-head { border-bottom: 2px solid var(--accent); padding-bottom: 3.5mm; margin-bottom: 5mm; }
+.ws-head .ws-kicker { font-size: 8pt; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin-bottom: 1.5mm; }
+.ws-head h1 { font-size: 18pt; line-height: 1.15; margin: 0 0 1.5mm; color: var(--ink); }
+.ws-head .ws-sub { font-size: 9pt; color: var(--muted); margin: 0 0 3.5mm; }
+.ws-head .ws-fields { display: flex; gap: 6mm; flex-wrap: wrap; font-size: 9pt; font-weight: 600; color: var(--ink); }
+.ws-head .ws-fields span { display: inline-flex; align-items: baseline; gap: 2mm; }
+.ws-head .ws-fields i { display: inline-block; width: 32mm; border-bottom: 1px solid var(--ink); height: 3.5mm; }
+.ws-head .ws-fields i.short { width: 16mm; }
+.ws-part-title { margin: 4mm 0 2mm; font-size: 11pt; font-weight: 700; color: var(--accent); border-bottom: 1px solid var(--line); padding-bottom: 1mm; }
 @media screen {
   body { background: var(--desk); padding: 18px 0 40px; }
   .cover, .sheet { width: 210mm; min-height: 297mm; margin: 0 auto 16px; background: var(--paper); box-shadow: 0 10px 28px rgba(22, 28, 40, .16); }
@@ -569,7 +578,7 @@ function coverBlock(doc, parts, kind) {
   const band = String(ch.gradeBand || '').replace('-', '–');
   const mark = levelMark(series);
   const long = String(title).length > 18 ? ' long' : '';
-  const ribbon = kind === 'answers' ? L.answerKey : (kind === 'solutions' ? L.solutions : (kind === 'teacher' ? L.teacher : ''));
+  const ribbon = kind === 'answers' ? L.answerKey : (kind === 'solutions' ? L.solutions : (kind === 'teacher' ? L.teacher : (doc.mode === 'problem_set' ? (doc.language === 'ko' ? '문제집' : 'Problem Set') : '')));
   const salt = themeOf(doc.theme).id === 'salt';
   if (salt) {
     return saltCover(doc, parts, { subject, title, band, mark, ribbon, edition: L.edition });
@@ -844,26 +853,61 @@ function groupSheets(blocks) {
     .join('');
 }
 
+function worksheetHeaderBlock(doc, parts, kind) {
+  const ko = doc.language === 'ko';
+  const ch = (parts[0] && parts[0].chapter) || doc.chapter || {};
+  const title = doc.title || ch.title || (ko ? '수학 문제집' : 'Math Problem Set');
+  const totalQ = parts.reduce((sum, p) => sum + (p.questions || []).filter(publishable).length, 0);
+  const series = ch.curriculumTitle || 'Salt Academy Math';
+  const topics = parts.map((p) => (p.chapter && p.chapter.title) || '').filter(Boolean).join(' · ');
+  const lvl = String(doc.level || 'standard').toUpperCase();
+  const kicker = kind === 'answers'
+    ? (ko ? series + ' · 정답표' : series + ' · Answer Key')
+    : (kind === 'solutions'
+      ? (ko ? series + ' · 해설지' : series + ' · Step-by-Step Solutions')
+      : (ko ? series + ' · 문제집 (' + totalQ + '문항)' : series + ' · Problem Set (' + totalQ + ' Questions)'));
+  const fields = kind === 'student'
+    ? ('<div class="ws-fields">' +
+        '<span>' + (ko ? '이름' : 'Name') + '<i></i></span>' +
+        '<span>' + (ko ? '날짜' : 'Date') + '<i class="short"></i></span>' +
+        '<span>' + (ko ? '점수' : 'Score') + '<i class="short"></i> / ' + totalQ + '</span>' +
+      '</div>')
+    : '';
+  return '<div class="ws-head">' +
+    '<div class="ws-kicker">' + escapeHtml(kicker) + ' · ' + escapeHtml(lvl) + '</div>' +
+    '<h1>' + escapeHtml(title) + '</h1>' +
+    (topics ? '<p class="ws-sub">' + escapeHtml(topics) + '</p>' : '') +
+    fields +
+  '</div>';
+}
+
 function answersBlock(doc) {
   const parts = partsOf(doc);
+  const isProblemSet = doc.mode === 'problem_set';
+  const isWorksheet = isProblemSet && doc.headerStyle === 'worksheet';
+  const shared = { n: 0 };
   const body = parts.map((part, i) => {
-    const counter = { n: 0 };
+    const counter = isProblemSet ? shared : { n: 0 };
     const questions = (part.questions || []).filter(publishable);
     if (!questions.length) return '';
     const rows = questions.map((q) => {
       counter.n += 1;
       return '<div><span class="n">' + counter.n + '</span><span>' + rich(q.answer) + '</span></div>';
     }).join('');
-    return '<section class="back sheet" id="ans-' + escapeHtml(chapterId(part, i)) + '"><h2>' + escapeHtml(chapterLabel(part, i)) + '</h2><div class="akey">' + rows + '</div></section>';
+    const head = (isWorksheet && i === 0) ? worksheetHeaderBlock(doc, parts, 'answers') : '';
+    return '<section class="back sheet" id="ans-' + escapeHtml(chapterId(part, i)) + '">' + head + '<h2>' + escapeHtml(chapterLabel(part, i)) + '</h2><div class="akey">' + rows + '</div></section>';
   }).join('');
-  return coverBlock(doc, parts, 'answers') + body;
+  return (isWorksheet ? '' : coverBlock(doc, parts, 'answers')) + body;
 }
 
 function solutionsBlock(doc) {
   const parts = partsOf(doc);
   const L = labels(doc.language);
+  const isProblemSet = doc.mode === 'problem_set';
+  const isWorksheet = isProblemSet && doc.headerStyle === 'worksheet';
+  const shared = { n: 0 };
   const body = parts.map((part, i) => {
-    const counter = { n: 0 };
+    const counter = isProblemSet ? shared : { n: 0 };
     const questions = (part.questions || []).filter(publishable);
     if (!questions.length) return '';
     const items = questions.map((q) => {
@@ -874,9 +918,10 @@ function solutionsBlock(doc) {
         (mistakes ? '<p class="note">' + escapeHtml(L.mistakes) + '</p><ul>' + mistakes + '</ul>' : '') +
         '</div>';
     }).join('');
-    return '<section class="back sheet"><h2>' + escapeHtml(chapterLabel(part, i)) + '</h2>' + items + '</section>';
+    const head = (isWorksheet && i === 0) ? worksheetHeaderBlock(doc, parts, 'solutions') : '';
+    return '<section class="back sheet">' + head + '<h2>' + escapeHtml(chapterLabel(part, i)) + '</h2>' + items + '</section>';
   }).join('');
-  return coverBlock(doc, parts, 'solutions') + body;
+  return (isWorksheet ? '' : coverBlock(doc, parts, 'solutions')) + body;
 }
 
 function renderWorkbookHtml(doc, options) {
@@ -887,12 +932,27 @@ function renderWorkbookHtml(doc, options) {
   const ch = (parts[0] && parts[0].chapter) || book.chapter || {};
   const title = book.title || ch.title || 'Workbook';
   const L = labels(book.language);
-  const partName = part === 'answers' ? L.answerKey : (part === 'solutions' ? L.solutions : L.workbook);
+  const isProblemSet = book.mode === 'problem_set';
+  const isWorksheet = isProblemSet && book.headerStyle === 'worksheet';
+  const partName = part === 'answers' ? L.answerKey : (part === 'solutions' ? L.solutions : (isProblemSet ? (book.language === 'ko' ? '문제집' : 'Problem Set') : L.workbook));
   const theme = themeOf(book.theme);
   let body = '<span class="running title">' + escapeHtml(title) + '</span><span class="running part">' + escapeHtml(partName) + '</span>';
   if (part === 'answers') body += answersBlock(book);
   else if (part === 'solutions') body += solutionsBlock(book);
-  else {
+  else if (isProblemSet) {
+    const blocks = [];
+    const shared = { n: 0 };
+    if (isWorksheet) {
+      blocks.push({ kind: 'practice', html: worksheetHeaderBlock(book, parts, 'student') });
+    }
+    parts.forEach((piece, i) => {
+      if (parts.length > 1) {
+        blocks.push({ kind: 'practice', html: '<div class="ws-part-title">' + escapeHtml(chapterLabel(piece, i)) + '</div>' });
+      }
+      practiceBlock(piece, i, book, shared).forEach((block) => blocks.push(block));
+    });
+    body += (isWorksheet ? '' : coverBlock(book, parts)) + groupSheets(blocks, book);
+  } else {
     const blocks = [{ kind: 'contents', html: tocBlock(book, parts) }];
     parts.forEach((piece, i) => {
       const counter = { n: 0 };

@@ -50,6 +50,16 @@
     .chapters .unit { display: block; width: 100%; text-align: left; margin: .7rem 0 .2rem; padding: 0; border: 0; background: transparent; font-size: .75rem; color: var(--muted); font-weight: 700; cursor: pointer; }
     .chapters label { display: flex; gap: .45rem; align-items: flex-start; font-weight: 600; margin: .28rem 0; }
     .chapters input { width: auto; margin-top: .15rem; }
+    .mode-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem; background: #eef3f6; padding: .25rem; border-radius: 10px; margin-bottom: .75rem; }
+    .mode-tabs button { border: 0; background: transparent; padding: .48rem .5rem; border-radius: 8px; font-size: .85rem; color: var(--muted); }
+    .mode-tabs button.active { background: #fff; color: var(--sea-deep); box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
+    .type-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .25rem .5rem; border: 1px solid var(--line); border-radius: 8px; padding: .45rem .6rem; }
+    .type-grid label { display: flex; gap: .38rem; align-items: center; margin: .15rem 0; font-weight: 600; font-size: .82rem; }
+    .type-grid input { width: auto; margin: 0; }
+    .preset-row { display: flex; gap: .3rem; flex-wrap: wrap; margin: .3rem 0 .4rem; }
+    .preset-row button { padding: .28rem .52rem; font-size: .8rem; border-radius: 99px; }
+    .preset-row button.active { background: var(--sea); color: #fff; border-color: var(--sea); }
+    .mode-badge { display: inline-block; font-size: .72rem; font-weight: 700; padding: .05rem .38rem; border-radius: 6px; background: #e0f2fe; color: #0369a1; margin-right: .3rem; }
   </style>
 </head>
 <body>
@@ -62,24 +72,29 @@
   </header>
   <main>
     <section>
+      <div class="mode-tabs" role="tablist">
+        <button type="button" id="modeWorkbook" class="active" data-mode="workbook">교재 만들기</button>
+        <button type="button" id="modeProblemSet" data-mode="problem_set">문제집 뽑기</button>
+      </div>
       <label for="curriculum">수학 레벨</label>
       <select id="curriculum"><option value="pre-algebra">Pre-Algebra</option></select>
-      <label>챕터 <span class="muted">문항 수는 챕터마다 적용됩니다. 생성 요청은 챕터와 문항 묶음으로 나뉩니다.</span></label>
+      <label>챕터 <span class="muted" id="chapterHint">문항 수는 챕터마다 적용됩니다. 생성 요청은 챕터와 문항 묶음으로 나뉩니다.</span></label>
       <div class="row">
         <button type="button" id="selectLevel">이 레벨 전체</button>
         <button type="button" id="clearChapters">선택 해제</button>
       </div>
       <div class="chapters" id="chapterList"></div>
       <p class="muted" id="chapterBlurb"></p>
-      <label for="level">학생 수준</label>
+      <label for="level">난이도</label>
       <select id="level">
-        <option value="beginner">Beginner</option>
-        <option value="standard" selected>Standard</option>
-        <option value="advanced">Advanced</option>
+        <option value="beginner">Beginner (기초)</option>
+        <option value="standard" selected>Standard (표준)</option>
+        <option value="advanced">Advanced (심화)</option>
+        <option value="mixed">Mixed (혼합)</option>
       </select>
-      <label for="title">워크북 제목</label>
+      <label for="title">제목</label>
       <input id="title" maxlength="120" placeholder="챕터를 고르면 제목이 채워집니다">
-      <label for="theme">교재 스타일</label>
+      <label for="theme">스타일</label>
       <select id="theme">
         <option value="salt" selected>솔트 아카데미</option>
         <option value="classic">클래식 교재</option>
@@ -88,14 +103,42 @@
         <option value="editorial">매거진</option>
       </select>
       <p class="muted" id="themeNote">남색 머리띠에 로고를 작게 두고, 제목과 단원 그림이 중심인 표지입니다.</p>
-      <label for="language">워크북 언어</label>
+      <label for="language">언어</label>
       <select id="language">
         <option value="en" selected>English</option>
         <option value="ko">한국어</option>
       </select>
-      <label>문항 수</label>
-      <div class="grid" id="counts"></div>
-      <p class="muted" id="countNote">기본 76문항이 챕터마다 들어갑니다. 검산에 실패한 문항은 파일에서 빠집니다.</p>
+      <div id="workbookCountsBox">
+        <label>문항 수</label>
+        <div class="grid" id="counts"></div>
+        <p class="muted" id="countNote">기본 76문항이 챕터마다 들어갑니다. 검산에 실패한 문항은 파일에서 빠집니다.</p>
+      </div>
+      <div id="problemSetBox" class="hidden">
+        <label>문제 유형</label>
+        <div class="type-grid" id="problemTypes">
+          <label><input type="checkbox" value="drill" checked> 연산 · 드릴</label>
+          <label><input type="checkbox" value="conceptual"> 개념 · 안내</label>
+          <label><input type="checkbox" value="multistep" checked> 응용 · 다단계</label>
+          <label><input type="checkbox" value="challenge"> 심화 · 도전</label>
+          <label><input type="checkbox" value="word" checked> 문장제</label>
+          <label><input type="checkbox" value="quiz"> 단원평가</label>
+        </div>
+        <label for="totalCount">총 문항 수 (1–150)</label>
+        <div class="preset-row" id="countPresets">
+          <button type="button" data-preset="20">20</button>
+          <button type="button" data-preset="30" class="active">30</button>
+          <button type="button" data-preset="50">50</button>
+          <button type="button" data-preset="80">80</button>
+          <button type="button" data-preset="100">100</button>
+        </div>
+        <input id="totalCount" type="number" min="1" max="150" value="30">
+        <label for="headerStyle">인쇄 헤더</label>
+        <select id="headerStyle">
+          <option value="worksheet" selected>워크시트 (이름·날짜·점수 상단 헤더)</option>
+          <option value="book">책 표지 (커버 페이지 포함)</option>
+        </select>
+        <p class="muted" id="psNote">개념 설명·예제 페이지 없이 문제만 뽑아 선택한 챕터들에 고르게 배분합니다.</p>
+      </div>
       <div class="row" style="margin-top:.8rem">
         <button class="primary" id="generate" type="button">워크북 만들기</button>
         <button id="cancel" type="button" class="hidden">취소</button>
@@ -133,6 +176,7 @@
   var curricula = [];
   var job = null;
   var poll = null;
+  var mode = 'workbook';
   var COUNTS = [
     ['guided', '안내', 8],
     ['basic', '기본', 16],
@@ -230,6 +274,28 @@
     }).join('');
   }
 
+  function selectedProblemTypes() {
+    return Array.prototype.map.call(document.querySelectorAll('#problemTypes input:checked'), function (input) {
+      return input.value;
+    });
+  }
+
+  function setMode(next) {
+    mode = next === 'problem_set' ? 'problem_set' : 'workbook';
+    $('modeWorkbook').classList.toggle('active', mode === 'workbook');
+    $('modeProblemSet').classList.toggle('active', mode === 'problem_set');
+    $('workbookCountsBox').classList.toggle('hidden', mode !== 'workbook');
+    $('problemSetBox').classList.toggle('hidden', mode !== 'problem_set');
+    $('chapterHint').textContent = mode === 'problem_set'
+      ? '선택한 챕터들에 총 문항 수가 고르게 나뉩니다. 개념 설명 없이 문제만 생성됩니다.'
+      : '문항 수는 챕터마다 적용됩니다. 생성 요청은 챕터와 문항 묶음으로 나뉩니다.';
+    if (!job || job.status !== 'running') {
+      $('generate').textContent = mode === 'problem_set' ? '문제집 만들기' : '워크북 만들기';
+    }
+    $('title').dataset.edited = '';
+    onChapter();
+  }
+
   function onChapter() {
     var picked = selectedChapters();
     if (!picked.length) {
@@ -245,13 +311,17 @@
     var per = 0;
     document.querySelectorAll('[data-count]').forEach(function (input) { per += Number(input.value || 0); });
     $('countNote').textContent = '챕터마다 약 ' + per + '문항, 이번 선택 ' + picked.length + '개라 약 ' + (per * picked.length) + '문항입니다. 챕터당 80문항까지이고, 요청은 챕터와 문항 묶음으로 나뉩니다.';
+    var psTotal = Math.max(1, Math.min(150, Number($('totalCount').value || 30)));
+    var psTypes = selectedProblemTypes();
+    $('psNote').textContent = '선택한 ' + picked.length + '개 챕터에 총 ' + psTotal + '문항(유형 ' + psTypes.length + '종)을 고르게 배분해 개념·예제 없이 문제집만 만듭니다.';
     if ($('title').dataset.edited) return;
-    if (picked.length === 1) $('title').value = picked[0].title + ' Workbook';
-    else if (picked.length === all.length) $('title').value = level.title + ' Workbook';
+    var suffix = mode === 'problem_set' ? ' Problem Set' : ' Workbook';
+    if (picked.length === 1) $('title').value = picked[0].title + suffix;
+    else if (picked.length === all.length) $('title').value = level.title + suffix;
     else {
       var nums = picked.map(function (c) { return c.number; });
       var contiguous = nums.every(function (n, i) { return i === 0 || n === nums[i - 1] + 1; });
-      $('title').value = contiguous ? (level.title + ' Chapters ' + nums[0] + '–' + nums[nums.length - 1]) : (level.title + ' Chapters ' + nums.join(', '));
+      $('title').value = (contiguous ? (level.title + ' Chapters ' + nums[0] + '–' + nums[nums.length - 1]) : (level.title + ' Chapters ' + nums.join(', '))) + (mode === 'problem_set' ? ' Problem Set' : '');
     }
   }
 
@@ -299,7 +369,7 @@
       $('generate').textContent = '이어서 만들기';
       $('generate').disabled = false;
     } else if (!running) {
-      $('generate').textContent = '워크북 만들기';
+      $('generate').textContent = mode === 'problem_set' ? '문제집 만들기' : '워크북 만들기';
     }
   }
 
@@ -350,8 +420,9 @@
     api('/api/math-workbook/workbooks').then(function (data) {
       var rows = data.workbooks || [];
       $('history').innerHTML = rows.map(function (row) {
+        var badge = row.mode === 'problem_set' ? '<span class="mode-badge">문제집</span>' : '';
         return '<div class="history-row"><button type="button" class="open" data-open="' + esc(row.id) + '">' +
-          esc(row.title || row.id) + ' · ' + esc(row.status) + '</button>' +
+          badge + esc(row.title || row.id) + ' · ' + esc(row.status) + '</button>' +
           '<button type="button" class="danger" data-delete="' + esc(row.id) + '" data-title="' +
           esc(row.title || '이 워크북') + '">삭제</button></div>';
       }).join('') || '<p class="muted">아직 없습니다.</p>';
@@ -374,6 +445,25 @@
   }
 
   fillCounts();
+  $('modeWorkbook').addEventListener('click', function () { setMode('workbook'); });
+  $('modeProblemSet').addEventListener('click', function () { setMode('problem_set'); });
+  $('problemTypes').addEventListener('change', onChapter);
+  $('totalCount').addEventListener('input', function () {
+    var val = String($('totalCount').value || '');
+    document.querySelectorAll('#countPresets button').forEach(function (btn) {
+      btn.classList.toggle('active', btn.getAttribute('data-preset') === val);
+    });
+    onChapter();
+  });
+  $('countPresets').addEventListener('click', function (ev) {
+    var p = ev.target.getAttribute && ev.target.getAttribute('data-preset');
+    if (!p) return;
+    $('totalCount').value = p;
+    document.querySelectorAll('#countPresets button').forEach(function (btn) {
+      btn.classList.toggle('active', btn.getAttribute('data-preset') === p);
+    });
+    onChapter();
+  });
   $('counts').addEventListener('input', onChapter);
   $('title').addEventListener('input', function () { $('title').dataset.edited = '1'; });
   $('curriculum').addEventListener('change', function () {
@@ -404,7 +494,7 @@
   $('chapterList').addEventListener('change', function () {
     $('title').dataset.edited = '';
     onChapter();
-    if (!job || job.status !== 'running') $('generate').textContent = '워크북 만들기';
+    if (!job || job.status !== 'running') $('generate').textContent = mode === 'problem_set' ? '문제집 만들기' : '워크북 만들기';
   });
   var THEME_NOTES = {
     salt: '남색 머리띠에 로고를 작게 두고, 제목과 단원 그림이 중심인 표지입니다.',
@@ -427,18 +517,30 @@
         .then(function () { refreshJob(job.id); }).catch(function (e) { $('error').textContent = e.message; });
       return;
     }
+    if (mode === 'problem_set' && !selectedProblemTypes().length) {
+      $('error').textContent = '문제 유형을 하나 이상 선택해 주세요.';
+      return;
+    }
     setBusy(true);
     $('error').textContent = '';
+    var payload = {
+      mode: mode,
+      chapterIds: picked.map(function (c) { return c.id; }),
+      title: $('title').value,
+      level: $('level').value,
+      language: $('language').value,
+      theme: $('theme').value
+    };
+    if (mode === 'problem_set') {
+      payload.problemTypes = selectedProblemTypes();
+      payload.totalCount = Math.max(1, Math.min(150, Number($('totalCount').value || 30)));
+      payload.headerStyle = $('headerStyle').value;
+    } else {
+      payload.counts = countsBody();
+    }
     api('/api/math-workbook/generate', {
       method: 'POST',
-      body: {
-        chapterIds: picked.map(function (c) { return c.id; }),
-        title: $('title').value,
-        level: $('level').value,
-        language: $('language').value,
-        theme: $('theme').value,
-        counts: countsBody()
-      }
+      body: payload
     }).then(function (data) {
       refreshJob(data.jobId);
       loadHistory();
@@ -497,7 +599,7 @@
     $('error').textContent = '';
     ['dlStudent', 'dlAnswers', 'dlSolutions', 'dlHtml'].forEach(function (id) { $(id).disabled = true; });
     $('preview').innerHTML = '<p class="muted">생성이 끝나면 설명과 문항이 여기 표시됩니다. 문항 문장은 고칠 수 있고, 빼 두면 세 파일 모두에서 빠집니다.</p>';
-    $('generate').textContent = '워크북 만들기';
+    $('generate').textContent = mode === 'problem_set' ? '문제집 만들기' : '워크북 만들기';
     $('generate').disabled = false;
   }
 

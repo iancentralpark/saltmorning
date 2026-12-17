@@ -813,7 +813,25 @@ function matchLinear(node) {
 
 function matchWave(node) {
   let amp = rat(1, 1);
+  let midline = rat(0, 1);
   let body = node;
+  if (body && body.t === 'bin' && (body.op === '+' || body.op === '-')) {
+    if (!usesName(body.b, 'x')) {
+      let shiftVal = null;
+      try { shiftVal = evalConst(body.b); } catch (_) { shiftVal = null; }
+      if (shiftVal) {
+        midline = body.op === '+' ? shiftVal : rneg(shiftVal);
+        body = body.a;
+      }
+    } else if (!usesName(body.a, 'x') && body.op === '+') {
+      let shiftVal = null;
+      try { shiftVal = evalConst(body.a); } catch (_) { shiftVal = null; }
+      if (shiftVal) {
+        midline = shiftVal;
+        body = body.b;
+      }
+    }
+  }
   if (body && body.t === 'neg') {
     amp = rneg(amp);
     body = body.a;
@@ -829,7 +847,7 @@ function matchWave(node) {
   if (!body || body.t !== 'call' || (body.name !== 'sin' && body.name !== 'cos')) return null;
   const lin = matchLinear(body.args[0]);
   if (!lin || lin.a.n === 0) return null;
-  return { amp: amp, a: lin.a, b: lin.b, fn: body.name };
+  return { amp: amp, a: lin.a, b: lin.b, midline: midline, fn: body.name };
 }
 
 function checkWave(kind, expr, answerText) {
@@ -839,6 +857,11 @@ function checkWave(kind, expr, answerText) {
     if (kind === 'amp') {
       const got = rabs(wave.amp);
       const want = parseRatText(answerText);
+      return req(got, want) ? verified(formatRat(got)) : mismatched(formatRat(got));
+    }
+    if (kind === 'midline') {
+      const got = wave.midline;
+      const want = parseRatText(String(answerText || '').replace(/^y\s*=\s*/i, ''));
       return req(got, want) ? verified(formatRat(got)) : mismatched(formatRat(got));
     }
     if (kind === 'period') {
@@ -852,6 +875,48 @@ function checkWave(kind, expr, answerText) {
     return req(h, want) ? verified(formatAngle(h)) : mismatched(formatAngle(h));
   } catch (e) {
     return review('wave');
+  }
+}
+
+function checkAngleTag(kind, expr, answerText) {
+  try {
+    const cleanExpr = strip(expr).replace(/°/g, 'deg');
+    const cleanAns = strip(answerText).replace(/°/g, '');
+    if (kind === 'rad') {
+      const deg = evalConst(parse(cleanExpr.replace(/deg$/i, '')));
+      if (!deg) return review('radian');
+      const computed = formatAngle(deg);
+      const wantDeg = angleDegrees(parse(cleanAns), null);
+      return req(deg, wantDeg) ? verified(computed) : mismatched(computed);
+    }
+    if (kind === 'deg') {
+      const deg = angleDegrees(parse(cleanExpr), null);
+      const want = parseRatText(cleanAns.replace(/deg$/i, ''));
+      return req(deg, want) ? verified(formatRat(deg)) : mismatched(formatRat(deg));
+    }
+    if (kind === 'coterm') {
+      const deg = evalConst(parse(cleanExpr.replace(/deg$/i, '')));
+      if (!deg) return review('radian');
+      const got = mod360(deg);
+      const want = parseRatText(cleanAns.replace(/deg$/i, ''));
+      return req(got, want) ? verified(formatRat(got)) : mismatched(formatRat(got));
+    }
+    if (kind === 'ref') {
+      const deg = evalConst(parse(cleanExpr.replace(/deg$/i, '')));
+      if (!deg) return review('radian');
+      const m = mod360(deg);
+      const val = m.n / m.d;
+      let refDeg;
+      if (val <= 90) refDeg = m;
+      else if (val <= 180) refDeg = rsub(rat(180, 1), m);
+      else if (val <= 270) refDeg = rsub(m, rat(180, 1));
+      else refDeg = rsub(rat(360, 1), m);
+      const want = parseRatText(cleanAns.replace(/deg$/i, ''));
+      return req(refDeg, want) ? verified(formatRat(refDeg)) : mismatched(formatRat(refDeg));
+    }
+    return review('radian');
+  } catch (e) {
+    return review('radian');
   }
 }
 
@@ -1491,6 +1556,11 @@ function tryHigher(raw, answerText) {
       ['amp', (expr, ans) => checkWave('amp', expr, ans)],
       ['period', (expr, ans) => checkWave('period', expr, ans)],
       ['shift', (expr, ans) => checkWave('shift', expr, ans)],
+      ['midline', (expr, ans) => checkWave('midline', expr, ans)],
+      ['rad', (expr, ans) => checkAngleTag('rad', expr, ans)],
+      ['deg', (expr, ans) => checkAngleTag('deg', expr, ans)],
+      ['coterm', (expr, ans) => checkAngleTag('coterm', expr, ans)],
+      ['ref', (expr, ans) => checkAngleTag('ref', expr, ans)],
       ['radius', (expr, ans) => checkCircle('radius', expr, ans)],
       ['center', (expr, ans) => checkCircle('center', expr, ans)]
     ];
