@@ -42,8 +42,8 @@ const lectures = require('../src/services/grammarTextbook/lectures');
 async function finish({ jobId }) {
   const start = Date.now();
   for (;;) {
-    const job = service.getGenerateJob(jobId);
-    if (job.status !== 'running') return job;
+    const job = await service.getGenerateJob(jobId);
+    if (!job || job.status !== 'running') return job;
     assert.ok(Date.now() - start < 180000, 'publication timeout');
     await delay(50);
   }
