@@ -74,6 +74,9 @@ async function inspectPrint(page, { edition, pageCount, printedIds, toc, summary
   if (!sheets.length || sheets.length !== pageCount) throw new Error(edition + ' 인쇄 쪽수 불일치');
   const bound = sheets[0].cover;
   if (bound && (!sheets[1]?.blank || !sheets[2]?.blank)) throw new Error('표지 뒤 빈 쪽 누락');
+  // Volume binds pass an array of per-unit rows; a single-unit preview passes
+  // one summary object. Treat both the same way for the printed-count check.
+  const rows = Array.isArray(summary) ? summary : (summary ? [summary] : null);
   const chapters = [];
   for (const sheet of sheets) {
     const label = edition + ' ' + sheet.page + '쪽';
@@ -111,7 +114,7 @@ async function inspectPrint(page, { edition, pageCount, printedIds, toc, summary
     }
     if (chapter.count !== chapter.ids.length
       || (printedIds && JSON.stringify(printedIds) !== JSON.stringify(chapter.ids))
-      || (summary && chapter.count !== summary[i]?.printedQuestions)) {
+      || (rows && chapter.count !== rows[i]?.printedQuestions)) {
       throw new Error(edition + ' ' + chapter.page + '쪽: 인쇄 문항·정답 누락');
     }
   });

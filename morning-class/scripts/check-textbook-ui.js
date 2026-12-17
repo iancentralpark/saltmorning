@@ -77,9 +77,12 @@ async function main() {
       });
     const canPrint = () => page.$eval('#btnTbPrint', (button) => !button.disabled);
     await page.click('[data-mode="textbook"]');
-    await status('이전 원고 미리보기');
-    assert.equal(await canPrint(), false);
-    assert.ok(await page.$eval('#btnOpenTab', (button) => button.disabled));
+    await status('이전 검수 기준 저장본');
+    assert.equal(await canPrint(), true);
+    assert.ok(await page.$eval('#btnOpenTab', (button) => !button.disabled));
+    await page.click('#btnTbPrint');
+    await status('검수된 PDF');
+    assert.deepEqual(downloads[0], ['/api/grammar-clinic/textbook/units/1/pdf', { edition: 'student', revision: 'new-unit' }]);
     await page.click('#tbWork summary');
     assert.match(await page.$eval('#tbWork details', (e) => e.innerText), /재검수 불일치/);
     await page.evaluate(() => [...document.querySelectorAll('#tbWork button')].find((b) => b.textContent === '작업본').click());
@@ -103,7 +106,7 @@ async function main() {
     assert.deepEqual(studio, Array(2).fill('/api/grammar-clinic/textbook/units/2/lecture'));
     await page.click('#btnTbPrint');
     await status('검수된 PDF');
-    assert.deepEqual(downloads[0], ['/api/grammar-clinic/textbook/units/2/pdf', { edition: 'student', revision: 'new-unit' }]);
+    assert.deepEqual(downloads[1], ['/api/grammar-clinic/textbook/units/2/pdf', { edition: 'student', revision: 'new-unit' }]);
     await page.select('#tbUnit', '3');
     assert.equal(await canPrint(), false);
     assert.ok(await page.$eval('#tbSlides', (button) => button.disabled));
@@ -120,11 +123,11 @@ async function main() {
     await status('오답노트 2쪽');
     await page.click('#btnOpenTab');
     await status('검수된 PDF');
-    assert.deepEqual(downloads[1], ['/api/grammar-clinic/textbook/volumes/1/pdf',
+    assert.deepEqual(downloads[2], ['/api/grammar-clinic/textbook/volumes/1/pdf',
       { edition: 'teacher', clinic: '2', theme: 'navy', revision: 'new-book' }]);
     assert.deepEqual(posts, [{ resume: true }, { force: true }]);
     assert.deepEqual(errors, []);
-    console.log('Textbook UI: stale and missing manuscripts blocked; print matches the selected revision and edition.');
+    console.log('Textbook UI: saved stale manuscripts download; drafts stay print-blocked.');
   } finally {
     await browser.close();
   }

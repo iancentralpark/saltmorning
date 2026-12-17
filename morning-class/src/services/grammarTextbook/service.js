@@ -1760,6 +1760,7 @@ async function renderUnit(unitNumber, edition, source) {
     stale,
     revision: doc.generation_id,
     summary: summarizeUnitDoc(record, doc, picked.fit.pages.length, built.printedIds),
+    printedIds: built.printedIds,
     phase: usedGenerated ? 2 : 1,
     source: source === 'draft' ? 'draft' : usedGenerated ? 'generated' : 'sample',
     unit: record,
@@ -1914,7 +1915,11 @@ async function renderVolumePdf(volumeNumber, edition, clinicPages, theme, revisi
 
 async function renderUnitPdf(unitNumber, edition, source, revision) {
   const rendered = await renderUnit(unitNumber, edition, source);
-  if (rendered.stale) throw Object.assign(new Error('이전 원고는 미리보기만 가능합니다. 새 검수 기준으로 다시 생성하세요.'), { statusCode: 409 });
+  // Draft candidates never finished a volume bind. Saved manuscripts may be
+  // stale after a rule change, but teachers still need the PDF they already made.
+  if (rendered.source === 'draft') {
+    throw Object.assign(new Error('작업본은 합본 검수 전까지 인쇄할 수 없습니다.'), { statusCode: 409 });
+  }
   checkPreviewRevision(rendered, revision);
   const pdf = await checkedPdf(rendered);
   return { pdf, rendered };

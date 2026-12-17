@@ -81,6 +81,8 @@ async function main() {
   assert.equal(single.revision, forced.id);
   assert.equal(single.summary.printedQuestions, forced.summary[1].printedQuestions);
   await assert.rejects(service.renderUnitPdf(2, 'teacher', undefined, 'previous'), { statusCode: 409 });
+  const boundPdf = await service.renderUnitPdf(2, 'teacher', undefined, single.revision);
+  assert.ok(boundPdf.pdf && boundPdf.pdf.length > 100);
   assert.equal(book.toc.length, 8);
   assert.ok(book.toc.every((unit) => unit.page % 2 === 0));
   const lessonRevisions = [];
@@ -120,7 +122,10 @@ async function main() {
   assert.equal(recovery.recentJobs[1].status, 'error');
   assert.equal((await service.renderUnit(1, 'student', 'draft')).revision, failed.id);
   assert.equal((await service.renderUnit(1)).revision, forced.id);
-  await assert.rejects(service.renderUnitPdf(1, 'student', 'draft', failed.id), { statusCode: 409 });
+  await assert.rejects(
+    service.renderUnitPdf(1, 'student', 'draft', failed.id),
+    (e) => e.statusCode === 409 && /작업본/.test(e.message)
+  );
   failEdition = null;
 
   const resumed = await finish(await service.startVolumeJob(1, 'test', { resume: true }));
@@ -142,7 +147,14 @@ async function main() {
   await service.saveCurriculum(4, { title: '변경한 단원' });
   assert.ok((await service.listTextbook()).staleUnits.includes(4));
   assert.equal((await service.renderUnit(4)).stale, true);
-  await assert.rejects(service.renderUnitPdf(4), { statusCode: 409 });
+  // A saved manuscript stays downloadable even after the curriculum hash moves;
+  // only draft candidates and volume binds stay blocked until regenerated.
+  // Editing one unit's curriculum hash also marks siblings stale (shared volume digest).
+  const staleRendered = await service.renderUnit(2, 'teacher');
+  assert.equal(staleRendered.stale, true);
+  assert.equal(staleRendered.source, 'generated');
+  const stalePdf = await service.renderUnitPdf(2, 'teacher', undefined, staleRendered.revision);
+  assert.ok(stalePdf.pdf && stalePdf.pdf.length > 100);
   await assert.rejects(service.renderVolume(1), { statusCode: 409 });
   await assert.rejects(store.saveDocuments([...current.values()], current), { statusCode: 409 });
   assert.equal((await store.getCurriculum(4)).title, '변경한 단원');

@@ -191,7 +191,8 @@ async function main() {
   if (stages.indexOf('fact') >= 0) throw new Error('full-draft fact pass ran');
   if (stages.indexOf('blind') < 0) throw new Error('blind solve did not run');
   if (stages.indexOf('rewrite') < 0) throw new Error('blind mismatch did not rewrite');
-  assert.equal(stages.filter((s) => s === 'blind').length, 2);
+  // Blind solve is chunked (≈8 items), so a full unit needs several calls plus the recheck.
+  assert.ok(stages.filter((s) => s === 'blind').length >= 2);
   assert.deepEqual(drafted.qa.rechecked_ids, ['cc_1']);
   assert.equal(drafted.qa.step2_representative, 3);
   assert.equal(drafted.qa.step2_lecture, 6);

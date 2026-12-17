@@ -216,27 +216,37 @@ test('every mismatch and editorial issue is batched and rechecked, including res
   const draft = doc(...questions);
   draft.problems.reserve = [structuredClone(writing)];
   const calls = [];
+  let rewritten = false;
   const qa = await verifyQuestions(draft, ctx, (stage, { items, prompt }) => {
     calls.push([stage, items.map((q) => q.id)]);
     assert.match(prompt, /수동태 제외/);
     if (stage === 'rewrite') {
+      rewritten = true;
       return {
         items: items.map((item) => ({
           ...item, type: '다른 유형', review_unit: 100, question: item.question.replace('Dog', 'Cat')
         })).reverse()
       };
     }
-    if (calls.length === 1) {
-      const first = solution(items, '2', [{ id: 'q0', reason: '중복 지적' }, { id: 'q9', reason: '발문 오류' }]);
-      first.answers[9].answer = '1';
-      first.answers[10].answer = writing.answer;
+    if (!rewritten) {
+      const first = solution(items, '2');
+      const issues = [];
+      for (const row of first.answers) {
+        if (row.id === 'q9') row.answer = '1';
+        if (row.id === writing.id) row.answer = writing.answer;
+      }
+      if (items.some((q) => q.id === 'q0')) issues.push({ id: 'q0', reason: '중복 지적' });
+      if (items.some((q) => q.id === 'q9')) issues.push({ id: 'q9', reason: '발문 오류' });
+      first.issues = issues;
       return first;
     }
     assert.ok(!prompt.includes('발문 오류'));
     assert.ok(items.every((q) => q.question.includes('Cat') && !('answer' in q)));
     return solution(items);
   });
-  assert.deepEqual(calls.map(([stage, ids]) => [stage, ids.length]), [['blind', 11], ['rewrite', 8], ['rewrite', 2], ['blind', 10]]);
+  assert.deepEqual(calls.map(([stage, ids]) => [stage, ids.length]), [
+    ['blind', 8], ['blind', 3], ['rewrite', 8], ['rewrite', 2], ['blind', 8], ['blind', 2]
+  ]);
   assert.equal(qa.gemini_answered, 11);
   assert.equal(qa.gemini_mismatches, 9);
   assert.equal(qa.gemini_issues, 2);
@@ -249,6 +259,28 @@ test('every mismatch and editorial issue is batched and rechecked, including res
     assert.equal(q.review_unit, 1);
     assert.equal(q.type, choice.type);
   }
+});
+
+test('a blind solve batch retries once when Gemini omits an answer id', async () => {
+  const questions = Array.from({ length: 3 }, (_, i) => ({
+    ...choice,
+    id: 'rsv_' + (i + 1),
+    question: choice.question.replace('My dog', 'Dog ' + (i + 1))
+  }));
+  const draft = doc(...questions);
+  const calls = [];
+  const qa = await verifyQuestions(draft, ctx, (stage, { items, prompt }) => {
+    assert.equal(stage, 'blind');
+    calls.push(prompt);
+    if (calls.length === 1) {
+      return { answers: items.slice(0, -1).map(({ id }) => ({ id, answer: '1)' })), issues: [] };
+    }
+    assert.match(prompt, /빠진 id: rsv_3/);
+    return solution(items);
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(qa.gemini_answered, 3);
+  assert.equal(qa.gemini_mismatches, 0);
 });
 
 test('rule fixes precede solving, include the CSAT passage, and get independent rechecks', async () => {
@@ -305,7 +337,8 @@ test('recheck accepts only listed writing alternatives; invalid blind envelopes 
       assert.deepEqual(draft.problems.basic[0], revised);
     } else await rejects(doc(writing), ask, /Gemini|재작성/);
     const clean = last.answers[0]?.answer === revised.accepted_answers[0];
-    assert.equal(calls, clean || !last.answers.length ? 3 : 5);
+    // Empty answer arrays now get one blind retry before failing closed.
+    assert.equal(calls, clean ? 3 : (!last.answers.length ? 4 : 5));
   }
 });
 
