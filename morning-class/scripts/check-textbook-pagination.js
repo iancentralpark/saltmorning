@@ -156,7 +156,8 @@ async function checkEditions(built) {
   assert.ok(!html.includes('review-sheet'), 'no stray review leaf');
   const lectureCount = service.normalizeUnit(sample).concepts.flatMap((c) => c.examples).filter((ex) => ex.type === 'lecture_only').length;
   assert.equal((html.match(/class="ex-write"/g) || []).length, lectureCount);
-  assert.equal((html.match(/✎ 강의 예문/g) || []).length, lectureCount);
+  assert.equal((html.match(/함께 쓰는 예문/g) || []).length, lectureCount);
+  assert.ok(!html.includes('✎'), 'pencil icon must not appear');
   assert.match(html, /--writing-line-gap:\s*(?:2[89]|[3-9]\d)px/);
   assert.match(html, /\.ex-write \{ height: var\(--writing-line-gap/);
   const csatChunk = html.slice(html.lastIndexOf('<article class="csat"'));

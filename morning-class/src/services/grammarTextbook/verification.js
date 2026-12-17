@@ -299,10 +299,66 @@ function stem(item) {
   return words.length >= 2 ? words.join(' ') : normalized(item.question);
 }
 
+const DUPLICATE_SIMILARITY = 0.75;
+
+function englishTokens(value) {
+  const stripped = plainText(value)
+    .replace(/\(\s*[SVOCM]\s*\)/g, ' ')
+    .replace(/_+/g, ' ');
+  return normalized(stripped).match(/[a-z]+(?:'[a-z]+)?/g) || [];
+}
+
+function stemTokens(item) {
+  const prompt = studentText(item.passage) || parseChoices(studentText(item.question)).lead;
+  const plain = prompt.replace(/<\/?u>/gi, '').replace(/\{\{\s*hl\s*[:：]([^{}]+)\}\}/gi, '$1');
+  const englishLines = plain.split('\n').filter((line) => /[a-z]/i.test(line) && !/[가-힣]/.test(line)).join(' ');
+  const source = englishLines || plain.split(/[가-힣]+/).filter((part) => (part.match(/[a-z]+/gi) || []).length >= 3).join(' ');
+  const tokens = englishTokens(source);
+  return tokens.length >= 3 ? tokens : [];
+}
+
+function answerTokens(item) {
+  const tokens = englishTokens(answerText(item.answer));
+  if (tokens.length < 3) return [];
+  if (tokens.length <= 4 && (tokens[0] === 'yes' || tokens[0] === 'no')) return [];
+  return tokens;
+}
+
+function tokenSimilarity(a, b) {
+  if (!a.length || !b.length) return 0;
+  const countsA = new Map();
+  for (const tok of a) countsA.set(tok, (countsA.get(tok) || 0) + 1);
+  const countsB = new Map();
+  for (const tok of b) countsB.set(tok, (countsB.get(tok) || 0) + 1);
+  let inter = 0;
+  for (const [tok, ca] of countsA) {
+    const cb = countsB.get(tok) || 0;
+    inter += Math.min(ca, cb);
+  }
+  const union = a.length + b.length - inter;
+  return union > 0 ? inter / union : 0;
+}
+
+function similarPeer(seen, current) {
+  const curSets = [current.stem, current.answer].filter((t) => t.length >= 3);
+  if (!curSets.length) return null;
+  for (const peer of seen) {
+    const peerSets = [peer.stem, peer.answer].filter((t) => t.length >= 3);
+    for (const a of curSets) {
+      for (const b of peerSets) {
+        const sim = tokenSimilarity(a, b);
+        if (sim >= DUPLICATE_SIMILARITY) return { id: peer.id, sim };
+      }
+    }
+  }
+  return null;
+}
+
 function ruleQa(doc, repairTargets) {
   const issues = [];
   const ids = new Set();
   const stems = new Map();
+  const seenTokens = [];
   const items = listProblems(doc);
   // If a rewrite copies an otherwise clean item, repair the new duplicate,
   // even when it comes earlier in the book. Never rewrite its innocent peer.
@@ -353,8 +409,16 @@ function ruleQa(doc, repairTargets) {
       }
     }
     const stimulus = stem(item);
-    if (stimulus && stems.has(stimulus)) flag(stems.get(stimulus) + ' 문항과 같은 문장을 사용했습니다.');
-    else stems.set(stimulus, id);
+    const currentTokens = { id, stem: stemTokens(item), answer: answerTokens(item) };
+    const twin = similarPeer(seenTokens, currentTokens);
+    if (stimulus && stems.has(stimulus)) {
+      flag(stems.get(stimulus) + ' 문항과 같은 문장을 사용했습니다.');
+    } else if (twin) {
+      flag(twin.id + ' 문항과 영어 지문 또는 정답 문장이 중복됩니다(유사도 ' + Math.round(twin.sim * 100) + '%). 다른 소재와 문장으로 새로 출제하십시오.');
+    } else {
+      if (stimulus) stems.set(stimulus, id);
+      if (currentTokens.stem.length || currentTokens.answer.length) seenTokens.push(currentTokens);
+    }
   }
   return issues;
 }
@@ -409,6 +473,9 @@ async function solveBatch(doc, scope, questions, ask, teaching, review) {
       prompt: [
         'items의 모든 id를 한 번씩 풀어라. 번호 선지는 번호 하나만, 괄호 선택·빈칸은 표현만, 오류 수정은 고친 문장만 쓴다. 완성된 문장은 끝에 문장부호를 붙인다. 복수의 답은 순서대로 쉼표와 공백으로 구분한다. 이유와 해설은 답에 넣지 마라.',
         '각 문항의 근거를 먼저 독립적으로 검산하고 문법 오류, 답 노출, 누락, 모호한 조건, 선지와 지문 불일치, 정답 없음·복수 정답을 issues에 적어라.',
+        '발문-보기 불일치 적발: 발문에 "다음 문장의 밑줄 친..."이라 했는데 완전한 문장 없이 단어만 나열됐거나, 같은 품사·같은 답만 두 번 묻는 무의미한 문항이면 issues에 적어라.',
+        '수능 맛보기 단원 핵심 적중 검사: csat_preview가 이번 단원의 핵심 문법을 실제로 평가하는지 확인하라. 예를 들어 감각동사·보어 단원인데 감각동사 뒤 형용사 보어(bright/brightly, good/well, happy/happily 등)가 아니라 앞 단원의 수 일치(looks/look)만 묻는 주제 이탈이면 issues에 적어라.',
+        '답안 모호성 적발: 복수 전환 시 소유격 변화가 애매한 문장(예: with his toy), 영단어 보기 없이 한글 힌트만 준 빈칸(예: 신나게), 한글 해석 없이 중의적 어순 배열이 가능한 문항(예: [a / bus / the / drives / driver / big])처럼 정답이 하나로 고정되지 않으면 issues에 적어라.',
         '영작은 자연스러운 다른 표현도 가능하므로 조건에 맞는 모범 문장 하나를 제시하라. 의도된 오문·오답은 오류로 적발하지 마라.',
         '교육과정 목표와 boundary, 선행 범위를 확인하라. later의 핵심을 풀이 근거로 요구하지 마라. 단순 노출은 허용한다.',
         '범위: ' + scope,
@@ -416,7 +483,7 @@ async function solveBatch(doc, scope, questions, ask, teaching, review) {
         review ? '누적 복습이다. answers의 각 행에 source_unit을 넣어라: 그 문항이 실제로 평가하는 강 번호 하나(1 이상의 정수, 범위 안의 강). 문항에 적힌 표기나 review_unit을 따르지 말고 문제를 풀어 본 근거로 독립적으로 분류하라.' : '',
         JSON.stringify({ items }),
         missingHint,
-        '지적이 있어도 최선의 답을 생략하지 마라. 이번 묶음 id ' + JSON.stringify(ids) + '마다 answer를 넣고, issues는 id별로 이유를 합치고 없으면 []다. ' + (review
+        '지적이 있어도 최선의 답을 생략하지 마라. 이번 묶음 id ' + JSON.stringify(ids) + '마다 answer를 넣고, issues는 지적이 있는 id만 비어 있지 않은 reason과 함께 합쳐서 넣으며 문제가 없으면 빈 배열 []로 둔다(빈 id·빈 reason 객체 금지). ' + (review
           ? '{"answers":[{"id":"","answer":"","source_unit":0}],"issues":[{"id":"","reason":""}]}'
           : '{"answers":[{"id":"","answer":""}],"issues":[{"id":"","reason":""}]}')
       ].filter(Boolean).join('\n'),

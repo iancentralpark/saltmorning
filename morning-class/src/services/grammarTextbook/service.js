@@ -264,7 +264,7 @@ function bindTextChunk(chunk) {
     return token;
   };
   let next = chunk.replace(
-    /[A-Za-z]+(?:\/[A-Za-z]+)+/g,
+    /[A-Za-z]+(?:\s*\/\s*[A-Za-z]+)+/g,
     (match) => stash('<span class="nowrap">' + match + '</span>')
   );
   next = next.replace(
@@ -446,7 +446,7 @@ function exampleHtml(ex, edition) {
   if (ex.type !== 'lecture_only') {
     return '<div class="ex ex-main"><p class="ex-en"><span class="ex-dot">•</span>' + inline(ex.en, edition) + '</p>' + ko + '</div>';
   }
-  const badge = '<span class="ex-badge">✎ 강의 예문</span>';
+  const badge = '<span class="ex-badge">함께 쓰는 예문</span>';
   if (edition === 'student') {
     return '<div class="ex ex-lecture"><p class="ex-ko">' + badge + inline(ex.ko, edition) + '</p><div class="ex-write"></div></div>';
   }
@@ -473,8 +473,9 @@ function scriptOf(text) {
 
 function decorateBlanks(html) {
   return String(html || '')
-    .replace(/_{2,}/g, '<span class="gap"></span>')
-    .replace(/\(\s*\)/g, '<span class="gap"></span>');
+    .replace(/[（(]\s*_+\s*[）)]/g, '<span class="gap"></span>')
+    .replace(/[（(]\s*[）)]/g, '<span class="gap"></span>')
+    .replace(/_{2,}/g, '<span class="gap"></span>');
 }
 
 // A "<보기>" line opens a bordered box that holds the rest of the stem.
@@ -978,10 +979,10 @@ function styles() {
     --navy:#1B365D; --gold:#D99B26; --ink:#1E293B; --muted:#64748B; --line:#E2E8F0; --rule:#CBD5E1;
     --tint:#F8FAFC; --teacher:#C85A32;
     --theme-primary:#1B365D; --theme-accent:#D99B26; --theme-bg:#F8FAFC;
-    --font-ko:"Noto Sans KR", sans-serif;
+    --font-ko:"IBM Plex Sans", "Noto Sans KR", sans-serif;
     --font-en:"IBM Plex Sans", "Noto Sans", sans-serif;
     --question-gap:28px; --writing-line-gap:28px; --section-gap:8px;
-    --font-label:Montserrat, "Noto Sans KR", sans-serif;
+    --font-label:Montserrat, "IBM Plex Sans", "Noto Sans KR", sans-serif;
     --q-pad:0px; --q-gap:28px;
   }
   * { box-sizing: border-box; }
@@ -1108,7 +1109,7 @@ function styles() {
   .mc-key { color: var(--teacher); font-weight: 700; }
   .mc-key .choice-num { border-color: var(--teacher); color: var(--teacher); }
   .unit-hero .choice-num { color: inherit; border-color: currentColor; font-size: .7em; width: 1.3em; height: 1.3em; vertical-align: .08em; }
-  .gap { display: inline-block; min-width: 75px; border-bottom: 1.5px solid #1B365D; height: 0.9em; vertical-align: baseline; }
+  .gap { display: inline-block; min-width: 64px; max-width: 100%; border-bottom: 1.5px solid #1B365D; height: 0.9em; vertical-align: baseline; }
   .q-key { margin-top: 2px; font-size: 9.5pt; line-height: 1.5; color: var(--teacher); font-weight: 700; }
   .csat { margin: 0; padding-top: 10px; break-inside: avoid; page-break-inside: avoid; }
   .csat-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
@@ -1169,7 +1170,7 @@ function styles() {
   .cover-index-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; align-content: start; }
   .cover-unit { display: grid; grid-template-columns: 30px minmax(0, 1fr) 24px; gap: 4px; align-items: start; border-top: 1px solid var(--theme-line); padding: 4px 0; font-size: 9pt; line-height: 1.35; min-width: 0; }
   .cover-code { font-family: var(--font-label); font-weight: 800; letter-spacing: 0.02em; color: var(--theme-accent); }
-  .cover-name { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .cover-name { display: block; min-width: 0; overflow: hidden; word-break: keep-all; overflow-wrap: break-word; }
   .cover-page { font-family: var(--font-label); font-weight: 700; font-size: 8.5pt; color: var(--theme-muted); text-align: right; white-space: nowrap; }
   .cover-unit.is-waiting .cover-name { color: var(--theme-muted); }
   .cover-bottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; padding: 7mm 16mm 11mm; background: var(--theme-foot); color: var(--theme-foot-ink); }
@@ -1488,7 +1489,7 @@ function fitEvenPages(rows, measured) {
     }
   }
   const [even, odd] = best[rows.length];
-  if (even && (!odd || even.cost <= odd.cost + 1)) return even.pages;
+  if (even && (!odd || even.pages.length <= odd.pages.length + 1 || even.cost <= odd.cost + 1)) return even.pages;
   if (odd) return odd.pages.concat({ memo: true });
   const at = best.findLastIndex((entry) => entry.length);
   throw new Error('A4 한 쪽에 제목과 본문을 함께 배치할 수 없습니다: ' + rows[at].blocks[0].id);

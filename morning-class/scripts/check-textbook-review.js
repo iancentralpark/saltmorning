@@ -10,13 +10,19 @@ const { planned, declare } = require('./textbook-fixture');
 
 function items(n, label) {
   const out = [];
+  const animals = ['foxes', 'rabbits', 'turtles', 'puppies', 'kittens', 'ponies', 'ducks', 'owls', 'deer', 'bears'];
+  const verbs = ['run', 'jump', 'walk', 'swim', 'climb', 'sleep', 'sing', 'play', 'wait', 'rest'];
+  const spots = ['meadow', 'harbor', 'canyon', 'garden', 'bridge', 'forest', 'valley', 'island', 'village', 'orchard'];
+  const shift = { concept_check: 0, basic: 3, advanced: 6, reserve: 8 }[label] || 0;
   for (let i = 0; i < n; i++) {
-    const tag = (label || 'r') + '-' + (i + 1);
+    const animal = animals[(i + shift) % animals.length];
+    const verb = verbs[(i * 2 + shift) % verbs.length];
+    const spot = spots[(i * 3 + shift) % spots.length];
     if (label === 'advanced') {
       out.push({
         type: i % 2 ? '문장 전환' : '오류 수정',
-        question: (i % 2 ? '복수형으로 바꾸시오.\nA dog barks' : '잘못된 곳을 고쳐 쓰시오.\nDogs barks') + ' by gate ' + (i + 1) + '.',
-        answer: 'Dogs bark by gate ' + (i + 1) + '.',
+        question: (i % 2 ? '복수형으로 바꾸시오.\nThat ' + animal.replace(/es$|s$/, '') + ' ' + verb + 's' : '잘못된 곳을 고쳐 쓰시오.\nThose ' + animal + ' ' + verb + 's') + ' near the ' + spot + '.',
+        answer: 'Those ' + animal + ' ' + verb + ' near the ' + spot + '.',
         explanation: '복수 주어에는 동사원형을 쓴다.',
         wrong_note_guide: '주어가 단수인지 확인한다.'
       });
@@ -25,8 +31,8 @@ function items(n, label) {
     out.push({
       type: i % 2 ? '객관식' : '단답형',
       question: i % 2
-        ? label + ' 선택 ' + (i + 1) + '. 다음 중 문장 성분으로 알맞은 것은?\nThe ' + tag + ' dogs bark beside the ' + label + ' gate.\n1) 주어+동사\n2) 주어만\n3) 목적어만\n4) 보어만'
-        : label + ' 단답 ' + (i + 1) + '. 빈칸에 품사를 쓰시오.\nThe ' + tag + ' runner moved across the ' + label + ' field. _______',
+        ? label + ' 선택 ' + (i + 1) + '. 다음 중 문장 성분으로 알맞은 것은?\nThe ' + label + ' ' + animal + ' ' + verb + ' beside the ' + spot + '.\n1) 주어+동사\n2) 주어만\n3) 목적어만\n4) 보어만'
+        : label + ' 단답 ' + (i + 1) + '. 빈칸에 품사를 쓰시오.\nThe ' + label + ' ' + animal + ' ' + verb + ' across the ' + spot + '. _______',
       answer: i % 2 ? '1' : '부사',
       explanation: '이미 배운 품사와 문장 성분이다.',
       wrong_note_guide: '부사는 동사를 수식한다.'

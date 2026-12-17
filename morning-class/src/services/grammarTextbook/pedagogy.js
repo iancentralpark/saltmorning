@@ -166,9 +166,10 @@ function numberOf(unit) {
 // part of the unit context, so every model call (drafting, rewriting, solving)
 // sees them and changing one makes the saved manuscript stale.
 const GUARDS = {
+  4: '4강은 8품사와 단어 덩어리 개념을 함께 다룬다. STEP 03(basic)과 STEP 04(advanced)를 합쳐 단어 덩어리([the big dog], [in the park]처럼 경계 나누기·덩어리 찾기) 문항을 최소 4문항 필수 포함하라. 발문에 "다음 문장의 밑줄 친..."이라 쓰면 반드시 완전한 영어 문장을 제시하고(단어 나열 금지), 같은 품사만 두 번 묻는 무의미한 문항은 만들지 마라.',
   5: '5강은 문장성분 S·V·O·C·M의 뜻과 구별만 다룬다. 문장 형식 이름(몇 형식)과 SVO 같은 형식 기호, 목적어가 둘 이상 오는 문형은 설명·표·예문·문제 어디에도 쓰지 마라. 이를 다루지 않는다는 문구도 학생용 글에 쓰지 마라. 목적어(O)는 동사 뒤 동작의 대상, 보어(C)는 be동사 뒤에서 주어를 설명하는 말, 수식어(M)는 덧붙이는 말이다. 특히 O와 C와 M을 구별시키는 문항을 고루 넣어라. 수능 맛보기도 수 일치가 아니라 지문 속 밑줄 친 어구의 문장성분(S/V/O/C/M) 판별 또는 O/C/M 구별 문제로 낸다. 분석 오류를 고치는 문항은 문장 아래 분석 줄(예: We(S) – eat(V) – lunch(O) – at noon(C))을 주고 “분석 줄 전체를 바르게 고쳐 쓰시오”로 묻고, 정답에는 고친 분석 줄 전체를 적어라. 선택 괄호는 [ A / B / C ] 하나의 대괄호로만 묶는다. 이유를 말하게 하는 서술형은 내지 마라(정답이 하나로 정해지는 성분 분석·고쳐 쓰기만).',
-  6: '초등 5학년 입문 수준이다. 형용사·부사의 자리와 형태를 구별하고 기본 문장을 완성하는 문제만 낸다. 품사를 바꿔 문장을 다시 쓰는 전환·바꿔 쓰기(예: Our neighbor is friendly.를 We have a friendly neighbor.로, She is a quick learner.를 She learns quickly.로)는 만들지 마라. 영작은 4~7단어의 짧은 문장에 형용사나 부사 하나를 넣는 정도로 제한한다.',
-  7: '유형을 고루 쓴다. 문장 형식 쓰기, 주격 보어 찾기, look 영작처럼 같은 모양의 문항이 STEP 03과 STEP 04에 되풀이되면 안 된다. 오류 수정, be동사 1형식(He is here.)과 2형식(He is tall.) 대조, 감각동사 look·sound·taste·feel 네 개만 골고루 사용하라(smell·seem·become 등 다른 동사는 쓰지 마라). 같은 type은 한 관문에서 되도록 2개, 최대 3개까지만 쓰고, 앞 관문에서 쓴 type은 뒤 관문에서 반복하지 마라.',
+  6: '초등 5학년 입문 수준이다. 형용사·부사의 자리와 형태를 구별하고 기본 문장을 완성하는 문제만 낸다. 품사를 바꿔 문장을 다시 쓰는 전환·바꿔 쓰기(예: Our neighbor is friendly.를 We have a friendly neighbor.로, She is a quick learner.를 She learns quickly.로)는 만들지 마라. 영작은 4~7단어의 짧은 문장에 형용사나 부사 하나를 넣는 정도로 제한한다. STEP 01의 두 번째 표("형용사에서 부사 만들기")는 기본(-ly) 행을 중복하지 말고 [기본(-ly) / 자음+y(-ily) / 형태가 같은 말(fast, early, late) / 불규칙(good→well)] 4가지 규칙을 각각 한 행씩 골고루 넣어라.',
+  7: '유형을 고루 쓴다. 문장 형식 쓰기, 주격 보어 찾기, look 영작처럼 같은 모양의 문항이 STEP 03과 STEP 04에 되풀이되면 안 된다. 오류 수정, be동사 1형식(He is here.)과 2형식(He is tall.) 대조, 감각동사 look·sound·taste·feel 네 개만 골고루 사용하라(smell·seem·become 등 다른 동사는 쓰지 마라). 같은 type은 한 관문에서 되도록 2개, 최대 3개까지만 쓰고, 앞 관문에서 쓴 type은 뒤 관문에서 반복하지 마라. 수능 맛보기는 수 일치(looks/look)가 아니라 감각동사 뒤 형용사 보어 vs 부사(bright/brightly, good/well, happy/happily 등)와 1·2형식 보어 구별을 핵심으로 출제하라.',
   8: '1~7강 현재시제 범위 안에서만 출제한다. 과거시제(was, were, did, gave, went 등 모든 과거형과 yesterday, ago)와 3·4·5형식, 목적어가 둘 이상 오는 문형은 문항·지문·보기 어디에도 쓰지 마라. 이를 다루지 않는다는 문구도 쓰지 마라. 모든 문항과 수능 맛보기에 실제로 평가하는 강 번호 source_unit(1~7 정수)을 넣어라.'
 };
 

@@ -3,32 +3,44 @@
 // Deterministic provider responses for the offline publication and layout checks.
 function items(n, label) {
   const out = [];
+  const buckets = {
+    concept_check: ['harbor', 'cedar', 'river', 'glass', 'tomato', 'west', 'rainy', 'night', 'wooden', 'morning'],
+    basic: ['silver', 'amber', 'maple', 'stone', 'meadow', 'north', 'sunny', 'winter', 'copper', 'golden'],
+    advanced: ['cobalt', 'willow', 'canyon', 'marble', 'orchard', 'south', 'breezy', 'autumn', 'velvet', 'crystal'],
+    reserve: ['granite', 'pine', 'valley', 'bronze', 'clover', 'east', 'misty', 'spring', 'linen', 'coral']
+  };
+  const objects = ['lanterns', 'bridges', 'markets', 'stairways', 'gardens', 'clocks', 'radios', 'ferries', 'maps', 'shells'];
+  const places = ['pier', 'trail', 'stall', 'roof', 'vines', 'platform', 'lunch', 'harbor', 'desk', 'tide'];
+  const subjects = {
+    concept_check: ['Mina', 'Jinho', 'Sora', 'Doyun', 'Hana', 'Taeho', 'Yuna', 'Seojun', 'Jiwoo', 'Minho'],
+    basic: ['Nora', 'Owen', 'Pia', 'Quinn', 'Rosa', 'Sam', 'Tina', 'Umar', 'Vera', 'Will'],
+    advanced: ['Aria', 'Ben', 'Cleo', 'Dan', 'Eva', 'Finn', 'Gina', 'Hugo', 'Iris', 'Jack'],
+    reserve: ['Kira', 'Liam', 'Maya', 'Noah', 'Olga', 'Paul', 'Rory', 'Sara', 'Theo', 'Zoe']
+  }[label] || ['Kira', 'Liam', 'Maya', 'Noah'];
+  const pool = buckets[label] || buckets.reserve;
+  const verbs = { concept_check: 'explored', basic: 'sketched', advanced: 'studied', reserve: 'watched' }[label] || 'watched';
   for (let i = 0; i < n; i++) {
-    const scenes = [
-      'harbor lights over the quiet pier',
-      'mountain fog above the cedar trail',
-      'market bells beside the river stall',
-      'library stairs under the glass roof',
-      'garden hose near the tomato vines',
-      'station clock above the west platform',
-      'kitchen radio during the rainy lunch',
-      'bridge lamps along the night ferry',
-      'classroom map behind the wooden desk',
-      'beach shells after the morning tide'
-    ];
-    const scene = scenes[i % scenes.length] + ' in the ' + label + ' set number ' + (i + 1);
+    const subj = subjects[i % subjects.length];
+    const adj = pool[i % pool.length];
+    const obj = objects[i % objects.length];
+    const place = places[(i + (label ? label.length : 0)) % places.length];
+    const scene = adj + ' ' + obj + ' beside the ' + place;
     if (label === 'advanced') {
       const kind = i % 4;
       out.push({
         type: ['문장 전환', '오류 수정', '서술형', '영작'][kind],
         question: [
-          '다음 문장을 부정문으로 바꾸시오.\nShe has seen the ' + scene + '.',
-          '오류를 바로잡아 쓰시오.\nShe have seen the ' + scene + '.',
-          '다음 문장을 의문문으로 쓰시오.\nShe has seen the ' + scene + '.',
-          '다음 우리말을 현재완료를 사용하여 영작하시오.\n그녀는 ' + (i + 1) + '번 장면을 본 적이 있다.'
+          '다음 문장을 부정문으로 바꾸시오.\n' + subj + ' has noticed the ' + scene + '.',
+          '오류를 바로잡아 쓰시오.\n' + subj + ' have painted the ' + scene + '.',
+          '다음 문장을 의문문으로 쓰시오.\n' + subj + ' has visited the ' + scene + '.',
+          '다음 우리말을 현재완료를 사용하여 영작하시오.\n' + subj + '는 ' + adj + ' ' + obj + '를 본 적이 있다.'
         ][kind],
-        answer: ['She has not seen the ' + scene + '.', 'She has seen the ' + scene + '.', 'Has she seen the ' + scene + '?',
-          'She has seen scene ' + (i + 1) + '.'][kind],
+        answer: [
+          subj + ' has not noticed the ' + scene + '.',
+          subj + ' has painted the ' + scene + '.',
+          'Has ' + subj + ' visited the ' + scene + '?',
+          subj + ' has seen the ' + adj + ' ' + obj + '.'
+        ][kind],
         grading_criteria: 'have/has와 과거분사를 확인한다.',
         explanation: '주어가 3인칭 단수이므로 has를 쓰며 부정문에서는 뒤에 not을 둔다.',
         wrong_note_guide: '주어의 수와 부정어의 위치를 확인한다.'
@@ -36,7 +48,7 @@ function items(n, label) {
     } else if (i % 4 === 3) {
       out.push({
         type: '정오 판단',
-        question: label + ' 판단 ' + (i + 1) + '. 맞으면 O, 틀리면 X를 쓰시오.\nShe has seen ' + scene + '.',
+        question: label + ' 판단 ' + (i + 1) + '. 맞으면 O, 틀리면 X를 쓰시오.\n' + subj + ' has spotted ' + scene + '.',
         answer: 'O',
         explanation: '현재완료는 has + 과거분사다.',
         wrong_note_guide: '주어와 has'
@@ -44,7 +56,7 @@ function items(n, label) {
     } else if (i % 4 === 1) {
       out.push({
         type: '객관식',
-        question: label + ' 선택 ' + (i + 1) + '. 다음 중 경험 용법에 알맞은 것은?\nShe _______ ' + scene + '.\n1) has visited\n2) visited\n3) visit\n4) visiting',
+        question: label + ' 선택 ' + (i + 1) + '. 다음 중 경험 용법에 알맞은 것은?\n' + subj + ' _______ ' + scene + '.\n1) has visited\n2) visited\n3) visit\n4) visiting',
         answer: '1',
         explanation: 'once는 경험이라 has visited를 쓴다.',
         wrong_note_guide: 'once는 경험'
@@ -52,7 +64,7 @@ function items(n, label) {
     } else {
       out.push({
         type: i % 4 === 0 ? '단답형' : '빈칸 채우기',
-        question: label + ' 단답 ' + (i + 1) + '. 빈칸에 알맞은 말을 쓰시오.\nThey have seen ' + scene + '.',
+        question: label + ' 단답 ' + (i + 1) + '. 빈칸에 알맞은 말을 쓰시오.\n' + subj + ' has ' + verbs + ' ' + scene + '.',
         answer: 'p.p.',
         explanation: '경험은 have/has + 과거분사다.',
         wrong_note_guide: '경험: ever, never'
@@ -132,6 +144,9 @@ function fixtureAsk(stages = []) {
       const targets = planned(payload.prompt);
       const review = /review 문항은 JSON의 모든 문항/.test(payload.prompt);
       const made = items(payload.count, payload.bucket);
+      if (payload.prompt.includes('4강 필수 조건')) {
+        made.slice(0, 2).forEach((q) => { q.question = '다음 문장에서 단어 덩어리 경계를 표시하시오.\n' + q.question.split('\n').slice(1).join('\n'); });
+      }
       if (review) declare(made, targets, 1);
       const prefix = { concept_check: 'cc', basic: 'bs', advanced: 'adv' }[payload.bucket];
       made.forEach((q, i) => keys.set(prefix + '_' + (i + 1), q.answer));

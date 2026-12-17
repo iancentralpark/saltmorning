@@ -164,6 +164,37 @@ test('blind solve uses scope, reviews teaching and hides every key, rubric and b
   assert.deepEqual(qa.replaced_ids, []);
 });
 
+test('ruleQa blocks >=75% token-similar English stems and answer sentences within a unit', () => {
+  const twinAnswer = ruleQa(doc(
+    { id: 'bs_1', type: '영작', question: "'그는 학교에서 영어를 공부한다.'를 영작하시오.", answer: 'He studies English at school.', explanation: '3인칭 단수' },
+    { id: 'bs_2', type: '단어 배열', question: "다음 단어를 배열하시오.\n[ school / studies / at / He / English ]", answer: 'He studies English at school.', explanation: '어순' }
+  ));
+  assert.ok(twinAnswer.some((i) => i.id === 'bs_2' && /중복/.test(i.reason)), JSON.stringify(twinAnswer));
+
+  const twinStem = ruleQa(doc(
+    { id: 'bs_1', type: '단답', question: '동사를 찾으시오.\nThe boy runs very fast.', answer: 'runs', explanation: '동사' },
+    { id: 'bs_2', type: '빈칸', question: '빈칸을 채우시오.\nThe boy _____ very fast.', answer: 'runs', explanation: '3인칭 단수' }
+  ));
+  assert.ok(twinStem.some((i) => i.id === 'bs_2' && /중복/.test(i.reason)), JSON.stringify(twinStem));
+
+  const shortYesNo = ruleQa(doc(
+    { id: 'cc_1', type: '단답', question: '긍정으로 대답하시오.\nAre you a student?', answer: 'Yes, I am.', explanation: 'be동사' },
+    { id: 'cc_2', type: '단답', question: '긍정으로 대답하시오.\nAre you ready now?', answer: 'Yes, I am.', explanation: 'be동사' }
+  ));
+  assert.equal(shortYesNo.length, 0, JSON.stringify(shortYesNo));
+});
+
+test('blind solve prompt includes prompt-option mismatch, CSAT topic fit, and ambiguity checks', async () => {
+  let seenPrompt = '';
+  await verifyQuestions(doc(choice), ctx, async (stage, payload) => {
+    seenPrompt = payload.prompt;
+    return solution([choice]);
+  });
+  assert.match(seenPrompt, /발문-보기 불일치 적발/);
+  assert.match(seenPrompt, /수능 맛보기 단원 핵심 적중 검사/);
+  assert.match(seenPrompt, /답안 모호성 적발/);
+});
+
 test('missing, duplicate, skipped, and malformed provider results fail closed', async () => {
   const ok = solution([choice]);
   const issue = { id: choice.id, reason: '오류' };
@@ -210,8 +241,10 @@ test('a valid-looking replacement cannot duplicate another item or waive a close
 });
 
 test('every mismatch and editorial issue is batched and rechecked, including reserve', async () => {
-  const questions = Array.from({ length: 10 }, (_, i) => ({
-    ...choice, id: 'q' + i, question: choice.question.replace('My dog', 'Dog number ' + (i + 1))
+  const subjects = ['My dog', 'Our rabbit', 'His turtle', 'Her parrot', 'That pony', 'This kitten', 'A small fox', 'The young deer', 'Your hamster', 'Their puppy'];
+  const actions = ['fast.', 'quietly.', 'outside.', 'at dawn.', 'by noon.', 'in class.', 'near home.', 'at night.', 'with joy.', 'on time.'];
+  const questions = subjects.map((subj, i) => ({
+    ...choice, id: 'q' + i, question: choice.question.replace('My dog', subj).replace('fast.', actions[i])
   }));
   const draft = doc(...questions);
   draft.problems.reserve = [structuredClone(writing)];
@@ -224,7 +257,7 @@ test('every mismatch and editorial issue is batched and rechecked, including res
       rewritten = true;
       return {
         items: items.map((item) => ({
-          ...item, type: '다른 유형', review_unit: 100, question: item.question.replace('Dog', 'Cat')
+          ...item, type: '다른 유형', review_unit: 100, question: item.question.replace('빈칸에', '문장의 빈칸에')
         })).reverse()
       };
     }
@@ -241,7 +274,7 @@ test('every mismatch and editorial issue is batched and rechecked, including res
       return first;
     }
     assert.ok(!prompt.includes('발문 오류'));
-    assert.ok(items.every((q) => q.question.includes('Cat') && !('answer' in q)));
+    assert.ok(items.every((q) => q.question.includes('문장의 빈칸에') && !('answer' in q)));
     return solution(items);
   });
   assert.deepEqual(calls.map(([stage, ids]) => [stage, ids.length]), [
@@ -255,7 +288,7 @@ test('every mismatch and editorial issue is batched and rechecked, including res
   assert.deepEqual(qa.rechecked_ids, qa.replaced_ids);
   assert.deepEqual(qa.unresolved_ids, []);
   for (const q of draft.problems.basic) {
-    assert.match(q.question, /Cat/);
+    assert.match(q.question, /문장의 빈칸에/);
     assert.equal(q.review_unit, 1);
     assert.equal(q.type, choice.type);
   }

@@ -74,7 +74,22 @@ const item = (s, id) => s.split('data-qid="' + id + '"')[1].split('</article>')[
   assert.equal((teacher.match(/class="blank-answer"/g) || []).length, 2);
   assert.equal((student.match(/class="ex-en"/g) || []).length, 1);
   assert.equal((student.match(/class="ex-write"/g) || []).length, 2);
-  assert.equal((student.match(/✎ 강의 예문/g) || []).length, 2);
+  assert.equal((student.match(/함께 쓰는 예문/g) || []).length, 2);
+  assert.ok(!student.includes('✎'), 'pencil icon must not appear');
+  assert.match(student, /--font-ko:"IBM Plex Sans",\s*"Noto Sans KR"/);
+  // Parenthetical blanks like (    ) or (____) must unify to underline gaps without parens.
+  const blankCheck = await service.buildUnit({
+    ...fixture,
+    problems: {
+      ...fixture.problems,
+      concept_check: [
+        { ...fixture.problems.concept_check[0], id: 'pblank', question: '빈칸을 채우시오.\nShe looks happy (____) and sings (   ).' }
+      ]
+    }
+  });
+  const pblankHtml = item(blankCheck.editions.student.html, 'pblank');
+  assert.equal((pblankHtml.match(/class="gap"/g) || []).length, 2, pblankHtml);
+  assert.doesNotMatch(pblankHtml, /\(<span class="gap"|\(\s*\)/);
   assert.match(student, /class="ex-dot">•<\/span>You are /);
   assert.doesNotMatch(student, /받아쓰기|HOW|풀이 시범/);
   assert.match(student, /class="hl">주어/);

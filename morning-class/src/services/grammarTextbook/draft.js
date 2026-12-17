@@ -125,6 +125,7 @@ const RULES = [
   '밑줄이 필요한 단어는 <u>단어</u>만 쓴다. {{target}}와 {{target:단어}}는 어떤 형태로도 쓰지 마라. 토큰은 {{hl:표시}}, {{blank:정답}}, {{symbol:star}}, {{symbol:trap}}만 쓴다. 토큰 바깥에 중괄호 코드를 남기지 마라.',
   '객관식 보기에 ①②③④⑤ 원문자를 쓰지 마라. 각 보기는 1) 2) 3) 4) 5)로 시작하라.',
   '발문에 ( ① ), ( ② )처럼 괄호 안에 번호를 넣어 필기 칸을 막지 마라. 번호는 괄호 밖에 1) __________ 형태로 둬라.',
+  '문제의 빈칸은 괄호 ( ) 없이 반드시 밑줄(_____)로만 표기하라. 영단어 보기 없이 한글 뜻 힌트만 준 빈칸(예: (신나게))은 금지다. 단어 배열은 어순이 하나로 고정되도록 반드시 한글 해석을 함께 적어라.',
   '"이 문장에서 동사(V)는 ( ① )이고"처럼 쓰지 마라. "다음 문장에서 동사(V)와 목적어(O)를 찾아 각각 쓰시오." 다음에 V: _____ / O: _____ 줄을 둬라.',
   '"같으면 같다, 다르면 다르다고 쓰시오"를 쓰지 마라. "같으면 O, 다르면 X를 쓰시오" 또는 "각각의 품사를 쓰시오"로 써라.',
   '단어 배열은 모든 단원에서 [ word / word / word ] 형식만 쓴다.',
@@ -196,6 +197,9 @@ function teachPrompt(ctx, subpoints, counts) {
     '빈칸은 핵심 문법 용어와 공식 키워드만 뚫어라. 조사와 이다, 한다 같은 일반 서술어는 남기고, 문단과 공식 칸의 빈칸 글자 수는 그 글의 12% 이상 30% 이하로 맞춰라.',
     '카드 설명은 노트의 문장을 다시 쓰지 마라. 노트는 골격, 카드는 그 골격의 뜻과 예문이다.',
     '하위 항목을 설명과 예문에 실제로 넣어라: ' + JSON.stringify(subpoints),
+    Number(ctx.unit && ctx.unit.number) === 6
+      ? '6강 STEP 01 두 번째 표("형용사에서 부사 만들기")는 기본(-ly) 행을 3번 중복하지 말고 ① 기본(-ly), ② 자음+y(-ily), ③ 형태가 같은 말(fast, early, late), ④ 불규칙(good → well) 4가지 규칙이 각각 한 행씩 골고루 들어가게 작성하라.'
+      : '',
     '문항 수 계획은 참고만 하라: ' + JSON.stringify(counts),
     lessonBrief(ctx),
     '',
@@ -220,6 +224,9 @@ function csatBrief(ctx) {
   const lines = CSAT_LINES.slice();
   if (Number(unit.number) === 5) {
     lines.push('이 강의는 형식 3을 쓴다: 지문의 ①<u>구</u>~⑤<u>구</u> 밑줄 다섯 곳 중 정확히 한 곳만 be동사 뒤 보어(C)이고 나머지 네 곳은 모두 일반동사 뒤 목적어(O)(또는 모두 수식어(M))가 되게 쓴다. 한 문장에 밑줄을 둘 이상 두지 마라. 발문 예: 다음 글의 밑줄 친 부분 중 보어(C)인 것은? 선지 1)~5)는 각 밑줄 표현을 그대로 인용한다. 해설에 다섯 밑줄의 성분을 모두 적어라. 문장 형식 이름과 두 목적어는 쓰지 마라.');
+  }
+  if (Number(unit.number) === 7) {
+    lines.push('7강 수능 맛보기는 수 일치(looks/look)만 묻지 말고 감각동사(look/sound/taste/feel) 뒤 형용사 보어 vs 부사(bright/brightly, good/well, happy/happily 등)와 1·2형식 보어 구별을 핵심 정답 근거로 출제하라.');
   }
   if (unit.kind === 'review') {
     lines.push('csat_preview 객체에 source_unit(이 문항이 평가하는 강 번호, 1~' + (Number(unit.number) - 1) + ' 중 정수 하나)을 반드시 넣어라.');
@@ -273,6 +280,9 @@ function problemsPrompt(ctx, bucket, count, subpoints, opts) {
     '유형 이름은 학생에게 보여 주지 않는다. type은 내부 분류로만 적어라.',
     '한 관문에 열 가지 형식을 넣지 마라. 아래 형식은 그 관문에 둘 이상 나오게 하고, 한 형식으로만 채우지 마라. 같은 형식의 지시문은 맞춘다.',
     formatPlan(ctx.unit, bucket),
+    Number(ctx.unit && ctx.unit.number) === 4 && (bucket === 'basic' || bucket === 'advanced')
+      ? '4강 필수 조건: 이 관문에 단어 덩어리([the big dog], [in the park]처럼 경계 나누기·덩어리 찾기) 문항을 최소 2문항 넣어라.'
+      : '',
     ctx.unit.preview ? '' : '영작 문항은 조건1, 조건2, <조건>으로 나누지 마라. 한국어 문장 하나와 쓸 문법만 한 문장으로 지시하라. 예: \'우리는 지금 교실에 있나요?\'라는 문장을 올바른 be 동사를 사용하여 영작하시오.',
     '하위 항목: ' + JSON.stringify(subpoints.map((s) => s.text || s.keywords)),
     lessonBrief(ctx),
@@ -810,6 +820,13 @@ function bucketFaults(key, items, count, preview, unitNumber) {
   }
   if (!preview && key === 'advanced' && items.some((q) => /객관식|[345]지선다/.test(q && q.type))) {
     issues.push('심화 관문은 단순 객관식 대신 서술·응용형을 사용합니다.');
+  }
+  if (!preview && Number(unitNumber) === 4 && (key === 'basic' || key === 'advanced')) {
+    const chunkItems = items.filter((q) => /덩어리|경계/.test(String((q && q.question) || '') + ' ' + String((q && q.type) || '')));
+    const need = key === 'basic' ? 2 : 1;
+    if (chunkItems.length < need) {
+      issues.push('4강 ' + key + ' 관문에 단어 덩어리(경계 나누기·덩어리 찾기) 문항이 ' + chunkItems.length + '개뿐입니다. 최소 2문항 이상 넣으십시오.');
+    }
   }
   return issues;
 }
