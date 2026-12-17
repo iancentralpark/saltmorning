@@ -970,17 +970,27 @@
   });
   $('btnDelete').addEventListener('click', function () {
     if (!current) return;
-    if (!confirm('이 Book Profile을 삭제할까요?')) return;
-    api('/api/debrief/books/' + encodeURIComponent(current.id), { method: 'DELETE' }).then(function () {
+    var title = current.title || '이 책';
+    if (!confirm(
+      '"' + title + '" 프로필을 삭제할까요?\n\n' +
+      '이 책에 연결된 반 과제·학생 세션도 함께 삭제됩니다. 이 작업은 되돌릴 수 없습니다.'
+    )) return;
+    $('btnDelete').disabled = true;
+    api('/api/debrief/books/' + encodeURIComponent(current.id), { method: 'DELETE' }).then(function (out) {
       current = null;
+      if ($('btnGenProject')) $('btnGenProject').disabled = true;
       $('btnVerify').disabled = true;
       $('btnUnverify').disabled = true;
       $('btnDelete').disabled = true;
-      return loadList();
-    }).then(function () {
-      showLibrary();
-      setStatus('삭제됨', 'ok');
-    }).catch(function (e) { setStatus(e.message, 'error'); });
+      var n = Number(out && out.removedAssignments) || 0;
+      return loadList().then(function () {
+        showLibrary();
+        setStatus(n ? ('삭제됨 · 연결된 과제 ' + n + '개도 제거') : '삭제됨', 'ok');
+      });
+    }).catch(function (e) {
+      $('btnDelete').disabled = false;
+      setStatus(e.message || '삭제 실패', 'error');
+    });
   });
 
   var missingHosts = [];
