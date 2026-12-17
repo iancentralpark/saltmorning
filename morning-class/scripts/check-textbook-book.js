@@ -143,6 +143,22 @@ console.log(JSON.stringify({ pages: book.pageCount, toc: book.toc, clinic: withC
       console.log(JSON.stringify({ edition, pages: check.sheets.length, overflow: check.fit.max, bytes: pdf.length }));
 
       if (edition === 'student') {
+        // PDF text items glue across blocks. "&" at the end of one block and
+        // ";" at the start of the next must not look like a broken "&;" entity.
+        await page.evaluate(() => {
+          const fit = document.querySelectorAll('.a4-sheet')[3]?.querySelector('.sheet-fit');
+          if (!fit) throw new Error('volume page 4 missing');
+          const head = document.createElement('h2');
+          head.textContent = '핵심 개념 &';
+          const line = document.createElement('p');
+          line.textContent = '; 대표 예문';
+          fit.insertBefore(line, fit.firstChild);
+          fit.insertBefore(head, fit.firstChild);
+        });
+        const glued = await inspectPrint(page, rendered);
+        assert.equal(glued.sheets[3].text.includes('&;'), false);
+        const gluedPdf = await page.pdf({ printBackground: true, preferCSSPageSize: true });
+        await verifyPdf(gluedPdf, glued.sheets, edition);
         await page.$eval('.sheet-fit', (fit) => { fit.style.minHeight = '1300px'; });
         const clipped = await inspectPrint(page, rendered);
         assert.throws(() => assertFits(clipped.fit, edition), /인쇄 영역/);
