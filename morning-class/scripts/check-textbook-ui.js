@@ -57,7 +57,12 @@ async function main() {
         return json({ volume: 1, html: 'Book', revision: 'new-book', pageCount: 51, summary: [summary] });
       }
       if (endpoint.endsWith('/preview')) {
-        if (url.searchParams.get('source') === 'draft') return json({ stale: true, html: 'Draft' });
+        if (url.searchParams.get('source') === 'draft') {
+          return json({
+            stale: true, edition: url.searchParams.get('edition'), revision: 'draft-unit', summary,
+            html: 'Draft', pageCount: 6, pages: { student: 6, teacher: 6, answer: 4 }
+          });
+        }
         const stale = endpoint.includes('/units/1/');
         return json({ stale, edition: url.searchParams.get('edition'), revision: 'new-unit', summary,
           html: stale ? 'Old' : 'New', pageCount: 6, pages: { student: 6, teacher: 6, answer: 4 } });
@@ -86,9 +91,15 @@ async function main() {
     await page.click('#tbWork summary');
     assert.match(await page.$eval('#tbWork details', (e) => e.innerText), /재검수 불일치/);
     await page.evaluate(() => [...document.querySelectorAll('#tbWork button')].find((b) => b.textContent === '작업본').click());
-    await status('2강 작업본 미리보기');
-    assert.equal(await canPrint(), false);
+    await status('작업본 (단원 검수 완료');
+    assert.equal(await canPrint(), true);
     assert.equal(await page.$eval('#previewFrame', (e) => e.srcdoc), 'Draft');
+    await page.click('#btnTbPrint');
+    await status('검수된 PDF');
+    assert.deepEqual(downloads[1], [
+      '/api/grammar-clinic/textbook/units/2/pdf',
+      { edition: 'student', revision: 'draft-unit', source: 'draft' }
+    ]);
     if (process.env.TEXTBOOK_SCREENSHOT) {
       const panel = await page.$('#textbookBox .tb-lecture');
       await panel.screenshot({ path: process.env.TEXTBOOK_SCREENSHOT });
@@ -106,7 +117,7 @@ async function main() {
     assert.deepEqual(studio, Array(2).fill('/api/grammar-clinic/textbook/units/2/lecture'));
     await page.click('#btnTbPrint');
     await status('검수된 PDF');
-    assert.deepEqual(downloads[1], ['/api/grammar-clinic/textbook/units/2/pdf', { edition: 'student', revision: 'new-unit' }]);
+    assert.deepEqual(downloads[2], ['/api/grammar-clinic/textbook/units/2/pdf', { edition: 'student', revision: 'new-unit' }]);
     await page.select('#tbUnit', '3');
     assert.equal(await canPrint(), false);
     assert.ok(await page.$eval('#tbSlides', (button) => button.disabled));
@@ -123,11 +134,11 @@ async function main() {
     await status('오답노트 2쪽');
     await page.click('#btnOpenTab');
     await status('검수된 PDF');
-    assert.deepEqual(downloads[2], ['/api/grammar-clinic/textbook/volumes/1/pdf',
+    assert.deepEqual(downloads[3], ['/api/grammar-clinic/textbook/volumes/1/pdf',
       { edition: 'teacher', clinic: '2', theme: 'navy', revision: 'new-book' }]);
     assert.deepEqual(posts, [{ resume: true }, { force: true }]);
     assert.deepEqual(errors, []);
-    console.log('Textbook UI: saved stale manuscripts download; drafts stay print-blocked.');
+    console.log('Textbook UI: saved and draft manuscripts download; missing units stay print-blocked.');
   } finally {
     await browser.close();
   }

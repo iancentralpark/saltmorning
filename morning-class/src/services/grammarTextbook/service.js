@@ -1915,11 +1915,8 @@ async function renderVolumePdf(volumeNumber, edition, clinicPages, theme, revisi
 
 async function renderUnitPdf(unitNumber, edition, source, revision) {
   const rendered = await renderUnit(unitNumber, edition, source);
-  // Draft candidates never finished a volume bind. Saved manuscripts may be
-  // stale after a rule change, but teachers still need the PDF they already made.
-  if (rendered.source === 'draft') {
-    throw Object.assign(new Error('작업본은 합본 검수 전까지 인쇄할 수 없습니다.'), { statusCode: 409 });
-  }
+  // Drafts finished unit QA but not a volume bind; teachers still download them
+  // to review. Saved manuscripts may also be stale after a rule change.
   checkPreviewRevision(rendered, revision);
   const pdf = await checkedPdf(rendered);
   return { pdf, rendered };

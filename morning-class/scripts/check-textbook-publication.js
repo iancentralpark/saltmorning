@@ -122,10 +122,8 @@ async function main() {
   assert.equal(recovery.recentJobs[1].status, 'error');
   assert.equal((await service.renderUnit(1, 'student', 'draft')).revision, failed.id);
   assert.equal((await service.renderUnit(1)).revision, forced.id);
-  await assert.rejects(
-    service.renderUnitPdf(1, 'student', 'draft', failed.id),
-    (e) => e.statusCode === 409 && /작업본/.test(e.message)
-  );
+  const draftPdf = await service.renderUnitPdf(1, 'student', 'draft', failed.id);
+  assert.ok(draftPdf.pdf && draftPdf.pdf.length > 100);
   failEdition = null;
 
   const resumed = await finish(await service.startVolumeJob(1, 'test', { resume: true }));

@@ -218,7 +218,7 @@
             <section class="tb-lecture">
               <header><strong>저장본 · 작업 내역</strong><button type="button" class="btn btn-ghost btn-sm" id="tbRefreshWork">새로고침</button></header>
               <div id="tbWork"></div>
-              <p class="hint" id="tbDraftHint">작업본은 단원 검수를 통과한 임시 원고입니다. 합본 저장 전에는 미리보기만 가능합니다.</p>
+              <p class="hint" id="tbDraftHint">작업본은 단원 검수를 통과한 임시 원고입니다. 합본 저장 전에도 PDF로 받을 수 있습니다.</p>
               <button type="button" class="btn btn-ghost" id="tbResume" hidden>작업본으로 이어 만들기</button>
             </section>
             <label>단원
@@ -1287,7 +1287,7 @@
     $('tbResume').hidden = (!anyDraft && !failed) || !!tbPoll || !!(job && job.status === 'running');
     $('tbResume').textContent = failed ? '실패 단원 재시도 · 이어 만들기' : '작업본으로 이어 만들기';
     $('tbDraftHint').textContent = tbCatalog.draftsUnavailable ? '작업본을 조회하지 못했습니다. 새로고침해 주세요.'
-      : anyDraft || failed ? '작업본은 24시간 동안 미리볼 수 있습니다. 이어 만들기는 유효한 작업본과 최신 저장본을 사용하고 실패·누락·이전 단원만 새로 생성합니다.'
+      : anyDraft || failed ? '작업본은 24시간 동안 미리보고 PDF로 받을 수 있습니다. 이어 만들기는 유효한 작업본과 최신 저장본을 사용하고 실패·누락·이전 단원만 새로 생성합니다.'
       : '저장본은 새로 생성하지 않고 바로 열 수 있습니다.';
   }
 
@@ -1648,9 +1648,11 @@
     });
   }
 
-  function unitPdfUrl(n, edition, revision) {
-    return '/api/grammar-clinic/textbook/units/' + n + '/pdf?edition=' + encodeURIComponent(edition)
+  function unitPdfUrl(n, edition, revision, source) {
+    var url = '/api/grammar-clinic/textbook/units/' + n + '/pdf?edition=' + encodeURIComponent(edition)
       + '&revision=' + encodeURIComponent(revision);
+    if (source === 'draft') url += '&source=draft';
+    return url;
   }
 
   function qaText(rows) {
@@ -1786,13 +1788,19 @@
     toolFetch('/api/grammar-clinic/textbook/units/' + n + '/preview?edition=' + encodeURIComponent(tbEdition) + (draft ? '&source=draft' : ''))
       .then(function (data) {
         if (request !== tbPreviewRequest) return;
-        last = { htmlPreview: data.html, pdfUrl: draft || previewNumber ? null : unitPdfUrl(n, data.edition, data.revision) };
+        last = {
+          htmlPreview: data.html,
+          pdfUrl: unitPdfUrl(n, data.edition, data.revision, draft ? 'draft' : '')
+        };
         showPreview();
-        if (draft) return setStatus(n + '강 작업본 미리보기 · 합본 검수 전이라 인쇄할 수 없습니다.');
         var kind = tbEdition === 'teacher' ? '교사용' : (tbEdition === 'answer' ? '정답' : '학생용');
         var label = (data.unit && data.unit.code ? data.unit.code : n) + '강 ' + kind + ' '
           + data.pageCount + '쪽 · 학생/교사/정답 '
           + data.pages.student + '/' + data.pages.teacher + '/' + data.pages.answer + qaText([data.summary]);
+        if (draft) {
+          setStatus(label + ' · 작업본 (단원 검수 완료 · 합본 저장 전 · 다운로드 가능)', 'ok');
+          return;
+        }
         if (data.stale) {
           setStatus(label + ' · 이전 검수 기준 저장본 (다운로드 가능 · 합본·새 기준은 다시 만들기)', 'ok');
           return;
