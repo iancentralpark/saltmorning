@@ -72,9 +72,15 @@ if (!clinicSheets[8].includes('PAGE 9 / 9')) throw new Error('last clinic page')
 if (/>\s*1\s*<\/td>/.test(clinic) || />\s*23\s*<\/td>/.test(clinic)) throw new Error('clinic printed answer numbers');
 const body = clinic.match(/<tbody>[\s\S]*<\/tbody>/);
 const blanks = body ? (body[0].match(/<tr/g) || []) : [];
-if (blanks.length < 12 || blanks.length > 14) throw new Error('clinic rows ' + blanks.length);
-if (!withClinic.html.includes('height: 46px') || !withClinic.html.includes('border-right: 1px solid #CBD5E1')) {
-  throw new Error('clinic rows are not ruled');
+if (blanks.length < 9 || blanks.length > 10) throw new Error('clinic rows ' + blanks.length);
+if (!withClinic.html.includes('min-height: 66px') || !withClinic.html.includes('border-bottom: 1px dashed #E2E8F0')) {
+  throw new Error('clinic rows are not ruled for handwriting');
+}
+if (!withClinic.html.includes('background: #1B365D') || !withClinic.html.includes('UNIT</span>') || !withClinic.html.includes('NO.</span>')) {
+  throw new Error('clinic header or UNIT/NO fields missing');
+}
+if (!withClinic.html.includes('width: 14%') || !withClinic.html.includes('width: 48%') || !withClinic.html.includes('width: 38%')) {
+  throw new Error('clinic column widths');
 }
 if (withClinic.html.includes('&;')) throw new Error('broken &; entity in book HTML');
 if (/<td[^>]*>\s*;\s*<\/td>/i.test(withClinic.html)) throw new Error('semicolon leaked into empty table cell');

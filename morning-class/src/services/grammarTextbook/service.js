@@ -1127,22 +1127,29 @@ function styles() {
   .wrong-note { color: var(--teacher); }
   .toc-row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); font-size: 9.5pt; }
   .toc-missing { margin-top: 8px; color: var(--teacher); font-size: 9pt; font-weight: 700; }
-  .clinic-sheet .sheet-body { min-height: 0; }
-  .clinic-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; margin: 0 0 8px; }
+  .clinic-sheet .sheet-body { min-height: 0; display: flex; flex-direction: column; }
+  .clinic-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; margin: 0 0 6px; flex: 0 0 auto; }
   .clinic-top .sec-head { margin: 0; flex: 0 0 auto; }
   .clinic-checks { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 12px; font-size: 8pt; font-weight: 700; color: var(--navy); letter-spacing: -0.03em; }
   .clinic-box { display: inline-block; width: 11px; height: 11px; border: 1.25px solid #1B365D; margin-right: 4px; vertical-align: -1px; }
   .clinic-sign { display: inline-block; width: 68px; border-bottom: 1px solid #1B365D; height: 0.9em; vertical-align: -2px; }
-  .clinic-table { width: 100%; border-collapse: collapse; table-layout: fixed; border-top: 1.5px solid #1B365D; empty-cells: show; }
-  .clinic-table th, .clinic-table td { border-bottom: 1px solid #94A3B8; }
+  .clinic-table { width: 100%; flex: 1 1 auto; height: 100%; border-collapse: collapse; table-layout: fixed; border-top: 2px solid #1B365D; empty-cells: show; }
+  .clinic-table th, .clinic-table td { border-bottom: 1px solid #94A3B8; vertical-align: middle; }
   .clinic-table th:not(:last-child), .clinic-table td:not(:last-child) { border-right: 1px solid #CBD5E1; }
-  .clinic-table th { height: 28px; padding: 0 6px; font-size: 8pt; font-weight: 700; color: #1B365D; background: #F8FAFC; text-align: left; letter-spacing: -0.03em; }
-  .clinic-table td { height: 46px; padding: 0 6px; }
-  .clinic-table th.clinic-num, .clinic-table td.clinic-num { width: 11%; text-align: center; }
-  .clinic-table th:nth-child(2), .clinic-table td:nth-child(2) { width: 52%; }
-  .clinic-table th:nth-child(3), .clinic-table td:nth-child(3) { width: 37%; }
+  .clinic-table th { height: 9mm; padding: 0 7px; font-size: 8pt; font-weight: 700; color: #fff; background: #1B365D; text-align: left; letter-spacing: -0.02em; }
+  .clinic-table td { height: calc((100% - 9mm) / var(--clinic-rows, 9)); min-height: 66px; padding: 4px 7px; }
+  .clinic-table th.clinic-meta, .clinic-table td.clinic-meta { width: 14%; }
+  .clinic-table th.clinic-sentence, .clinic-table td.clinic-sentence { width: 48%; }
+  .clinic-table th.clinic-reason, .clinic-table td.clinic-reason { width: 38%; }
   .clinic-table tr.zebra td { background: #F8FAFC; }
-  .clinic-en { font-family: var(--font-en); font-weight: 600; letter-spacing: 0; margin-left: 3px; }
+  .clinic-en { font-family: var(--font-en); font-weight: 600; letter-spacing: 0; margin-left: 3px; color: rgba(255,255,255,.88); }
+  .clinic-meta-cell { display: flex; flex-direction: column; justify-content: center; gap: 5px; height: 100%; min-height: 54px; }
+  .clinic-meta-line { display: flex; align-items: baseline; gap: 4px; }
+  .clinic-meta-lab { flex: 0 0 auto; font-family: var(--font-label); font-size: 6.5pt; font-weight: 700; letter-spacing: 0.06em; color: #94A3B8; }
+  .clinic-meta-blank { flex: 1 1 auto; border-bottom: 1px solid #CBD5E1; min-width: 0; height: 0.85em; }
+  .clinic-sentence { position: relative; }
+  .clinic-guide { position: absolute; left: 7px; right: 7px; top: 50%; border-bottom: 1px dashed #E2E8F0; pointer-events: none; }
+  .clinic-reason { vertical-align: top; }
   .review-table { width: 100%; border-collapse: collapse; table-layout: fixed; border-top: 1.5px solid #1B365D; empty-cells: show; }
   .review-table th, .review-table td { border-bottom: 1px solid #CBD5E1; }
   .review-table th:not(:last-child), .review-table td:not(:last-child) { border-right: 1px solid #CBD5E1; }
@@ -1217,7 +1224,7 @@ function chromeFooter(unit, page, total) {
     + page + ' / ' + total + '</span></div>';
 }
 
-const CLINIC_ROWS = 13;
+const CLINIC_ROWS = 9;
 
 function clinicRunning(edition, series) {
   const badge = edition === 'teacher' ? 'TEACHER EDITION' : (edition === 'answer' ? 'ANSWER KEY' : 'STUDENT WORKBOOK');
@@ -1233,14 +1240,22 @@ function clinicBody(label) {
   const rows = [];
   for (let row = 1; row <= CLINIC_ROWS; row++) {
     const zebra = row % 2 === 0 ? ' class="zebra"' : '';
-    rows.push('<tr' + zebra + '><td class="clinic-num"></td><td></td><td></td></tr>');
+    rows.push('<tr' + zebra + '>'
+      + '<td class="clinic-meta"><div class="clinic-meta-cell">'
+      + '<div class="clinic-meta-line"><span class="clinic-meta-lab">UNIT</span><span class="clinic-meta-blank"></span></div>'
+      + '<div class="clinic-meta-line"><span class="clinic-meta-lab">NO.</span><span class="clinic-meta-blank"></span></div>'
+      + '</div></td>'
+      + '<td class="clinic-sentence"><div class="clinic-guide" aria-hidden="true"></div></td>'
+      + '<td class="clinic-reason"></td></tr>');
   }
   return '<div class="clinic-top"><div class="sec-head"><span class="step-tag">NOTE</span><h2>' + title
     + '</h2></div><div class="clinic-checks"><span><i class="clinic-box"></i>1차 오답 완료</span>'
     + '<span><i class="clinic-box"></i>2차 재확인</span><span>선생님 확인: <i class="clinic-sign"></i></span></div></div>'
-    + '<table class="clinic-table"><thead><tr><th class="clinic-num">문항 번호</th>'
-    + '<th>바른 문장 <span class="clinic-en">(Correct Sentence)</span></th>'
-    + '<th>문법 규칙 및 오답 이유</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>';
+    + '<table class="clinic-table"><thead><tr>'
+    + '<th class="clinic-meta">단원 · 번호</th>'
+    + '<th class="clinic-sentence">바른 문장 <span class="clinic-en">(Correct Sentence)</span></th>'
+    + '<th class="clinic-reason">문법 규칙 및 오답 이유</th></tr></thead><tbody>'
+    + rows.join('') + '</tbody></table>';
 }
 
 // Last resort when no even split of the content exists: a plain note page so
