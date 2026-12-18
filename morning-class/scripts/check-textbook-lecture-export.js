@@ -80,6 +80,46 @@ async function main() {
   assert.doesNotMatch(script, /Hidden/);
   await assert.rejects(validateDeck({ slides: [{ ...deck.slides[1], hidden: false }] }), /1번 슬라이드.*초과/);
   await assert.rejects(validateDeck({ slides: [deck.slides[1]] }), /표시할/);
+  const blankDeck = {
+    title: 'Inline Blanks', unitNumber: 1,
+    slides: [
+      { heading: '규칙', blockType: 'FORMULA', step: 'STEP 02', page: 4,
+        lines: ['주어의 ____과 ____에 따라 고른다.'], reveals: ['인칭', '수'], script: '규칙 설명' },
+      { heading: '정리표', blockType: 'TABLE', step: 'STEP 01', page: 4,
+        table: { headers: ['종류', '공식'], rows: [['긍정문', '주어 + ____'], ['부정문', '주어 + ____']] },
+        reveals: ['be동사', 'not'], script: '표 설명' },
+      { heading: '함정', blockType: 'TRAP', step: 'STEP 02', page: 5,
+        wrongRight: [{ wrong: 'She run.', right: '____' }], reveals: ['She runs.', '3인칭 단수'], script: '함정 설명' },
+      { heading: '퀴즈', blockType: 'QUIZ', step: 'STEP 03', page: 6,
+        quiz: { prompt: 'He ____ tall.', choices: ['① is', '② are'] }, reveals: ['①', '단수 주어'], script: '퀴즈 설명' }
+    ]
+  };
+  await validateDeck(blankDeck);
+  const blankHtml = (await exportDeck(blankDeck, 'html')).toString();
+  const browser = await launchChromium({ defaultViewport: { width: 900, height: 400 } });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(blankHtml);
+    assert.equal(await page.$$eval('.slide:nth-child(1) .formula .blank.reveal', els => els.length), 2);
+    assert.equal(await page.$$eval('.slide:nth-child(1) div.reveal', els => els.length), 0);
+    assert.equal(await page.$eval('.slide:nth-child(1) .blank.reveal:nth-of-type(1) .blank-ans', el => getComputedStyle(el).opacity), '0');
+    await page.keyboard.press('Space');
+    assert.equal(await page.$eval('.slide:nth-child(1) .blank.reveal:nth-of-type(1) .blank-ans', el => getComputedStyle(el).opacity), '1');
+    assert.equal(await page.$eval('.slide:nth-child(1) .blank.reveal:nth-of-type(2) .blank-ans', el => getComputedStyle(el).opacity), '0');
+    await page.keyboard.press('Space');
+    assert.equal(await page.$eval('.slide:nth-child(1) .blank.reveal:nth-of-type(2) .blank-ans', el => getComputedStyle(el).opacity), '1');
+    assert.equal(await page.$$eval('.slide:nth-child(2) td .blank.reveal', els => els.length), 2);
+    assert.equal(await page.$$eval('.slide:nth-child(2) div.reveal', els => els.length), 0);
+    assert.equal(await page.$$eval('.slide:nth-child(3) .r .blank.reveal', els => els.length), 1);
+    assert.equal(await page.$$eval('.slide:nth-child(3) div.reveal', els => els.length), 1);
+    assert.equal(await page.$$eval('.slide:nth-child(4) .quiz .blank.reveal', els => els.length), 0);
+    assert.equal(await page.$$eval('.slide:nth-child(4) div.reveal', els => els.length), 2);
+  } finally {
+    await browser.close();
+  }
+  const blankEditable = await JSZip.loadAsync(await exportDeck(blankDeck, 'editable'));
+  const blankSlide1Xml = await blankEditable.file('ppt/slides/slide1.xml').async('string');
+  assert.ok(blankSlide1Xml.includes('인칭') && blankSlide1Xml.includes('수'));
   const pdf = await require('pdf-parse')(await exportDeck(deck, 'pdf'));
   assert.equal(pdf.numpages, 3);
   assert.match(pdf.text, /Answer[\s\S]*Correct[\s\S]*Sentence 17/);
