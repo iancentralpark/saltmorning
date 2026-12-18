@@ -94,7 +94,7 @@ async function pptx(page, deck, editable) {
     const slide = file.addSlide();
     const boxes = editable ? await page.evaluate(editableText) : [];
     const hide = editable && await page.addStyleTag({ content:
-      '[data-text],mark{color:transparent!important;text-shadow:none!important;text-decoration:none!important}' });
+      '[data-text],mark,.blank,.blank-ans{color:transparent!important;text-shadow:none!important;text-decoration:none!important;border-bottom-color:transparent!important}' });
     const png = await page.screenshot({ type: 'png', encoding: 'base64' });
     if (hide) await hide.evaluate(el => el.remove());
     slide.addImage({ data: `data:image/png;base64,${png}`, x: 0, y: 0, w: '100%', h: '100%' });

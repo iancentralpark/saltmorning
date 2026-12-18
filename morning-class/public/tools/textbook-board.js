@@ -44,11 +44,19 @@
   .c { font-size:1.7em; font-weight:700; margin:.206em 0 }
   .pagenum { position:absolute; left:4%; bottom:3%; font-size:17.6px; color:rgba(247,241,222,.7) }
   table { width:100%; table-layout:fixed; border-collapse:collapse; font-size:1.65em; font-weight:700 }
-  th,td { padding:.25em .5em; border:2px solid #ffffff55; text-align:left }
+  th,td { padding:.25em .5em; border:2px solid #ffffff55; text-align:left; word-break:keep-all }
   th { background:#245540; color:var(--accent) }
   mark { color:var(--accent); background:transparent; text-decoration:underline }
-  .reveal { color:var(--accent); font-size:1.8em; font-weight:800; margin-top:.3em; opacity:0 }
-  .reveal.shown { opacity:1 }
+  div.reveal { color:var(--accent); font-size:1.8em; font-weight:800; margin-top:.3em; opacity:0 }
+  div.reveal.shown { opacity:1 }
+  .blank { display:inline-block; min-width:2.2em; padding:0 .2em; margin:0 .06em;
+    border-bottom:.1em solid rgba(247,241,222,.85); color:var(--accent); text-align:center;
+    vertical-align:baseline; line-height:1.2 }
+  .blank.blank-wrap { display:inline; min-width:0; padding:0 .12em; text-align:left;
+    -webkit-box-decoration-break:clone; box-decoration-break:clone }
+  .blank-ans { opacity:0 }
+  .blank.shown { border-bottom-color:var(--accent) }
+  .blank.shown .blank-ans { opacity:1 }
   .hud { position:fixed; bottom:10px; left:50%; transform:translateX(-50%); display:flex; gap:6px;
     align-items:center; background:#000b; border-radius:99px; padding:5px 10px; white-space:nowrap; font-size:13px }
   button { background:#ffffff2e; border:0; border-radius:99px; color:white; padding:6px 10px; cursor:pointer }
@@ -70,7 +78,8 @@
     .hud,.blackout::after { display:none }
     .stage { position:static; height:auto; transform:none!important }
     .slide { position:relative; width:1600px; height:900px; visibility:visible; break-after:page; print-color-adjust:exact; overflow:hidden }
-    .reveal { opacity:1 }
+    div.reveal, .blank .blank-ans { opacity:1 }
+    .blank { border-bottom-color:var(--accent) }
   }`;
 
   function escape(value) {
@@ -82,28 +91,58 @@
     const accent = /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(slide.accent) ? slide.accent : '#FFE08A';
     const terms = (slide.highlights || []).filter(Boolean).sort((a, b) => b.length - a.length);
     const pattern = terms.length && new RegExp('(' + terms.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi');
-    function text(value) {
+    const reveals = Array.isArray(slide.reveals) ? slide.reveals : [];
+    const allowInlineBlanks = blockType !== 'QUIZ' && reveals.length > 0;
+    let revealIndex = 0;
+    function highlight(value) {
       return pattern ? String(value ?? '').split(pattern).map((part, i) =>
         i % 2 ? `<mark>${escape(part)}</mark>` : escape(part)).join('') : escape(value);
+    }
+    function text(value, inlineBlanks = false) {
+      const raw = String(value ?? '');
+      if (!inlineBlanks || !allowInlineBlanks || revealIndex >= reveals.length || !/_{3,}/.test(raw)) {
+        return highlight(raw);
+      }
+      return raw.split(/(_{3,})/).map((part, i) => {
+        if (i % 2 === 0) return highlight(part);
+        if (revealIndex >= reveals.length) return escape(part);
+        const answer = String(reveals[revealIndex++] ?? '');
+        const wrap = answer.length > 18 ? ' blank-wrap' : '';
+        return `<span class="blank reveal${wrap}"><span class="blank-ans">${escape(answer)}</span></span>`;
+      }).join('');
     }
     const label = kind === 'title' ? 'GRAMMAR LECTURE' : kind === 'section' ? 'NEXT'
       : Object.hasOwn(labels, blockType) ? labels[blockType] : blockType;
     const badge = [label, slide.step, slide.questionNumber != null && `Q${slide.questionNumber}`,
       slide.page != null && `p. ${slide.page}`].filter(Boolean).join(' · ');
     const tag = kind === 'section' || kind === 'title' ? 'h1' : 'h2';
-    const row = (cells, cell) => '<tr>' + cells.map(v => `<${cell} data-text>${text(v)}</${cell}>`).join('') + '</tr>';
+    const row = (cells, cell) => '<tr>' + cells.map(v => `<${cell} data-text>${text(v, true)}</${cell}>`).join('') + '</tr>';
+    const headingHtml = text(slide.heading, true);
+    const linesHtml = blockType === 'FORMULA' && lines.length === 1
+      ? `<div class="formula" data-text>${text(lines[0], true)}</div>`
+      : `<ul class="lines">${lines.map(l => `<li data-text>${text(l, true)}</li>`).join('')}</ul>`;
+    const examplesHtml = (slide.examples || []).map(e =>
+      `<div class="ex"><div class="en" data-text>${text(e.en, true)}</div><div class="ko" data-text>${text(e.ko, true)}</div></div>`).join('');
+    const wrongRightHtml = (slide.wrongRight || []).map(w =>
+      `<div class="trap"><div class="w" data-text>❌ ${text(w.wrong, true)}</div><div class="r" data-text>⭕ ${text(w.right, true)}</div></div>`).join('');
+    const tableHtml = table
+      ? `<table>${row(table.headers || [], 'th')}${(table.rows || []).map(r => row(r, 'td')).join('')}</table>`
+      : '';
+    const quizHtml = quiz
+      ? `<div class="quiz"><div class="q" data-text>${text(quiz.prompt)}</div>${(quiz.choices || []).map(c => `<div class="c" data-text>${text(c)}</div>`).join('')}</div>`
+      : '';
+    const remainingRevealsHtml = reveals.slice(revealIndex).map(r =>
+      `<div class="reveal" data-text>${highlight(r)}</div>`).join('');
     return `<section class="slide" style="--accent:${accent}" data-size="${Number(slide.fontSize) || 100}">
       <div class="teacher-zone"></div><div class="content">
       ${badge ? `<div class="badge" data-text>${escape(badge)}</div>` : ''}
-      <${tag} data-text>${text(slide.heading)}</${tag}>
-      ${blockType === 'FORMULA' && lines.length === 1
-        ? `<div class="formula" data-text>${text(lines[0])}</div>`
-        : `<ul class="lines">${lines.map(l => `<li data-text>${text(l)}</li>`).join('')}</ul>`}
-      ${(slide.examples || []).map(e => `<div class="ex"><div class="en" data-text>${text(e.en)}</div><div class="ko" data-text>${text(e.ko)}</div></div>`).join('')}
-      ${(slide.wrongRight || []).map(w => `<div class="trap"><div class="w" data-text>❌ ${text(w.wrong)}</div><div class="r" data-text>⭕ ${text(w.right)}</div></div>`).join('')}
-      ${table ? `<table>${row(table.headers || [], 'th')}${(table.rows || []).map(r => row(r, 'td')).join('')}</table>` : ''}
-      ${quiz ? `<div class="quiz"><div class="q" data-text>${text(quiz.prompt)}</div>${(quiz.choices || []).map(c => `<div class="c" data-text>${text(c)}</div>`).join('')}</div>` : ''}
-      ${(slide.reveals || []).map(r => `<div class="reveal" data-text>${text(r)}</div>`).join('')}
+      <${tag} data-text>${headingHtml}</${tag}>
+      ${linesHtml}
+      ${examplesHtml}
+      ${wrongRightHtml}
+      ${tableHtml}
+      ${quizHtml}
+      ${remainingRevealsHtml}
       </div><div class="pagenum" data-text>${index + 1} / ${count}</div></section>`;
   }
 
