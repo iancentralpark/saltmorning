@@ -266,7 +266,7 @@ function problemsPrompt(ctx, bucket, count, subpoints, opts) {
     prior.length ? ('앞에서 이미 쓴 문장이다. 지시문은 통일하되 같은 영어 문장, 같은 영작, 소재만 바꾼 문장을 다시 쓰지 마라.\n' + JSON.stringify(prior)) : '',
     ctx.unit.preview
       ? '각 활동 필드: type, question, answer(표시된 표현 그대로), explanation(관찰할 점). 정오를 채점하거나 규칙을 적용하지 마라.'
-      : '각 문항 필드: type, question, answer, explanation(정답 근거와 대표 오답 이유), wrong_note_guide. 번호 선지는 번호 하나만, 괄호 선택·빈칸은 표현만, 오류 수정은 고친 문장만, 이유는 explanation에 넣어라. 영작은 모범 문장 하나와 accepted_answers(다른 인정 답안 배열), grading_criteria(필수 표현 및 채점 기준)를 별도로 제공하라.',
+      : '각 문항 필드: type, question, answer, explanation(정답 근거와 대표 오답 이유), wrong_note_guide. 번호 선지는 번호 하나만, 괄호 선택·빈칸은 표현만, 오류 수정은 고친 문장만, 이유는 explanation에 넣어라. 이유·까닭·두 문장의 의미 차이를 우리말 문장으로 설명·서술하게 하지 마라(의미 구별은 빈칸·괄호 선택·문장 고쳐 쓰기·영작·문장 전환처럼 영어 정답이 하나로 정해지는 문항으로 출제). 영작은 모범 문장 하나와 accepted_answers(다른 인정 답안 배열), grading_criteria(필수 표현 및 채점 기준)를 별도로 제공하라.',
     '완성된 문장은 끝에 문장부호를 붙인다. 복수의 답은 순서대로 쉼표와 공백으로 구분한다. 예비 문항도 items와 같은 구조다.',
     targets.length ? 'items의 각 문항은 순서대로 다음 강의의 성취 기준을 평가한다. 강 번호는 발문에 쓰지 마라.\n' +
       JSON.stringify(targets.map((n) => {
@@ -814,9 +814,15 @@ function bucketFaults(key, items, count, preview, unitNumber) {
     const [worst, most] = [...tally.entries()].sort((a, b) => b[1] - a[1])[0] || ['', 0];
     if (most > cap) issues.push(key + ' 유형 "' + worst + '"이 ' + most + '개다. 한 유형은 최대 ' + cap + '개이며 서로 다른 유형을 섞어라.');
   }
-  if (!preview && Number(unitNumber) <= 8) {
-    const reasons = items.filter((q) => /(?:이유|까닭|차이|비교)[^.\n?]{0,24}(?:서술|쓰시오|설명|말하시오|밝히시오)|(?:서술|설명)하시오/.test(String(q && q.question || '')));
-    if (reasons.length) issues.push(key + ' 이유·차이를 서술시키는 문항이 있다. 정답이 하나로 정해지는 쓰기 문항으로 바꾸고 이유는 explanation에만 적어라.');
+  if (!preview) {
+    const reasons = items.filter((q) => {
+      const qs = String((q && q.question) || '');
+      const ans = String((q && q.answer) || '').trim();
+      const asksKoProse = /(?:이유|까닭|차이|비교)[^.\n?]{0,24}(?:서술|쓰시오|설명|말하시오|밝히시오)|(?:우리말|한국어)로\s*(?:설명|서술|쓰시오|적으시오|해석)|(?:서술|설명)하시오/.test(qs);
+      const longKoOnlyAnswer = /[가-힣]/.test(ans) && !/[a-z]/i.test(ans) && ans.replace(/\s+/g, '').length >= 15;
+      return asksKoProse || longKoOnlyAnswer;
+    });
+    if (reasons.length) issues.push(key + ' 이유·의미 차이를 우리말로 서술·설명시키는 문항이 있다. 빈칸·괄호 선택·오류 수정·영작·문장 전환처럼 영어 정답이 하나로 정해지는 문항으로 바꾸고 이유는 explanation에만 적어라.');
   }
   if (!preview && key === 'advanced' && items.some((q) => /객관식|[345]지선다/.test(q && q.type))) {
     issues.push('심화 관문은 단순 객관식 대신 서술·응용형을 사용합니다.');

@@ -367,6 +367,18 @@ function similarPeer(seen, current) {
   return null;
 }
 
+function openEndedKoreanFault(item) {
+  if (choiceCount(item.question)) return '';
+  const q = text(item.question);
+  const ans = answerText(item.answer);
+  const asksKoProse = /(?:이유|까닭|차이|비교)[^.\n?]{0,24}(?:서술|쓰시오|설명|말하시오|밝히시오)|(?:우리말|한국어)로\s*(?:설명|서술|쓰시오|적으시오|해석)|(?:서술|설명)하시오/.test(q);
+  const longKoOnlyAnswer = /[가-힣]/.test(ans) && !/[a-z]/i.test(ans) && ans.replace(/\s+/g, '').length >= 15;
+  if (asksKoProse || longKoOnlyAnswer) {
+    return '이유·의미 차이를 우리말 자유 서술로 묻는 문항은 정답이 하나로 고정되지 않습니다. 빈칸 채우기·괄호 선택·문장 고쳐 쓰기·영작·문장 전환처럼 영어 정답이 하나로 정해지는 문항으로 새로 출제하십시오.';
+  }
+  return '';
+}
+
 function ruleQa(doc, repairTargets) {
   const issues = [];
   const ids = new Set();
@@ -406,6 +418,8 @@ function ruleQa(doc, repairTargets) {
     if (reference) flag(reference);
     const doubled = doubleAskFault(item.question);
     if (doubled) flag(doubled);
+    const koProse = openEndedKoreanFault(item);
+    if (koProse) flag(koProse);
     if (/\[[^\[\]()\n]*\/[^\[\]()\n]*\)|\([^\[\]()\n]*\/[^\[\]()\n]*\]/.test(blob)) flag('선택 괄호의 짝이 맞지 않습니다. [A / B] 형식으로 닫으십시오.');
     if (isWriting(item, choiceCount(item.question)) && plainText(item.answer).length > ONE_LINE_LIMIT) {
       flag('서술·영작·배열·고쳐쓰기 정답이 ' + ONE_LINE_LIMIT + '자를 넘어 한 줄 필기선에 쓸 수 없습니다. 한 줄에 쓸 수 있게 다시 출제하십시오.');
@@ -645,7 +659,7 @@ async function rewrite(doc, scope, issues, ask, onChange) {
         '문제·지문·정답을 실제로 고쳐라. 이전 풀이에 정답만 맞추지 말고 문법 근거와 답의 유일성을 확인하라. 해설에 판단 근거와 오답 이유를 써라. 답 노출·문장 재사용 금지. 지시문은 ~하시오로 쓰고 영어 문장과 줄을 나눈다.',
         avoidPool.length ? '아래 avoid_sentences에 이미 사용된 영어 문장·소재·핵심 어휘와 겹치지 않게 완전히 다른 주어·동사·상황으로 새로 출제하라.' : '',
         '밑줄은 <u>표현</u>, 단어 배열은 [ word / word / word ]다. {{target}}, ( 1 ), ☐, ☑ 금지. 객관식은 1)부터 서로 다른 보기 3~5줄, 정답은 번호 하나다.',
-        '괄호 선택·빈칸은 표현만, 오류 수정은 고친 문장만 쓴다. 완성된 문장은 끝에 문장부호를 붙인다. 복수의 답은 순서대로 쉼표와 공백으로 구분한다. 이유는 explanation에만 넣어라.',
+        '괄호 선택·빈칸은 표현만, 오류 수정은 고친 문장만 쓴다. 완성된 문장은 끝에 문장부호를 붙인다. 복수의 답은 순서대로 쉼표와 공백으로 구분한다. 이유는 explanation에만 넣어라. 이유·의미 차이를 우리말 문장으로 설명·서술하게 하지 말고 영어 정답이 하나로 정해지는 문항(빈칸·괄호 선택·오류 수정·영작·문장 전환)으로 새로 출제하라.',
         '영작은 모범 문장과 명시적으로 인정할 다른 정답 배열 accepted_answers, 채점 기준 문자열 grading_criteria를 써라.',
         '서술·영작·단어 배열·고쳐쓰기의 정답은 ' + ONE_LINE_LIMIT + '자 이내의 한 줄이어야 한다. 발문이 <보기>를 말하면 <보기> 줄과 내용을 실제로 넣고, 물음표로 끝낸 발문 뒤에 ~시오를 다시 붙이지 마라. 선택 괄호는 [ A / B ]로 닫는다.',
         'source_unit이 있으면 그 값을 바꾸지 말고 그 강의 성취 기준 하나만 평가하게 다시 출제하라. unit.guard가 있으면 반드시 지켜라.',
