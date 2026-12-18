@@ -300,6 +300,8 @@ function stem(item) {
 }
 
 const DUPLICATE_SIMILARITY = 0.75;
+const MIN_STEM_TOKENS = 4;
+const MIN_ANSWER_TOKENS = 5;
 
 function englishTokens(value) {
   const stripped = plainText(value)
@@ -308,20 +310,31 @@ function englishTokens(value) {
   return normalized(stripped).match(/[a-z]+(?:'[a-z]+)?/g) || [];
 }
 
+function isChoiceBankLine(line) {
+  const trimmed = text(line);
+  return /^[\[<(]?\s*[a-z][a-z'\s-]*(\s*\/\s*[a-z][a-z'\s-]*)+\s*[\]>)]?$/i.test(trimmed);
+}
+
 function stemTokens(item) {
   const prompt = studentText(item.passage) || parseChoices(studentText(item.question)).lead;
   const plain = prompt.replace(/<\/?u>/gi, '').replace(/\{\{\s*hl\s*[:：]([^{}]+)\}\}/gi, '$1');
-  const englishLines = plain.split('\n').filter((line) => /[a-z]/i.test(line) && !/[가-힣]/.test(line)).join(' ');
-  const source = englishLines || plain.split(/[가-힣]+/).filter((part) => (part.match(/[a-z]+/gi) || []).length >= 3).join(' ');
+  const englishLines = plain.split('\n')
+    .filter((line) => /[a-z]/i.test(line) && !/[가-힣]/.test(line) && !isChoiceBankLine(line))
+    .join(' ');
+  const source = englishLines || plain.split(/[가-힣]+/).filter((part) => (part.match(/[a-z]+/gi) || []).length >= MIN_STEM_TOKENS).join(' ');
   const tokens = englishTokens(source);
-  return tokens.length >= 3 ? tokens : [];
+  return tokens.length >= MIN_STEM_TOKENS ? tokens : [];
 }
 
 function answerTokens(item) {
-  const tokens = englishTokens(answerText(item.answer));
-  if (tokens.length < 3) return [];
-  if (tokens.length <= 4 && (tokens[0] === 'yes' || tokens[0] === 'no')) return [];
-  return tokens;
+  const raw = answerText(item.answer);
+  const tokens = englishTokens(raw);
+  if (tokens.length < MIN_ANSWER_TOKENS) return [];
+  // Short grammar-target answers (e.g. "is going to", "don't have to", "had better not")
+  // legitimately repeat across distinct fill-in-the-blank items in the same unit.
+  // Only compare full-sentence answers (writing/correction/ordering or sentence-punctuated).
+  const fullSentence = isWriting(item, choiceCount(item.question)) || /[.!?]\s*$/.test(raw);
+  return fullSentence ? tokens : [];
 }
 
 function tokenSimilarity(a, b) {
@@ -340,10 +353,10 @@ function tokenSimilarity(a, b) {
 }
 
 function similarPeer(seen, current) {
-  const curSets = [current.stem, current.answer].filter((t) => t.length >= 3);
+  const curSets = [current.stem, current.answer].filter((t) => t.length >= MIN_STEM_TOKENS);
   if (!curSets.length) return null;
   for (const peer of seen) {
-    const peerSets = [peer.stem, peer.answer].filter((t) => t.length >= 3);
+    const peerSets = [peer.stem, peer.answer].filter((t) => t.length >= MIN_STEM_TOKENS);
     for (const a of curSets) {
       for (const b of peerSets) {
         const sim = tokenSimilarity(a, b);
@@ -592,11 +605,35 @@ async function rewrite(doc, scope, issues, ask, onChange) {
     if (!reasons.has(id)) reasons.set(id, new Set());
     reasons.get(id).add(reason);
   }
-  const targets = listProblems(doc).filter((item) => reasons.has(item.id));
+  const allProblems = listProblems(doc);
+  const byId = new Map(allProblems.map((item) => [item.id, item]));
+  const targets = allProblems.filter((item) => reasons.has(item.id));
   const patches = [];
   const rejected = [];
   for (let start = 0; start < targets.length; start += REWRITE_BATCH) {
     const batch = targets.slice(start, start + REWRITE_BATCH);
+    const hasDup = batch.some((q) => [...reasons.get(q.id)].some((r) => /중복|같은 문장/.test(r)));
+    const avoidPool = [];
+    if (hasDup) {
+      const seenAvoid = new Set();
+      const pushAvoid = (peer) => {
+        if (!peer || seenAvoid.has(peer.id)) return;
+        const s = stem(peer);
+        if (!s) return;
+        seenAvoid.add(peer.id);
+        avoidPool.push(peer.id + ': ' + s.slice(0, 120));
+      };
+      for (const q of batch) {
+        for (const r of reasons.get(q.id)) {
+          const m = r.match(/\b([a-z]+_\d+|csat_preview)\s+문항과/);
+          if (m && byId.has(m[1])) pushAvoid(byId.get(m[1]));
+        }
+      }
+      for (const peer of allProblems) {
+        if (avoidPool.length >= 30) break;
+        if (!reasons.has(peer.id)) pushAvoid(peer);
+      }
+    }
     const items = batch.map((q) => ({
       ...q, printed_answer: q.answer, issues: [...reasons.get(q.id)], reason: [...reasons.get(q.id)].join(' '),
       csat: q === doc.problems.csat_preview
@@ -606,6 +643,7 @@ async function rewrite(doc, scope, issues, ask, onChange) {
       prompt: [
         '각 id를 한 번씩 다시 출제하라. type, review_unit, 난이도, 교육과정 목표·경계·선행 범위를 지켜라. later의 문법을 요구하지 마라.',
         '문제·지문·정답을 실제로 고쳐라. 이전 풀이에 정답만 맞추지 말고 문법 근거와 답의 유일성을 확인하라. 해설에 판단 근거와 오답 이유를 써라. 답 노출·문장 재사용 금지. 지시문은 ~하시오로 쓰고 영어 문장과 줄을 나눈다.',
+        avoidPool.length ? '아래 avoid_sentences에 이미 사용된 영어 문장·소재·핵심 어휘와 겹치지 않게 완전히 다른 주어·동사·상황으로 새로 출제하라.' : '',
         '밑줄은 <u>표현</u>, 단어 배열은 [ word / word / word ]다. {{target}}, ( 1 ), ☐, ☑ 금지. 객관식은 1)부터 서로 다른 보기 3~5줄, 정답은 번호 하나다.',
         '괄호 선택·빈칸은 표현만, 오류 수정은 고친 문장만 쓴다. 완성된 문장은 끝에 문장부호를 붙인다. 복수의 답은 순서대로 쉼표와 공백으로 구분한다. 이유는 explanation에만 넣어라.',
         '영작은 모범 문장과 명시적으로 인정할 다른 정답 배열 accepted_answers, 채점 기준 문자열 grading_criteria를 써라.',
@@ -613,9 +651,9 @@ async function rewrite(doc, scope, issues, ask, onChange) {
         'source_unit이 있으면 그 값을 바꾸지 말고 그 강의 성취 기준 하나만 평가하게 다시 출제하라. unit.guard가 있으면 반드시 지켜라.',
         'csat이면 passage도 반드시 반환하라. 직접 쓴 영어 5~8문장 한 문단, 한국어 어법 발문과 선지 5개다. (A) [is / are]처럼 (A)(B)(C) 쌍을 주고 조합하거나, 1) <u>표현</u>부터 5)까지 선지와 일치시키고 틀린 곳 하나를 묻는다.',
         '범위: ' + scope,
-        JSON.stringify({ items }),
+        avoidPool.length ? JSON.stringify({ items, avoid_sentences: avoidPool }) : JSON.stringify({ items }),
         '스키마: {"items":[{"id":"","question":"","answer":"","explanation":"","wrong_note_guide":"","accepted_answers":[],"grading_criteria":"","passage":"","high_school_bridge":""}]}'
-      ].join('\n'),
+      ].filter(Boolean).join('\n'),
       items
     });
     const rows = exactRows(result.items, batch.map((q) => q.id), '재작성 문항');
