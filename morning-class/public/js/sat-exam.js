@@ -75,6 +75,20 @@
 
   function now() { return Date.now() + S.offset; }
   function remaining() { return S.data && S.data.session.stepDeadline ? S.data.session.stepDeadline - now() : 0; }
+  function kindOf() { return (S.data && S.data.config && S.data.config.kind) || (S.data && S.data.session && S.data.session.kind) || 'exam'; }
+  function isExamKind() { return kindOf() === 'exam'; }
+  function isUntimed() {
+    if (!S.data) return false;
+    if (S.data.config && S.data.config.untimed) return true;
+    if (S.data.session && S.data.session.untimed) return true;
+    return !!(S.data.info && S.data.info.minutes === 0);
+  }
+  function brandLine() {
+    var k = kindOf();
+    if (k === 'drill') return 'Salt Academy · Wrong-answer drill';
+    if (k === 'practice') return 'Salt Academy · Daily SAT practice';
+    return 'Salt Academy · SAT Practice Test';
+  }
 
   function api(path, opts) {
     return window.SaltApp.api('/api/sat-exam' + path, opts || {}, role);
@@ -240,7 +254,8 @@
     var rows = (S.data.overview || []).map(function (m) {
       var name = m.kind === 'break' ? 'Break' : m.title;
       var detail = m.kind === 'break' ? '' : m.count;
-      return '<tr class="' + (m.step === curStep ? 'cur' : '') + '"><td>' + esc(name) + '</td><td class="num">' + detail + '</td><td class="num">' + m.minutes + ' min</td></tr>';
+      var time = m.kind === 'break' ? m.minutes + ' min' : (m.minutes ? m.minutes + ' min' : 'Untimed');
+      return '<tr class="' + (m.step === curStep ? 'cur' : '') + '"><td>' + esc(name) + '</td><td class="num">' + detail + '</td><td class="num">' + time + '</td></tr>';
     }).join('');
     return '<table class="mods"><thead><tr><th>Part</th><th style="text-align:right">Questions</th><th style="text-align:right">Time</th></tr></thead><tbody>' + rows + '</tbody></table>';
   }
@@ -252,12 +267,12 @@
     closeWindows();
     app.innerHTML = previewBar() +
       '<div class="screen"><div class="sheet center">' +
-      '<div class="brand" style="justify-content:center"><span class="logo">S</span>Salt Academy · SAT Practice Test</div>' +
+      '<div class="brand" style="justify-content:center"><span class="logo">S</span>' + brandLine() + '</div>' +
       '<h1>Resume Test</h1>' +
       '<div class="sub">' + esc(d.session.setName) + ' · ' + esc(d.module.title) + '</div>' +
       '<div class="break-clock" id="gateClock">--:--</div>' +
-      '<p class="fine" style="margin-top:0">Time left in this module</p>' +
-      '<div class="note" style="text-align:left;max-width:560px;margin:22px auto">The module timer kept running while you were away. ' +
+      '<p class="fine" style="margin-top:0">' + (isUntimed() ? 'Untimed practice' : 'Time left in this module') + '</p>' +
+      '<div class="note" style="text-align:left;max-width:560px;margin:22px auto">' + (isUntimed() ? 'You can take your time. ' : 'The module timer kept running while you were away. ') +
       'You have answered <b>' + done + ' of ' + qs.length + '</b> questions. Press the button when you are ready to continue.</div>' +
       '<button class="btn big" id="resumeTestBtn">Resume Test</button>' +
       '<p class="fine"><a href="' + homeUrl() + '">Leave for now</a></p>' +
@@ -271,8 +286,8 @@
       var el = document.getElementById('gateClock');
       if (!el) return;
       var left = remaining();
-      el.textContent = fmtClock(left);
-      if (left <= 0) {
+      el.textContent = isUntimed() ? 'Untimed' : fmtClock(left);
+      if (!isUntimed() && left <= 0) {
         clearInterval(S.timerId);
         S.gate = false;
         refresh().catch(function () {});
@@ -285,29 +300,33 @@
   function renderIntro() {
     var d = S.data;
     var info = d.info;
-    var first = info.step === 'rw1';
+    var first = d.overview && d.overview[0] ? d.overview[0].step === info.step : info.step === 'rw1';
     var lateNote = d.session.dueAt && !d.session.isPreview
       ? '<div class="note">Due ' + esc(fmtDate(d.session.dueAt)) + ' (KST). Once you start, the timer keeps running even if you close this page.</div>' : '';
+    var exam = isExamKind();
+    var untimed = isUntimed();
     var rules = first
       ? '<ul class="rules">' +
-        '<li>' + icon('clock') + '<span>Each module has its own timer. The clock runs on our server, so closing the page or losing your connection does <b>not</b> pause it.</span></li>' +
-        '<li>' + icon('save') + '<span>Your answers are saved as you go. When you submit a module — or when time runs out — you can’t go back to it.</span></li>' +
-        '<li>' + icon('calc') + '<span>In the Math sections you can use the built-in Desmos graphing calculator and the reference sheet.</span></li>' +
+        (untimed
+          ? '<li>' + icon('clock') + '<span>This set is <b>untimed</b>. Take the time you need; your answers still save as you go.</span></li>'
+          : '<li>' + icon('clock') + '<span>Each module has its own timer. The clock runs on our server, so closing the page or losing your connection does <b>not</b> pause it.</span></li>') +
+        '<li>' + icon('save') + '<span>Your answers are saved as you go. When you submit a module' + (untimed ? '' : ' — or when time runs out') + ' — you can’t go back to it.</span></li>' +
+        (exam ? '<li>' + icon('calc') + '<span>In the Math sections you can use the built-in Desmos graphing calculator and the reference sheet.</span></li>' : '<li>' + icon('calc') + '<span>Math questions include the graphing calculator and reference sheet.</span></li>') +
         '<li>' + icon('flag') + '<span>Use <b>Mark for Review</b> to flag a question and the question number button at the bottom to move around the module.</span></li>' +
         '<li>' + icon('pen') + '<span>Use <b>Highlight</b> to mark text (or select text and pick a color, underline, or <b>Add note</b>); <b>Annotate</b> shows them all. Use <b>ABC</b> to cross out answer choices you have ruled out.</span></li>' +
-        '<li>' + icon('list') + '<span>Take it on a laptop or tablet in a quiet place. 시험 중에는 다른 창이나 자료를 보지 마세요.</span></li>' +
+        (exam ? '<li>' + icon('list') + '<span>Take it on a laptop or tablet in a quiet place. 시험 중에는 다른 창이나 자료를 보지 마세요.</span></li>' : '<li>' + icon('list') + '<span>This is daily practice, not a scored mock. You will see a percent correct, not a 400–1600 estimate.</span></li>') +
         '</ul>'
       : '<ul class="rules">' +
-        '<li>' + icon('clock') + '<span>The timer for this module starts when you press the button below.</span></li>' +
+        '<li>' + icon('clock') + '<span>' + (untimed ? 'There is no timer on this module.' : 'The timer for this module starts when you press the button below.') + '</span></li>' +
         '<li>' + icon('save') + '<span>You can’t return to earlier modules.</span></li>' +
         '</ul>';
-    var btn = first ? 'Start Test' : 'Start ' + info.title.split(': ')[0];
+    var btn = first ? (exam ? 'Start Test' : (kindOf() === 'drill' ? 'Start drill' : 'Start practice')) : 'Start ' + (info.title.split(': ')[0] || info.title);
     app.innerHTML = previewBar() +
       '<div class="screen"><div class="sheet">' +
-      '<div class="brand"><span class="logo">S</span>Salt Academy · SAT Practice Test</div>' +
+      '<div class="brand"><span class="logo">S</span>' + brandLine() + '</div>' +
       '<h1>' + (first ? esc(d.session.setName) : esc(info.title)) + '</h1>' +
-      '<div class="sub">' + (first ? 'Hello, ' + esc(d.session.studentName) + '. Here is how the test works.' :
-        info.count + ' questions · ' + info.minutes + ' minutes') + '</div>' +
+      '<div class="sub">' + (first ? 'Hello, ' + esc(d.session.studentName) + '. Here is how this set works.' :
+        info.count + ' questions · ' + (info.minutes ? info.minutes + ' minutes' : 'untimed')) + '</div>' +
       (first ? modsTable(info.step) : '') + lateNote + rules +
       '<div class="center"><button class="btn big" id="startBtn">' + esc(btn) + '</button></div>' +
       '<p class="fine center"><a href="' + homeUrl() + '">Leave for now</a></p>' +
@@ -337,7 +356,7 @@
     var next = d.next;
     app.innerHTML = previewBar() +
       '<div class="screen"><div class="sheet center">' +
-      '<div class="brand" style="justify-content:center"><span class="logo">S</span>Salt Academy · SAT Practice Test</div>' +
+      '<div class="brand" style="justify-content:center"><span class="logo">S</span>' + brandLine() + '</div>' +
       '<h1>Practice Test Break</h1>' +
       '<div class="sub">Section 1 is complete. Take a short rest.</div>' +
       '<div class="break-clock" id="breakClock">--:--</div>' +
@@ -414,6 +433,11 @@
     var left = remaining();
     var el = document.getElementById('timeText');
     if (!el) return;
+    if (isUntimed()) {
+      el.textContent = 'Untimed';
+      el.className = 't';
+      return;
+    }
     if (S.timerHidden) {
       el.textContent = 'Timer hidden';
       el.className = 't off';
@@ -1346,7 +1370,14 @@
     var rw = sum.rw;
     var math = sum.math;
     var routeName = function (x) { return x === 'hard' ? 'Higher-difficulty second module' : 'Standard second module'; };
-    var cards = '<div class="scores">' +
+    var practice = (sum.kind && sum.kind !== 'exam') || sum.scaled === false;
+    var cards = practice
+      ? '<div class="scores">' +
+        '<div class="score-card main"><div class="lab">Score</div><div class="big">' + (sum.percent != null ? sum.percent + '%' : '—') + '</div><div class="small">' + (sum.correct != null ? sum.correct + ' of ' + sum.asked + ' correct' : 'Raw score · not a 1600 estimate') + '</div></div>' +
+        (rw ? '<div class="score-card"><div class="lab">Reading and Writing</div><div class="big">' + (rw.percent != null ? rw.percent + '%' : '—') + '</div><div class="small">' + rw.correct + ' of ' + rw.total + ' correct</div></div>' : '') +
+        (math ? '<div class="score-card"><div class="lab">Math</div><div class="big">' + (math.percent != null ? math.percent + '%' : '—') + '</div><div class="small">' + math.correct + ' of ' + math.total + ' correct</div></div>' : '') +
+        '</div>'
+      : '<div class="scores">' +
       '<div class="score-card main"><div class="lab">Total score<span class="est">Estimate</span></div><div class="big">' + (sum.total != null ? sum.total : '—') + '</div><div class="small">400 – 1600 scale</div></div>' +
       '<div class="score-card"><div class="lab">Reading and Writing</div><div class="big">' + (rw ? rw.scaled : '—') + '</div><div class="small">' + (rw ? rw.correct + ' of ' + rw.total + ' correct · ' + routeName(rw.route) : '') + '</div></div>' +
       '<div class="score-card"><div class="lab">Math</div><div class="big">' + (math ? math.scaled : '—') + '</div><div class="small">' + (math ? math.correct + ' of ' + math.total + ' correct · ' + routeName(math.route) : '') + '</div></div></div>';
@@ -1368,10 +1399,12 @@
     var mins = Math.round((sum.timeMs || 0) / 60000);
     app.innerHTML = previewBar() +
       '<div class="screen"><div class="sheet">' +
-      '<div class="brand"><span class="logo">S</span>Salt Academy · SAT Practice Test</div>' +
-      '<h1>Test complete</h1><div class="sub">' + esc(d.session.setName) + ' · ' + esc(d.session.studentName) + '</div>' +
+      '<div class="brand"><span class="logo">S</span>' + brandLine() + '</div>' +
+      '<h1>' + (practice ? (kindOf() === 'drill' ? 'Drill complete' : 'Practice complete') : 'Test complete') + '</h1><div class="sub">' + esc(d.session.setName) + ' · ' + esc(d.session.studentName) + '</div>' +
       cards +
-      '<p class="fine" style="margin-top:0">This is an <b>estimated</b> score. The College Board does not publish its conversion tables, so your teacher may see slightly different numbers. 예상 점수이며 실제 SAT 점수와 다를 수 있습니다.</p>' +
+      '<p class="fine" style="margin-top:0">' + (practice
+        ? 'This is a <b>raw score</b> for daily practice. It is not a 400–1600 SAT estimate.'
+        : 'This is an <b>estimated</b> score. The College Board does not publish its conversion tables, so your teacher may see slightly different numbers. 예상 점수이며 실제 SAT 점수와 다를 수 있습니다.') + '</p>' +
       '<h3 class="sec-title">Performance by content domain</h3><div class="bars">' + bars + '</div>' +
       '<h3 class="sec-title">Your answers</h3><div class="legend" style="justify-content:flex-start"><span><span class="chip ok" style="width:18px;height:18px;font-size:0"></span>Correct</span><span><span class="chip no" style="width:18px;height:18px;font-size:0"></span>Incorrect</span><span><span class="chip skip" style="width:18px;height:18px;font-size:0"></span>Left blank</span></div>' +
       '<div class="qmap">' + maps + '</div>' +
@@ -1390,6 +1423,11 @@
     try {
       var assignment = params.get('assignment');
       sid = params.get('session') || '';
+      if (!sid && params.get('drill')) {
+        var drill = await api('/drill/start', { method: 'POST', body: {} });
+        sid = drill.sessionId;
+        history.replaceState(null, '', '/sat-exam.html?session=' + encodeURIComponent(sid));
+      }
       if (!sid && assignment) {
         var r = await api('/assignments/' + encodeURIComponent(assignment) + '/start', { method: 'POST' });
         sid = r.sessionId;

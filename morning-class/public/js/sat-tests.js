@@ -26,12 +26,21 @@
     math: ['m1', 'm2e', 'm2h']
   };
 
-  var S = { stats: null, statsFilter: { setId: '', classId: '' }, view: 'sets', sets: null, pool: null, detail: null, key: 'rw1', assignments: [], busy: false };
+  var startView = (new URLSearchParams(location.search).get('view') || 'sets');
+  if (['sets', 'practice', 'assigned', 'stats'].indexOf(startView) < 0) startView = 'sets';
+  var S = { stats: null, statsFilter: { setId: '', classId: '' }, view: startView, sets: null, pool: null, detail: null, key: 'rw1', assignments: [], busy: false };
 
   function setScope(set) {
     return (set && set.structure && set.structure.scope) || set.scope || 'full';
   }
   function keysForSet(set) {
+    var kind = (set && set.kind) || 'exam';
+    if (kind !== 'exam') {
+      var sc = setScope(set);
+      if (sc === 'rw') return ['rw1'];
+      if (sc === 'math') return ['m1'];
+      return ['rw1', 'm1'];
+    }
     return SCOPE_KEYS[setScope(set)] || KEYS;
   }
 
@@ -110,6 +119,7 @@
   function render() {
     setNav(S.view === 'set' ? 'sets' : S.view);
     if (S.view === 'set') return renderSet();
+    if (S.view === 'practice') return renderPractice();
     if (S.view === 'assigned') return renderAssigned();
     if (S.view === 'stats') return renderStats();
     return renderSets();
@@ -437,7 +447,8 @@
   function assignTable(list, withSet) {
     return '<table class="tbl"><thead><tr>' + (withSet ? '<th>세트</th>' : '') + '<th>대상</th><th>시작</th><th>마감</th><th class="num">응시</th><th class="num">완료</th></tr></thead><tbody>' +
       list.map(function (a) {
-        return '<tr class="click" data-a="' + esc(a.id) + '">' + (withSet ? '<td><b>' + esc(a.setName) + '</b></td>' : '') + '<td>' + assignTarget(a) + '</td><td>' + fmt(a.availableFrom) + '</td><td>' + fmt(a.dueAt) + '</td><td class="num">' + (a.started || 0) + '</td><td class="num">' + (a.completed || 0) + '</td></tr>';
+        var kindPill = a.kind && a.kind !== 'exam' ? ' <span class="pill blue">' + esc(a.kind === 'drill' ? '드릴' : '연습') + '</span>' : '';
+        return '<tr class="click" data-a="' + esc(a.id) + '">' + (withSet ? '<td><b>' + esc(a.setName) + '</b>' + kindPill + '</td>' : '') + '<td>' + assignTarget(a) + '</td><td>' + fmt(a.availableFrom) + '</td><td>' + fmt(a.dueAt) + '</td><td class="num">' + (a.started || 0) + '</td><td class="num">' + (a.completed || 0) + '</td></tr>';
       }).join('') + '</tbody></table>';
   }
 
@@ -545,7 +556,8 @@
         var acts = '';
         if (s.status === 'completed') acts += '<button class="btn sm" data-res="' + esc(s.sessionId) + '">결과 보기</button> ';
         if (s.sessionId) acts += '<button class="btn sm danger" data-del-sess="' + esc(s.sessionId) + '">응시 삭제</button>';
-        return '<tr><td><b>' + esc(s.name) + '</b></td><td>' + pill(s.status) + '</td><td class="num">' + (s.total != null ? '<b>' + s.total + '</b>' : '—') + '</td>' +
+        var score = s.percent != null ? s.percent + '%' : (s.total != null ? '<b>' + s.total + '</b>' : '—');
+        return '<tr><td><b>' + esc(s.name) + '</b></td><td>' + pill(s.status) + '</td><td class="num">' + score + '</td>' +
           '<td class="num">' + (s.rw != null ? s.rw : '—') + '</td><td class="num">' + (s.math != null ? s.math : '—') + '</td><td>' + fmt(s.completedAt || s.startedAt) + '</td>' +
           '<td>' + acts + '</td></tr>';
       }).join('');
@@ -622,14 +634,19 @@
       }).join('');
       m.querySelector('header h3').textContent = '응시 결과 — ' + d.session.studentName;
       var scope = sum.scope || (sum.rw && sum.math ? 'full' : sum.rw ? 'rw' : sum.math ? 'math' : 'full');
-      var scaleHint = scope === 'full' ? '400–1600' : '200–800 (섹션 전용)';
-      var asked = (sum.rw ? sum.rw.total : 0) + (sum.math ? sum.math.total : 0);
-      var correctN = (sum.rw ? sum.rw.correct : 0) + (sum.math ? sum.math.correct : 0);
+      var practice = (sum.kind && sum.kind !== 'exam') || sum.scaled === false;
+      var asked = sum.asked || ((sum.rw ? sum.rw.total : 0) + (sum.math ? sum.math.total : 0));
+      var correctN = sum.correct != null ? sum.correct : ((sum.rw ? sum.rw.correct : 0) + (sum.math ? sum.math.correct : 0));
+      var scaleHint = practice ? '원점수 (400–1600 환산 없음)' : (scope === 'full' ? '400–1600' : '200–800 (섹션 전용)');
+      var mainScore = practice ? (sum.percent != null ? sum.percent + '%' : '—') : (sum.total != null ? sum.total : '—');
+      var rwScore = sum.rw ? (practice ? (sum.rw.percent != null ? sum.rw.percent + '%' : sum.rw.correct + '/' + sum.rw.total) : sum.rw.scaled) : '—';
+      var mathScore = sum.math ? (practice ? (sum.math.percent != null ? sum.math.percent + '%' : sum.math.correct + '/' + sum.math.total) : sum.math.scaled) : '—';
       m.querySelector('.body').innerHTML =
         (scope !== 'full' ? '<div class="banner info small" style="margin-bottom:.8rem">이 응시는 <b>' + esc(SCOPE_LABEL[scope] || scope) + '</b> 세트입니다.</div>' : '') +
-        '<div class="scores"><div class="sc main"><div class="l">총점 (추정)</div><div class="v">' + (sum.total != null ? sum.total : '—') + '</div><div class="s">' + scaleHint + (asked ? ' · 정답 ' + correctN + '/' + asked : '') + '</div></div>' +
-        (sum.rw || scope !== 'math' ? '<div class="sc"><div class="l">Reading &amp; Writing</div><div class="v">' + (sum.rw ? sum.rw.scaled : '—') + '</div><div class="s">' + (sum.rw ? sum.rw.correct + '/' + sum.rw.total + ' 정답 · 모듈 2 ' + route(sum.rw.route) : '') + '</div></div>' : '') +
-        (sum.math || scope !== 'rw' ? '<div class="sc"><div class="l">Math</div><div class="v">' + (sum.math ? sum.math.scaled : '—') + '</div><div class="s">' + (sum.math ? sum.math.correct + '/' + sum.math.total + ' 정답 · 모듈 2 ' + route(sum.math.route) : '') + '</div></div>' : '') +
+        (practice ? '<div class="banner info small" style="margin-bottom:.8rem">일일 연습/드릴입니다. 정식 모의고사 환산 점수가 아닙니다.</div>' : '') +
+        '<div class="scores"><div class="sc main"><div class="l">' + (practice ? '정답률' : '총점 (추정)') + '</div><div class="v">' + mainScore + '</div><div class="s">' + scaleHint + (asked ? ' · 정답 ' + correctN + '/' + asked : '') + '</div></div>' +
+        (sum.rw || (!practice && scope !== 'math') ? '<div class="sc"><div class="l">Reading &amp; Writing</div><div class="v">' + rwScore + '</div><div class="s">' + (sum.rw ? sum.rw.correct + '/' + sum.rw.total + ' 정답' + (practice || !sum.rw.route ? '' : ' · 모듈 2 ' + route(sum.rw.route)) : '') + '</div></div>' : '') +
+        (sum.math || (!practice && scope !== 'rw') ? '<div class="sc"><div class="l">Math</div><div class="v">' + mathScore + '</div><div class="s">' + (sum.math ? sum.math.correct + '/' + sum.math.total + ' 정답' + (practice || !sum.math.route ? '' : ' · 모듈 2 ' + route(sum.math.route)) : '') + '</div></div>' : '') +
         '</div>' +
         '<h3 style="margin-top:1rem">영역별 정답률</h3>' + bars +
         '<h3 style="margin-top:1.2rem">문항별 결과 <span class="small muted" style="font-weight:400">(초록 정답 · 빨강 오답 · 회색 무응답, 마우스를 올리면 문항 정보)</span></h3>' + maps +
@@ -849,6 +866,158 @@
     }
     api('/stats/students/' + encodeURIComponent(studentId) + qs).then(paint)
       .catch(function (e) { m.querySelector('.body').innerHTML = '<div class="banner bad">' + esc(e.message) + '</div>'; });
+  }
+
+  var BAND_LABEL = { easy: '쉬움', medium: '보통', hard: '어려움', mixed: '혼합' };
+
+  function renderPractice() {
+    var main = $('main');
+    main.innerHTML =
+      '<div class="toolbar"><div><h2>연습 부여</h2><div class="small muted" style="margin-top:.2rem">' +
+      '난이도 밴드로 짧은 연습 세트를 만듭니다. 모듈 2가 없고 400–1600 점수도 나오지 않습니다. 정식 모의고사 문항은 쓰지 않습니다.</div></div></div>' +
+      '<div class="card" style="margin-bottom:1rem">' +
+      '<label class="f" style="margin-top:0">반</label><select id="pClass" style="max-width:320px"><option value="">불러오는 중…</option></select>' +
+      '<label class="f">영역</label>' +
+      '<label class="opt"><input type="radio" name="pScope" value="full" checked><b>R&amp;W + Math</b><div class="small muted">섹션당 아래 문항 수</div></label>' +
+      '<label class="opt"><input type="radio" name="pScope" value="rw"><b>Reading &amp; Writing만</b></label>' +
+      '<label class="opt"><input type="radio" name="pScope" value="math"><b>Math만</b></label>' +
+      '<div class="row" style="margin-top:.4rem"><div><label class="f">섹션당 문항</label><input type="number" id="pCount" min="4" max="27" value="10" style="width:5.5rem"></div>' +
+      '<label class="opt" style="margin-top:1.4rem"><input type="checkbox" id="pUntimed"> <b>시간 제한 없음</b></label>' +
+      '<div class="grow"><label class="f">마감</label><input type="datetime-local" id="pDue" style="width:100%"></div></div>' +
+      '<p class="small muted">학생마다 난이도를 고르면 밴드별로 세트가 따로 만들어집니다. 이미 본 문항과 배포된 모의고사 문항은 빼 줍니다.</p>' +
+      '<div id="pRoster" class="muted small" style="margin-top:.6rem">반을 선택하면 명단이 나타납니다.</div>' +
+      '<div class="row" style="margin-top:1rem"><button class="btn primary" id="pGo" disabled>연습 부여</button></div>' +
+      '</div>' +
+      '<div class="card" style="margin-bottom:1rem"><h3>학습 리포트</h3>' +
+      '<p class="small muted">한 학생의 오답 패턴을 요약하고, 취약 스킬 연습을 바로 부여합니다.</p>' +
+      '<div class="row"><select id="pStu" style="min-width:220px"><option value="">학생 선택</option></select>' +
+      '<button class="btn" id="pRep">리포트 만들기</button></div>' +
+      '<div id="pRepOut" style="margin-top:.8rem"></div></div>' +
+      '<div class="card"><h3>최근 연습 배정</h3><div id="pRecent"><p class="muted">불러오는 중…</p></div></div>';
+
+    var due = new Date(Date.now() + 2 * 86400000); due.setHours(23, 59, 0, 0);
+    $('pDue').value = toLocalInput(due);
+    var roster = [];
+    var lastReport = null;
+
+    api('/classes').then(function (r) {
+      $('pClass').innerHTML = '<option value="">반을 선택하세요</option>' + r.classes.map(function (c) {
+        return '<option value="' + esc(c.classId) + '" data-name="' + esc(c.className) + '">' + esc(c.className) + '</option>';
+      }).join('');
+    }).catch(function (e) { $('pClass').innerHTML = '<option value="">' + esc(e.message) + '</option>'; });
+
+    api('/assignments?kind=practice').then(function (r) {
+      var list = r.assignments || [];
+      if (!list.length) { $('pRecent').innerHTML = '<p class="muted small" style="margin:0">아직 연습 배정이 없습니다.</p>'; return; }
+      $('pRecent').innerHTML = assignTable(list, true);
+      bindAssignRows($('pRecent'));
+    }).catch(function (e) { $('pRecent').innerHTML = '<div class="banner bad">' + esc(e.message) + '</div>'; });
+
+    function paintRoster() {
+      if (!roster.length) {
+        $('pRoster').innerHTML = '<p class="muted small">이 반에 학생이 없습니다.</p>';
+        $('pGo').disabled = true;
+        return;
+      }
+      $('pRoster').innerHTML =
+        '<div class="row" style="margin-bottom:.4rem"><span class="small muted">일괄</span>' +
+        ['easy', 'medium', 'hard', 'mixed'].map(function (b) {
+          return '<button type="button" class="btn sm" data-all="' + b + '">모두 ' + BAND_LABEL[b] + '</button>';
+        }).join('') + '</div>' +
+        '<div class="roster">' + roster.map(function (s) {
+          return '<label><span class="grow">' + esc(s.name) + '</span><select data-stu="' + esc(s.studentId) + '">' +
+            ['easy', 'medium', 'hard', 'mixed'].map(function (b) {
+              return '<option value="' + b + '"' + (b === 'mixed' ? ' selected' : '') + '>' + BAND_LABEL[b] + '</option>';
+            }).join('') + '</select></label>';
+        }).join('') + '</div>';
+      $('pRoster').querySelectorAll('[data-all]').forEach(function (b) {
+        b.onclick = function () {
+          $('pRoster').querySelectorAll('select[data-stu]').forEach(function (sel) { sel.value = b.getAttribute('data-all'); });
+        };
+      });
+      $('pGo').disabled = false;
+      $('pStu').innerHTML = '<option value="">학생 선택</option>' + roster.map(function (s) {
+        return '<option value="' + esc(s.studentId) + '">' + esc(s.name) + '</option>';
+      }).join('');
+    }
+
+    $('pClass').onchange = function () {
+      roster = [];
+      lastReport = null;
+      $('pRepOut').innerHTML = '';
+      var cid = $('pClass').value;
+      if (!cid) { $('pRoster').innerHTML = '<p class="muted small">반을 선택하면 명단이 나타납니다.</p>'; $('pGo').disabled = true; return; }
+      $('pRoster').innerHTML = '<p class="muted small">불러오는 중…</p>';
+      api('/classes/' + encodeURIComponent(cid) + '/roster').then(function (r) {
+        roster = r.students || [];
+        paintRoster();
+      }).catch(function (e) { $('pRoster').innerHTML = '<div class="banner bad small">' + esc(e.message) + '</div>'; });
+    };
+
+    $('pGo').onclick = function () {
+      var cid = $('pClass').value;
+      if (!cid) { toast('반을 선택해 주세요.'); return; }
+      var groups = { easy: [], medium: [], hard: [], mixed: [] };
+      $('pRoster').querySelectorAll('select[data-stu]').forEach(function (sel) {
+        groups[sel.value].push(sel.getAttribute('data-stu'));
+      });
+      var n = groups.easy.length + groups.medium.length + groups.hard.length + groups.mixed.length;
+      if (!n) { toast('학생이 없습니다.'); return; }
+      run($('pGo'), function () {
+        return api('/practice/assign', {
+          method: 'POST',
+          body: {
+            classId: cid,
+            groups: groups,
+            scope: document.querySelector('input[name=pScope]:checked').value,
+            count: Number($('pCount').value) || 10,
+            untimed: $('pUntimed').checked,
+            dueAt: $('pDue').value ? new Date($('pDue').value).toISOString() : undefined
+          }
+        }).then(function (r) {
+          var bits = (r.groups || []).map(function (g) {
+            return BAND_LABEL[g.band] + ' ' + g.students + '명';
+          });
+          toast('연습을 부여했습니다. ' + bits.join(', '));
+          renderPractice();
+        });
+      });
+    };
+
+    $('pRep').onclick = function () {
+      var sid = $('pStu').value;
+      var cid = $('pClass').value;
+      if (!sid) { toast('학생을 선택해 주세요.'); return; }
+      run($('pRep'), function () {
+        return api('/reports/students/' + encodeURIComponent(sid), { method: 'POST', body: { classId: cid, force: true } }).then(function (r) {
+          lastReport = r.report;
+          var p = (lastReport && lastReport.payload) || {};
+          var weak = (p.weaknesses || []).map(function (w) {
+            return '<div class="sk"><div class="n"><b>' + esc(w.skill) + '</b><br><small>' + esc(w.diagnosis || '') + '</small></div><div></div><div>' + (w.missRate || 0) + '%</div></div>' +
+              '<p class="small muted" style="margin:.1rem 0 .7rem">' + esc(w.howToStudy || '') + '</p>';
+          }).join('');
+          $('pRepOut').innerHTML =
+            '<div class="banner info"><b>' + esc(p.headline || '') + '</b><div class="small">' + (lastReport.source === 'ai' ? 'AI 요약' : '규칙 기반 요약') +
+            ' · ' + esc(fmt(lastReport.createdAt)) + '</div></div>' +
+            (weak || '<p class="muted small">아직 오답 데이터가 부족합니다.</p>') +
+            (p.nextStep ? '<p class="small">' + esc(p.nextStep) + '</p>' : '') +
+            ((p.recommendedSkills || []).length ? '<button class="btn primary sm" id="pAssignRec">추천 스킬 연습 부여</button>' : '');
+          if ($('pAssignRec')) {
+            $('pAssignRec').onclick = function () {
+              run($('pAssignRec'), function () {
+                return api('/reports/' + encodeURIComponent(lastReport.id) + '/assign', {
+                  method: 'POST',
+                  body: { classId: cid, studentId: sid }
+                }).then(function () {
+                  toast('추천 연습을 부여했습니다.');
+                  renderPractice();
+                });
+              });
+            };
+          }
+        });
+      });
+    };
   }
 
   render();
