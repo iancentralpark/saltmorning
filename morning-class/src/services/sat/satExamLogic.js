@@ -99,6 +99,17 @@ function isExamKind(kind) {
   return normalizeKind(kind) === 'exam';
 }
 
+function studentPracticeTitle(kind, band, scope, origin, fallback) {
+  const k = normalizeKind(kind);
+  if (k === 'exam') return fallback || '';
+  if (k === 'drill') return 'Wrong-answer drill';
+  const bandLabel = { easy: 'Easy', medium: 'Medium', hard: 'Hard', mixed: 'Mixed' }[normalizeBand(band)] || 'Mixed';
+  const sc = normalizeScope(scope);
+  const scopeLabel = sc === 'rw' ? 'Reading & Writing' : sc === 'math' ? 'Math' : 'R&W + Math';
+  const why = normalizeOrigin(origin) === 'report' ? 'Skill practice' : 'Daily practice';
+  return why + ' · ' + bandLabel + ' · ' + scopeLabel;
+}
+
 function moduleInScope(step, scope, kind) {
   const s = normalizeScope(scope);
   if (!isExamKind(kind)) {
@@ -493,6 +504,7 @@ module.exports = {
   normalizeBand,
   normalizeOrigin,
   isExamKind,
+  studentPracticeTitle,
   normalizeStructure,
   stepsForScope,
   moduleStepsForScope,

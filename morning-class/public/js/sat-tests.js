@@ -452,17 +452,60 @@
       }).join('') + '</tbody></table>';
   }
 
+  function groupPractice(list) {
+    var groups = [];
+    var map = {};
+    (list || []).forEach(function (a) {
+      var key = String(a.setId || '') + '|' + String(a.classId || '');
+      if (!map[key]) {
+        map[key] = {
+          setId: a.setId, classId: a.classId, className: a.className, setName: a.setName,
+          kind: a.kind, availableFrom: a.availableFrom, dueAt: a.dueAt,
+          students: 0, started: 0, completed: 0, percentSum: 0, percentN: 0
+        };
+        groups.push(map[key]);
+      }
+      var g = map[key];
+      g.students += 1;
+      g.started += a.started || 0;
+      g.completed += a.completed || 0;
+      if (a.avgPercent != null) { g.percentSum += Number(a.avgPercent); g.percentN += 1; }
+    });
+    return groups;
+  }
+
+  function practiceGroupTable(list) {
+    var groups = groupPractice(list);
+    if (!groups.length) return '<p class="muted small" style="margin:0">아직 연습 배정이 없습니다.</p>';
+    return '<table class="tbl"><thead><tr><th>세트</th><th>대상</th><th>시작</th><th>마감</th><th class="num">완료</th><th class="num">평균 정답률</th></tr></thead><tbody>' +
+      groups.map(function (g) {
+        var avg = g.percentN ? Math.round(g.percentSum / g.percentN) + '%' : '—';
+        var kindPill = ' <span class="pill blue">' + esc(g.kind === 'drill' ? '드릴' : '연습') + '</span>';
+        return '<tr class="click" data-set="' + esc(g.setId) + '" data-class="' + esc(g.classId) + '"><td><b>' + esc(g.setName) + '</b>' + kindPill + '</td>' +
+          '<td>' + esc(g.className) + ' <span class="muted small">' + g.students + '명</span></td>' +
+          '<td>' + fmt(g.availableFrom) + '</td><td>' + fmt(g.dueAt) + '</td>' +
+          '<td class="num">' + g.completed + ' / ' + g.students + '</td><td class="num">' + avg + '</td></tr>';
+      }).join('') + '</tbody></table>';
+  }
+
   function bindAssignRows(box) {
     box.querySelectorAll('[data-a]').forEach(function (tr) { tr.onclick = function () { openAssignment(tr.getAttribute('data-a')); }; });
+    box.querySelectorAll('[data-set]').forEach(function (tr) {
+      tr.onclick = function () { openAssignmentGroup(tr.getAttribute('data-set'), tr.getAttribute('data-class')); };
+    });
   }
 
   function renderAssigned() {
     var main = $('main');
-    main.innerHTML = '<div class="toolbar"><div><h2>배정 현황</h2><div class="small muted" style="margin-top:.2rem">반별 진행 상황과 점수를 확인합니다. 줄을 누르면 학생별 결과가 열립니다.</div></div></div><div class="card" id="allAssigns"><p class="muted">불러오는 중…</p></div>';
+    main.innerHTML = '<div class="toolbar"><div><h2>배정 현황</h2><div class="small muted" style="margin-top:.2rem">연습은 반 단위로 묶여 있습니다. 줄을 누르면 학생별 결과가 열립니다.</div></div></div><div class="card" id="allAssigns"><p class="muted">불러오는 중…</p></div>';
     api('/assignments').then(function (r) {
       var box = $('allAssigns');
       if (!r.assignments.length) { box.innerHTML = '<div class="empty"><b>배정한 시험이 없습니다</b>시험 세트에서 “시험 부여”를 눌러 반이나 학생에게 시험을 내 보세요.</div>'; return; }
-      box.innerHTML = assignTable(r.assignments, true);
+      var practice = r.assignments.filter(function (a) { return a.kind && a.kind !== 'exam'; });
+      var exams = r.assignments.filter(function (a) { return !a.kind || a.kind === 'exam'; });
+      box.innerHTML =
+        (practice.length ? '<h3>연습</h3>' + practiceGroupTable(practice) : '') +
+        (exams.length ? '<h3' + (practice.length ? ' style="margin-top:1.2rem"' : '') + '>모의고사</h3>' + assignTable(exams, true) : '');
       bindAssignRows(box);
     }).catch(function (e) { $('allAssigns').innerHTML = '<div class="banner bad">' + esc(e.message) + '</div>'; });
   }
@@ -547,50 +590,81 @@
     };
   }
 
-  function openAssignment(id) {
-    var m = openModal({ title: '학생별 진행 상황', wide: true, body: '<p class="muted">불러오는 중…</p>' });
-    api('/assignments/' + encodeURIComponent(id)).then(function (d) {
-      var a = d.assignment;
-      var pill = function (st) { return st === 'completed' ? '<span class="pill ok">완료</span>' : st === 'in_progress' ? '<span class="pill blue">진행 중</span>' : '<span class="pill">시작 전</span>'; };
-      var rows = d.students.map(function (s) {
-        var acts = '';
-        if (s.status === 'completed') acts += '<button class="btn sm" data-res="' + esc(s.sessionId) + '">결과 보기</button> ';
-        if (s.sessionId) acts += '<button class="btn sm danger" data-del-sess="' + esc(s.sessionId) + '">응시 삭제</button>';
-        var score = s.percent != null ? s.percent + '%' : (s.total != null ? '<b>' + s.total + '</b>' : '—');
-        return '<tr><td><b>' + esc(s.name) + '</b></td><td>' + pill(s.status) + '</td><td class="num">' + score + '</td>' +
-          '<td class="num">' + (s.rw != null ? s.rw : '—') + '</td><td class="num">' + (s.math != null ? s.math : '—') + '</td><td>' + fmt(s.completedAt || s.startedAt) + '</td>' +
-          '<td>' + acts + '</td></tr>';
-      }).join('');
-      var done = d.students.filter(function (s) { return s.status === 'completed'; });
-      var avg = done.length ? Math.round(done.reduce(function (t, s) { return t + (s.total || 0); }, 0) / done.length) : null;
-      m.querySelector('.body').innerHTML =
-        '<div class="row" style="margin-bottom:.6rem"><div><b style="font-size:1.05rem">' + esc(a.setName) + '</b><div class="small muted">' + assignTarget(a) + ' · ' + fmt(a.availableFrom) + ' ~ ' + fmt(a.dueAt) + '</div></div><span class="grow"></span>' +
-        '<span class="pill blue">완료 ' + done.length + ' / ' + d.students.length + '</span>' + (avg != null ? '<span class="pill ok">평균 ' + avg + '</span>' : '') +
-        '<button class="btn danger sm" id="rmAssign">배정 취소</button></div>' +
-        '<div class="small muted" style="margin-bottom:.4rem">점수는 College Board 환산표가 공개되지 않아 추정한 값입니다. 응시 삭제는 점수·답안·복습까지 지우고 학생이 다시 볼 수 있게 합니다.</div>' +
-        '<table class="tbl"><thead><tr><th>학생</th><th>상태</th><th class="num">총점</th><th class="num">R&amp;W</th><th class="num">Math</th><th>최근</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>';
-      m.querySelectorAll('[data-res]').forEach(function (b) { b.onclick = function () { openResult(b.getAttribute('data-res'), id); }; });
-      m.querySelectorAll('[data-del-sess]').forEach(function (b) {
-        b.onclick = function () {
-          if (!confirm('이 응시 기록을 삭제할까요? 점수·답안·복습이 지워지고, 학생은 다시 응시할 수 있습니다.')) return;
-          run(b, function () {
-            return api('/sessions/' + encodeURIComponent(b.getAttribute('data-del-sess')), { method: 'DELETE' }).then(function () {
-              toast('응시 기록을 삭제했습니다.');
-              openAssignment(id);
-            });
-          });
-        };
-      });
-      $('rmAssign').onclick = function () {
-        if (!confirm('이 배정을 취소할까요? 학생 화면에서 사라집니다. 이미 응시한 기록은 남습니다.')) return;
-        run(this, function () {
-          return api('/assignments/' + encodeURIComponent(id), { method: 'DELETE' }).then(function () {
-            closeModal(); toast('배정을 취소했습니다.');
-            if (S.view === 'set') return openSet(S.detail.set.id);
-            render();
+  function paintAssignmentDetail(m, d, opts) {
+    opts = opts || {};
+    var a = d.assignment;
+    var practice = a.kind && a.kind !== 'exam';
+    var pill = function (st) { return st === 'completed' ? '<span class="pill ok">완료</span>' : st === 'in_progress' ? '<span class="pill blue">진행 중</span>' : '<span class="pill">시작 전</span>'; };
+    var rows = d.students.map(function (s) {
+      var acts = '';
+      if (s.status === 'completed') acts += '<button class="btn sm" data-res="' + esc(s.sessionId) + '">결과 보기</button> ';
+      if (s.sessionId) acts += '<button class="btn sm danger" data-del-sess="' + esc(s.sessionId) + '">응시 삭제</button>';
+      var score = s.percent != null ? s.percent + '%' : (s.total != null ? '<b>' + s.total + '</b>' : '—');
+      var rw = s.rw != null ? (practice ? s.rw + '%' : s.rw) : '—';
+      var math = s.math != null ? (practice ? s.math + '%' : s.math) : '—';
+      return '<tr><td><b>' + esc(s.name) + '</b></td><td>' + pill(s.status) + '</td><td class="num">' + score + '</td>' +
+        '<td class="num">' + rw + '</td><td class="num">' + math + '</td><td>' + fmt(s.completedAt || s.startedAt) + '</td>' +
+        '<td>' + acts + '</td></tr>';
+    }).join('');
+    var done = d.students.filter(function (s) { return s.status === 'completed'; });
+    var avg = null;
+    if (done.length) {
+      avg = practice
+        ? Math.round(done.reduce(function (t, s) { return t + (s.percent || 0); }, 0) / done.length) + '%'
+        : Math.round(done.reduce(function (t, s) { return t + (s.total || 0); }, 0) / done.length);
+    }
+    var target = opts.group
+      ? esc(a.className) + ' <span class="muted small">' + d.students.length + '명</span>'
+      : assignTarget(a);
+    m.querySelector('.body').innerHTML =
+      '<div class="row" style="margin-bottom:.6rem"><div><b style="font-size:1.05rem">' + esc(a.setName) + '</b><div class="small muted">' + target + ' · ' + fmt(a.availableFrom) + ' ~ ' + fmt(a.dueAt) + '</div></div><span class="grow"></span>' +
+      '<span class="pill blue">완료 ' + done.length + ' / ' + d.students.length + '</span>' + (avg != null ? '<span class="pill ok">평균 ' + avg + '</span>' : '') +
+      '<button class="btn danger sm" id="rmAssign">배정 취소</button></div>' +
+      '<div class="small muted" style="margin-bottom:.4rem">' + (practice
+        ? '연습 점수는 정답률입니다. 모의고사 400–1600 환산 점수가 아닙니다. 응시 삭제는 점수·답안·복습까지 지우고 학생이 다시 볼 수 있게 합니다.'
+        : '점수는 College Board 환산표가 공개되지 않아 추정한 값입니다. 응시 삭제는 점수·답안·복습까지 지우고 학생이 다시 볼 수 있게 합니다.') + '</div>' +
+      '<table class="tbl"><thead><tr><th>학생</th><th>상태</th><th class="num">' + (practice ? '정답률' : '총점') + '</th><th class="num">R&amp;W</th><th class="num">Math</th><th>최근</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>';
+    m.querySelectorAll('[data-res]').forEach(function (b) {
+      b.onclick = function () { openResult(b.getAttribute('data-res'), opts.back || a.id); };
+    });
+    m.querySelectorAll('[data-del-sess]').forEach(function (b) {
+      b.onclick = function () {
+        if (!confirm('이 응시 기록을 삭제할까요? 점수·답안·복습이 지워지고, 학생은 다시 응시할 수 있습니다.')) return;
+        run(b, function () {
+          return api('/sessions/' + encodeURIComponent(b.getAttribute('data-del-sess')), { method: 'DELETE' }).then(function () {
+            toast('응시 기록을 삭제했습니다.');
+            if (opts.group) openAssignmentGroup(a.setId, a.classId);
+            else openAssignment(a.id);
           });
         });
       };
+    });
+    $('rmAssign').onclick = function () {
+      if (!confirm(opts.group ? '이 반의 연습 배정을 모두 취소할까요? 학생 화면에서 사라집니다. 이미 응시한 기록은 남습니다.' : '이 배정을 취소할까요? 학생 화면에서 사라집니다. 이미 응시한 기록은 남습니다.')) return;
+      run(this, function () {
+        var req = opts.group
+          ? api('/assignments/group/' + encodeURIComponent(a.setId) + '?classId=' + encodeURIComponent(a.classId), { method: 'DELETE' })
+          : api('/assignments/' + encodeURIComponent(a.id), { method: 'DELETE' });
+        return req.then(function () {
+          closeModal(); toast('배정을 취소했습니다.');
+          if (S.view === 'set') return openSet(S.detail.set.id);
+          render();
+        });
+      });
+    };
+  }
+
+  function openAssignment(id) {
+    var m = openModal({ title: '학생별 진행 상황', wide: true, body: '<p class="muted">불러오는 중…</p>' });
+    api('/assignments/' + encodeURIComponent(id)).then(function (d) {
+      paintAssignmentDetail(m, d, { back: id });
+    }).catch(function (e) { m.querySelector('.body').innerHTML = '<div class="banner bad">' + esc(e.message) + '</div>'; });
+  }
+
+  function openAssignmentGroup(setId, classId) {
+    var m = openModal({ title: '학생별 진행 상황', wide: true, body: '<p class="muted">불러오는 중…</p>' });
+    api('/assignments/group/' + encodeURIComponent(setId) + '?classId=' + encodeURIComponent(classId)).then(function (d) {
+      paintAssignmentDetail(m, d, { group: true, back: { setId: setId, classId: classId } });
     }).catch(function (e) { m.querySelector('.body').innerHTML = '<div class="banner bad">' + esc(e.message) + '</div>'; });
   }
 
@@ -602,14 +676,18 @@
       footer: (backId ? '<button class="btn" id="resBack">← 학생 목록</button>' : '') +
         '<span class="grow"></span><button class="btn danger" id="resDel">응시 기록 삭제</button>'
     });
-    if (backId) $('resBack').onclick = function () { openAssignment(backId); };
+    if (backId) $('resBack').onclick = function () {
+      if (backId && backId.setId) openAssignmentGroup(backId.setId, backId.classId);
+      else openAssignment(backId);
+    };
     if ($('resDel')) {
       $('resDel').onclick = function () {
         if (!confirm('이 응시 기록을 삭제할까요? 점수·답안·복습이 지워지고, 학생은 다시 응시할 수 있습니다.')) return;
         run($('resDel'), function () {
           return api('/sessions/' + encodeURIComponent(sessionId), { method: 'DELETE' }).then(function () {
             toast('응시 기록을 삭제했습니다.');
-            if (backId) openAssignment(backId);
+            if (backId && backId.setId) openAssignmentGroup(backId.setId, backId.classId);
+            else if (backId) openAssignment(backId);
             else { closeModal(); if (S.view === 'stats') renderStats(); }
           });
         });
@@ -909,7 +987,7 @@
     api('/assignments?kind=practice').then(function (r) {
       var list = r.assignments || [];
       if (!list.length) { $('pRecent').innerHTML = '<p class="muted small" style="margin:0">아직 연습 배정이 없습니다.</p>'; return; }
-      $('pRecent').innerHTML = assignTable(list, true);
+      $('pRecent').innerHTML = practiceGroupTable(list);
       bindAssignRows($('pRecent'));
     }).catch(function (e) { $('pRecent').innerHTML = '<div class="banner bad">' + esc(e.message) + '</div>'; });
 

@@ -412,6 +412,9 @@ textarea.notes { width: 100%; min-height: 160px; resize: vertical; border: 1.5px
 
 .rv-progress { height: 10px; border-radius: 999px; background: #e4ebf5; overflow: hidden; margin: 6px 0 4px; }
 .rv-progress span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #1F4A98, #3d8bff); transition: width .4s; }
+.rv-report { border: 1.5px solid var(--line); border-radius: 14px; padding: 14px 16px; font-size: 14.5px; color: #334155; line-height: 1.5; margin: 14px 0 8px; }
+.rv-report b { display: block; color: var(--navy); margin-bottom: 2px; }
+.rv-report > div { margin-top: 8px; }
 .rv-how { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 18px 0 8px; }
 .rv-how > div { border: 1.5px solid var(--line); border-radius: 14px; padding: 14px 16px; font-size: 14.5px; color: #334155; line-height: 1.5; }
 .rv-how b { display: block; color: var(--navy); margin-bottom: 2px; }

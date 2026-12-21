@@ -7258,6 +7258,14 @@ body.salty-panel-open .msg-fab {
 .stu-lesson-card.overdue { border-color: #e9b9b4; background: #fff7f6; }
 .stu-lesson-card.overdue .meta { color: #b4443c; font-weight: 600; }
 .stu-lesson-done summary { cursor: pointer; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); margin-bottom: 0.45rem; width: fit-content; }
+.stu-sat-hero {
+  display: flex; justify-content: space-between; gap: 0.75rem; align-items: center;
+  padding: 0.95rem 1rem; border: 1.5px solid #9db9e6; border-radius: 14px;
+  background: #eef4fd; margin: 0.15rem 0 0.85rem; text-decoration: none; color: inherit;
+}
+.stu-sat-hero .kicker { font-size: 0.72rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: #1F4A98; margin-bottom: 0.15rem; }
+.stu-sat-hero strong { font-size: 1.02rem; }
+.stu-sat-hero .meta { font-size: 0.78rem; color: var(--muted); margin-top: 0.2rem; }
 .stu-sat-go { flex: none; font-size: 0.8rem; font-weight: 700; color: #fff; background: #0a58ca; border-radius: 999px; padding: 0.38rem 0.95rem; }
 .stu-sat-go.done { background: #e8f0fd; color: #08408f; }
 .stu-lesson-card.locked .stu-sat-go { background: #cbd5e1; color: #475569; }

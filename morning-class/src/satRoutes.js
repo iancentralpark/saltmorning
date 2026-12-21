@@ -456,6 +456,20 @@ router.get('/assignments', async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
+router.get('/assignments/group/:setId', async (req, res) => {
+  try {
+    await assertClassAccess(req, req.query.classId);
+    res.json(await satExam.assignmentGroupDetail(req.params.setId, req.query.classId));
+  } catch (e) { fail(res, e, '배정 현황을 불러오지 못했습니다.'); }
+});
+
+router.delete('/assignments/group/:setId', async (req, res) => {
+  try {
+    await assertClassAccess(req, req.query.classId);
+    res.json(await satExam.removeAssignmentGroup(req.params.setId, req.query.classId));
+  } catch (e) { fail(res, e, '배정을 취소하지 못했습니다.'); }
+});
+
 router.get('/assignments/:id', async (req, res) => {
   try {
     const detail = await satExam.assignmentDetail(req.params.id, null);

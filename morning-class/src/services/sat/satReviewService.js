@@ -67,7 +67,8 @@ async function list(user) {
   const r = await query(
     'SELECT n.id, n.stage, n.blind_attempts, n.module_key, n.position, n.exhausted, n.verify_history,' +
       ' q.section, q.domain, q.skill, q.difficulty, q.qtype, q.stem, q.passage,' +
-      ' st.name AS set_name, s.completed_at AS taken_at' +
+      ' st.name AS set_name, st.kind AS set_kind, st.band AS set_band, st.origin AS set_origin, st.structure,' +
+      ' s.completed_at AS taken_at' +
       ' FROM ' + NOTES() + ' n JOIN ' + Q() + ' q ON q.id = n.question_id' +
       ' JOIN ' + SESS() + ' s ON s.id = n.session_id JOIN ' + SETS() + ' st ON st.id = s.set_id' +
       " WHERE n.student_id = $1 ORDER BY (n.stage = 'done'), s.completed_at DESC, n.module_key, n.position",
@@ -81,7 +82,15 @@ async function list(user) {
     skill: row.skill,
     difficulty: row.difficulty,
     qtype: row.qtype,
-    setName: row.set_name,
+    setName: logic.isExamKind(row.set_kind)
+      ? row.set_name
+      : logic.studentPracticeTitle(
+        row.set_kind,
+        row.set_band,
+        (row.structure && row.structure.scope) || 'full',
+        row.set_origin,
+        row.set_name
+      ),
     takenAt: row.taken_at,
     position: row.position,
     moduleKey: row.module_key,
