@@ -365,11 +365,20 @@ router.post('/practice/assign', async (req, res) => {
   } catch (e) { fail(res, e, '연습을 부여하지 못했습니다.'); }
 });
 
+async function studentInClass(req, classId, studentId) {
+  if (!classId) throw Object.assign(new Error('반을 선택해 주세요.'), { statusCode: 400 });
+  const cls = await assertClassAccess(req, classId);
+  const { getClassRoster } = require('./services/teacherPortalService');
+  const roster = await getClassRoster(cls.classId);
+  const student = roster.find((s) => s.studentId === String(studentId || ''));
+  if (!student) throw Object.assign(new Error('이 반 학생이 아닙니다.'), { statusCode: 400 });
+  return { cls: cls, student: student };
+}
+
 router.get('/reports/students/:studentId', async (req, res) => {
   try {
-    if (req.query.classId) await assertClassAccess(req, req.query.classId);
+    await studentInClass(req, req.query.classId, req.params.studentId);
     const latest = await satLearn.latest(req.params.studentId);
-    if (latest && latest.class_id) await assertClassAccess(req, latest.class_id);
     res.json({ report: latest ? {
       id: latest.id,
       studentId: latest.student_id,
@@ -385,8 +394,7 @@ router.get('/reports/students/:studentId', async (req, res) => {
 router.post('/reports/students/:studentId', async (req, res) => {
   try {
     const b = req.body || {};
-    if (!b.classId) throw Object.assign(new Error('반을 선택해 주세요.'), { statusCode: 400 });
-    await assertClassAccess(req, b.classId);
+    await studentInClass(req, b.classId, req.params.studentId);
     res.json(await satLearn.generateReport(req.params.studentId, {
       force: !!b.force,
       classId: b.classId || '',
@@ -439,7 +447,7 @@ router.post('/sets/:id/assign', async (req, res) => {
 
 router.get('/assignments', async (req, res) => {
   try {
-    let list = await satExam.listAssignments(req.query.setId);
+    let list = await satExam.listAssignments(req.query.setId, req.query.kind);
     if (req.session.role === 'teacher') {
       const mine = new Set((await classesFor(req)).map((c) => c.classId));
       list = list.filter((a) => mine.has(a.classId));

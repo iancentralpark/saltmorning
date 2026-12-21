@@ -507,20 +507,26 @@ async function createAssignments(setId, input, user) {
   return { ids: ids };
 }
 
-async function listAssignments(setId) {
+async function listAssignments(setId, kind) {
   requireDb();
   const params = [];
   let where = 'a.removed_at IS NULL';
   if (setId) {
     params.push(String(setId));
-    where += ' AND a.set_id = $1';
+    where += ' AND a.set_id = $' + params.length;
+  }
+  if (kind === 'practice') {
+    where += " AND COALESCE(s.kind, 'exam') <> 'exam'";
+  } else if (kind && kind !== 'all') {
+    params.push(logic.normalizeKind(kind));
+    where += ' AND COALESCE(s.kind, \'exam\') = $' + params.length;
   }
   const r = await query(
     'SELECT a.*, s.name AS set_name, s.kind AS set_kind, s.band AS set_band,' +
       ' (SELECT count(*) FROM ' + SESS() + ' x WHERE x.assignment_id = a.id) AS started,' +
       " (SELECT count(*) FROM " + SESS() + " x WHERE x.assignment_id = a.id AND x.step = 'done') AS completed" +
       ' FROM ' + ASSIGN() + ' a JOIN ' + SETS() + ' s ON s.id = a.set_id WHERE ' + where +
-      ' ORDER BY a.created_at DESC LIMIT 200',
+      ' ORDER BY a.created_at DESC LIMIT 400',
     params
   );
   return r.rows.map(publicAssignment);
@@ -1557,8 +1563,9 @@ async function startSkillPractice(user, input) {
     skills: skills
   }, 'student:' + user.studentId);
   await publishPracticeSet(setId);
+  const classId = String(user.classId || '').trim() || 'self';
   const assigned = await createAssignments(setId, {
-    classId: String(user.classId || ''),
+    classId: classId,
     className: '',
     students: [{ studentId: user.studentId, name: user.name || '' }],
     availableFrom: new Date(),

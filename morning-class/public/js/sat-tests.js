@@ -906,8 +906,8 @@
       }).join('');
     }).catch(function (e) { $('pClass').innerHTML = '<option value="">' + esc(e.message) + '</option>'; });
 
-    api('/assignments').then(function (r) {
-      var list = (r.assignments || []).filter(function (a) { return a.kind && a.kind !== 'exam'; });
+    api('/assignments?kind=practice').then(function (r) {
+      var list = r.assignments || [];
       if (!list.length) { $('pRecent').innerHTML = '<p class="muted small" style="margin:0">아직 연습 배정이 없습니다.</p>'; return; }
       $('pRecent').innerHTML = assignTable(list, true);
       bindAssignRows($('pRecent'));
