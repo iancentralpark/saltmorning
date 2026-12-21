@@ -5,7 +5,7 @@
   var app = document.getElementById('app');
   var esc = window.SatRender.esc;
   var params = new URLSearchParams(location.search);
-  var S = { list: null, tab: 'todo', task: null, noteId: '', sel: '', result: null, busy: false, notice: '', focusReport: location.hash === '#report' };
+  var S = { list: null, tab: 'todo', task: null, noteId: '', sel: '', result: null, busy: false, notice: '', focusReport: location.hash === '#report', reportPreset: '28d' };
 
   var MODULE = { rw1: 'R&W · Module 1', rw2e: 'R&W · Module 2', rw2h: 'R&W · Module 2', m1: 'Math · Module 1', m2e: 'Math · Module 2', m2h: 'Math · Module 2' };
   var DIFF = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
@@ -98,6 +98,31 @@
     loadReportCard();
   }
 
+  function reportPeriodBar() {
+    var opts = [['14d', 'Last 2 weeks'], ['28d', 'Last 4 weeks'], ['56d', 'Last 8 weeks'], ['all', 'All finished work']];
+    return '<div class="center" style="margin:8px 0"><select id="reportPreset" style="max-width:220px">' +
+      opts.map(function (o) { return '<option value="' + o[0] + '"' + (S.reportPreset === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
+      '</select> <button class="btn" id="makeReport">Make report for this period</button></div>';
+  }
+
+  function bindReportPeriod() {
+    var sel = document.getElementById('reportPreset');
+    if (sel) sel.onchange = function () { S.reportPreset = sel.value; S.reportPresetSet = true; };
+    var make = document.getElementById('makeReport');
+    if (!make) return;
+    make.onclick = function () {
+      var btn = this;
+      btn.disabled = true; btn.textContent = 'Working…';
+      api('/reports', { method: 'POST', body: { preset: S.reportPreset } }).then(function () {
+        location.hash = 'report';
+        loadReportCard();
+      }).catch(function (e) {
+        btn.disabled = false; btn.textContent = 'Make report for this period';
+        toast(e.message || 'Could not make a report.');
+      });
+    };
+  }
+
   async function loadReportCard() {
     var box = document.getElementById('reportBox');
     if (!box) return;
@@ -105,24 +130,28 @@
       var d = await api('/reports');
       var rep = d && d.report;
       if (!rep) {
-        box.innerHTML = '<div class="rv-report"><b>Study report</b>After a few practice sets, generate a short diagnosis of weak skills and a targeted drill.</div>' +
-          '<div class="center" style="margin:8px 0 18px"><button class="btn" id="makeReport">Get a study report</button></div>';
+        box.innerHTML = reportPeriodBar() +
+          '<div class="rv-report"><b>Study report</b>After a few practice sets, generate a short diagnosis of weak skills and what to practice next.</div>';
         if (S.focusReport) { box.scrollIntoView({ behavior: 'smooth', block: 'start' }); S.focusReport = false; }
-        document.getElementById('makeReport').onclick = function () {
-          var btn = this;
-          btn.disabled = true; btn.textContent = 'Working…';
-          api('/reports', { method: 'POST', body: {} }).then(function () { location.hash = 'report'; renderList(); }).catch(function (e) {
-            btn.disabled = false; btn.textContent = 'Get a study report';
-            toast(e.message || 'Could not make a report.');
-          });
-        };
+        bindReportPeriod();
         return;
       }
       var p = rep.payload || {};
+      var knownPreset = { '14d': 1, '28d': 1, '56d': 1, all: 1 };
+      if (!S.reportPresetSet && p.period && knownPreset[p.period.preset]) {
+        S.reportPreset = p.period.preset;
+        S.reportPresetSet = true;
+      }
+      var moved = ((p.movement && p.movement.overcome) || []).slice(0, 2).map(function (s) { return s.skill; });
       var weak = (p.weaknesses || []).slice(0, 3).map(function (w) {
-        return '<div><b>' + esc(w.skill) + '</b> ' + esc(w.howToStudy || w.diagnosis || '') + '</div>';
+        return '<div><b>' + esc(w.skill) + '</b> ' + esc(w.howToPractice || w.howToStudy || w.diagnosis || '') + '</div>';
       }).join('');
-      box.innerHTML = '<div class="rv-report"><b>' + esc(p.headline || 'Study report') + '</b>' + (weak || esc(p.nextStep || '')) + '</div>' +
+      var period = (p.period && (p.period.labelEn || p.period.label)) || 'the last 4 weeks';
+      box.innerHTML = reportPeriodBar() +
+        '<div class="rv-report"><b>' + esc(p.headline || 'Study report') + '</b>' +
+        '<div class="fine">' + esc(period) + '</div>' +
+        (moved.length ? '<div>Improved: ' + esc(moved.join(', ')) + '</div>' : '') +
+        (weak || esc(p.nextStep || '')) + '</div>' +
         ((p.recommendedSkills || []).length ? '<div class="center" style="margin:8px 0 18px"><button class="btn" id="startRec">Practice recommended skills</button></div>' : '');
       if (S.focusReport) { box.scrollIntoView({ behavior: 'smooth', block: 'start' }); S.focusReport = false; }
       var rec = document.getElementById('startRec');
@@ -135,6 +164,7 @@
           toast(e.message || 'Could not start practice.');
         });
       };
+      bindReportPeriod();
     } catch (e) { /* report is optional */ }
   }
 

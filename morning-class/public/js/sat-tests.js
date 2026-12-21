@@ -948,6 +948,77 @@
 
   var BAND_LABEL = { easy: '쉬움', medium: '보통', hard: '어려움', mixed: '혼합' };
 
+  function paintTeacherReport(report, classId, studentId) {
+    var p = (report && report.payload) || {};
+    var snap = p.snapshot || {};
+    var move = p.movement || {};
+    var period = (p.period && p.period.label) || '';
+    var chips = function (list, cls) {
+      return (list || []).map(function (s) {
+        var tail = s.previousPercent != null ? ' ' + s.previousPercent + '%→' + s.percent + '%' : '';
+        return '<span class="pill ' + cls + '">' + esc(s.skill) + esc(tail) + '</span>';
+      }).join(' ');
+    };
+    var weak = (p.weaknesses || []).map(function (w) {
+      return '<div style="border-top:1px solid var(--line);padding:.75rem 0">' +
+        '<div class="row"><b>' + esc(w.skill) + '</b>' +
+        (w.fresh ? ' <span class="pill warn">이번 기간에 새로 약함</span>' : '') +
+        '<span class="pill">' + (w.section === 'math' ? 'Math' : 'R&amp;W') + '</span></div>' +
+        '<p class="small muted" style="margin:.25rem 0 .4rem">' + esc(w.evidenceKo || '') + '</p>' +
+        '<p style="margin:.2rem 0"><b>진단</b> ' + esc(w.diagnosisKo || w.diagnosis || '') + '</p>' +
+        '<p style="margin:.2rem 0"><b>이렇게 연습</b> ' + esc(w.howToPracticeKo || w.howToPractice || '') + '</p>' +
+        '<p style="margin:.2rem 0"><b>추가 학습</b> ' + esc(w.extraStudyKo || w.howToStudy || '') + '</p></div>';
+    }).join('');
+    var plan = (p.practicePlan || []).map(function (step, i) {
+      return '<li><b>' + (i + 1) + '. ' + esc(step.titleKo || '') + '</b> · ' + (step.minutes || '') + '분<br>' + esc(step.whatKo || '') + '</li>';
+    }).join('');
+    var stats = snap.asked
+      ? '기록 · 문항 ' + snap.asked + ' · 정답률 ' + (snap.percent == null ? '—' : snap.percent + '%') +
+        (snap.medianSec != null ? ' · 중앙 ' + snap.medianSec + '초' : '') +
+        ' · 2분 초과 ' + (snap.slowItems || 0) + ' · 25초 안 오답 ' + (snap.rushedWrong || 0) +
+        (snap.reviewOpen ? ' · 오답노트 ' + snap.reviewOpen + '개 남음' : '') +
+        (snap.capped ? ' · 최근 4000문항만 사용' : '')
+      : '이 기간에 끝낸 풀이가 없습니다.';
+    $('pRepOut').innerHTML =
+      '<div class="banner info"><b>' + esc(p.headlineKo || p.headline || '') + '</b>' +
+      '<div class="small">' + esc(period) + ' · ' + (report.source === 'ai' ? 'AI 진단' : '규칙 기반 진단') +
+      ' · ' + esc(fmt(report.createdAt)) + '</div></div>' +
+      '<p class="small">' + esc(p.teacherSummaryKo || '') + '</p>' +
+      '<p class="small muted">' + stats + '</p>' +
+      (move.overcome && move.overcome.length ? '<p class="small"><b>극복한 약점</b> ' + chips(move.overcome, 'ok') + '</p>' : '') +
+      (move.improved && move.improved.length ? '<p class="small"><b>나아지는 중</b> ' + chips(move.improved, 'blue') + '</p>' : '') +
+      (weak || '<p class="muted small">이 기간에 두드러진 약점이 없습니다.</p>') +
+      (plan ? '<h3 style="margin-top:.4rem">다음 연습</h3><ol class="small" style="margin:.3rem 0 .8rem;padding-left:1.2rem">' + plan + '</ol>' : '') +
+      (p.repeated && p.repeated.length ? '<p class="small muted">같은 문항을 다시 틀린 유형: ' +
+        esc(p.repeated.slice(0, 4).map(function (x) { return x.skill + ' ' + x.times + '회'; }).join(', ')) + '</p>' : '') +
+      '<label class="f">성적표에 붙일 문장</label>' +
+      '<textarea id="pCard" rows="6" style="width:100%" readonly>' + esc(p.reportCardComment || '') + '</textarea>' +
+      '<div class="row" style="margin-top:.6rem"><button class="btn sm" id="pCopy">문장 복사</button>' +
+      ((p.recommendedSkills || []).length ? '<button class="btn primary sm" id="pAssignRec">추천 스킬 연습 부여</button>' : '') +
+      '</div>';
+    if ($('pCopy')) {
+      $('pCopy').onclick = function () {
+        var text = $('pCard').value;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () { toast('성적표 문장을 복사했습니다.'); }, function () { toast('복사하지 못했습니다.'); });
+        } else { toast('이 브라우저에서는 문장을 직접 선택해 복사해 주세요.'); }
+      };
+    }
+    if ($('pAssignRec')) {
+      $('pAssignRec').onclick = function () {
+        run($('pAssignRec'), function () {
+          return api('/reports/' + encodeURIComponent(report.id) + '/assign', {
+            method: 'POST',
+            body: { classId: classId, studentId: studentId }
+          }).then(function () {
+            toast('추천 연습을 부여했습니다.');
+            renderPractice();
+          });
+        });
+      };
+    }
+  }
+
   function renderPractice() {
     var main = $('main');
     main.innerHTML =
@@ -967,8 +1038,10 @@
       '<div class="row" style="margin-top:1rem"><button class="btn primary" id="pGo" disabled>연습 부여</button></div>' +
       '</div>' +
       '<div class="card" style="margin-bottom:1rem"><h3>학습 리포트</h3>' +
-      '<p class="small muted">한 학생의 오답 패턴을 요약하고, 취약 스킬 연습을 바로 부여합니다.</p>' +
+      '<p class="small muted">기간을 고르면, 그 안에 남은 약점과 이미 극복한 약점을 나눠 보여 줍니다. 풀이 시간, 재오답, 망설임을 모아 연습 방법과 성적표에 붙일 문장까지 만듭니다.</p>' +
       '<div class="row"><select id="pStu" style="min-width:220px"><option value="">학생 선택</option></select>' +
+      '<select id="pRange"><option value="14d">최근 2주</option><option value="28d" selected>최근 4주</option><option value="56d">최근 8주</option><option value="all">전체 기간</option><option value="custom">직접 지정</option></select>' +
+      '<span id="pCustom" class="hidden"><input type="date" id="pFrom"><input type="date" id="pTo"></span>' +
       '<button class="btn" id="pRep">리포트 만들기</button></div>' +
       '<div id="pRepOut" style="margin-top:.8rem"></div></div>' +
       '<div class="card"><h3>최근 연습 배정</h3><div id="pRecent"><p class="muted">불러오는 중…</p></div></div>';
@@ -1062,37 +1135,22 @@
       });
     };
 
+    $('pRange').onchange = function () {
+      $('pCustom').classList.toggle('hidden', $('pRange').value !== 'custom');
+    };
     $('pRep').onclick = function () {
       var sid = $('pStu').value;
       var cid = $('pClass').value;
       if (!sid) { toast('학생을 선택해 주세요.'); return; }
+      var preset = $('pRange').value;
+      if (preset === 'custom' && (!$('pFrom').value || !$('pTo').value)) { toast('시작일과 종료일을 입력해 주세요.'); return; }
       run($('pRep'), function () {
-        return api('/reports/students/' + encodeURIComponent(sid), { method: 'POST', body: { classId: cid, force: true } }).then(function (r) {
+        return api('/reports/students/' + encodeURIComponent(sid), {
+          method: 'POST',
+          body: { classId: cid, force: true, preset: preset, from: $('pFrom').value, to: $('pTo').value }
+        }).then(function (r) {
           lastReport = r.report;
-          var p = (lastReport && lastReport.payload) || {};
-          var weak = (p.weaknesses || []).map(function (w) {
-            return '<div class="sk"><div class="n"><b>' + esc(w.skill) + '</b><br><small>' + esc(w.diagnosis || '') + '</small></div><div></div><div>' + (w.missRate || 0) + '%</div></div>' +
-              '<p class="small muted" style="margin:.1rem 0 .7rem">' + esc(w.howToStudy || '') + '</p>';
-          }).join('');
-          $('pRepOut').innerHTML =
-            '<div class="banner info"><b>' + esc(p.headline || '') + '</b><div class="small">' + (lastReport.source === 'ai' ? 'AI 요약' : '규칙 기반 요약') +
-            ' · ' + esc(fmt(lastReport.createdAt)) + '</div></div>' +
-            (weak || '<p class="muted small">아직 오답 데이터가 부족합니다.</p>') +
-            (p.nextStep ? '<p class="small">' + esc(p.nextStep) + '</p>' : '') +
-            ((p.recommendedSkills || []).length ? '<button class="btn primary sm" id="pAssignRec">추천 스킬 연습 부여</button>' : '');
-          if ($('pAssignRec')) {
-            $('pAssignRec').onclick = function () {
-              run($('pAssignRec'), function () {
-                return api('/reports/' + encodeURIComponent(lastReport.id) + '/assign', {
-                  method: 'POST',
-                  body: { classId: cid, studentId: sid }
-                }).then(function () {
-                  toast('추천 연습을 부여했습니다.');
-                  renderPractice();
-                });
-              });
-            };
-          }
+          paintTeacherReport(lastReport, cid, sid);
         });
       });
     };

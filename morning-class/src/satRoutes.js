@@ -399,7 +399,10 @@ router.post('/reports/students/:studentId', async (req, res) => {
       force: !!b.force,
       classId: b.classId || '',
       generatedBy: userKey(req),
-      role: 'staff'
+      role: 'staff',
+      preset: b.preset,
+      from: b.from,
+      to: b.to
     }));
   } catch (e) { fail(res, e, '리포트를 만들지 못했습니다.'); }
 });
