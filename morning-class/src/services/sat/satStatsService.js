@@ -39,6 +39,14 @@ function scope(filter) {
   if (f.classId) { params.push(String(f.classId)); where.push('s.class_id = $' + params.length); }
   if (f.studentId) { params.push(String(f.studentId)); where.push('s.student_id = $' + params.length); }
   if (Array.isArray(f.classIds)) { params.push(f.classIds.map(String)); where.push('s.class_id = ANY($' + params.length + '::text[])'); }
+  if (f.includePractice) {
+    /* keep exam + practice + drill */
+  } else if (f.kind) {
+    params.push(String(f.kind));
+    where.push("COALESCE(s.kind, 'exam') = $" + params.length);
+  } else {
+    where.push("COALESCE(s.kind, 'exam') = 'exam'");
+  }
   return { sql: where.join(' AND '), params: params };
 }
 

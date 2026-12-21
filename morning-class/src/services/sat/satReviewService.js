@@ -48,7 +48,8 @@ async function ensureNotes(studentId) {
       " SELECT 'rn_' || substr(md5(random()::text || clock_timestamp()::text || a.question_id), 1, 16)," +
       ' a.session_id, s.student_id, a.question_id, a.module_key, a.position, a.answer' +
       ' FROM ' + ANS() + ' a JOIN ' + SESS() + ' s ON s.id = a.session_id' +
-      " WHERE s.student_id = $1 AND s.step = 'done' AND NOT s.is_preview AND NOT COALESCE(a.is_correct, false)" +
+      " WHERE s.student_id = $1 AND s.step = 'done' AND NOT s.is_preview AND COALESCE(s.kind, 'exam') <> 'drill'" +
+      ' AND NOT COALESCE(a.is_correct, false)' +
       ' ON CONFLICT (session_id, question_id) DO NOTHING',
     [String(studentId)]
   );

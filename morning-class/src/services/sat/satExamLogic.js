@@ -12,6 +12,10 @@ const MODULE_STEPS = ['rw1', 'rw2', 'm1', 'm2'];
 const MODULE_KEYS = ['rw1', 'rw2e', 'rw2h', 'm1', 'm2e', 'm2h'];
 const ROUTE_THRESHOLD = 0.65;
 const SCOPES = ['full', 'rw', 'math'];
+const KINDS = ['exam', 'practice', 'drill'];
+const BANDS = ['easy', 'medium', 'hard', 'mixed'];
+const ORIGINS = ['manual', 'assign', 'drill', 'report'];
+const UNTIMED_CAP_MINUTES = 12 * 60;
 
 const FULL_STRUCTURE = {
   modules: {
@@ -55,6 +59,7 @@ const DOMAIN_WEIGHTS = {
 const DIFFICULTY_MIX = {
   mixed: { easy: 0.3, medium: 0.4, hard: 0.3 },
   easy: { easy: 0.5, medium: 0.4, hard: 0.1 },
+  medium: { easy: 0.2, medium: 0.6, hard: 0.2 },
   hard: { easy: 0.1, medium: 0.4, hard: 0.5 }
 };
 const DIFFICULTY_ORDER = {
@@ -75,48 +80,118 @@ function normalizeScope(value) {
   return SCOPES.indexOf(s) >= 0 ? s : 'full';
 }
 
+function normalizeKind(value) {
+  const s = String(value || '').toLowerCase();
+  return KINDS.indexOf(s) >= 0 ? s : 'exam';
+}
+
+function normalizeBand(value) {
+  const s = String(value || '').toLowerCase();
+  return BANDS.indexOf(s) >= 0 ? s : 'mixed';
+}
+
+function normalizeOrigin(value) {
+  const s = String(value || '').toLowerCase();
+  return ORIGINS.indexOf(s) >= 0 ? s : 'manual';
+}
+
+function isExamKind(kind) {
+  return normalizeKind(kind) === 'exam';
+}
+
+function moduleInScope(step, scope, kind) {
+  const s = normalizeScope(scope);
+  if (!isExamKind(kind)) {
+    return (s === 'full' && (step === 'rw1' || step === 'm1')) ||
+      (s === 'rw' && step === 'rw1') ||
+      (s === 'math' && step === 'm1');
+  }
+  return s === 'full' ||
+    (s === 'rw' && (step === 'rw1' || step === 'rw2')) ||
+    (s === 'math' && (step === 'm1' || step === 'm2'));
+}
+
 function normalizeStructure(input) {
   const src = (input && input.modules) || {};
   const scope = normalizeScope(input && input.scope);
+  const kind = normalizeKind(input && input.kind);
+  const band = normalizeBand(input && input.band);
+  const untimed = !!(input && (input.untimed || input.untimed === true));
+  const exam = isExamKind(kind);
   const out = {
     modules: {},
-    breakMinutes: scope === 'full' ? clampInt(input && input.breakMinutes, 0, 30, 10) : 0,
-    scope: scope
+    breakMinutes: exam && scope === 'full' ? clampInt(input && input.breakMinutes, 0, 30, 10) : 0,
+    scope: scope,
+    kind: kind,
+    band: band,
+    untimed: untimed
   };
   MODULE_STEPS.forEach((step) => {
     const base = FULL_STRUCTURE.modules[step];
     const given = src[step] || {};
-    const inScope = scope === 'full' ||
-      (scope === 'rw' && (step === 'rw1' || step === 'rw2')) ||
-      (scope === 'math' && (step === 'm1' || step === 'm2'));
-    out.modules[step] = {
-      count: inScope ? clampInt(given.count, 1, 60, base.count) : 0,
-      minutes: inScope ? clampInt(given.minutes, 1, 120, base.minutes) : 0
-    };
+    const inScope = moduleInScope(step, scope, kind);
+    const count = inScope ? clampInt(given.count, 1, 60, exam ? base.count : 10) : 0;
+    let minutes = 0;
+    if (inScope) {
+      if (untimed) minutes = 0;
+      else {
+        const fallback = exam
+          ? base.minutes
+          : Math.max(8, Math.round(count * (step.indexOf('m') === 0 ? 1.6 : 1.2)));
+        minutes = clampInt(given.minutes, 1, 120, fallback);
+      }
+    }
+    out.modules[step] = { count: count, minutes: minutes };
   });
   return out;
 }
 
-function stepsForScope(scope) {
+function stepsForScope(scope, kind) {
   const s = normalizeScope(scope);
+  if (!isExamKind(kind)) {
+    if (s === 'rw') return ['rw1'];
+    if (s === 'math') return ['m1'];
+    return ['rw1', 'm1'];
+  }
   if (s === 'rw') return ['rw1', 'rw2'];
   if (s === 'math') return ['m1', 'm2'];
   return STEPS_FULL.slice();
 }
 
-function moduleStepsForScope(scope) {
-  return stepsForScope(scope).filter((st) => st !== 'break');
+function moduleStepsForScope(scope, kind) {
+  return stepsForScope(scope, kind).filter((st) => st !== 'break');
 }
 
-function keysForScope(scope) {
+function keysForScope(scope, kind) {
   const s = normalizeScope(scope);
+  if (!isExamKind(kind)) {
+    if (s === 'rw') return ['rw1'];
+    if (s === 'math') return ['m1'];
+    return ['rw1', 'm1'];
+  }
   if (s === 'rw') return ['rw1', 'rw2e', 'rw2h'];
   if (s === 'math') return ['m1', 'm2e', 'm2h'];
   return MODULE_KEYS.slice();
 }
 
-function firstStep(scope) {
-  return normalizeScope(scope) === 'math' ? 'm1' : 'rw1';
+function firstStep(scope, kind) {
+  return stepsForScope(scope, kind)[0] || 'rw1';
+}
+
+function stepsOf(structure) {
+  return stepsForScope(structure && structure.scope, structure && structure.kind);
+}
+
+function moduleStepsOf(structure) {
+  return moduleStepsForScope(structure && structure.scope, structure && structure.kind);
+}
+
+function keysOf(structure) {
+  return keysForScope(structure && structure.scope, structure && structure.kind);
+}
+
+function firstOf(structure) {
+  return firstStep(structure && structure.scope, structure && structure.kind);
 }
 
 function sectionOfStep(step) {
@@ -136,10 +211,30 @@ function structureKeyCount(structure, key) {
   return structure.modules[step].count;
 }
 
-function nextStep(step, scope) {
-  const steps = stepsForScope(scope);
+function nextStep(step, scope, kind) {
+  const steps = stepsForScope(scope, kind);
   const i = steps.indexOf(step);
   return i >= 0 && i < steps.length - 1 ? steps[i + 1] : 'done';
+}
+
+function nextOf(structure, step) {
+  return nextStep(step, structure && structure.scope, structure && structure.kind);
+}
+
+function mixForKey(key, band, kind) {
+  if (!isExamKind(kind)) return DIFFICULTY_MIX[normalizeBand(band)] || DIFFICULTY_MIX.mixed;
+  return DIFFICULTY_MIX[/e$/.test(key) ? 'easy' : /h$/.test(key) ? 'hard' : 'mixed'];
+}
+
+function questionMatchesSkills(q, skills) {
+  if (!skills || !skills.length) return true;
+  return skills.some((s) => {
+    const name = typeof s === 'string' ? s : (s && s.skill);
+    const sec = typeof s === 'string' ? '' : (s && s.section);
+    if (!name) return false;
+    if (sec && q.section !== sec) return false;
+    return q.skill === name;
+  });
 }
 
 function routeFor(correct, total) {
@@ -244,10 +339,11 @@ function orderModuleItems(section, questions) {
  * pool: approved questions [{ id, section, domain, skill, difficulty }]; used: ids already in the set.
  * Returns { items: { key: [questionId] }, notes: { key: { relaxed, short } } }.
  */
-function composeModules(pool, structure, keys, used) {
+function composeModules(pool, structure, keys, used, opts) {
   const taken = new Set(used || []);
   const items = {};
   const notes = {};
+  const skills = (opts && opts.skills) || null;
   const bySection = { rw: [], math: [] };
   shuffle(pool).forEach((q) => {
     if (bySection[q.section]) bySection[q.section].push(q);
@@ -256,14 +352,15 @@ function composeModules(pool, structure, keys, used) {
   keys.forEach((key) => {
     const section = key.indexOf('rw') === 0 ? 'rw' : 'math';
     const count = structureKeyCount(structure, key);
-    const mix = DIFFICULTY_MIX[/e$/.test(key) ? 'easy' : /h$/.test(key) ? 'hard' : 'mixed'];
+    const mix = mixForKey(key, structure && structure.band, structure && structure.kind);
     const domains = DOMAIN_WEIGHTS[section];
     const quotas = apportion(count, domains.map((d) => d[1]));
     const picked = [];
     let relaxed = 0;
 
     const take = (filter) => {
-      const q = bySection[section].find((x) => !taken.has(x.id) && filter(x));
+      const q = bySection[section].find((x) =>
+        !taken.has(x.id) && questionMatchesSkills(x, skills) && filter(x));
       if (!q) return null;
       taken.add(q.id);
       picked.push(q);
@@ -294,6 +391,13 @@ function composeModules(pool, structure, keys, used) {
         if (q) break;
       }
       if (!q) q = take(() => true);
+      if (!q && skills && skills.length) {
+        q = bySection[section].find((x) => !taken.has(x.id));
+        if (q) {
+          taken.add(q.id);
+          picked.push(q);
+        }
+      }
       if (!q) break;
       relaxed++;
     }
@@ -374,21 +478,37 @@ module.exports = {
   MODULE_STEPS,
   MODULE_KEYS,
   SCOPES,
+  KINDS,
+  BANDS,
+  ORIGINS,
   ROUTE_THRESHOLD,
+  UNTIMED_CAP_MINUTES,
   FULL_STRUCTURE,
   MINI_STRUCTURE,
   DOMAIN_WEIGHTS,
+  DIFFICULTY_MIX,
+  clampInt,
   normalizeScope,
+  normalizeKind,
+  normalizeBand,
+  normalizeOrigin,
+  isExamKind,
   normalizeStructure,
   stepsForScope,
   moduleStepsForScope,
   keysForScope,
   firstStep,
+  stepsOf,
+  moduleStepsOf,
+  keysOf,
+  firstOf,
+  nextOf,
   sectionOfStep,
   moduleKeyFor,
   structureKeyCount,
   nextStep,
   routeFor,
+  mixForKey,
   apportion,
   orderModuleItems,
   composeModules,

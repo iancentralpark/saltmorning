@@ -5,6 +5,7 @@
 const express = require('express');
 const satExam = require('./services/sat/satExamService');
 const satReview = require('./services/sat/satReviewService');
+const satLearn = require('./services/sat/satLearningService');
 const { requireRole } = require('./auth/tokenAuth');
 
 const router = express.Router();
@@ -77,6 +78,43 @@ router.get('/sessions/:id/assets/:assetId', anyone, async (req, res) => {
     res.set('Cache-Control', 'private, max-age=3600');
     res.send(img.data);
   } catch (e) { fail(res, e); }
+});
+
+router.post('/drill/start', requireRole('student'), async (req, res) => {
+  try {
+    res.json(await satExam.startDrill(who(req), req.body || {}));
+  } catch (e) { fail(res, e, '오답 드릴을 시작하지 못했습니다.'); }
+});
+
+router.get('/reports', requireRole('student'), async (req, res) => {
+  try {
+    const latest = await satLearn.latest(who(req).studentId);
+    res.json({ report: latest ? {
+      id: latest.id,
+      studentId: latest.student_id,
+      source: latest.source,
+      createdAt: latest.created_at,
+      payload: latest.payload
+    } : null });
+  } catch (e) { fail(res, e, '리포트를 불러오지 못했습니다.'); }
+});
+
+router.post('/reports', requireRole('student'), async (req, res) => {
+  try {
+    const user = who(req);
+    res.json(await satLearn.generateReport(user.studentId, {
+      force: !!((req.body || {}).force),
+      classId: user.classId || '',
+      generatedBy: 'student:' + user.studentId,
+      role: 'student'
+    }));
+  } catch (e) { fail(res, e, '리포트를 만들지 못했습니다.'); }
+});
+
+router.post('/reports/:id/practice', requireRole('student'), async (req, res) => {
+  try {
+    res.json(await satLearn.startFromReport(who(req), req.params.id, req.body || {}));
+  } catch (e) { fail(res, e, '추천 연습을 시작하지 못했습니다.'); }
 });
 
 router.get('/review', requireRole('student'), async (req, res) => {

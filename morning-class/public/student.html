@@ -75,7 +75,7 @@
     </div>
 
     <div class="card stu-card hidden" id="sectionSat">
-      <div class="card-title"><i class="fa-solid fa-graduation-cap"></i> SAT Practice Tests</div>
+      <div class="card-title"><i class="fa-solid fa-graduation-cap"></i> SAT Practice</div>
       <p class="muted small" id="satStatus">Loading…</p>
       <div id="satList"></div>
     </div>
@@ -659,10 +659,15 @@
 
   function satCard(a) {
     const closed = a.status === 'not_started' && a.overdue;
+    const practice = a.kind && a.kind !== 'exam';
+    const kindBit = a.kindLabel && practice ? a.kindLabel + ' · ' : '';
     const scopeBit = a.scopeLabel && a.scope && a.scope !== 'full' ? a.scopeLabel + ' · ' : '';
+    const timeBit = a.untimed ? 'untimed' : (a.minutes + ' min');
     const meta = a.status === 'completed'
-      ? 'Completed' + (a.total != null ? ' · estimated score ' + a.total : '')
-      : scopeBit + a.questions + ' questions · ' + a.minutes + ' min' + (a.dueAt ? ' · due ' + satDue(a.dueAt) : '');
+      ? 'Completed' + (practice
+        ? (a.percent != null ? ' · ' + a.percent + '% correct' : (a.correct != null ? ' · ' + a.correct + '/' + a.asked + ' correct' : ''))
+        : (a.total != null ? ' · estimated score ' + a.total : ''))
+      : kindBit + scopeBit + a.questions + ' questions · ' + timeBit + (a.dueAt ? ' · due ' + satDue(a.dueAt) : '');
     const action = closed ? 'Closed' : a.status === 'completed' ? 'View results' : a.status === 'in_progress' ? 'Resume' : 'Start';
     const inner = '<div><div><strong>' + escapeHtml(a.setName) + '</strong></div><div class="meta">' + escapeHtml(meta) + '</div></div>' +
       '<span class="stu-sat-go' + (a.status === 'completed' ? ' done' : '') + '">' + action + '</span>';
@@ -681,19 +686,45 @@
     try {
       const d = await api('/api/sat-exam/my', {}, role);
       const list = d.assignments || [];
-      if (!list.length) { hide(section); return; }
-      show(section);
-      const open = list.filter((a) => a.status !== 'completed' && !(a.status === 'not_started' && a.overdue));
-      status.textContent = open.length ? open.length + ' to take' : 'All done!';
-      box.innerHTML = list.map(satCard).join('');
+      let extra = '';
       try {
         const rv = await api('/api/sat-exam/review/summary', {}, role);
         if (rv && rv.total) {
           const meta = rv.open ? rv.open + ' to review · ' + rv.done + ' mastered' : 'All ' + rv.total + ' mistakes mastered';
-          box.insertAdjacentHTML('beforeend', '<a class="stu-lesson-card" href="/sat-review.html"><div><div><strong>Review your mistakes</strong></div><div class="meta">' +
-            escapeHtml(meta) + '</div></div><span class="stu-sat-go' + (rv.open ? '' : ' done') + '">' + (rv.open ? 'Review' : 'Open') + '</span></a>');
+          extra += '<a class="stu-lesson-card" href="/sat-review.html"><div><div><strong>Review your mistakes</strong></div><div class="meta">' +
+            escapeHtml(meta) + '</div></div><span class="stu-sat-go' + (rv.open ? '' : ' done') + '">' + (rv.open ? 'Review' : 'Open') + '</span></a>';
         }
       } catch (e2) { /* review link is optional */ }
+      try {
+        const rp = await api('/api/sat-exam/reports', {}, role);
+        const rep = rp && rp.report;
+        if (rep && rep.payload) {
+          extra += '<a class="stu-lesson-card" href="/sat-review.html#report"><div><div><strong>Study report</strong></div><div class="meta">' +
+            escapeHtml(rep.payload.headline || 'See what to practice next') + '</div></div><span class="stu-sat-go">Open</span></a>';
+        } else if (list.length) {
+          extra += '<button type="button" class="stu-lesson-card" id="satMakeReport" style="width:100%;text-align:left;font:inherit;background:inherit;color:inherit"><div><div><strong>Get a study report</strong></div><div class="meta">See which skills to practice next</div></div><span class="stu-sat-go">Generate</span></button>';
+        }
+      } catch (e3) { /* report is optional */ }
+      if (!list.length && !extra) { hide(section); return; }
+      show(section);
+      const open = list.filter((a) => a.status !== 'completed' && !(a.status === 'not_started' && a.overdue));
+      status.textContent = open.length ? open.length + ' to take' : (list.length ? 'All done!' : 'Review and practice');
+      box.innerHTML = list.map(satCard).join('') + extra;
+      const make = $('satMakeReport');
+      if (make) {
+        make.onclick = async function () {
+          make.disabled = true;
+          try {
+            const made = await api('/api/sat-exam/reports', { method: 'POST', body: {} }, role);
+            const p = made && made.report && made.report.payload;
+            if (p && p.headline) status.textContent = p.headline;
+            loadSat();
+          } catch (err) {
+            make.disabled = false;
+            status.textContent = err.message || 'Could not make a report.';
+          }
+        };
+      }
     } catch (e) {
       hide(section);
     }

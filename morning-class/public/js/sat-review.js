@@ -80,10 +80,12 @@
       '<div class="screen"><div class="sheet">' + brand() +
       '<h1>Review your mistakes</h1>' +
       '<div class="sub">' + (sum.total ? (sum.open ? sum.open + ' to go · ' + sum.done + ' mastered' : 'Everything reviewed — great work.') : 'No mistakes to review yet. Finish a practice test and they will show up here.') + '</div>' +
+      '<div id="reportBox"></div>' +
       (sum.total ? '<div class="rv-progress" aria-label="Progress"><span style="width:' + pct + '%"></span></div><div class="fine" style="margin-top:0">' + pct + '% mastered</div>' : '') +
       '<div class="rv-how"><div><b>1 · Try again</b>The question comes back without the answer. The choice you picked is crossed out. You get two tries, then the explanation opens.</div>' +
       '<div><b>2 · Prove it on a new question</b>You get a new question of the same kind. Answer it correctly to finish. If you miss it, read the explanation and try a different one.</div></div>' +
-      (open.length ? '<div class="center" style="margin:18px 0 2px"><button class="btn big" id="startNext">' + (open.some(function (n) { return n.status !== 'new'; }) ? 'Continue reviewing' : 'Start reviewing') + '</button></div>' : '') +
+      (open.length ? '<div class="center" style="margin:18px 0 2px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap"><button class="btn big" id="startNext">' + (open.some(function (n) { return n.status !== 'new'; }) ? 'Continue reviewing' : 'Start reviewing') + '</button>' +
+        '<button class="btn big ghost" id="startDrill">Retake missed questions as a set</button></div>' : '') +
       (sum.total ? '<div class="rv-tabs"><button data-tab="todo" class="' + (S.tab === 'todo' ? 'on' : '') + '">To do (' + sum.open + ')</button><button data-tab="done" class="' + (S.tab === 'done' ? 'on' : '') + '">Mastered (' + sum.done + ')</button><button data-tab="all" class="' + (S.tab === 'all' ? 'on' : '') + '">All (' + sum.total + ')</button></div>' : '') +
       (cards || (sum.total ? '<p class="fine">Nothing here.</p>' : '')) +
       '<p class="fine center" style="margin-top:26px"><a href="/student.html">Back to home</a></p></div></div>';
@@ -91,6 +93,47 @@
     app.querySelectorAll('[data-tab]').forEach(function (b) { b.onclick = function () { S.tab = b.getAttribute('data-tab'); renderList(); }; });
     var sn = document.getElementById('startNext');
     if (sn) sn.onclick = function () { openNote(open[0].id); };
+    var sd = document.getElementById('startDrill');
+    if (sd) sd.onclick = function () { location.href = '/sat-exam.html?drill=1'; };
+    loadReportCard();
+  }
+
+  async function loadReportCard() {
+    var box = document.getElementById('reportBox');
+    if (!box) return;
+    try {
+      var d = await api('/reports');
+      var rep = d && d.report;
+      if (!rep) {
+        box.innerHTML = '<div class="rv-how" style="margin-top:14px"><div><b>Study report</b>After a few practice sets, generate a short diagnosis of weak skills and a targeted drill.</div></div>' +
+          '<div class="center" style="margin:8px 0 18px"><button class="btn" id="makeReport">Get a study report</button></div>';
+        document.getElementById('makeReport').onclick = function () {
+          var btn = this;
+          btn.disabled = true; btn.textContent = 'Working…';
+          api('/reports', { method: 'POST', body: {} }).then(function () { location.hash = 'report'; renderList(); }).catch(function (e) {
+            btn.disabled = false; btn.textContent = 'Get a study report';
+            toast(e.message || 'Could not make a report.');
+          });
+        };
+        return;
+      }
+      var p = rep.payload || {};
+      var weak = (p.weaknesses || []).slice(0, 3).map(function (w) {
+        return '<div><b>' + esc(w.skill) + '</b> ' + esc(w.howToStudy || w.diagnosis || '') + '</div>';
+      }).join('');
+      box.innerHTML = '<div class="rv-how" style="margin-top:14px"><div><b>' + esc(p.headline || 'Study report') + '</b>' + (weak || esc(p.nextStep || '')) + '</div></div>' +
+        ((p.recommendedSkills || []).length ? '<div class="center" style="margin:8px 0 18px"><button class="btn big" id="startRec">Practice recommended skills</button></div>' : '');
+      var rec = document.getElementById('startRec');
+      if (rec) rec.onclick = function () {
+        rec.disabled = true; rec.textContent = 'Starting…';
+        api('/reports/' + encodeURIComponent(rep.id) + '/practice', { method: 'POST', body: {} }).then(function (r) {
+          location.href = '/sat-exam.html?session=' + encodeURIComponent(r.sessionId);
+        }).catch(function (e) {
+          rec.disabled = false; rec.textContent = 'Practice recommended skills';
+          toast(e.message || 'Could not start practice.');
+        });
+      };
+    } catch (e) { /* report is optional */ }
   }
 
   // ---------------------------------------------------------------- task

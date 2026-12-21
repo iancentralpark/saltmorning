@@ -136,6 +136,7 @@
     .roster { max-height: 240px; overflow: auto; border: 1.5px solid var(--line); border-radius: 10px; padding: .3rem; }
     .roster label { display: flex; align-items: center; gap: .55rem; padding: .3rem .5rem; border-radius: 7px; font-size: .92rem; }
     .roster label:hover { background: #f4f7fb; }
+    .roster label select { margin-left: auto; }
     .cand { max-height: 52vh; overflow: auto; border: 1px solid var(--line); border-radius: 12px; margin-top: .7rem; }
     .cand .qrow { grid-template-columns: 92px minmax(0, 1fr) auto; }
 
@@ -189,6 +190,7 @@
     <div class="brand"><span class="logo">S</span>SAT 모의고사</div>
     <nav id="nav">
       <button type="button" data-view="sets" class="on">시험 세트</button>
+      <button type="button" data-view="practice">연습 부여</button>
       <button type="button" data-view="assigned">배정 현황</button>
       <button type="button" data-view="stats">통계</button>
     </nav>
@@ -198,6 +200,6 @@
   <main id="main"><p class="muted">불러오는 중…</p></main>
   <div id="layer"></div>
   <div id="toast" class="hidden"></div>
-  <script src="/js/sat-tests.js?v=20261130del1"></script>
+  <script src="/js/sat-tests.js?v=20261221practice1"></script>
 </body>
 </html>
