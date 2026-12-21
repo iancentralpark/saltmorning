@@ -88,6 +88,17 @@ async function main() {
       { heading: '정리표', blockType: 'TABLE', step: 'STEP 01', page: 4,
         table: { headers: ['종류', '공식'], rows: [['긍정문', '주어 + ____'], ['부정문', '주어 + ____']] },
         reveals: ['be동사', 'not'], script: '표 설명' },
+      { heading: '관사의 종류와 쓰임', blockType: 'TABLE', step: 'STEP 01', page: 4,
+        table: {
+          headers: ['관사', '형태·공식', '의미 및 쓰임', '대표 예문'],
+          rows: [
+            ['a', 'a + ____로 시작하는 가산 단수명사', '하나의, 처음 말하는 것', 'I have a pen.'],
+            ['an', 'an + ____로 시작하는 가산 단수명사', '하나의, 처음 말하는 것', 'She has an apple.'],
+            ['the', 'the + ____ 명사', '그, 서로 아는 것', 'The pen is blue.'],
+            ['무관사', '복수명사·불가산명사 + ____', '일반적인 것을 말함', 'I like dogs.']
+          ]
+        },
+        reveals: ['자음 소리', '모음 소리', '특정한', '관사 없이'], script: '관사 표' },
       { heading: '함정', blockType: 'TRAP', step: 'STEP 02', page: 5,
         wrongRight: [{ wrong: 'She run.', right: '____' }], reveals: ['She runs.', '3인칭 단수'], script: '함정 설명' },
       { heading: '퀴즈', blockType: 'QUIZ', step: 'STEP 03', page: 6,
@@ -110,10 +121,23 @@ async function main() {
     assert.equal(await page.$eval('.slide:nth-child(1) .blank.reveal:nth-of-type(2) .blank-ans', el => getComputedStyle(el).opacity), '1');
     assert.equal(await page.$$eval('.slide:nth-child(2) td .blank.reveal', els => els.length), 2);
     assert.equal(await page.$$eval('.slide:nth-child(2) div.reveal', els => els.length), 0);
-    assert.equal(await page.$$eval('.slide:nth-child(3) .r .blank.reveal', els => els.length), 1);
-    assert.equal(await page.$$eval('.slide:nth-child(3) div.reveal', els => els.length), 1);
-    assert.equal(await page.$$eval('.slide:nth-child(4) .quiz .blank.reveal', els => els.length), 0);
-    assert.equal(await page.$$eval('.slide:nth-child(4) div.reveal', els => els.length), 2);
+    assert.equal(await page.$$eval('.slide:nth-child(3) td .blank.reveal', els => els.length), 4);
+    assert.equal(await page.$$eval('.slide:nth-child(3) div.reveal', els => els.length), 0);
+    assert.equal(await page.$$eval('.slide:nth-child(3) td .blank-ans', els => els.map(el => el.textContent).join('|')), '자음 소리|모음 소리|특정한|관사 없이');
+    for (let n = 0; n < 4; n++) await page.keyboard.press('ArrowRight');
+    assert.equal(await page.$eval('output', el => el.textContent), '3 / 5 · 0/4');
+    assert.equal(await page.$$eval('.slide:nth-child(3) td .blank-ans', els => els.map(el => getComputedStyle(el).opacity).join('|')), '0|0|0|0');
+    for (const step of [1, 2, 3, 4]) {
+      await page.keyboard.press('Space');
+      assert.equal(await page.$eval('output', el => el.textContent), `3 / 5 · ${step}/4`);
+      assert.equal(await page.$$eval('.slide:nth-child(3) td .blank-ans', els => els.filter(el => getComputedStyle(el).opacity === '1').map(el => el.textContent).join('|')),
+        ['자음 소리', '모음 소리', '특정한', '관사 없이'].slice(0, step).join('|'));
+      assert.equal(await page.$$eval('.slide:nth-child(3) div.reveal', els => els.length), 0);
+    }
+    assert.equal(await page.$$eval('.slide:nth-child(4) .r .blank.reveal', els => els.length), 1);
+    assert.equal(await page.$$eval('.slide:nth-child(4) div.reveal', els => els.length), 1);
+    assert.equal(await page.$$eval('.slide:nth-child(5) .quiz .blank.reveal', els => els.length), 0);
+    assert.equal(await page.$$eval('.slide:nth-child(5) div.reveal', els => els.length), 2);
   } finally {
     await browser.close();
   }
@@ -137,6 +161,10 @@ async function main() {
       for (const text of ['STEP 02', 'They', 'Which?', 'Correct']) assert.ok(second.includes(text));
     }
   }
+  const clinic = require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/tools/grammar-clinic.html'), 'utf8');
+  assert.match(clinic, /textbook-board\.js\?v=20261221blank1/);
+  assert.match(clinic, /textbook-studio\.js\?v=20261221blank1/);
+  assert.doesNotMatch(clinic, /textbook-board\.js\?v=1"/);
   console.log('Textbook lecture player, overflow checks and all five export formats passed.');
 }
 

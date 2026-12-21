@@ -53,6 +53,11 @@ app.use(express.static(path.join(__dirname, '..', 'public'), {
     if (/\.html$/i.test(filePath)) {
       res.setHeader('Cache-Control', 'no-cache');
     }
+    // The lecture player is loaded by a versioned script tag. A 7-day cache on
+    // the old URL kept the presenter listing blank answers under the table.
+    if (/\/tools\/textbook-(?:board|studio)\.js$/i.test(filePath)) {
+      res.setHeader('Cache-Control', 'no-cache');
+    }
     if (/student-debrief\.html$/i.test(filePath)) {
       const { FRAME_ANCESTORS } = require('./services/debriefLaunchService');
       res.setHeader('Content-Security-Policy', 'frame-ancestors ' + FRAME_ANCESTORS);
