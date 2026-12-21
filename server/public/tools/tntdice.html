@@ -261,13 +261,10 @@
           </div>
         </div>
         <div class="field">
-          <label><input type="checkbox" id="swapPass" checked> Leader may Pass on Swap</label>
-        </div>
-        <div class="field">
           <label><input type="checkbox" id="useDeck"> Use saved / generated question deck (optional)</label>
         </div>
         <p class="hint" id="activeDeckHint">Questions can be asked offline. Start anytime — Correct unlocks the dice.</p>
-        <p class="hint">Dice: 1–3 add points · 4 = +4 or Shield (blocks one Swap or TNT) · 5 = Swap (this turn’s points included) · 6 = TNT (score goes to 0)</p>
+        <p class="hint">Dice: 1–3 add points · 4 = +4 or Shield (blocks one Swap or TNT) · 5 = Swap, required (this turn’s points included) · 6 = TNT (score goes to 0)</p>
         <div style="text-align:center;margin-top:.85rem;">
           <button type="button" class="btn btn-danger" id="startBtn" style="padding:.75rem 1.5rem;font-size:1.1rem;">
             Start Game ▶
@@ -435,11 +432,8 @@
   <div class="modal-back" id="swapModal">
     <div class="modal">
       <h3>🔄 SWAP scores</h3>
-      <p class="hint" id="swapHint">Select a team. This turn’s points are included in the swap.</p>
+      <p class="hint" id="swapHint">You must swap. Pick a team. This turn’s points are included.</p>
       <div class="actions" id="swapChoices" style="flex-direction:column;"></div>
-      <div class="actions" style="margin-top:.75rem;">
-        <button type="button" class="btn btn-ghost" id="swapPassBtn" style="display:none;">Pass</button>
-      </div>
     </div>
   </div>
   <div class="modal-back" id="face4Modal">
@@ -1107,8 +1101,8 @@
     var pot = state.play.pot;
     var mine = board[me].banked + pot;
     $('swapHint').textContent = pot
-      ? 'Your swap total is ' + mine + ' (' + board[me].banked + ' banked + ' + pot + ' this turn). Pick a team.'
-      : 'Your swap total is ' + mine + '. Pick a team.';
+      ? 'You must swap. Your total is ' + mine + ' (' + board[me].banked + ' banked + ' + pot + ' this turn). Pick a team.'
+      : 'You must swap. Your total is ' + mine + '. Pick a team.';
     var box = $('swapChoices');
     box.innerHTML = state.play.order.filter(function (id) { return id !== me; }).map(function (id) {
       return '<button type="button" class="btn btn-primary" data-swap="' + id + '" style="width:100%;">' +
@@ -1118,10 +1112,6 @@
     box.querySelectorAll('[data-swap]').forEach(function (btn) {
       btn.addEventListener('click', function () { resolveSwap(btn.getAttribute('data-swap')); });
     });
-    var isLeader = state.play.order.every(function (id) {
-      return id === me || board[id].banked <= board[me].banked;
-    });
-    $('swapPassBtn').style.display = (state.play.swapPass && isLeader) ? '' : 'none';
     $('swapModal').classList.add('show');
   }
   function resolveSwap(targetId) {
@@ -1246,7 +1236,6 @@
       round: 1,
       roundCap: parseInt($('roundCap').value, 10) || 0,
       target: parseInt($('targetScore').value, 10) || 50,
-      swapPass: !!$('swapPass').checked,
       qIndex: 0,
       canRoll: false,
       phase: 'challenge',
@@ -1301,11 +1290,6 @@
   $('startBtn').addEventListener('click', startGame);
   $('rollAgainBtn').addEventListener('click', doRoll);
   $('bankBtn').addEventListener('click', bankScore);
-  $('swapPassBtn').addEventListener('click', function () {
-    $('swapModal').classList.remove('show');
-    log(TEAM_META[currentTeam()].name + ' passed on Swap.');
-    enterDecision();
-  });
   $('face4Points').addEventListener('click', function () {
     $('face4Modal').classList.remove('show');
     state.play.pot += 4;
