@@ -16,17 +16,17 @@ const REUSE_MS = 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PRESET_DAYS = { '14d': 14, '28d': 28, '56d': 56 };
 const PRESET_KO = { '14d': '최근 2주', '28d': '최근 4주', '56d': '최근 8주', all: '전체 기간' };
-const PRESET_EN = { '14d': 'the last 2 weeks', '28d': 'the last 4 weeks', '56d': 'the last 8 weeks', all: 'all finished work' };
+const PRESET_EN = { '14d': 'the last 2 weeks', '28d': 'the last 4 weeks', '56d': 'the last 8 weeks', all: 'all practice so far' };
 
 const EXTRA_KO = {
-  'Craft and Structure': '하루 4문장만 보기를 가리고, 빈칸의 뜻을 먼저 말한 뒤 사전을 봅니다.',
-  'Information and Ideas': '짧은 문단에서 질문이 묻는 문장 하나에 밑줄을 긋는 연습을 4개만 합니다.',
-  'Standard English Conventions': '한 문장을 주어·동사, 대명사, 구두점 세 번으로 나눠 읽습니다. 하루 6문장.',
-  'Expression of Ideas': '문장이 문단에서 하는 일(추가, 대조, 결론)을 먼저 적고, 그 일만 하는 문장을 고릅니다.',
-  Algebra: '식을 풀기 전에 관계를 한 줄로 적습니다. 막히면 보기를 원래 식에 대입합니다.',
-  'Advanced Math': '선형, 이차, 지수 중 무엇인지 먼저 적고, 그 꼴로 바꾼 뒤 묻는 값만 읽습니다.',
-  'Problem-Solving and Data Analysis': '표나 그래프의 단위를 먼저 읽고, 계산 전에 대략의 크기를 말합니다.',
-  'Geometry and Trigonometry': '주어진 길이를 스케치에 적고, 묻는 것을 표시한 다음에 공식을 씁니다.'
+  'Craft and Structure': '하루 네 문장만 보기를 가리고, 빈칸에 들어갈 뜻을 먼저 말해 본 뒤 사전을 보게 하세요.',
+  'Information and Ideas': '짧은 글에서 질문이 묻는 문장 하나에 밑줄을 긋는 연습을 네 개만 하게 하세요.',
+  'Standard English Conventions': '한 문장을 주어와 동사, 대명사, 구두점 순서로 세 번 나눠 읽게 하세요. 하루 여섯 문장이면 됩니다.',
+  'Expression of Ideas': '그 문장이 글에서 하는 일(덧붙이기, 대조, 마무리)을 먼저 적고, 그 일만 하는 문장을 고르게 하세요.',
+  Algebra: '식을 풀기 전에 관계를 한 줄로 적게 하세요. 막히면 보기를 원래 식에 넣어 보게 하세요.',
+  'Advanced Math': '일차식인지, 이차식인지, 지수식인지 먼저 적고, 그 모양으로 바꾼 뒤 묻는 값만 읽게 하세요.',
+  'Problem-Solving and Data Analysis': '표나 그래프의 단위를 먼저 읽고, 계산하기 전에 답이 대략 얼마인지 말하게 하세요.',
+  'Geometry and Trigonometry': '주어진 길이를 그림에 적고, 묻는 것을 표시한 다음에 공식을 쓰게 하세요.'
 };
 
 const STUDY_HINTS = {
@@ -36,7 +36,7 @@ const STUDY_HINTS = {
   'Expression of Ideas': 'Ask what the sentence is doing in the paragraph (add, contrast, conclude). Keep the choice that serves that job with the fewest extra words.',
   Algebra: 'Write the relationship before you compute. Isolate the target variable; plug a choice back in if the algebra stalls.',
   'Advanced Math': 'Name the form (linear, quadratic, exponential). Rewrite to that form, then read what the question wants — intercept, rate, or solution.',
-  'Problem-Solving and Data Analysis': 'Read the units on the table or graph first. Estimate a reasonable size, then compute; dump choices that ignore the unit or the sample.',
+  'Problem-Solving and Data Analysis': 'Read the units on the table or graph first. Estimate a reasonable size, then compute. Set aside choices that ignore the unit or the sample.',
   'Geometry and Trigonometry': 'Sketch and label given measures. Mark what is asked. Use a triangle or circle identity only after the diagram is complete.'
 };
 
@@ -93,7 +93,7 @@ function resolvePeriod(input, now) {
     return {
       preset: 'all', from: null, to: null, fromMs: null, toMs: null, compareFromMs: null,
       label: PRESET_KO.all, labelEn: PRESET_EN.all,
-      compareLabel: '앞선 기록', compareLabelEn: 'the earlier half of the same work',
+      compareLabel: '앞선 절반', compareLabelEn: 'the earlier half',
       key: 'all'
     };
   }
@@ -349,9 +349,9 @@ async function gatherProfile(studentId, periodInput, now) {
   const view = Object.assign({}, publicPeriod(period));
   const capped = r.rows.length >= 4000;
   if (period.preset === 'all' && useRecent && recent.asked !== overall.asked) {
-    view.label = capped ? '최근 4000문항 중 나중 절반' : '전체 기간 중 최근 절반';
-    view.labelEn = capped ? 'the later half of the latest 4,000 answers' : 'the more recent half of all finished work';
-    view.compareLabel = capped ? '최근 4000문항의 앞선 절반' : '전체 기간의 앞선 절반';
+    view.label = capped ? '최근 4000문항 중 뒤쪽 절반' : '전체 기록 중 최근 절반';
+    view.labelEn = capped ? 'the later half of the latest 4,000 answers' : 'the more recent half of all practice';
+    view.compareLabel = capped ? '최근 4000문항의 앞쪽 절반' : '전체 기록의 앞선 절반';
     view.compareLabelEn = 'the earlier half';
   }
   let review = { open: 0, done: 0, total: 0 };
@@ -401,107 +401,112 @@ function bandForSkill(row) {
 }
 
 function evidenceKo(s) {
-  const bits = [s.asked + '문항 중 정답 ' + (s.correct == null ? '?' : s.correct) + '개 (' + s.percent + '%)'];
-  if (s.easyWrong) bits.push('쉬운 문항 오답 ' + s.easyWrong);
-  if (s.medianSec != null) bits.push('풀이 시간 중앙값 ' + s.medianSec + '초');
-  if (s.slowN) bits.push('2분 초과 ' + s.slowN);
-  if (s.rushWrongN) bits.push('25초 안 오답 ' + s.rushWrongN);
-  if (s.markedWrongN) bits.push('표시 후 오답 ' + s.markedWrongN);
-  if (s.elimHesitateN) bits.push('보기를 둘 이상 지우고 오답 ' + s.elimHesitateN);
-  if (s.blankN) bits.push('무응답 ' + s.blankN);
-  if (s.repeatN) bits.push('같은 문항 재오답 ' + s.repeatN);
-  return bits.join(' · ');
+  const bits = [s.asked + '문항 중 ' + (s.correct == null ? '?' : s.correct) + '문항을 맞혔습니다(' + s.percent + '%).'];
+  if (s.easyWrong) bits.push('쉬운 문항을 ' + s.easyWrong + '개 틀렸습니다.');
+  if (s.medianSec != null) bits.push('한 문항에 보통 ' + s.medianSec + '초가 걸렸습니다.');
+  if (s.slowN) bits.push('2분을 넘긴 문항이 ' + s.slowN + '개입니다.');
+  if (s.rushWrongN) bits.push('25초 안에 틀린 문항이 ' + s.rushWrongN + '개입니다.');
+  if (s.markedWrongN) bits.push('표시해 둔 뒤에도 틀린 문항이 ' + s.markedWrongN + '개입니다.');
+  if (s.elimHesitateN) bits.push('보기를 둘 이상 지우고도 틀린 문항이 ' + s.elimHesitateN + '개입니다.');
+  if (s.blankN) bits.push('답을 비운 문항이 ' + s.blankN + '개입니다.');
+  if (s.repeatN) bits.push('같은 문항을 다시 틀린 문제가 ' + s.repeatN + '개 있습니다.');
+  return bits.join(' ');
 }
 
 function patternKo(s) {
   const bits = [];
-  if (s.easyWrong >= 2) bits.push('쉬운 문항에서도 반복해서 틀립니다. 유형 이름이 아니라, 풀이 첫 단계가 아직 자동으로 나오지 않습니다.');
-  if (s.rushWrongN >= 2) bits.push('25초 안에 찍고 틀린 문항이 ' + s.rushWrongN + '개입니다. 질문이 묻는 것을 읽기 전에 보기를 고릅니다.');
-  if (s.slowN >= 2) bits.push('2분 넘게 머문 문항이 ' + s.slowN + '개입니다. 공식을 몰라서라기보다 어디서 시작할지 망설입니다.');
-  if (s.elimHesitateN >= 2) bits.push('보기를 둘 이상 지우고도 틀린 문항이 ' + s.elimHesitateN + '개입니다. 마지막 두 개의 차이를 문장으로 말하지 못합니다.');
-  if (s.markedWrongN >= 2) bits.push('표시해 두고도 틀린 문항이 ' + s.markedWrongN + '개입니다. 다시 봐도 판단 기준이 없습니다.');
-  if (s.blankN >= 2) bits.push('비운 문항이 ' + s.blankN + '개입니다. 시간 부족이거나 시작 방법을 모릅니다.');
-  if (s.repeatN >= 1) bits.push('같은 문항을 다시 틀린 기록이 있습니다. 해설을 보고도 같은 실수가 남습니다.');
-  if (!bits.length) bits.push('이 유형 정답률이 ' + s.percent + '%입니다. 맞은 풀이를 다음 문항에 그대로 쓰지 못합니다.');
+  if (s.easyWrong >= 2) bits.push('쉬운 문항에서도 틀립니다. 이 유형을 푸는 첫 단계가 아직 손에 익지 않았습니다.');
+  if (s.rushWrongN >= 2) bits.push('질문이 무엇을 묻는지 다 읽기 전에 답을 고르는 경우가 있습니다.');
+  if (s.slowN >= 2) bits.push('2분 넘게 걸린 문항이 있습니다. 어디서부터 풀지 망설이는 모습이 보입니다.');
+  if (s.elimHesitateN >= 2) bits.push('보기를 지운 뒤에도 마지막에 남은 두 보기 중 무엇을 고를지 기준이 약합니다.');
+  if (s.markedWrongN >= 2) bits.push('다시 보려고 표시한 문항도 틀립니다. 한 번 더 봐도 확신이 서지 않습니다.');
+  if (s.blankN >= 2) bits.push('답을 비운 문항이 있습니다. 시간이 모자랐거나, 어떻게 시작할지 몰랐을 수 있습니다.');
+  if (s.repeatN >= 1) bits.push('해설을 본 뒤에도 같은 실수가 남아 있습니다.');
+  if (!bits.length) bits.push('한 번 맞힌 풀이를 다음 문항에도 쓰도록 연습하면 됩니다.');
   return bits.join(' ');
 }
 
 function patternEn(s) {
-  if (s.rushWrongN >= 2) return 'Several wrong answers came in under 25 seconds, before the question was really read.';
-  if (s.slowN >= 2) return 'Several items took more than two minutes. The student hesitates on how to start, rather than missing a formula name.';
-  if (s.easyWrong >= 2) return 'Easy items are still missed, so the first step of this skill is not automatic yet.';
-  if (s.elimHesitateN >= 2) return 'Two choices get eliminated, and the last decision is still wrong.';
-  if (s.markedWrongN >= 2) return 'Items marked for review are still answered incorrectly on the second look.';
-  if (s.repeatN >= 1) return 'The same item was missed again after it had already been seen.';
-  return s.percent + '% correct across ' + s.asked + ' items in ' + s.skill + '.';
+  if (s.rushWrongN >= 2) return 'Several wrong answers came in under 25 seconds, before the question was fully read.';
+  if (s.slowN >= 2) return 'Several questions took more than two minutes. The student is unsure how to start.';
+  if (s.easyWrong >= 2) return 'Easy questions are still missed, so the first step of this skill is not steady yet.';
+  if (s.elimHesitateN >= 2) return 'The student crosses out two choices and still picks the wrong one.';
+  if (s.markedWrongN >= 2) return 'Questions marked for a second look are still wrong.';
+  if (s.repeatN >= 1) return 'The same question was missed again after the student had already seen it.';
+  return s.skill + ' is ' + s.percent + '% on ' + s.asked + ' questions.';
 }
 
 function practiceKo(s) {
-  if (s.rushWrongN >= 2) return '시간 제한 없이 8문항. 보기를 보기 전에 질문이 묻는 것을 한 줄로 적게 하고, 한 문항에 최소 40초를 쓰게 합니다.';
-  if (s.slowN >= 2) return '시간 제한 없이 8문항을 단계를 적으며 풉니다. 정답률이 70%를 넘은 뒤에만 문항당 75초로 6문항을 더 합니다.';
-  if (s.easyWrong >= 2) return '쉬운 문항만 연속 4개를 맞힐 때까지 풀고, 그 다음 보통 난이도를 섞습니다. 맞힐 때까지는 시간을 재지 않습니다.';
-  if (s.elimHesitateN >= 2) return '8문항을 시간 제한 없이 풉니다. 보기를 둘 지운 뒤, 남은 둘의 차이를 한 문장으로 적고 고르게 합니다.';
-  if (s.repeatN >= 1) return '이미 틀린 문항을 해설 없이 다음 날 다시 풀게 합니다. 또 틀리면 그 스킬만 4문항을 새로 줍니다.';
-  return '시간 제한 없는 8문항입니다. 틀린 문항은 다음 문항으로 가기 전에 해설을 읽고, 왜 그 보기를 골랐는지 한 줄로 남깁니다.';
+  if (s.rushWrongN >= 2) return '시간 제한 없이 8문항을 주세요. 보기를 보기 전에 질문이 무엇을 묻는지 한 줄로 적게 하고, 한 문항에 적어도 40초를 쓰게 하세요.';
+  if (s.slowN >= 2) return '시간 제한 없이 8문항을 풀게 하고, 풀이 단계를 적게 하세요. 정답률이 70%를 넘은 뒤에만 문항당 75초로 6문항을 더 주세요.';
+  if (s.easyWrong >= 2) return '쉬운 문항만 네 개를 연달아 맞힐 때까지 풀게 한 뒤, 보통 난이도를 섞으세요. 그때까지는 시간을 재지 마세요.';
+  if (s.elimHesitateN >= 2) return '시간 제한 없이 8문항을 주세요. 보기 두 개를 지운 뒤, 남은 두 보기의 차이를 한 문장으로 적고 고르게 하세요.';
+  if (s.repeatN >= 1) return '이미 틀린 문항을 다음 날 해설 없이 다시 풀게 하세요. 또 틀리면 그 유형만 새 문항 4개를 주세요.';
+  return '시간 제한 없이 8문항을 주세요. 틀린 문항은 다음으로 넘어가기 전에 해설을 읽고, 왜 그 보기를 골랐는지 한 줄로 적게 하세요.';
 }
 
 function practiceEn(s) {
-  if (s.rushWrongN >= 2) return 'Assign 8 untimed items. Before the choices, the student writes what the question asks and spends at least 40 seconds.';
-  if (s.slowN >= 2) return 'Assign 8 untimed items with the steps written down. Add a 6-item set at 75 seconds each only after accuracy is 70% or better.';
-  if (s.easyWrong >= 2) return 'Stay on easy items until 4 in a row are correct, then mix in medium. Keep this untimed.';
-  if (s.elimHesitateN >= 2) return 'On 8 untimed items, eliminate two choices and write how the last two differ before picking.';
-  if (s.repeatN >= 1) return 'Redo the missed items the next day with the explanation covered. If the same miss returns, assign 4 new items of that skill.';
-  return 'Assign an untimed 8-question set. Read the explanation for every miss before the next item.';
+  if (s.rushWrongN >= 2) return 'Give 8 untimed questions. Before looking at the choices, the student writes what the question is asking and spends at least 40 seconds on each one.';
+  if (s.slowN >= 2) return 'Give 8 untimed questions and have the student write down each step. Add 6 questions at 75 seconds each only after the score is at least 70%.';
+  if (s.easyWrong >= 2) return 'Stay on easy questions until 4 in a row are correct, then mix in medium questions. Do not time this yet.';
+  if (s.elimHesitateN >= 2) return 'On 8 untimed questions, cross out two choices and write how the last two differ before picking.';
+  if (s.repeatN >= 1) return 'The next day, redo the missed questions with the explanation covered. If the same miss comes back, give 4 new questions of that skill.';
+  return 'Give an untimed set of 8 questions. Read the explanation for every miss before moving on.';
 }
 
 function reportCardLine(s) {
-  let bit = s.skill + ' is ' + s.percent + '% on ' + s.asked + ' items';
-  if (s.slowN >= 2) bit += ', with ' + s.slowN + ' items over two minutes';
-  else if (s.rushWrongN >= 2) bit += ', with ' + s.rushWrongN + ' rushed wrong answers';
-  else if (s.easyWrong >= 2) bit += ', including ' + s.easyWrong + ' easy misses';
-  else if (s.elimHesitateN >= 2) bit += ', after eliminating choices and still missing';
+  let bit = s.correct == null
+    ? s.skill + ' is ' + s.percent + '% on ' + s.asked + ' questions'
+    : s.skill + ': ' + s.correct + ' of ' + s.asked + ' questions correct (' + s.percent + '%)';
+  if (s.slowN >= 2) bit += ', and ' + s.slowN + ' of those took more than two minutes';
+  else if (s.rushWrongN >= 2) bit += ', with ' + s.rushWrongN + ' wrong answers in under 25 seconds';
+  else if (s.easyWrong >= 2) bit += ', including ' + s.easyWrong + ' easy questions missed';
+  else if (s.elimHesitateN >= 2) bit += '. Two choices were crossed out, and the answer was still wrong';
   return bit + '.';
 }
 
 function reportCardComment(profile, weak, movement) {
-  const period = (profile.period && profile.period.labelEn) || 'Recent practice';
+  const period = (profile.period && profile.period.labelEn) || 'recent practice';
   if (!profile.asked) {
-    return 'In ' + period + ', this student has not finished a practice set, so there is not enough evidence for a score comment yet. Assign a short mixed set before writing the comment.';
+    return 'During ' + period + ', this student did not finish a practice set, so there is not enough work yet for a comment. Give a short mixed set, then write the comment.';
   }
-  let text = 'In ' + period + ', this student answered ' + profile.asked + ' items at ' + profile.percent + '% correct.';
+  let text = 'During ' + period + ', this student answered ' + profile.asked + ' practice questions and got ' + profile.percent + '% right.';
   const snap = profile.snapshot || {};
-  if (snap.medianSec != null) text += ' The median time was ' + snap.medianSec + ' seconds.';
+  if (snap.medianSec != null) text += ' A typical question took about ' + snap.medianSec + ' seconds.';
   if (weak[0]) {
     text += ' ' + reportCardLine(weak[0]) + ' ' + practiceEn(weak[0]);
   } else {
-    text += ' No skill is currently weak enough to single out.';
+    text += ' No skill stands out as a current weakness. Next class, keep a mixed practice set going.';
   }
   if (movement.overcome[0]) {
     const won = movement.overcome[0];
-    text += ' ' + won.skill + ' improved from ' + won.previousPercent + '% to ' + won.percent + '% and should not be treated as a current weakness.';
+    text += ' ' + won.skill + ' rose from ' + won.previousPercent + '% to ' + won.percent + '%, so it is no longer a current weakness.';
   }
-  if (snap.rushedWrong >= 3) text += ' Rushing is part of the pattern: ' + snap.rushedWrong + ' wrong answers came in under 25 seconds.';
-  if (snap.slowItems >= 3) text += ' ' + snap.slowItems + ' items took more than two minutes, so the next set should separate "does not know" from "hesitates."';
-  text += ' Next class: one untimed 8-item set on the weak skill, then a short timed set only after accuracy is at least 70%.';
+  if (snap.rushedWrong >= 3 && !(weak[0] && weak[0].rushWrongN >= 2)) {
+    text += ' ' + snap.rushedWrong + ' wrong answers came in under 25 seconds, so the student is choosing before reading the question.';
+  }
+  if (snap.slowItems >= 3 && !(weak[0] && weak[0].slowN >= 2)) {
+    text += ' ' + snap.slowItems + ' questions took more than two minutes. The next set should show whether the student does not know the skill or is hesitating.';
+  }
   return text;
 }
 
 function teacherSummaryKo(profile, weak, movement) {
   const label = (profile.period && profile.period.label) || '이 기간';
-  if (!profile.asked) return label + '에 끝낸 풀이가 없습니다. 짧은 연습을 끝낸 뒤 다시 만들어야 약점을 말할 수 있습니다.';
-  const bits = [label + '에 ' + profile.asked + '문항, 정답률 ' + profile.percent + '%입니다.'];
+  if (!profile.asked) return label + ' 동안 끝낸 연습이 없습니다. 짧은 연습을 마친 뒤 다시 만들면 약점을 볼 수 있습니다.';
+  const bits = [label + ' 동안 ' + profile.asked + '문항을 풀었고, 정답률은 ' + profile.percent + '%입니다.'];
   const snap = profile.snapshot || {};
   if (profile.period && profile.period.preset === 'all' && snap.overallAsked && snap.overallAsked !== profile.asked) {
-    bits.push('전체는 ' + snap.overallAsked + '문항, 정답률 ' + snap.overallPercent + '%입니다.');
+    bits.push('전체 기록은 ' + snap.overallAsked + '문항이고, 정답률은 ' + snap.overallPercent + '%입니다.');
   }
   if (movement.overcome.length) {
-    bits.push('이전 약점 중 ' + movement.overcome.map((s) => s.skill + '(' + s.previousPercent + '%→' + s.percent + '%)').join(', ') + ' 는 이번 기간에 극복했습니다.');
+    bits.push(movement.overcome.map((s) => s.skill + '는 ' + s.previousPercent + '%에서 ' + s.percent + '%로 올랐습니다').join('. ') + '. 지금은 약점으로 보지 않아도 됩니다.');
   }
-  if (weak[0]) bits.push('지금 점수를 올리는 지점은 ' + weak.slice(0, 2).map((s) => s.skill).join(', ') + '입니다.');
-  if (snap.slowItems >= 3) bits.push('2분을 넘긴 문항이 ' + snap.slowItems + '개라, 모르는 것과 망설이는 것을 나눠 연습해야 합니다.');
-  if (snap.rushedWrong >= 3) bits.push('25초 안에 틀린 답이 ' + snap.rushedWrong + '개라, 읽기 전에 고르는 습관이 있습니다.');
-  if (snap.capped) bits.push('기록이 많아 최근 4000문항만 봤습니다.');
-  if (profile.asked < 12) bits.push('문항 수가 적어 이번 진단은 잠정적입니다.');
+  if (weak[0]) bits.push('점수를 올리려면 ' + weak.slice(0, 2).map((s) => s.skill).join(', ') + '부터 보면 됩니다.');
+  if (snap.slowItems >= 3) bits.push('2분을 넘긴 문항이 ' + snap.slowItems + '개입니다. 모르는 문제와 알지만 망설이는 문제를 나눠서 연습해 주세요.');
+  if (snap.rushedWrong >= 3) bits.push('25초 안에 틀린 문항이 ' + snap.rushedWrong + '개입니다. 질문을 다 읽기 전에 답을 고르는 습관이 있습니다.');
+  if (snap.capped) bits.push('기록이 많아서 최근 4000문항만 봤습니다.');
+  if (profile.asked < 12) bits.push('문항이 12개보다 적어, 이번 내용은 참고만 해 주세요.');
   return bits.join(' ');
 }
 
@@ -545,45 +550,45 @@ function heuristicReport(profile) {
     howToStudy: STUDY_HINTS[s.domain] || 'Do a short mixed set of this skill, then retry the ones you missed.',
     howToPractice: practiceEn(s),
     howToPracticeKo: practiceKo(s),
-    extraStudyKo: EXTRA_KO[s.domain] || '틀린 문항의 해설을 읽고, 다음 날 같은 유형 4문항을 다시 풉니다.',
+    extraStudyKo: EXTRA_KO[s.domain] || '틀린 문항의 해설을 읽고, 다음 날 같은 유형 4문항을 다시 풀게 하세요.',
     reportCardLine: reportCardLine(s)
   }));
   const plan = [];
   if (weak[0]) {
-    plan.push({ titleKo: weak[0].skill + ' 정확도', minutes: 20, whatKo: practiceKo(weak[0]), whatEn: practiceEn(weak[0]) });
+    plan.push({ titleKo: weak[0].skill + ' 연습', minutes: 20, whatKo: practiceKo(weak[0]), whatEn: practiceEn(weak[0]) });
     plan.push({
-      titleKo: '다음 날 오답만',
+      titleKo: '다음 날, 틀린 문항만',
       minutes: 10,
-      whatKo: '어제 틀린 문항만 해설을 덮고 다시 풉니다. 같은 실수가 나오면 그 유형만 4문항을 더 합니다.',
-      whatEn: 'The next day, redo only the misses with the explanation covered.'
+      whatKo: '어제 틀린 문항만 해설을 가리고 다시 풀게 하세요. 같은 실수를 하면 그 유형만 4문항을 더 주세요.',
+      whatEn: 'The next day, redo only the missed questions with the explanation covered.'
     });
     if ((weak[0].slowN || 0) >= 2 || (weak[0].rushWrongN || 0) >= 2) {
       plan.push({
-        titleKo: '시간 조절',
+        titleKo: '시간 맞추기',
         minutes: 12,
         whatKo: weak[0].rushWrongN >= 2
-          ? '문항당 최소 40초. 보기를 보기 전에 질문이 묻는 것을 한 줄로 적습니다.'
-          : '정답률 70%가 된 뒤에만 문항당 75초로 6문항을 풉니다.',
+          ? '한 문항에 적어도 40초를 쓰게 하세요. 보기를 보기 전에 질문이 무엇을 묻는지 한 줄로 적게 하세요.'
+          : '정답률이 70%가 된 뒤에만 문항당 75초로 6문항을 풀게 하세요.',
         whatEn: weak[0].rushWrongN >= 2
-          ? 'Minimum 40 seconds per item. Write what is asked before looking at the choices.'
-          : 'Only after 70% accuracy, do 6 items at 75 seconds each.'
+          ? 'Spend at least 40 seconds on each question. Write what is being asked before looking at the choices.'
+          : 'Only after the score is at least 70%, do 6 questions at 75 seconds each.'
       });
     }
   }
   const headline = !src.asked
-    ? 'Finish a practice set so we can see what to work on.'
+    ? 'Finish a practice set, and this report will show what to work on.'
     : weak.length
-      ? 'Focus next on ' + weak.slice(0, 2).map((s) => s.skill).join(' and ') + '.'
+      ? 'Practice ' + weak.slice(0, 2).map((s) => s.skill).join(' and ') + ' next.'
       : movement.overcome.length
-        ? movement.overcome[0].skill + ' has improved. Keep a mixed daily set going.'
-        : 'Accuracy looks even — keep a mixed daily set going.';
+        ? movement.overcome[0].skill + ' is better. Keep a mixed daily set going.'
+        : 'The scores are even. Keep a mixed daily set going.';
   const headlineKo = !src.asked
     ? '이 기간에 끝낸 연습이 없습니다.'
     : weak.length
-      ? '지금은 ' + weak.slice(0, 2).map((s) => s.skill).join(', ') + ' 를 먼저 다루는 것이 점수를 올립니다.'
+      ? '지금은 ' + weak.slice(0, 2).map((s) => s.skill).join(', ') + '부터 연습하면 점수가 오릅니다.'
       : movement.overcome.length
-        ? movement.overcome[0].skill + ' 은 이 기간에 나아졌습니다. 혼합 연습을 유지하면 됩니다.'
-        : '두드러진 약점 없이 고릅니다. 혼합 연습을 유지하면 됩니다.';
+        ? movement.overcome[0].skill + '는 이번 기간에 좋아졌습니다. 섞어서 연습하면 됩니다.'
+        : '크게 약한 유형은 없습니다. 섞어서 연습하면 됩니다.';
   return {
     period: src.period || null,
     snapshot: src.snapshot || null,
@@ -601,8 +606,8 @@ function heuristicReport(profile) {
     practicePlan: plan,
     reportCardComment: reportCardComment(src, weak, movement),
     nextStep: recommendedSkills.length
-      ? 'Run an 8-question drill on the skills below, untimed, then check the explanations.'
-      : 'Take a mixed 10-question practice set to gather more evidence.'
+      ? 'Do 8 untimed questions on the skills below, then read the explanations.'
+      : 'Take a mixed set of 10 questions so the next report has more to go on.'
   };
 }
 
@@ -690,16 +695,19 @@ async function tryAi(profile, fallback) {
     }))
   };
   const prompt = [
-    'You are an SAT teacher at Salt Academy writing a practical diagnostic for a Korean high-school student.',
-    'Daily practice is NOT a 400–1600 mock. Use only the numbers in the data. Do not invent skills, counts, or times.',
+    'You are an SAT teacher at Salt Academy writing a practical note for a Korean high-school teacher and student.',
+    'Daily practice is not a 400-1600 mock. Use only the numbers in the data. Do not invent skills, counts, or times.',
     'A skill in movement.overcome was weak before and is fine in this period. Do not list it as a current weakness.',
-    'Diagnose the learning behavior, not just the topic name: rushing, hesitating past two minutes, missing easy items,',
-    'eliminating choices and still missing, marking an item and still missing, or missing the same item again.',
+    'Say what the student is doing: rushing, taking more than two minutes, missing easy questions,',
+    'crossing out choices and still missing, marking a question and still missing, or missing the same question again.',
+    'Write Korean the way a teacher would say it out loud: short sentences and everyday words.',
+    'Do not use 진단, 스킬, 중앙값, or clipped fragments such as "2분 초과 5".',
+    'Write English in plain sentences a student or a report card can use.',
     'Return JSON only with keys:',
     'headline (one English sentence), headlineKo (one Korean sentence),',
     'teacherSummaryKo (3-5 Korean sentences a teacher can act on),',
     'weaknesses: only skills present in the data, with diagnosis, diagnosisKo, howToStudy, howToPractice, howToPracticeKo, extraStudyKo, reportCardLine.',
-    'howToPracticeKo tells the teacher the exact next assignment. extraStudyKo is the short habit outside class.',
+    'howToStudy is advice to the student. howToPracticeKo tells the teacher the exact next assignment. extraStudyKo is the short habit outside class.',
     'practicePlan: up to 3 steps with titleKo, minutes, whatKo, whatEn.',
     'recommendedSkills: at most 3 of the weakest current skills, with section, skill, domain, band, count 4-12.',
     'nextStep: one English sentence. Do not write a report-card paragraph; the app builds that from the numbers.',

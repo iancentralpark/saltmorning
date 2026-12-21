@@ -153,7 +153,7 @@ const recovered = heuristicReport({
 });
 assert.strictEqual(recovered.weaknesses.length, 0);
 assert.ok(recovered.movement.overcome.some((s) => s.skill === 'Linear equations'));
-assert.ok(recovered.reportCardComment.indexOf('should not be treated as a current weakness') >= 0);
+assert.ok(recovered.reportCardComment.indexOf('no longer a current weakness') >= 0);
 
 const slow = heuristicReport({
   asked: 8,

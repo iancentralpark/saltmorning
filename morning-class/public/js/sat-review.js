@@ -99,10 +99,10 @@
   }
 
   function reportPeriodBar() {
-    var opts = [['14d', 'Last 2 weeks'], ['28d', 'Last 4 weeks'], ['56d', 'Last 8 weeks'], ['all', 'All finished work']];
+    var opts = [['14d', 'Last 2 weeks'], ['28d', 'Last 4 weeks'], ['56d', 'Last 8 weeks'], ['all', 'All practice so far']];
     return '<div class="center" style="margin:8px 0"><select id="reportPreset" style="max-width:220px">' +
       opts.map(function (o) { return '<option value="' + o[0] + '"' + (S.reportPreset === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
-      '</select> <button class="btn" id="makeReport">Make report for this period</button></div>';
+      '</select> <button class="btn" id="makeReport">Make my report</button></div>';
   }
 
   function bindReportPeriod() {
@@ -117,7 +117,7 @@
         location.hash = 'report';
         loadReportCard();
       }).catch(function (e) {
-        btn.disabled = false; btn.textContent = 'Make report for this period';
+        btn.disabled = false; btn.textContent = 'Make my report';
         toast(e.message || 'Could not make a report.');
       });
     };
@@ -131,7 +131,7 @@
       var rep = d && d.report;
       if (!rep) {
         box.innerHTML = reportPeriodBar() +
-          '<div class="rv-report"><b>Study report</b>After a few practice sets, generate a short diagnosis of weak skills and what to practice next.</div>';
+          '<div class="rv-report"><b>Study report</b>After a few practice sets, make a report to see what to practice next.</div>';
         if (S.focusReport) { box.scrollIntoView({ behavior: 'smooth', block: 'start' }); S.focusReport = false; }
         bindReportPeriod();
         return;
@@ -144,13 +144,13 @@
       }
       var moved = ((p.movement && p.movement.overcome) || []).slice(0, 2).map(function (s) { return s.skill; });
       var weak = (p.weaknesses || []).slice(0, 3).map(function (w) {
-        return '<div><b>' + esc(w.skill) + '</b> ' + esc(w.howToPractice || w.howToStudy || w.diagnosis || '') + '</div>';
+        return '<div><b>' + esc(w.skill) + '</b> ' + esc(w.howToStudy || w.diagnosis || '') + '</div>';
       }).join('');
       var period = (p.period && (p.period.labelEn || p.period.label)) || 'the last 4 weeks';
       box.innerHTML = reportPeriodBar() +
         '<div class="rv-report"><b>' + esc(p.headline || 'Study report') + '</b>' +
         '<div class="fine">' + esc(period) + '</div>' +
-        (moved.length ? '<div>Improved: ' + esc(moved.join(', ')) + '</div>' : '') +
+        (moved.length ? '<div>Better this period: ' + esc(moved.join(', ')) + '</div>' : '') +
         (weak || esc(p.nextStep || '')) + '</div>' +
         ((p.recommendedSkills || []).length ? '<div class="center" style="margin:8px 0 18px"><button class="btn" id="startRec">Practice recommended skills</button></div>' : '');
       if (S.focusReport) { box.scrollIntoView({ behavior: 'smooth', block: 'start' }); S.focusReport = false; }
