@@ -1153,13 +1153,8 @@ function styles() {
   .cornell-sheet { word-break: keep-all; overflow-wrap: break-word; }
   .cornell-sheet .sheet-body { min-height: 0; display: flex; flex-direction: column; height: 100%; padding-bottom: 1.2mm; }
   .cornell-frame { flex: 1 1 auto; min-height: 0; height: 100%; display: flex; flex-direction: column; }
-  .cornell-top { flex: 0 0 24mm; height: 24mm; display: flex; flex-direction: column; justify-content: space-between; }
-  .cornell-title-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; }
+  .cornell-top { flex: 0 0 auto; display: flex; flex-direction: column; gap: 1.6mm; margin-bottom: 1.6mm; }
   .cornell-kicker { display: block; font-family: var(--font-label); font-weight: 700; font-size: 7.5pt; letter-spacing: 0.12em; color: #D97706; }
-  .cornell-title { margin: 1px 0 0; font-family: var(--font-ko); font-size: 16pt; line-height: 1.15; font-weight: 700; color: #1B365D; letter-spacing: -0.03em; }
-  .cornell-checks { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 10px; font-size: 8pt; font-weight: 700; color: #1B365D; letter-spacing: -0.03em; }
-  .cornell-box { display: inline-block; width: 11px; height: 11px; border: 1.25px solid #1B365D; margin-right: 4px; vertical-align: -1px; background: #fff; }
-  .cornell-sign { display: inline-block; width: 72px; border-bottom: 1px solid #1B365D; height: 0.85em; vertical-align: -2px; }
   .cornell-meta { display: flex; height: 9mm; border: 1px solid #CBD5E1; border-radius: 4px; background: #fff; overflow: hidden; }
   .cornell-meta-cell { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0 8px; font-size: 8pt; color: #1E293B; }
   .cornell-meta-cell + .cornell-meta-cell { border-left: 1px solid #CBD5E1; }
@@ -1468,13 +1463,7 @@ function cornellBody(index) {
   const summaryLines = [];
   for (let i = 0; i < 4; i++) summaryLines.push('<div class="summary-line"></div>');
   return '<div class="cornell-frame">'
-    + '<div class="cornell-top"><div class="cornell-title-row"><div>'
-    + '<span class="cornell-kicker">CORNELL</span><h2 class="cornell-title">코넬노트 ' + index + '</h2></div>'
-    + '<div class="cornell-checks"><span>복습:</span>'
-    + '<span><i class="cornell-box" aria-hidden="true"></i>1차</span>'
-    + '<span><i class="cornell-box" aria-hidden="true"></i>2차</span>'
-    + '<span><i class="cornell-box" aria-hidden="true"></i>3차</span>'
-    + '<span>선생님 확인: <i class="cornell-sign" aria-hidden="true"></i></span></div></div>'
+    + '<div class="cornell-top"><span class="cornell-kicker">CORNELL</span>'
     + '<div class="cornell-meta">'
     + '<div class="cornell-meta-cell cornell-meta-unit"><span class="cornell-meta-lab">UNIT</span><span class="cornell-meta-write">_____</span></div>'
     + '<div class="cornell-meta-cell cornell-meta-topic"><span class="cornell-meta-lab">TOPIC / 단원 제목</span></div>'

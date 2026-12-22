@@ -92,11 +92,15 @@ if (!cornellSheets[12].includes('clinic-sheet') || !cornellSheets[12].includes('
 }
 const cornell1 = cornellSheets[13];
 const cornell2 = cornellSheets[14];
-if (!cornell1.includes('cornell-sheet') || !cornell1.includes('코넬노트 1') || !cornell1.includes('cornell-guide')) {
+if (!cornell1.includes('cornell-sheet') || !cornell1.includes('cornell-guide')) {
   throw new Error('first cornell page');
 }
-if (!cornell2.includes('코넬노트 2') || cornell2.includes('cornell-guide')) {
+if (cornell2.includes('cornell-guide')) {
   throw new Error('later cornell pages should omit the guide');
+}
+if (/cornell-title|cornell-checks|cornell-box|복습:|선생님 확인/.test(cornell1 + cornell2)
+  || cornell1.includes('>코넬노트 1<') || cornell2.includes('>코넬노트 2<')) {
+  throw new Error('cornell title and review checks should be omitted');
 }
 if (!cornellSheets[20].includes('PAGE 21 / 21') || !cornellSheets[20].includes('코넬노트 8 / 8')) {
   throw new Error('last cornell page number');
@@ -106,8 +110,8 @@ if (!cornell1.includes('①') || !cornell1.includes('CUE</span><span class="corn
   throw new Error('cornell guide or column labels');
 }
 if ((cornell1.match(/class="summary-line"/g) || []).length !== 4) throw new Error('cornell summary lines');
-if (!cornell1.includes('cornell-box') || cornell1.includes('☐') || cornell1.includes('☑')) {
-  throw new Error('cornell checks must be CSS boxes');
+if (cornell1.includes('☐') || cornell1.includes('☑')) {
+  throw new Error('cornell page used checkbox characters');
 }
 const cornellMarkup = cornellSheets.slice(13).join('');
 if (cornellMarkup.includes('&nbsp;') || cornellMarkup.includes('&;') || /[☐☑]/.test(cornellMarkup)) {
