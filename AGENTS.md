@@ -141,3 +141,9 @@ Verify: `GET https://mrpark.online/api/health` → `portalBuild` ≥ the build y
 just shipped, and Teacher still exposes CER (`cerHomeworkBtn`).
 
 Do **not** touch `morning-class/` when deploying Mr. Park.
+
+### Magic Academy pets
+
+A pet is not finished when it only exists on the live Railway upload. GitHub `main` deploys replace that upload. If the species row, egg migration, and `server/public/img/magic/pet/evo/` pictures are not on `main`, the next `main` deploy removes the pet and can crash rooms.
+
+When a Magic Academy pet is added or restored, commit and push those files to `main` in the same turn, without waiting for a separate commit request. Include the `SPECIES` entry, the egg migration, and every still, walk, idle, and egg image. `server/scripts/assert-fresh-deploy.js` refuses to boot if a `SPECIES` pet is missing its pictures. Do not commit the rest of a dirty checkout just to ship a pet: put only the pet files on current `origin/main`.

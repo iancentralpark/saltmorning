@@ -337,7 +337,8 @@ function withArtBust(url) {
 function itemView(it) {
   if (!it) return null;
   return {
-    id: it.id, type: it.type, name: it.name, price: it.price, rarity: it.rarity,
+    id: it.id, type: it.type, name: it.name, price: it.price,
+    rarity: it.id === 'egg_salt' ? 'MYTHICAL' : it.rarity,
     imageUrl: withArtBust(it.image_url), combatPower: it.combat_power, width: it.width, height: it.height,
     limited: it.limited_month || null, isNew: isNewItem(it)
   };
@@ -398,9 +399,10 @@ async function buildProfileView(studentId, classId) {
   const room = equippedItem(profile, inventory, catalog, 'room_bg_inv');
   const hat = equippedItem(profile, inventory, catalog, 'equipped_hat_inv');
   const back = equippedItem(profile, inventory, catalog, 'equipped_back_inv');
-  let duelPet = pet.find(function (p) { return profile.duel_pet_id && String(p.id) === String(profile.duel_pet_id); }) || null;
+  const party = (pet || []).filter(Boolean);
+  let duelPet = party.find(function (p) { return profile.duel_pet_id && String(p.id) === String(profile.duel_pet_id); }) || null;
   if (profile.duel_pet_id && !duelPet) duelPet = await petSvc.duelPetView(sid, profile);
-  if (!duelPet) duelPet = pet[0] || null;
+  if (!duelPet) duelPet = party[0] || null;
   const power = heroLv.computePower(lv.level, [wand, hat, back], profile.buff_state === 'active');
   const duelsToday = profile.duels_date === todayStr() ? profile.duels_today : 0;
   const cap = await duelCap(classId || (stu && stu.class_id));
@@ -428,7 +430,7 @@ async function buildProfileView(studentId, classId) {
     equipped: {
       wandInv: profile.equipped_wand_inv, petInv: profile.equipped_pet_inv, roomInv: profile.room_bg_inv,
       hatInv: profile.equipped_hat_inv, backInv: profile.equipped_back_inv,
-      wand: itemView(wand), pet: pet[0] || null, pets: pet, duelPet: duelPet, room: itemView(room), hat: itemView(hat), back: itemView(back)
+      wand: itemView(wand), pet: party[0] || null, pets: party, duelPet: duelPet, room: itemView(room), hat: itemView(hat), back: itemView(back)
     },
     grid: { cols: GRID_COLS, rows: GRID_ROWS, wallRows: WALL_ROWS, maxPlaced: MAX_PLACED },
     roomScore: roomScore(inventory.filter(function (r) { return r.is_placed; }).map(function (r) { return catalog[r.item_id]; }), room),
@@ -785,8 +787,8 @@ async function getRoom(viewerId, viewerClassId, targetId) {
     trophies: profile ? profile.trophies : START_TROPHIES,
     characterId: heroFor(profile, targetId),
     room: gear('room_bg_inv'),
-    pet: pet[0] || null,
-    pets: pet,
+    pet: (pet || []).filter(Boolean)[0] || null,
+    pets: (pet || []).filter(Boolean),
     wand: gear('equipped_wand_inv'),
     hat: gear('equipped_hat_inv'),
     back: gear('equipped_back_inv'),
@@ -842,9 +844,9 @@ async function loadAvatar(studentId) {
     master: isMasterId(studentId),
     characterId: heroFor(profile, studentId),
     title: profile ? require('./gameTitleService').titleView(profile.title) : null,
-    pet: pet[0] || null,
-    pets: pet,
-    duelPet: duelPet || pet[0] || null,
+    pet: (pet || []).filter(Boolean)[0] || null,
+    pets: (pet || []).filter(Boolean),
+    duelPet: duelPet || (pet || []).filter(Boolean)[0] || null,
     wand: gear('equipped_wand_inv'),
     hat: gear('equipped_hat_inv'),
     back: gear('equipped_back_inv')

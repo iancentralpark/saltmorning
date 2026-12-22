@@ -60,6 +60,7 @@
   var SLOT_TITLES = { WAND: 'Choose a wand', ROOM: 'Choose a room', HAT: 'Choose a hat', BACK: 'Choose wings or a cape' };
 
   function lookOf(src) {
+    if (!src) return { character: null, hat: null, back: null, wand: null, pet: null, pets: [] };
     var eq = src.equipped || src;
     var pets = eq.pets && eq.pets.length ? eq.pets : (eq.pet ? [eq.pet] : []);
     return { character: src.characterId || src.character, hat: eq.hat, back: eq.back, wand: eq.wand, pet: pets[0] || null, pets: pets };
@@ -1986,6 +1987,7 @@
   function renderRoomPanel() {
     if (state.visit) return renderVisit(state.visit);
     var me = state.me;
+    if (!me || !me.equipped) return;
     var panel = $('maPanelRoom');
     var editing = !!state.editPieces;
     $('maApp').classList.remove('is-visiting');
@@ -2008,6 +2010,7 @@
     if (editing) liveDetach();
     else {
       var walker = myWalker($('maStage'), me.grid, me.studentId);
+      if (!walker) return;
       walker.setPieces(pieces);
       room.onRendered = function () {
         walker.attach();
@@ -3536,6 +3539,7 @@
 
   /** My avatar for whichever room is shown; keeps my spot when the same room re-renders. */
   function myWalker(stage, grid, ownerId) {
+    if (!state.me) return null;
     var prev = live.me && live.ownerId === String(ownerId) ? { x: live.me.x, y: live.me.y } : null;
     var w = new MH.RoomWalker(stage, grid, lookOf(state.me), { interactive: true, mine: true, name: state.me.name, title: state.me.title, start: prev });
     state.walker = w;
@@ -3591,6 +3595,7 @@
         return { id: p.id, item: p.item, isPlaced: true, x: p.x, y: p.y, flipped: p.flipped, egg: p.egg || null, lightOff: !!p.lightOff };
       });
       var walker = myWalker($('maVisitStage'), r.grid, studentId);
+      if (!walker) { toast('Could not open that room. Try again in a moment.'); return; }
       walker.setPieces(pieces);
       room.onRendered = function () {
         paintPortals($('maVisitStage'), studentId);

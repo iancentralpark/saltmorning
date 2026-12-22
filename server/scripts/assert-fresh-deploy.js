@@ -83,6 +83,24 @@ if (!routes.includes('cerHomeworkService')) {
   fail('routes.js does not wire cerHomeworkService');
 }
 
+// A SPECIES entry without its pictures boots, then rooms crash or eggs 404.
+// GitHub deploys of main replace CLI uploads, so every pet in SPECIES must ship in the repo.
+const petSrc = fs.readFileSync(path.join(ROOT, 'src', 'gamePetService.js'), 'utf8');
+const speciesBlock = petSrc.match(/const SPECIES = \{([\s\S]*?)\n\};/);
+if (!speciesBlock) fail('SPECIES table not found in src/gamePetService.js');
+const speciesIds = [...speciesBlock[1].matchAll(/^\s*([a-z0-9_]+):/gm)].map(function (m) { return m[1]; });
+if (!speciesIds.length) fail('SPECIES table is empty');
+const petDir = path.join(ROOT, 'public', 'img', 'magic', 'pet', 'evo');
+for (const id of speciesIds) {
+  const needed = ['egg_' + id + '.webp', id + '_5.webp', id + '_5_walk.webp', id + '_5_idle.webp'];
+  for (let stage = 1; stage <= 4; stage++) {
+    needed.push(id + '_' + stage + '.webp', id + '_' + stage + '_walk.webp');
+  }
+  for (const file of needed) {
+    if (!fs.existsSync(path.join(petDir, file))) fail('missing pet image: public/img/magic/pet/evo/' + file);
+  }
+}
+
 console.log(
   `[assert-fresh-deploy] ok portalBuild=${got.raw} (min=${min.raw}) CER+notify surface present`
 );
