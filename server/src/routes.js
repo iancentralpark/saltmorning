@@ -2095,11 +2095,11 @@ router.post('/lucky-draw/redeem', async (req, res) => {
 
 router.post('/lucky-draw/unlucky', async (req, res) => {
   try {
-    const { classId, studentId, allowNegative } = req.body || {};
+    const { classId, studentId } = req.body || {};
     if (!classId || !studentId) {
       return res.status(400).json({ error: 'classId and studentId are required' });
     }
-    res.json(await executeUnluckyDraw(classId, studentId, { allowNegative: !!allowNegative }));
+    res.json(await executeUnluckyDraw(classId, studentId));
   } catch (e) {
     console.error('POST /lucky-draw/unlucky', e);
     res.status(400).json({ error: e.message || 'Unlucky draw failed' });

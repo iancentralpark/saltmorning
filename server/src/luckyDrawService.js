@@ -1508,16 +1508,10 @@ async function executeUnluckyDraw(classId, studentId, opts) {
   }
 
   const canTicket = tickets.length > 0;
-  const allowNegative = !!opts.allowNegative;
-  const canDollar = allowNegative || balance > 0;
 
-  // 50/50 ticket vs dollars when both are possible; otherwise take what's available.
-  let preferTicket = canTicket;
-  if (canTicket && canDollar) {
-    preferTicket = Math.random() < 0.5;
-  } else if (!canTicket && canDollar) {
-    preferTicket = false;
-  }
+  // Dollars can always be taken. A penalty may push the balance below zero.
+  // 50/50 ticket vs dollars when the student still holds tickets.
+  let preferTicket = canTicket && Math.random() < 0.5;
 
   if (preferTicket && canTicket) {
     const pick = pickUnluckyTicketWeighted_(tickets);
@@ -1541,40 +1535,7 @@ async function executeUnluckyDraw(classId, studentId, opts) {
   }
 
   const rolled = rollUnluckyDollarAmount_();
-  const amount = allowNegative ? rolled : Math.min(rolled, Math.max(0, balance));
-  if (amount <= 0) {
-    // Prefer a ticket if dollars can't be taken — keep the void dangerous.
-    if (canTicket) {
-      const pick = pickUnluckyTicketWeighted_(tickets);
-      const redeemed = await redeemLuckyTicket(pick.ticketId, {
-        reason: 'unlucky_destroy',
-        actorType: 'student',
-        actorStudentId: studentId
-      });
-      return {
-        mode: 'ticket',
-        ticket: {
-          ticketId: pick.ticketId,
-          tier: pick.tier,
-          prizeText: pick.prizeText,
-          drawnAt: pick.drawnAt
-        },
-        remainingCount: redeemed.remainingCount,
-        dollars: balance,
-        message: 'Ticket destroyed.'
-      };
-    }
-    return {
-      mode: 'dollars',
-      amount: 0,
-      rolled: rolled,
-      previousBalance: balance,
-      newBalance: balance,
-      remainingCount: tickets.length,
-      message: 'No tickets and no dollars to steal.'
-    };
-  }
-
+  const amount = rolled;
   const { newBalance } = await applyDollarAdjustment(
     classId,
     studentId,
