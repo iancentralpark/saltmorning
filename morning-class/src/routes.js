@@ -4442,8 +4442,9 @@ router.post('/grammar-clinic/textbook/volumes/:n/generate', requireRole('teacher
 router.get('/grammar-clinic/textbook/volumes/:n/book', requireRole('teacher', 'admin'), async (req, res) => {
   try {
     const clinicPages = Math.max(0, Math.min(12, Number(req.query.clinic) || 0));
+    const cornellPages = Math.max(0, Math.min(12, Number(req.query.cornellNotePages ?? req.query.cornell) || 0));
     const theme = req.query.theme === 'navy' ? 'navy' : 'light';
-    const book = await grammarTextbook.renderVolume(req.params.n, req.query.edition, clinicPages, theme);
+    const book = await grammarTextbook.renderVolume(req.params.n, req.query.edition, clinicPages, theme, cornellPages);
     res.json(book);
   } catch (e) {
     res.status(e.statusCode || 500).json({ error: e.message || 'Could not build the monthly book.' });
@@ -4453,8 +4454,9 @@ router.get('/grammar-clinic/textbook/volumes/:n/book', requireRole('teacher', 'a
 router.get('/grammar-clinic/textbook/volumes/:n/pdf', requireRole('teacher', 'admin'), async (req, res) => {
   try {
     const clinicPages = Math.max(0, Math.min(12, Number(req.query.clinic) || 0));
+    const cornellPages = Math.max(0, Math.min(12, Number(req.query.cornellNotePages ?? req.query.cornell) || 0));
     const theme = req.query.theme === 'navy' ? 'navy' : 'light';
-    const out = await grammarTextbook.renderVolumePdf(req.params.n, req.query.edition, clinicPages, theme, req.query.revision);
+    const out = await grammarTextbook.renderVolumePdf(req.params.n, req.query.edition, clinicPages, theme, req.query.revision, cornellPages);
     const edition = out.rendered.edition;
     const vol = String(out.rendered.volume).padStart(2, '0');
     res.set('Content-Type', 'application/pdf');

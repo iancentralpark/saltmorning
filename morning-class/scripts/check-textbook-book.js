@@ -84,11 +84,50 @@ if (!withClinic.html.includes('width: 14%') || !withClinic.html.includes('width:
 }
 if (withClinic.html.includes('&;')) throw new Error('broken &; entity in book HTML');
 if (/<td[^>]*>\s*;\s*<\/td>/i.test(withClinic.html)) throw new Error('semicolon leaked into empty table cell');
+const withCornell = service.stitchBook(volume, 'student', parts, [], 6, 'light', 8);
+const cornellSheets = service.extractSheets(withCornell.html);
+if (cornellSheets.length !== 21) throw new Error('cornell pages ' + cornellSheets.length);
+if (!cornellSheets[12].includes('clinic-sheet') || !cornellSheets[12].includes('오답노트 6 / 6')) {
+  throw new Error('clinic should stay ahead of cornell notes');
+}
+const cornell1 = cornellSheets[13];
+const cornell2 = cornellSheets[14];
+if (!cornell1.includes('cornell-sheet') || !cornell1.includes('코넬노트 1') || !cornell1.includes('cornell-guide')) {
+  throw new Error('first cornell page');
+}
+if (!cornell2.includes('코넬노트 2') || cornell2.includes('cornell-guide')) {
+  throw new Error('later cornell pages should omit the guide');
+}
+if (!cornellSheets[20].includes('PAGE 21 / 21') || !cornellSheets[20].includes('코넬노트 8 / 8')) {
+  throw new Error('last cornell page number');
+}
+if ((cornell1.match(/class="cornell-line(?: is-last)?"/g) || []).length !== 42) throw new Error('cornell writing lines');
+if (!cornell1.includes('①') || !cornell1.includes('CUE</span><span class="cornell-col-ko">· 질문')) {
+  throw new Error('cornell guide or column labels');
+}
+if ((cornell1.match(/class="summary-line"/g) || []).length !== 4) throw new Error('cornell summary lines');
+if (!cornell1.includes('cornell-box') || cornell1.includes('☐') || cornell1.includes('☑')) {
+  throw new Error('cornell checks must be CSS boxes');
+}
+const cornellMarkup = cornellSheets.slice(13).join('');
+if (cornellMarkup.includes('&nbsp;') || cornellMarkup.includes('&;') || /[☐☑]/.test(cornellMarkup)) {
+  throw new Error('cornell markup has a forbidden character');
+}
+if (/>[^<]*;[^<]*</.test(cornellMarkup)) throw new Error('semicolon leaked into cornell text');
+const noCornell = service.stitchBook(volume, 'student', parts, [], 2, 'light', 0);
+if (service.extractSheets(noCornell.html).some((sheet) => sheet.includes('cornell-sheet')) || noCornell.pageCount !== 9) {
+  throw new Error('zero cornell pages should omit the section');
+}
+if (withCornell.even !== false || noCornell.even !== false) throw new Error('bound sample parity');
+const evenTail = service.stitchBook(volume, 'student', parts, [], 2, 'light', 2);
+if (evenTail.pageCount !== 11 || evenTail.even) throw new Error('clinic and cornell counts');
 const boundCheck = service.bindPhrases('<h2>핵심 개념 &amp; 대표 예문</h2><h2>UNIT REVIEW &amp; 미니 오답 정리</h2><span class="mc-text">(a), (b)</span><span class="mc-text">She plays, and he reads.</span>');
 if (boundCheck.includes('&;') || !boundCheck.includes('&amp;')) throw new Error('bindPhrases corrupted HTML entity');
 if (!boundCheck.includes('<span class="nowrap">(a), (b)</span>')) throw new Error('bindPhrases did not keep (a), (b) together');
 if (!boundCheck.includes('plays,') || !boundCheck.includes('reads.')) throw new Error('bindPhrases dropped punctuation');
-console.log(JSON.stringify({ pages: book.pageCount, toc: book.toc, clinic: withClinic.pageCount, rows: blanks.length }));
+console.log(JSON.stringify({
+  pages: book.pageCount, toc: book.toc, clinic: withClinic.pageCount, cornell: withCornell.pageCount, rows: blanks.length
+}));
 
 (async function checkCoverSlash() {
   // A line break inside "do/does" extracted as "dodoes/" in a printed book.
@@ -108,6 +147,66 @@ console.log(JSON.stringify({ pages: book.pageCount, toc: book.toc, clinic: withC
     const words = (await first.getTextContent()).items.map((item) => item.str).join('');
     assert.ok(words.includes('do/does'), 'cover text: ' + words);
     assert.ok(!/dodoes/.test(words));
+  } finally {
+    await browser.close();
+  }
+}()).catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});
+
+(async function checkCornellFill() {
+  const bound = service.stitchBook(volume, 'student', parts, [], 0, 'light', 2);
+  const browser = await launchChromium();
+  try {
+    const page = await browser.newPage();
+    await page.emulateMediaType('print');
+    await page.setViewport({ width: 900, height: 1200 });
+    await page.setContent(bound.html);
+    await page.evaluate(() => document.fonts.ready);
+    const report = await page.evaluate(() => {
+      const sheets = [...document.querySelectorAll('.cornell-sheet')];
+      return sheets.map((sheet, index) => {
+        const frame = sheet.querySelector('.cornell-frame');
+        const summary = sheet.querySelector('.cornell-summary');
+        const foot = sheet.querySelector('.sheet-foot');
+        const cue = sheet.querySelectorAll('.cornell-cue .cornell-line');
+        const notes = sheet.querySelectorAll('.cornell-notes .cornell-line');
+        const gap = foot.getBoundingClientRect().top - summary.getBoundingClientRect().bottom;
+        const frameGap = foot.getBoundingClientRect().top - frame.getBoundingClientRect().bottom;
+        const cueH = [...cue].map((el) => el.getBoundingClientRect().height);
+        const notesH = [...notes].map((el) => el.getBoundingClientRect().height);
+        const aligned = cueH.every((h, i) => Math.abs(h - notesH[i]) < 0.6);
+        return {
+          page: index + 1,
+          guide: !!sheet.querySelector('.cornell-guide'),
+          lines: cue.length,
+          summary: sheet.querySelectorAll('.summary-line').length,
+          gapMm: Math.round(gap / 96 * 25.4 * 10) / 10,
+          frameGapMm: Math.round(frameGap / 96 * 25.4 * 10) / 10,
+          lineMm: Math.round((cueH[0] || 0) / 96 * 25.4 * 10) / 10,
+          aligned,
+          overflow: sheet.scrollHeight - sheet.clientHeight,
+          text: sheet.innerText
+        };
+      });
+    });
+    assert.equal(report.length, 2);
+    assert.equal(report[0].guide, true);
+    assert.equal(report[1].guide, false);
+    for (const row of report) {
+      assert.equal(row.lines, 21);
+      assert.equal(row.summary, 4);
+      assert.equal(row.aligned, true);
+      assert.ok(row.overflow <= 1, 'cornell overflow ' + row.overflow);
+      assert.ok(row.frameGapMm >= 2.5 && row.frameGapMm <= 5.5, 'cornell fill gap ' + row.frameGapMm + 'mm');
+      assert.ok(!/&nbsp;|&;|☐|☑/.test(row.text));
+      assert.equal(row.text.includes(';'), false);
+    }
+    console.log(JSON.stringify({ cornellFill: report.map(({ text, ...rest }) => rest) }));
+    const sheets = await page.$$('.cornell-sheet');
+    await sheets[0].screenshot({ path: '/tmp/cornell-page-1.png' });
+    await sheets[1].screenshot({ path: '/tmp/cornell-page-2.png' });
   } finally {
     await browser.close();
   }
@@ -137,7 +236,7 @@ console.log(JSON.stringify({ pages: book.pageCount, toc: book.toc, clinic: withC
         code: String(chapter.unitNumber).padStart(3, '0'),
         title: chapter.title, sheets: service.extractSheets(chapter.editions[edition].html)
       }));
-      const bound = service.stitchBook(volume, edition, parts, [], 2);
+      const bound = service.stitchBook(volume, edition, parts, [], 2, 'light', edition === 'student' ? 2 : 0);
       assert.equal(bound.toc[1].page, 4 + parts[0].sheets.length);
       const rendered = { ...bound, edition, summary: chapters.map((c) => ({ printedQuestions: c.printedIds.length })) };
       await page.setContent(bound.html);

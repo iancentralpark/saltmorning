@@ -17,14 +17,14 @@ function readSheets() {
     const used = body.lastElementChild ? body.lastElementChild.getBoundingClientRect().bottom - start : 0;
     let overflow = Math.max(0, used - cap, body.scrollHeight - body.clientHeight,
       sheet.scrollHeight - sheet.clientHeight, sheet.scrollWidth - sheet.clientWidth);
-    for (const el of body.querySelectorAll('.sheet-fit, .sheet-fit > *, .clinic-table, .review-table')) {
+    for (const el of body.querySelectorAll('.sheet-fit, .sheet-fit > *, .clinic-table, .review-table, .cornell-frame, .cornell-main, .cornell-summary')) {
       const box = el.getBoundingClientRect();
       overflow = Math.max(overflow, rect.left - box.left, box.right - rect.right, rect.top - box.top, box.bottom - rect.bottom);
     }
     // The banner intentionally bleeds into both margins. Check its text and
     // the individual column widths instead of treating the bleed as a leak.
     for (const el of sheet.querySelectorAll('.flow-row, .q-item, .q-body, .ans-row, .hero-copy, .run-series, .sheet-foot, '
-      + '.cover-hero, .cover-index, .cover-name, .cover-bottom, .review-table, .clinic-table')) {
+      + '.cover-hero, .cover-index, .cover-name, .cover-bottom, .review-table, .clinic-table, .cornell-frame, .cornell-colhead, .cornell-sumhead')) {
       if (el.querySelector('.unit-hero')) continue;
       // Tall Korean glyphs may extend into the banner's own vertical padding.
       // Only the banner parent (not the title's line box) can clip them.
@@ -55,7 +55,7 @@ function readSheets() {
     return {
       page, overflow, fill: cap > 0 ? Math.round(used / cap * 1000) / 1000 : 0,
       cover: sheet.matches('.cover-sheet'), blank: sheet.matches('.blank-sheet'),
-      clinic: sheet.matches('.clinic-sheet'), opener: sheet.matches('.sheet-open'),
+      clinic: sheet.matches('.clinic-sheet'), cornell: sheet.matches('.cornell-sheet'), opener: sheet.matches('.sheet-open'),
       ids: sheet.dataset.printedIds ? JSON.parse(sheet.dataset.printedIds) : null,
       footer: sheet.querySelector('.page-pill')?.innerText,
       text: sheet.innerText, bodyText: body.innerText, items
@@ -107,7 +107,7 @@ async function inspectPrint(page, { edition, pageCount, printedIds, toc, summary
     if (sheet.footer !== `PAGE ${sheet.page} / ${pageCount}` || !sheet.bodyText.trim()) {
       throw new Error(label + ': 본문 또는 쪽번호 누락');
     }
-    if (sheet.clinic && bound) continue;
+    if ((sheet.clinic || sheet.cornell) && bound) continue;
     if (sheet.opener) {
       if (!sheet.ids?.length || new Set(sheet.ids).size !== sheet.ids.length) {
         throw new Error(label + ': 인쇄 문항 목록 누락 또는 중복');
