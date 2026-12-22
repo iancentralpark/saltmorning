@@ -838,8 +838,15 @@
             } catch (e) { /* ignore */ }
         }
 
+        function formatDollarStat(value) {
+            var n = Number(value);
+            if (!Number.isFinite(n)) n = 0;
+            n = Math.round(n * 10) / 10;
+            return n < 0 ? ('-$' + Math.abs(n)) : ('$' + n);
+        }
+
         function renderStats() {
-            dollarStat.textContent = '$' + (Number(dollars) || 0);
+            dollarStat.textContent = formatDollarStat(dollars);
             ticketStat.textContent = String(tickets.length);
             ticketList.innerHTML = tickets.map(function(t) {
                 return '<div class="ticket-chip"><span>' + escapeHtml(t.title) + '</span><span class="t">' +
@@ -988,7 +995,8 @@
                 toolFetch(NODE_API + '/api/dollar/balance?studentId=' + encodeURIComponent(studentId))
                     .then(function(res) { return res.json().then(function(data) {
                         if (!res.ok) throw new Error(data.error || 'Balance failed');
-                        return Number(data.balance) || 0;
+                        var bal = Number(data.balance);
+                        return Number.isFinite(bal) ? bal : 0;
                     }); }),
                 toolFetch(NODE_API + '/api/lucky-draw/student?classId=' + encodeURIComponent(CLASS_ID) +
                     '&studentId=' + encodeURIComponent(studentId))
@@ -1493,7 +1501,7 @@
                 function step() {
                     i++;
                     var t = i / frames;
-                    dollarStat.textContent = '$' + Math.round(start + (newBalance - start) * t);
+                    dollarStat.textContent = formatDollarStat(start + (newBalance - start) * t);
                     if (i < frames) requestAnimationFrame(step);
                     else {
                         dollars = newBalance;
@@ -1654,13 +1662,15 @@
                 highlightLandedReel();
                 await sleep(1200);
                 state = 'destroying';
+                var nextBalance = Number(result.newBalance);
+                if (!Number.isFinite(nextBalance)) nextBalance = dollars - amount;
                 if (amount <= 0) {
                     setStageHtml('<div class="result-banner">THE SHADOWS FOUND NOTHING…</div>');
                     await sleep(900);
                 } else {
-                    await stealDollarsVisual(amount, Number(result.newBalance) || 0);
+                    await stealDollarsVisual(amount, nextBalance);
                 }
-                dollars = Number(result.newBalance) || 0;
+                dollars = nextBalance;
                 if (result.remainingCount != null) {
                     while (tickets.length > result.remainingCount) tickets.pop();
                 }
