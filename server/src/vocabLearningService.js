@@ -46,26 +46,26 @@ const MAX_BOX = BOX_INTERVAL_DAYS.length - 1;
 // rating_score kept on student state for display/legacy; no longer drives promote/demote.
 
 // Tier-scaled dollar bonus per passed set (on top of Lucky Draw ticket).
-// Curve flattens at Ascendant, then Legend–Omega stay fixed so hidden prestige
-// doesn't print more cash. Amount 0 skips the adjustment call.
+// Rookie–Gold stay put. Platinum and up are lower, and Legend–Omega no longer
+// pay more than Ascendant. Amount 0 skips the adjustment call.
 const DAILY_DOLLAR_BONUS_BY_TIER = {
   Rookie: 0.5,
   Iron: 0.5,
   Bronze: 1,
   Silver: 1,
   Gold: 1,
-  Platinum: 2,
-  Emerald: 2,
-  Diamond: 2,
-  Ascendant: 2.5,
-  Master: 2.5,
-  Grandmaster: 2.5,
-  Legend: 3,
-  Mythical: 3,
-  Eternal: 3,
-  Transcendent: 3,
-  Singularity: 3,
-  Omega: 3
+  Platinum: 1.5,
+  Emerald: 1.5,
+  Diamond: 1.5,
+  Ascendant: 2,
+  Master: 2,
+  Grandmaster: 2,
+  Legend: 2,
+  Mythical: 2,
+  Eternal: 2,
+  Transcendent: 2,
+  Singularity: 2,
+  Omega: 2
 };
 /** Extra dollars on top of the tier rate, so Rookie–Gold still earn a usable amount. */
 const LOW_TIER_EFFORT_BONUS = {
@@ -1343,14 +1343,18 @@ async function grantTierDollarBonus(classId, studentId, tierName, options) {
   const fullAmount = Math.round((tierAmount + effort) * 10) / 10;
   const reduced = !!(options && options.reduced);
   const multiplier = Math.max(1, Number(options && options.multiplier) || 1);
-  // A late clear (3rd+ try) still pays the tier amount. The low-tier bonus is only on a full clear.
-  const base = reduced ? tierAmount : fullAmount;
+  // 3rd+ try of the same set: drop the low-tier extra, and shave $0.50 off higher tiers
+  // so a late clear is never the same as a clean pass.
+  const lateBase = effort > 0
+    ? tierAmount
+    : Math.max(0.5, Math.round((tierAmount - 0.5) * 10) / 10);
+  const base = reduced ? lateBase : fullAmount;
   const amount = Math.round(base * multiplier * 10) / 10;
   if (amount <= 0) return null;
   const notePrefix = options && options.notePrefix
     ? String(options.notePrefix)
     : (reduced
-      ? 'Vocab daily quest late clear (' + tierName + ', half)'
+      ? 'Vocab daily quest late clear (' + tierName + ')'
       : 'Vocab daily quest (' + tierName + ')');
   const note = multiplier > 1 ? (notePrefix + ' ×' + multiplier) : notePrefix;
   // Guest tenants keep their own dollar ledger: report the amount, the guest app credits it.

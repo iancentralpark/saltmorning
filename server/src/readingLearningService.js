@@ -612,7 +612,7 @@ async function submitReadingSet(studentId, classId, answers) {
         dollarBonus = await L.grantTierDollarBonus(classId, studentId, tierName, {
           reduced: !fullReward,
           multiplier: READING_DOLLAR_MULTIPLIER,
-          notePrefix: 'Reading Booster set (' + tierName + (fullReward ? '' : ', half') + ')'
+          notePrefix: 'Reading Booster set (' + tierName + (fullReward ? '' : ', late') + ')'
         });
       } catch (e) {
         console.error('reading dollars', e.message || e);

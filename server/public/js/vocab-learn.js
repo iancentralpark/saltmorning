@@ -4397,15 +4397,15 @@
       : '';
     var setAttempt = Number(res.setAttemptIndex) || 0;
     var maxFull = Number(res.maxFullRewardSetAttempts) || 2;
-    // Failed attempt 2 → next pass is attempt 3 → no Lucky Draw / half dollars.
+    // Failed attempt 2 → next pass is attempt 3 → no Lucky Draw / fewer dollars.
     var lucky = luckyDrawOn(res);
     var rewardWarn = (res.coach && res.coach.rewardBlocked)
       ? ''
       : setAttempt >= maxFull
       ? '<p class="vocab-reward-hint vocab-reward-reduced">' +
         (lucky
-          ? 'Last Lucky Draw chance used. Clear next try — or this round gets no ticket and half dollars.'
-          : 'Last full-reward chance used. Clear next try — or this round gets half dollars.') +
+          ? 'Last Lucky Draw chance used. Clear next try — or this round gets no ticket and fewer dollars.'
+          : 'Last full-reward chance used. Clear next try — or this round gets fewer dollars.') +
         '</p>'
       : setAttempt === 1
         ? '<p class="vocab-empty">' +
@@ -5271,7 +5271,7 @@
     else if (res.rewardReduced) hints += renderReducedRewardHint(res, hasDollarReward);
     if (!passed && Number(res.attemptIndex) >= 2) {
       hints += '<p class="vocab-reward-hint vocab-reward-reduced">Next clear of this set gets ' +
-        (luckyDrawOn(res) ? 'no Lucky Draw and half dollars.' : 'half dollars.') + '</p>';
+        (luckyDrawOn(res) ? 'no Lucky Draw and fewer dollars.' : 'fewer dollars.') + '</p>';
     }
     var canMore = passed && res.canStartAnother !== false;
     var done = passed && !res.canStartAnother;
