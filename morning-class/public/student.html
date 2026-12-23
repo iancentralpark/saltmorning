@@ -747,10 +747,11 @@
         const rp = await api('/api/sat-exam/reports', {}, role);
         const rep = rp && rp.report;
         if (rep && rep.payload) {
+          const periodLabel = rep.payload.period && (rep.payload.period.labelEn || rep.payload.period.label);
           reportHtml = '<a class="stu-lesson-card" href="/sat-review.html#report"><div><div><strong>Study report</strong></div><div class="meta">' +
-            escapeHtml(rep.payload.headline || 'See what to practice next') + '</div></div><span class="stu-sat-go">Open</span></a>';
+            escapeHtml((periodLabel ? periodLabel + ' · ' : '') + (rep.payload.headline || 'See what to practice next')) + '</div></div><span class="stu-sat-go">Open</span></a>';
         } else if (list.length) {
-          reportHtml = '<button type="button" class="stu-lesson-card" id="satMakeReport" style="width:100%;text-align:left;font:inherit;background:inherit;color:inherit"><div><div><strong>Get a study report</strong></div><div class="meta">See which skills to practice next</div></div><span class="stu-sat-go">Generate</span></button>';
+          reportHtml = '<button type="button" class="stu-lesson-card" id="satMakeReport" style="width:100%;text-align:left;font:inherit;background:inherit;color:inherit"><div><div><strong>See what to practice</strong></div><div class="meta">Make a short report from the last 4 weeks</div></div><span class="stu-sat-go">Make report</span></button>';
         }
       } catch (e3) { /* report is optional */ }
       const reviewOpen = review && review.open ? review.open : 0;
@@ -780,7 +781,7 @@
         make.onclick = async function () {
           make.disabled = true;
           try {
-            const made = await api('/api/sat-exam/reports', { method: 'POST', body: {} }, role);
+            const made = await api('/api/sat-exam/reports', { method: 'POST', body: { preset: '28d' } }, role);
             const p = made && made.report && made.report.payload;
             if (p && p.headline) status.textContent = p.headline;
             loadSat();
