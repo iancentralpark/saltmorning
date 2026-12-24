@@ -1150,6 +1150,37 @@ function styles() {
   .clinic-sentence { position: relative; }
   .clinic-guide { position: absolute; left: 7px; right: 7px; top: 50%; border-bottom: 1px dashed #E2E8F0; pointer-events: none; }
   .clinic-reason { vertical-align: top; }
+  .cornell-sheet { word-break: keep-all; overflow-wrap: break-word; }
+  .cornell-sheet .sheet-body { min-height: 0; display: flex; flex-direction: column; height: 100%; padding-bottom: 1.2mm; }
+  .cornell-frame { flex: 1 1 auto; min-height: 0; height: 100%; display: flex; flex-direction: column; }
+  .cornell-top { flex: 0 0 auto; display: flex; flex-direction: column; gap: 1.6mm; margin-bottom: 1.6mm; }
+  .cornell-kicker { display: block; font-family: var(--font-label); font-weight: 700; font-size: 7.5pt; letter-spacing: 0.12em; color: #D97706; }
+  .cornell-meta { display: flex; height: 9mm; border: 1px solid #CBD5E1; border-radius: 4px; background: #fff; overflow: hidden; }
+  .cornell-meta-cell { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0 8px; font-size: 8pt; color: #1E293B; }
+  .cornell-meta-cell + .cornell-meta-cell { border-left: 1px solid #CBD5E1; }
+  .cornell-meta-unit { width: 16%; }
+  .cornell-meta-topic { width: 58%; }
+  .cornell-meta-date { width: 26%; }
+  .cornell-meta-lab { font-family: var(--font-label); font-weight: 700; font-size: 7pt; letter-spacing: 0.06em; color: #1B365D; flex: 0 0 auto; }
+  .cornell-meta-write { flex: 1 1 auto; min-width: 0; color: #64748B; letter-spacing: 0.04em; }
+  .cornell-guide { flex: 0 0 auto; margin: 1.4mm 0 1.6mm; font-size: 8pt; line-height: 1.35; color: #64748B; letter-spacing: -0.02em; }
+  .cornell-guide .choice-num { width: auto; height: auto; margin: 0 1px 0 0; border: 0; border-radius: 0; font-size: 8pt; vertical-align: baseline; flex: 0 0 auto; color: #64748B; }
+  .cornell-main { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 30% 70%; border-top: 1.5px solid #1B365D; border-bottom: 1.5px solid #1B365D; }
+  .cornell-col { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .cornell-cue { background: #F8FAFC; border-right: 1.5px solid #1B365D; }
+  .cornell-notes { background: #fff; }
+  .cornell-colhead { flex: 0 0 9.5mm; height: 9.5mm; display: flex; align-items: center; gap: 6px; padding: 0 10px; background: #EEF2F7; border-bottom: 1px solid #94A3B8; font-size: 8pt; color: #1B365D; letter-spacing: -0.02em; }
+  .cornell-col-en { font-family: var(--font-label); font-weight: 700; font-size: 8pt; letter-spacing: 0.08em; color: #1B365D; }
+  .cornell-col-ko { color: #64748B; font-weight: 600; }
+  .cornell-lines { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 0 10px; }
+  .cornell-line { flex: 1 1 0; min-height: 0; }
+  .cornell-cue .cornell-line { border-bottom: 1px dashed #E2E8F0; }
+  .cornell-notes .cornell-line { border-bottom: 1px solid #CBD5E1; }
+  .cornell-line.is-last { border-bottom: none; }
+  .cornell-summary { flex: 0 0 48mm; height: 48mm; display: flex; flex-direction: column; }
+  .cornell-sumhead { flex: 0 0 8.5mm; height: 8.5mm; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; background: #fff; border-left: 3px solid #D97706; font-size: 8pt; color: #1B365D; }
+  .cornell-sumlines { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 0 10px; }
+  .summary-line { flex: 1 1 0; min-height: 0; border-bottom: 1px solid #CBD5E1; }
   .review-table { width: 100%; border-collapse: collapse; table-layout: fixed; border-top: 1.5px solid #1B365D; empty-cells: show; }
   .review-table th, .review-table td { border-bottom: 1px solid #CBD5E1; }
   .review-table th:not(:last-child), .review-table td:not(:last-child) { border-right: 1px solid #CBD5E1; }
@@ -1402,9 +1433,73 @@ function bookClinicSheet(volume, edition, page, total, index, count) {
     + '</div><span class="page-pill">PAGE ' + page + ' / ' + total + '</span></div></section>';
 }
 
+const CORNELL_LINES = 21;
+
+function appendixPages(value) {
+  return Math.max(0, Math.min(12, Math.floor(Number(value) || 0)));
+}
+
+function cornellRunning(edition, series) {
+  const badge = edition === 'teacher' ? 'TEACHER EDITION' : (edition === 'answer' ? 'ANSWER KEY' : 'STUDENT WORKBOOK');
+  const cls = edition === 'teacher' ? 'teacher' : (edition === 'answer' ? 'answer' : '');
+  return '<div class="running-header"><div class="run-left"><img class="run-emblem" alt="" src="' + SALT_EMBLEM
+    + '"><span class="run-brand">SALT ACADEMY</span><span class="run-sep">|</span><span class="run-series">'
+    + stampChoiceNums(escapeHtml(series)) + ' · 코넬노트</span></div><span class="run-badge ' + cls + '">'
+    + badge + '</span></div>';
+}
+
+function cornellLines(kind) {
+  const rows = [];
+  for (let i = 0; i < CORNELL_LINES; i++) {
+    rows.push('<div class="cornell-line' + (i === CORNELL_LINES - 1 ? ' is-last' : '') + '"></div>');
+  }
+  return '<div class="cornell-lines cornell-lines-' + kind + '">' + rows.join('') + '</div>';
+}
+
+function cornellBody(index) {
+  const guide = index === 1
+    ? '<p class="cornell-guide">작성 순서: ① 수업 중 NOTES 정리  →  ② 복습하며 CUE에 질문·키워드·함정 적기  →  ③ SUMMARY에 핵심 2~3줄 요약</p>'
+    : '';
+  const summaryLines = [];
+  for (let i = 0; i < 4; i++) summaryLines.push('<div class="summary-line"></div>');
+  return '<div class="cornell-frame">'
+    + '<div class="cornell-top"><span class="cornell-kicker">CORNELL</span>'
+    + '<div class="cornell-meta">'
+    + '<div class="cornell-meta-cell cornell-meta-unit"><span class="cornell-meta-lab">UNIT</span><span class="cornell-meta-write">_____</span></div>'
+    + '<div class="cornell-meta-cell cornell-meta-topic"><span class="cornell-meta-lab">TOPIC / 단원 제목</span></div>'
+    + '<div class="cornell-meta-cell cornell-meta-date"><span class="cornell-meta-lab">DATE</span><span class="cornell-meta-write">____ / ____ / ____</span></div>'
+    + '</div></div>'
+    + guide
+    + '<div class="cornell-main">'
+    + '<div class="cornell-col cornell-cue"><div class="cornell-colhead"><span class="cornell-col-en">CUE</span><span class="cornell-col-ko">· 질문 · 키워드 · 함정</span></div>'
+    + cornellLines('cue') + '</div>'
+    + '<div class="cornell-col cornell-notes"><div class="cornell-colhead"><span class="cornell-col-en">NOTES</span><span class="cornell-col-ko">· 수업 정리 · 공식 · 예문</span></div>'
+    + cornellLines('notes') + '</div></div>'
+    + '<div class="cornell-summary"><div class="cornell-sumhead"><span class="cornell-col-en">SUMMARY</span><span class="cornell-col-ko">· 한눈에 요약 (핵심 규칙 2~3줄)</span></div>'
+    + '<div class="cornell-sumlines">' + summaryLines.join('') + '</div></div></div>';
+}
+
+function bookCornellSheet(volume, edition, page, total, index, count) {
+  return '<section class="a4-sheet cornell-sheet">'
+    + cornellRunning(edition, volume.title)
+    + '<div class="sheet-body">' + cornellBody(index) + '</div>'
+    + '<div class="sheet-foot"><div>' + escapeHtml(plainMarks(volume.title)) + ' · 코넬노트 ' + index + ' / ' + count
+    + '</div><span class="page-pill">PAGE ' + page + ' / ' + total + '</span></div></section>';
+}
+
+function logBookPages(pageCount, clinicPages, cornellPages) {
+  const pages = Number(pageCount) || 0;
+  const even = pages > 0 && pages % 2 === 0;
+  const line = '합본 ' + pages + '쪽 (' + (even ? '짝수' : '홀수') + ')'
+    + ' · 오답노트 ' + appendixPages(clinicPages) + '쪽 · 코넬노트 ' + appendixPages(cornellPages) + '쪽';
+  console.log(line);
+  return line;
+}
+
 const BOOK_FRONT_PAGES = 3; // Cover and two blank leaves.
-function stitchBook(volume, edition, parts, missing, clinicPages, theme) {
-  const extra = Math.max(0, Math.min(12, Math.floor(Number(clinicPages) || 0)));
+function stitchBook(volume, edition, parts, missing, clinicPages, theme, cornellPages) {
+  const extra = appendixPages(clinicPages);
+  const cornell = appendixPages(cornellPages);
   const front = BOOK_FRONT_PAGES - 1;
   let next = BOOK_FRONT_PAGES + 1;
   const placed = parts.map((part) => {
@@ -1413,7 +1508,7 @@ function stitchBook(volume, edition, parts, missing, clinicPages, theme) {
     next += sheets.length;
     return { code: part.code, title: part.title, start, sheets };
   });
-  const total = next - 1 + extra;
+  const total = next - 1 + extra + cornell;
   // Chapter sheets already have bound phrases. Applying finishHtml twice can
   // change line breaks after the chapter has been measured.
   const sheets = [finishHtml(coverSheet(volume, edition, placed, missing, total, theme))];
@@ -1426,12 +1521,24 @@ function stitchBook(volume, edition, parts, missing, clinicPages, theme) {
   for (let i = 0; i < extra; i++) {
     sheets.push(finishHtml(bookClinicSheet(volume, edition, next + i, total, i + 1, extra)));
   }
+  for (let i = 0; i < cornell; i++) {
+    // Keep the circled step numbers in the first-page guide. stampChoiceNums
+    // would turn ①②③ into exam-choice badges.
+    sheets.push(bindPhrases(bookCornellSheet(volume, edition, next + extra + i, total, i + 1, cornell)));
+  }
   const label = edition === 'teacher' ? '교사용' : (edition === 'answer' ? '정답' : '학생용');
   const html = '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>'
     + escapeHtml(volume.volume + '권 ' + plainMarks(scrubTarget(volume.title)) + ' ' + label)
     + '</title>' + fontLinks()
     + '<style>' + styles() + '</style></head><body>' + sheets.join('') + '</body></html>';
-  return { html, pageCount: total, toc: placed.map((p) => ({ code: p.code, title: p.title, page: p.start })) };
+  return {
+    html,
+    pageCount: total,
+    even: total > 0 && total % 2 === 0,
+    clinicPages: extra,
+    cornellPages: cornell,
+    toc: placed.map((p) => ({ code: p.code, title: p.title, page: p.start }))
+  };
 }
 
 function wrapHtml(unit, edition, sheets) {
@@ -1868,7 +1975,7 @@ function logVolumeSummary(volumeNumber, rows) {
   return report;
 }
 
-async function renderVolume(volumeNumber, edition, clinicPages, theme) {
+async function renderVolume(volumeNumber, edition, clinicPages, theme, cornellPages) {
   const volume = curriculum.volumes.find((item) => item.volume === Number(volumeNumber));
   if (!volume) {
     const err = new Error('권을 찾을 수 없습니다.');
@@ -1879,10 +1986,10 @@ async function renderVolume(volumeNumber, edition, clinicPages, theme) {
   const snapshot = await store.snapshot(units.map((u) => u.number));
   const contexts = volumeContexts(units, snapshot);
   publication.assertVolume(units, contexts, snapshot);
-  return bindVolume(volume, units, snapshot, edition, clinicPages, theme);
+  return bindVolume(volume, units, snapshot, edition, clinicPages, theme, cornellPages);
 }
 
-async function bindVolume(volume, units, snapshot, edition, clinicPages, theme) {
+async function bindVolume(volume, units, snapshot, edition, clinicPages, theme, cornellPages) {
   const editionName = edition === 'teacher' || edition === 'answer' ? edition : 'student';
   const parts = [];
   const summary = [];
@@ -1900,7 +2007,8 @@ async function bindVolume(volume, units, snapshot, edition, clinicPages, theme) 
       sheets
     });
   }
-  const book = stitchBook(volume, editionName, parts, [], clinicPages, theme);
+  const book = stitchBook(volume, editionName, parts, [], clinicPages, theme, cornellPages);
+  logBookPages(book.pageCount, book.clinicPages, book.cornellPages);
   return {
     volume: volume.volume,
     revision: snapshot.get(units[0].number).document.publication_id,
@@ -1909,6 +2017,9 @@ async function bindVolume(volume, units, snapshot, edition, clinicPages, theme) 
     edition: editionName,
     html: book.html,
     pageCount: book.pageCount,
+    even: book.even,
+    clinicPages: book.clinicPages,
+    cornellPages: book.cornellPages,
     toc: book.toc,
     summary,
     missing: []
@@ -1921,8 +2032,8 @@ function checkPreviewRevision(rendered, revision) {
   }
 }
 
-async function renderVolumePdf(volumeNumber, edition, clinicPages, theme, revision) {
-  const rendered = await renderVolume(volumeNumber, edition, clinicPages, theme);
+async function renderVolumePdf(volumeNumber, edition, clinicPages, theme, revision, cornellPages) {
+  const rendered = await renderVolume(volumeNumber, edition, clinicPages, theme, cornellPages);
   checkPreviewRevision(rendered, revision);
   logVolumeSummary(rendered.volume, rendered.summary);
   const pdf = await checkedPdf(rendered);
@@ -2626,6 +2737,7 @@ module.exports = {
   renderVolumePdf,
   renderUnitPdf,
   stitchBook,
+  logBookPages,
   extractSheets,
   buildUnit,
   normalizeUnit,

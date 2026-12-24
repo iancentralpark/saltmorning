@@ -257,6 +257,20 @@
                 <option value="2">2쪽</option>
                 <option value="4">4쪽</option>
                 <option value="6">6쪽</option>
+                <option value="8">8쪽</option>
+                <option value="10">10쪽</option>
+                <option value="12">12쪽</option>
+              </select>
+            </label>
+            <label>책 끝 코넬노트
+              <select id="tbCornell">
+                <option value="0" selected>넣지 않음</option>
+                <option value="2">2쪽</option>
+                <option value="4">4쪽</option>
+                <option value="6">6쪽</option>
+                <option value="8">8쪽</option>
+                <option value="10">10쪽</option>
+                <option value="12">12쪽</option>
               </select>
             </label>
             <label>표지
@@ -1776,17 +1790,20 @@
     if (!tbPoll) showTbBar(35);
     if ($('btnTbBook')) $('btnTbBook').disabled = true;
     var clinic = Number($('tbClinic') && $('tbClinic').value) || 0;
+    var cornell = Number($('tbCornell') && $('tbCornell').value) || 0;
     var theme = ($('tbCover') && $('tbCover').value) || 'light';
     var base = '/api/grammar-clinic/textbook/volumes/' + vol;
-    var options = '?edition=' + encodeURIComponent(tbEdition) + '&clinic=' + clinic + '&theme=' + encodeURIComponent(theme);
+    var options = '?edition=' + encodeURIComponent(tbEdition) + '&clinic=' + clinic
+      + '&cornellNotePages=' + cornell + '&theme=' + encodeURIComponent(theme);
     toolFetch(base + '/book' + options)
       .then(function (data) {
         if (request !== tbPreviewRequest) return;
         last = { htmlPreview: data.html, pdfUrl: base + '/pdf' + options + '&revision=' + encodeURIComponent(data.revision) };
         showPreview();
         var kind = tbEdition === 'teacher' ? '교사용' : (tbEdition === 'answer' ? '정답' : '학생용');
-        var note = clinic ? (' · 오답노트 ' + clinic + '쪽') : '';
-        setStatus(data.volume + '권 ' + kind + ' ' + data.pageCount + '쪽 · 표지·목차 포함' + note + qaText(data.summary) + (lectureNote || ''), 'ok');
+        var note = (clinic ? (' · 오답노트 ' + clinic + '쪽') : '') + (cornell ? (' · 코넬노트 ' + cornell + '쪽') : '');
+        var parity = data.pageCount % 2 === 0 ? '짝수' : '홀수';
+        setStatus(data.volume + '권 ' + kind + ' ' + data.pageCount + '쪽 (' + parity + ') · 표지·목차 포함' + note + qaText(data.summary) + (lectureNote || ''), 'ok');
       })
       .catch(function (err) {
         if (request !== tbPreviewRequest) return;
@@ -2017,6 +2034,11 @@
   $('tbClinic').addEventListener('change', function () {
     if (tbView === 'book' && !tbPoll) fetchBook();
   });
+  if ($('tbCornell')) {
+    $('tbCornell').addEventListener('change', function () {
+      if (tbView === 'book' && !tbPoll) fetchBook();
+    });
+  }
   if ($('tbCover')) {
     $('tbCover').addEventListener('change', function () {
       if (tbView === 'book' && !tbPoll) fetchBook();

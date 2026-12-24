@@ -130,12 +130,18 @@ async function main() {
     await page.click('[data-edition="teacher"]');
     await status('교사용 51쪽');
     await page.select('#tbCover', 'navy');
+    assert.deepEqual(await page.$$eval('#tbClinic option', (opts) => opts.map((o) => o.value)),
+      ['0', '2', '4', '6', '8', '10', '12']);
+    assert.deepEqual(await page.$$eval('#tbCornell option', (opts) => opts.map((o) => o.value)),
+      ['0', '2', '4', '6', '8', '10', '12']);
     await page.select('#tbClinic', '2');
     await status('오답노트 2쪽');
+    await page.select('#tbCornell', '8');
+    await status('코넬노트 8쪽');
     await page.click('#btnOpenTab');
     await status('검수된 PDF');
     assert.deepEqual(downloads[3], ['/api/grammar-clinic/textbook/volumes/1/pdf',
-      { edition: 'teacher', clinic: '2', theme: 'navy', revision: 'new-book' }]);
+      { edition: 'teacher', clinic: '2', cornellNotePages: '8', theme: 'navy', revision: 'new-book' }]);
     assert.deepEqual(posts, [{ resume: true }, { force: true }]);
     assert.deepEqual(errors, []);
     console.log('Textbook UI: saved and draft manuscripts download; missing units stay print-blocked.');
