@@ -25,7 +25,23 @@ const DEFAULT_COUNTS = {
 };
 const MAX_SECTION = 20;
 const MAX_TOTAL = 80;
+const MAX_PROBLEM_SET_TOTAL = 150;
+const MAX_PROBLEM_SET_SECTION = 60;
 const PAGE_TOP_UP = 6;
+
+const PROBLEM_TYPE_MAP = {
+  drill: 'basic',
+  conceptual: 'guided',
+  multistep: 'intermediate',
+  challenge: 'advanced',
+  word: 'word',
+  quiz: 'mastery',
+  guided: 'guided',
+  basic: 'basic',
+  intermediate: 'intermediate',
+  advanced: 'advanced',
+  mastery: 'mastery'
+};
 
 const SYSTEM = [
   'You write Salt Academy Pre-Algebra workbook content.',
@@ -75,8 +91,72 @@ function clampCount(n) {
   return Math.min(MAX_SECTION, v);
 }
 
-function normalizeOptions(body, chapter) {
+function distributeCounts(total, keys) {
+  const out = {};
+  SECTION_ORDER.forEach((k) => { out[k] = 0; });
+  if (!keys.length || total < 1) return out;
+  const base = Math.floor(total / keys.length);
+  let rem = total % keys.length;
+  keys.forEach((k) => {
+    out[k] = Math.min(MAX_PROBLEM_SET_SECTION, base + (rem > 0 ? 1 : 0));
+    if (rem > 0) rem -= 1;
+  });
+  return out;
+}
+
+function normalizeOptions(body, chapter, chapters) {
   const src = body || {};
+  const mode = src.mode === 'problem_set' ? 'problem_set' : 'workbook';
+  const headerStyle = (src.headerStyle || src.layout) === 'book' ? 'book' : (mode === 'problem_set' ? 'worksheet' : 'book');
+  const level = ['beginner', 'standard', 'advanced', 'mixed'].includes(src.level) ? src.level : 'standard';
+  const language = src.language === 'ko' ? 'ko' : 'en';
+  const theme = ['classic', 'playful', 'modern', 'editorial', 'salt'].includes(src.theme) ? src.theme : 'classic';
+  const title = String(src.title || '').trim().slice(0, 120) ||
+    ((chapter.title || (mode === 'problem_set' ? 'Problem Set' : 'Workbook')) + (mode === 'problem_set' ? ' Problem Set' : ' Workbook'));
+
+  if (mode === 'problem_set') {
+    const rawTypes = Array.isArray(src.problemTypes) && src.problemTypes.length
+      ? src.problemTypes
+      : ['basic', 'intermediate'];
+    const mappedTypes = Array.from(new Set(
+      rawTypes.map((t) => PROBLEM_TYPE_MAP[String(t || '').trim().toLowerCase()]).filter(Boolean)
+    ));
+    const types = mappedTypes.length ? mappedTypes : ['basic', 'intermediate'];
+    const requestedTotal = Math.round(Number(src.totalCount || src.questionCount || 30));
+    if (!Number.isFinite(requestedTotal) || requestedTotal < 1 || requestedTotal > MAX_PROBLEM_SET_TOTAL) {
+      const err = new Error('문제집 총 문항 수는 1~' + MAX_PROBLEM_SET_TOTAL + '개 사이로 입력해 주세요.');
+      err.statusCode = 400;
+      throw err;
+    }
+    const list = Array.isArray(chapters) && chapters.length ? chapters : [chapter];
+    const chapterCounts = {};
+    const perChapterBase = Math.floor(requestedTotal / list.length);
+    let chapterRem = requestedTotal % list.length;
+    const sumCounts = {};
+    SECTION_ORDER.forEach((k) => { sumCounts[k] = 0; });
+    list.forEach((ch) => {
+      const chTotal = perChapterBase + (chapterRem > 0 ? 1 : 0);
+      if (chapterRem > 0) chapterRem -= 1;
+      const dist = distributeCounts(chTotal, types);
+      chapterCounts[ch.id] = dist;
+      SECTION_ORDER.forEach((k) => { sumCounts[k] += dist[k]; });
+    });
+    const actualTotal = SECTION_ORDER.reduce((acc, k) => acc + sumCounts[k], 0);
+    return {
+      mode,
+      headerStyle,
+      title,
+      level,
+      language,
+      theme,
+      problemTypes: types,
+      counts: sumCounts,
+      chapterCounts,
+      examples: 0,
+      total: actualTotal
+    };
+  }
+
   const countsIn = src.counts || {};
   const includeIn = src.include || {};
   const counts = {};
@@ -98,20 +178,16 @@ function normalizeOptions(body, chapter) {
     err.statusCode = 400;
     throw err;
   }
-  const level = ['beginner', 'standard', 'advanced'].includes(src.level) ? src.level : 'standard';
-  const language = src.language === 'ko' ? 'ko' : 'en';
-  const theme = ['classic', 'playful', 'modern', 'editorial', 'salt'].includes(src.theme) ? src.theme : 'classic';
-  const title = String(src.title || '').trim().slice(0, 120) ||
-    ((chapter.title || 'Workbook') + ' Workbook');
   const examples = src.include && src.include.examples === false ? 0 : 4;
-  return { title, level, language, theme, counts, examples, total };
+  return { mode, headerStyle, title, level, language, theme, counts, examples, total };
 }
 
 function levelNote(level, chapter) {
   let note;
   if (level === 'beginner') note = 'Use small whole numbers, usually 1 through 20, and one clear step beyond the definition.';
   else if (level === 'advanced') note = 'Use multi-step items, integers, and numbers into the hundreds when the chapter allows.';
-  else note = 'Use typical grade 6–8 numbers and a steady rise from basic to advanced.';
+  else if (level === 'mixed') note = 'Mix beginner, standard, and advanced items smoothly across the set, moving from straightforward drills to multi-step challenges.';
+  else note = 'Use typical grade-appropriate numbers and a steady rise from basic to advanced.';
   if (chapter && chapter.id === 'pa-c03') {
     note += ' On the decimals chapter, number-line items use tenths such as 0.4 and 0.7, with step 0.1. Do not replace those items with whole-number arithmetic.';
   }
@@ -301,6 +377,8 @@ function publicJob(job) {
     progress: job.progress || null,
     error: job.error || null,
     title: job.title,
+    mode: doc.mode || (job.options && job.options.mode) || 'workbook',
+    headerStyle: doc.headerStyle || (job.options && job.options.headerStyle) || 'book',
     chapter: job.chapter || null,
     chapters: job.chapters || (job.chapter ? [job.chapter] : []),
     options: job.options || null,
@@ -440,8 +518,10 @@ function checkModeNote(mode) {
   if (mode === 'rational') return 'Simplify items use a rational expression that cancels to a polynomial, such as "(x^2-1)/(x-1)" with answer "x+1". Hole items start with hole: and the answer is the excluded value, such as "hole:(x^2-1)/(x-1)" with answer "1". Asymptote items start with asymp: and the answer is the horizontal asymptote, such as "asymp:(2*x+1)/(x-3)" with answer "2".';
   if (mode === 'exponential') return 'Evaluate items are numeric powers such as "100*2^3". Solve items are "2^x=32" with a rational answer. The base is a positive integer.';
   if (mode === 'log') return 'Use log(base, argument). Evaluate "log(2,8)" as 3. Solve "log(2,x)=5" as 32. Bases are positive integers other than 1, and the value is an exact small rational.';
+  if (mode === 'trig_right') return 'Right-triangle trig items use exact ratios or special triangles (30-60-90, 45-45-90, Pythagorean triples). For side ratios use simplified fractions like "3/5" or "sqrt(3)/2" with matching expression (e.g. "3/5", "6*sqrt(2)", "sin(30deg)"). No decimal approximations.';
+  if (mode === 'radian') return 'Degree-to-radian items use "rad:150" with answer "5*pi/6". Radian-to-degree items use "deg:5*pi/6" with answer "150". Coterminal items in [0, 360) use "coterm:-60" with answer "300". Reference angle items use "ref:210" with answer "30".';
   if (mode === 'trig') return 'Every item is sin, cos, or tan of a special angle. Use radians with pi, such as "sin(pi/6)", or degrees with deg, such as "sin(30deg)". The answer is an exact value such as 1/2, sqrt(2)/2, or sqrt(3).';
-  if (mode === 'wave') return 'Amplitude items are "amp:3*sin(2*x)" with answer "3". Period items are "period:sin(2*x)" with answer "pi". Shift items are "shift:sin(x-pi/6)" with answer "pi/6", the rightward shift. Use a*sin(b*x-c) or a*cos(b*x-c).';
+  if (mode === 'wave') return 'Amplitude items are "amp:3*sin(2*x)" with answer "3". Period items are "period:sin(2*x)" with answer "pi". Shift items are "shift:sin(x-pi/6)" with answer "pi/6". Midline items are "midline:3*sin(2*x)+4" with answer "4". Triangle-law items use special angles with exact numeric or radical expression and answer.';
   if (mode === 'trigeq') return 'Every item is sin(x), cos(x), or tan(x) equal to an exact special value. List every solution on [0, 2pi), such as "sin(x)=1/2" with answer "pi/6, 5*pi/6".';
   if (mode === 'conic') return 'Equation items are two forms of the same circle, ellipse, or hyperbola, such as "(x-1)^2+(y+2)^2=9" with answer "x^2+y^2-2*x+4*y-4=0". Radius items are "radius:(x-1)^2+(y+2)^2=9" with answer "3". Center items are "center:(x-1)^2+(y+2)^2=9" with answer "1, -2".';
   if (mode === 'limit') return 'Use lim(target, expression). A finite target is "lim(2,(x^2-4)/(x-2))" with answer "4". Infinity is "lim(inf,(2*x+1)/(x-3))" with answer "2". One-sided infinite limits use "lim(1+,(1)/(x-1))" with answer "inf" or "-inf". The expression is a rational function.';
@@ -689,13 +769,14 @@ async function stagePractice(job) {
   const doc = bucket(job);
   const done = new Set(doc.sectionsDone || []);
   const seen = new Set((doc.questions || []).map((q) => q.prompt.toLowerCase()));
+  const chapterCounts = (job.options.chapterCounts && job.options.chapterCounts[job.chapter.id]) || job.options.counts;
   for (const section of SECTION_ORDER) {
     if (job.status === 'cancelled') return;
-    const need = job.options.counts[section] || 0;
+    const need = chapterCounts[section] || 0;
     if (!need || done.has(section)) continue;
     touch(job, {
       progress: {
-        message: (job.chapter.title || '') + ' · ' + section + ' 문항 생성 중…',
+        message: (job.chapter.title || '') + ' · ' + section + ' 문항 생성 중… (' + need + '문항)',
         pct: Math.min(96, (job._pctBase || 30) + done.size * 4),
         section: section
       }
@@ -703,7 +784,8 @@ async function stagePractice(job) {
     await persistJob(job);
     let got = [];
     let guard = 0;
-    const tries = (isGeometryChapter(job.chapter) || isChecked(job.chapter)) ? 6 : 4;
+    const baseTries = (isGeometryChapter(job.chapter) || isChecked(job.chapter)) ? 6 : 4;
+    const tries = Math.max(baseTries, Math.ceil(need / BATCH) + 3);
     while (got.length < need && guard < tries) {
       guard += 1;
       const batchNeed = Math.min(BATCH, need - got.length);
@@ -732,7 +814,9 @@ async function stagePractice(job) {
     clearRetries(job);
     await persistJob(job);
   }
-  await topUpShortPage(job);
+  if (job.options.mode !== 'problem_set') {
+    await topUpShortPage(job);
+  }
   doc.stagesDone = ['outline', 'teach', 'practice'];
 }
 
@@ -1258,14 +1342,15 @@ async function processJob(job) {
       job._pctBase = Math.round((i / chapters.length) * 90);
       const done = new Set(job.part.stagesDone || []);
       const label = '챕터 ' + (i + 1) + '/' + chapters.length + ' · ' + chapter.title;
-      if (!done.has('outline')) {
+      const isProblemSet = job.options && job.options.mode === 'problem_set';
+      if (!isProblemSet && !done.has('outline')) {
         touch(job, { status: 'running', progress: { message: label + ' · 구성 요청…', pct: job._pctBase + 4, chapterIndex: i + 1, chapterCount: chapters.length } });
         await persistJob(job);
         await stageOutline(job);
         if (job.status === 'cancelled') return;
         await persistJob(job);
       }
-      if (!(job.part.stagesDone || []).includes('teach')) {
+      if (!isProblemSet && !(job.part.stagesDone || []).includes('teach')) {
         touch(job, { progress: { message: label + ' 설명과 예제…', pct: job._pctBase + 12 } });
         await persistJob(job);
         await stageTeach(job);
@@ -1370,10 +1455,13 @@ function ensurePart(job, chapter) {
 function blankDocument(chapters, options) {
   const first = chapters[0];
   return {
+    mode: options.mode || 'workbook',
+    headerStyle: options.headerStyle || (options.mode === 'problem_set' ? 'worksheet' : 'book'),
     title: options.title,
     language: options.language,
     level: options.level,
     theme: options.theme || 'classic',
+    problemTypes: options.problemTypes || null,
     chapter: chapterSummary(first),
     chapters: chapters.map(chapterSummary),
     parts: [],
@@ -1381,15 +1469,16 @@ function blankDocument(chapters, options) {
   };
 }
 
-function defaultTitle(chapters) {
+function defaultTitle(chapters, mode) {
+  const suffix = mode === 'problem_set' ? ' Problem Set' : ' Workbook';
   const series = (chapters[0] && chapters[0].curriculumTitle) || 'Workbook';
-  if (chapters.length === 1) return chapters[0].title + ' Workbook';
+  if (chapters.length === 1) return chapters[0].title + suffix;
   const all = listChapters().filter((c) => c.curriculumId === chapters[0].curriculumId);
-  if (chapters.length === all.length) return series + ' Workbook';
+  if (chapters.length === all.length) return series + suffix;
   const nums = chapters.map((c) => c.number);
   const contiguous = nums.every((n, i) => i === 0 || n === nums[i - 1] + 1);
-  if (contiguous) return series + ' Chapters ' + nums[0] + '–' + nums[nums.length - 1];
-  return series + ' Chapters ' + nums.join(', ');
+  if (contiguous) return series + ' Chapters ' + nums[0] + '–' + nums[nums.length - 1] + (mode === 'problem_set' ? ' Problem Set' : '');
+  return series + ' Chapters ' + nums.join(', ') + (mode === 'problem_set' ? ' Problem Set' : '');
 }
 
 function resolveChapters(body) {
@@ -1428,12 +1517,14 @@ function runningMatch(ownerKey, chapterKey) {
 
 function startGenerateJob(body, ownerKey) {
   const chapters = resolveChapters(body);
+  const mode = body && body.mode === 'problem_set' ? 'problem_set' : 'workbook';
   const titled = Object.assign({}, body || {}, {
-    title: String((body && body.title) || '').trim() || defaultTitle(chapters)
+    mode,
+    title: String((body && body.title) || '').trim() || defaultTitle(chapters, mode)
   });
-  const options = normalizeOptions(titled, chapters[0]);
+  const options = normalizeOptions(titled, chapters[0], chapters);
   options.chapterIds = chapters.map((c) => c.id);
-  const chapterKey = options.chapterIds.join(',');
+  const chapterKey = mode + ':' + options.chapterIds.join(',');
   const existing = runningMatch(String(ownerKey || ''), chapterKey);
   if (existing) {
     return { jobId: existing.id, status: existing.status, progress: existing.progress, reused: true };
