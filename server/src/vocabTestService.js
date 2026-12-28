@@ -251,8 +251,12 @@ function normalizeStoryPayload(payload, words, className) {
   return sheet;
 }
 
-function contextPrompt(words) {
-  return [
+function withCastPrompt(lines, cast) {
+  return lines.concat(['']).concat(bank.castPromptLines(cast || bank.buildCast([]))).join('\n');
+}
+
+function contextPrompt(words, cast) {
+  return withCastPrompt([
     'Create a "Words in Context" worksheet for these target words, in this order:',
     words.join(', '),
     '',
@@ -268,11 +272,11 @@ function contextPrompt(words) {
     '- rationale is one sentence for the teacher explaining the context clue.',
     '- Example shape only: {"word":"luminous","passage":"The cave stayed dark until the lamp made the walls _______, bright enough for everyone to see.","distractors":["ancient","fragile","curious"],"rationale":"Bright enough to see points to a strong glow."}',
     '- Do not use the example word unless it is in the target list. No Korean.'
-  ].join('\n');
+  ], cast);
 }
 
-function storyPrompt(words) {
-  return [
+function storyPrompt(words, cast) {
+  return withCastPrompt([
     'Create a "Story Fill-in" cloze worksheet that uses each target word exactly once, in this order:',
     words.join(', '),
     '',
@@ -287,7 +291,7 @@ function storyPrompt(words) {
     '- Surround each blank with a clear context clue (synonym idea, cause and effect, or contrast) without defining the word outright.',
     '- rationales has one English sentence per blank for the teacher.',
     '- No Korean.'
-  ].join('\n');
+  ], cast);
 }
 
 async function askForWorksheet(prompt) {
@@ -304,8 +308,8 @@ async function askForWorksheet(prompt) {
   return parseModelJson(result.answer);
 }
 
-async function generateWithClaude(mode, words, className) {
-  const prompt = mode === 'story' ? storyPrompt(words) : contextPrompt(words);
+async function generateWithClaude(mode, words, className, cast) {
+  const prompt = mode === 'story' ? storyPrompt(words, cast) : contextPrompt(words, cast);
   let lastError = null;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -330,8 +334,8 @@ async function generateWithClaude(mode, words, className) {
   throw lastError || new Error('The writer could not make a worksheet.');
 }
 
-function sentencePrompt(words) {
-  return [
+function sentencePrompt(words, cast) {
+  return withCastPrompt([
     'For each target word, give the part of speech and one example sentence, in this order:',
     words.join(', '),
     '',
@@ -344,7 +348,7 @@ function sentencePrompt(words) {
     '- sample is one natural Grade 4–5 sentence that uses the target word once. Do not start with "The word means".',
     '- rationale is one teacher sentence. Mention that other correct sentences are fine.',
     '- No Korean.'
-  ].join('\n');
+  ], cast);
 }
 
 function cleanPos(value) {
@@ -385,8 +389,8 @@ function normalizeSentences(payload, words) {
   });
 }
 
-async function generateSentences(words) {
-  const prompt = sentencePrompt(words);
+async function generateSentences(words, cast) {
+  const prompt = sentencePrompt(words, cast);
   let lastError = null;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -411,22 +415,40 @@ function shiftStoryNumbers(paragraphs, by) {
   });
 }
 
-async function generateSetSheet(words, className) {
+async function loadCastForClass(classId) {
+  let rows = [];
+  const id = cleanClassId(classId);
+  if (id) {
+    try {
+      const { getEnrolledStudents } = require('./homeworkService');
+      rows = await getEnrolledStudents(id);
+    } catch (error) {
+      console.error('vocab cast roster', error && error.message ? error.message : error);
+    }
+  }
+  return bank.buildCast(rows);
+}
+
+function finishCast(sheet, cast) {
+  return bank.personalizeWorksheet(sheet, cast || bank.buildCast([]));
+}
+
+async function generateSetSheet(words, className, cast) {
   const sheet = bank.generateMock({ mode: 'set', words: words, count: 20, className: className });
   const ordered = sheet.words || words;
-  if (!isClaudeConfigured()) return sheet;
+  if (!isClaudeConfigured()) return finishCast(sheet, cast);
   const settled = await Promise.all([
-    generateWithClaude('context', ordered.slice(0, 10), className).then(function (part) {
+    generateWithClaude('context', ordered.slice(0, 10), className, cast).then(function (part) {
       return { ok: true, part: part };
     }).catch(function (error) {
       return { ok: false, error: error };
     }),
-    generateWithClaude('story', ordered.slice(10, 15), className).then(function (part) {
+    generateWithClaude('story', ordered.slice(10, 15), className, cast).then(function (part) {
       return { ok: true, part: part };
     }).catch(function (error) {
       return { ok: false, error: error };
     }),
-    generateSentences(ordered.slice(15, 20)).then(function (items) {
+    generateSentences(ordered.slice(15, 20), cast).then(function (items) {
       return { ok: true, items: items };
     }).catch(function (error) {
       return { ok: false, error: error };
@@ -469,9 +491,9 @@ async function generateSetSheet(words, className) {
     console.error('vocab set checks', check.errors.join(', '));
     const fallback = bank.generateMock({ mode: 'set', words: ordered, count: 20, className: className });
     fallback.notice = 'The writer could not finish this list, so this copy uses the offline clues. Check any item that says to review it.';
-    return fallback;
+    return finishCast(fallback, cast);
   }
-  return sheet;
+  return finishCast(sheet, cast);
 }
 
 async function generateVocabWorksheet(body) {
@@ -480,10 +502,11 @@ async function generateVocabWorksheet(body) {
   if (parsed.length < 5) throw new Error('Paste at least 5 English words.');
   const words = bank.expandSetWords(parsed);
   const className = cleanClassName(input.className);
+  const cast = await loadCastForClass(input.classId);
   if (input.preferMock === true || !isClaudeConfigured()) {
-    return bank.generateMock({ mode: 'set', words: words, count: 20, className: className });
+    return finishCast(bank.generateMock({ mode: 'set', words: words, count: 20, className: className }), cast);
   }
-  return generateSetSheet(words, className);
+  return generateSetSheet(words, className, cast);
 }
 
 function sheetPersona(value) {

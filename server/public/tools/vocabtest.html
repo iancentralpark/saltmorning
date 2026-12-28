@@ -412,7 +412,7 @@
       </article>
     </main>
   </div>
-  <script src="/js/vocab-worksheet.js?v=20261124a"></script>
+  <script src="/js/vocab-worksheet.js?v=20261228a"></script>
   <script>
     (function () {
       var view = 'student';
@@ -421,7 +421,30 @@
       var params = new URLSearchParams(location.search);
       var classId = params.get('classId') || '';
       var classInput = document.getElementById('className');
+      var classCast = null;
       if (params.get('className')) classInput.value = params.get('className');
+
+      function loadClassCast() {
+        if (!window.VocabWorksheet) return Promise.resolve(null);
+        if (!classId) {
+          classCast = VocabWorksheet.buildCast([]);
+          return Promise.resolve(classCast);
+        }
+        return fetch('/api/students?classId=' + encodeURIComponent(classId), {
+          credentials: 'same-origin',
+          cache: 'no-store'
+        }).then(function (res) {
+          return res.json().then(function (data) {
+            if (!res.ok) throw new Error((data && data.error) || 'Could not load students');
+            var list = Array.isArray(data) ? data : (data.students || []);
+            classCast = VocabWorksheet.buildCast(list);
+            return classCast;
+          });
+        }).catch(function () {
+          classCast = VocabWorksheet.buildCast([]);
+          return classCast;
+        });
+      }
 
       var wordsEl = document.getElementById('words');
       var wordHint = document.getElementById('wordHint');
@@ -727,11 +750,13 @@
           loadSaved();
         } catch (error) {
           try {
+            var cast = classCast || await loadClassCast();
             var offline = VocabWorksheet.generateMock({
               mode: 'set',
               words: words,
               count: 20,
-              className: cleanClassName()
+              className: cleanClassName(),
+              cast: cast
             });
             var msg = error && error.message ? error.message : '';
             var extra = /log in|at least 5/i.test(msg) ? msg : '';
@@ -850,6 +875,7 @@
       });
 
       refreshHint();
+      loadClassCast();
       loadSaved();
     })();
   </script>
