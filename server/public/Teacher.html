@@ -11992,6 +11992,14 @@
         }
     }
 
+    function scheduleMarqueeMeasure() {
+        requestAnimationFrame(function() {
+            requestAnimationFrame(function() {
+                if (marqueeState.barOpen) updateMarqueeAnimation(true);
+            });
+        });
+    }
+
     function updateMarqueeToolbarBtn() {
         const btn = document.getElementById('marqueeTickerToggleBtn');
         if (!btn) return;
@@ -12024,6 +12032,7 @@
         document.body.classList.add('marquee-bar-open');
         updateMarqueeToolbarBtn();
         if (persist !== false && selectedClass) saveMarqueeState(selectedClass.id);
+        scheduleMarqueeMeasure();
         requestAnimationFrame(adjustSidebarsForMarquee);
     }
 
@@ -12062,6 +12071,7 @@
             }
             buildMarqueeTrack(marqueeState.text);
             document.body.classList.add('marquee-bar-open');
+            scheduleMarqueeMeasure();
             updateMarqueeToolbarBtn();
         } else {
             hideMarqueeBar(false);
