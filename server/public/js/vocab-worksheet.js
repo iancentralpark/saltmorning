@@ -420,16 +420,347 @@
     };
   }
 
+  var LEAD_TEACHER = 'Mr. Park';
+  var GUEST_TEACHERS = ['Ms. Victoria', 'Ms. Ko', 'Mr. Lee', 'Ms. Eli', 'Ms. Luna', 'Ms. Brooks', 'Mr. Kwon'];
+  var NAME_STOP = {
+    The: 1, A: 1, An: 1, When: 1, One: 1, Every: 1, In: 1, On: 1, At: 1, After: 1, Before: 1,
+    Later: 1, Their: 1, They: 1, She: 1, He: 1, His: 1, Her: 1, This: 1, That: 1, Then: 1,
+    Once: 1, Some: 1, Many: 1, Other: 1, Each: 1, Both: 1, From: 1, With: 1, Into: 1,
+    Over: 1, Under: 1, Near: 1, Far: 1, Part: 1, Word: 1, Words: 1, Class: 1, Grade: 1,
+    Monday: 1, Tuesday: 1, Wednesday: 1, Thursday: 1, Friday: 1, Saturday: 1, Sunday: 1,
+    English: 1, Mr: 1, Ms: 1, Mrs: 1, Miss: 1, Dr: 1, And: 1, But: 1, For: 1, Not: 1,
+    No: 1, Yes: 1, All: 1, Any: 1, Few: 1, Most: 1, More: 1, Less: 1, Than: 1, Then: 1,
+    It: 1, Inside: 1, Under: 1, Toys: 1, Rain: 1, Other: 1, Farther: 1, During: 1,
+    While: 1, Although: 1, Because: 1, If: 1, As: 1, So: 1, Now: 1, Here: 1, There: 1,
+    These: 1, Those: 1, We: 1, You: 1, My: 1, Our: 1, Your: 1, Its: 1, Today: 1,
+    Suddenly: 1, Finally: 1, Soon: 1, Both: 1, Two: 1, Three: 1
+  };
+
+  function cleanPersonName(value) {
+    var text = String(value || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+    if (!text || hasHangul(text) || /vocabbooster/i.test(text)) return '';
+    if (!/^[A-Za-z][A-Za-z .'-]{0,38}$/.test(text)) return '';
+    return text;
+  }
+
+  function firstNameOf(full) {
+    var parts = String(full || '').trim().split(/\s+/);
+    return parts[0] || '';
+  }
+
+  function buildCast(rows) {
+    var list = Array.isArray(rows) ? rows : [];
+    var cleaned = [];
+    var seenFull = {};
+    list.forEach(function (row) {
+      var full = cleanPersonName(row && (row.name || row.studentName || row));
+      if (!full) return;
+      var key = full.toLowerCase();
+      if (seenFull[key]) return;
+      seenFull[key] = true;
+      cleaned.push(full);
+    });
+    var firstCount = {};
+    cleaned.forEach(function (full) {
+      var first = firstNameOf(full).toLowerCase();
+      firstCount[first] = (firstCount[first] || 0) + 1;
+    });
+    var students = cleaned.map(function (full) {
+      var first = firstNameOf(full);
+      return firstCount[first.toLowerCase()] > 1 ? full : first;
+    }).filter(Boolean);
+    return {
+      students: students,
+      leadTeacher: LEAD_TEACHER,
+      guestTeachers: GUEST_TEACHERS.slice()
+    };
+  }
+
+  function escapeRegExp(text) {
+    return String(text || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function namePattern(name) {
+    return new RegExp('\\b' + escapeRegExp(name) + '\\b');
+  }
+
+  function sheetText(sheet) {
+    var bits = [];
+    (sheet && sheet.questions || []).forEach(function (q) { if (q && q.passage) bits.push(q.passage); });
+    (sheet && sheet.paragraphs || []).forEach(function (p) { bits.push(p); });
+    (sheet && sheet.sentences || []).forEach(function (item) { if (item && item.sample) bits.push(item.sample); });
+    if (sheet && sheet.storyTitle) bits.push(sheet.storyTitle);
+    return bits.join('\n');
+  }
+
+  function countCastHits(sheet, cast) {
+    var text = sheetText(sheet);
+    var students = (cast && cast.students) || [];
+    var found = [];
+    var mentions = 0;
+    students.forEach(function (name) {
+      var re = new RegExp('\\b' + escapeRegExp(name) + '\\b', 'g');
+      var hits = text.match(re);
+      if (hits && hits.length) {
+        found.push(name);
+        mentions += hits.length;
+      }
+    });
+    var lead = (cast && cast.leadTeacher) || LEAD_TEACHER;
+    var guests = (cast && cast.guestTeachers) || GUEST_TEACHERS;
+    var guestHits = guests.filter(function (name) { return namePattern(name).test(text); });
+    return {
+      students: found,
+      studentMentions: mentions,
+      lead: namePattern(lead).test(text),
+      guests: guestHits
+    };
+  }
+
+  function castLooksReady(sheet, cast) {
+    var hits = countCastHits(sheet, cast);
+    var students = (cast && cast.students) || [];
+    if (students.length) {
+      var needDistinct = Math.min(2, students.length);
+      var needMentions = Math.min(3, students.length);
+      if (hits.students.length < needDistinct || hits.studentMentions < needMentions) return false;
+    }
+    return !!hits.lead;
+  }
+
+  function theyPronouns(text) {
+    var out = String(text || '');
+    out = out.replace(/\bHerself\b/g, 'Themselves').replace(/\bherself\b/g, 'themselves');
+    out = out.replace(/\bHimself\b/g, 'Themselves').replace(/\bhimself\b/g, 'themselves');
+    out = out.replace(/\bShe\b/g, 'They').replace(/\bshe\b/g, 'they');
+    out = out.replace(/\bHe\b/g, 'They').replace(/\bhe\b/g, 'they');
+    out = out.replace(/\b(to|for|with|at|from|of|by)\s+Her\b(?!\s+[A-Za-z])/g, '$1 Them').replace(/\b(to|for|with|at|from|of|by)\s+her\b(?!\s+[A-Za-z])/g, '$1 them');
+    out = out.replace(/\bHer\b/g, 'Their').replace(/\bher\b/g, 'their');
+    out = out.replace(/\bHis\b/g, 'Their').replace(/\bhis\b/g, 'their');
+    out = out.replace(/\bHim\b/g, 'Them').replace(/\bhim\b/g, 'them');
+    out = out.replace(/\bThey was\b/g, 'They were').replace(/\bthey was\b/g, 'they were');
+    out = out.replace(/\bThey is\b/g, 'They are').replace(/\bthey is\b/g, 'they are');
+    out = out.replace(/\bThey has\b/g, 'They have').replace(/\bthey has\b/g, 'they have');
+    out = out.replace(/\bThey does\b/g, 'They do').replace(/\bthey does\b/g, 'they do');
+    out = out.replace(/\bThey doesn't\b/g, "They don't").replace(/\bthey doesn't\b/g, "they don't");
+    out = out.replace(/\bThey wasn't\b/g, "They weren't").replace(/\bthey wasn't\b/g, "they weren't");
+    return out;
+  }
+
+  function blockedNames(sheet) {
+    var blocked = {};
+    ((sheet && sheet.words) || []).forEach(function (word) {
+      blocked[String(word || '').toLowerCase()] = true;
+    });
+    return blocked;
+  }
+
+  function sentenceStartAt(src, index) {
+    if (index <= 0) return true;
+    var before = src.slice(0, index).replace(/\s+$/g, '');
+    return !before || /[.!?]$/.test(before);
+  }
+
+  function likelyPeople(text, blocked, cast) {
+    var src = String(text || '');
+    var personSignal = /\b(He|She|His|Her|Him|he|she|his|her|him)\b/.test(src) || /\b[A-Z][a-z]+(?:'s|’s)\b/.test(src);
+    if (!personSignal) return [];
+    var known = {};
+    ((cast && cast.students) || []).forEach(function (name) { known[name.toLowerCase()] = true; });
+    var found = [];
+    var seen = {};
+    var re = /\b([A-Z][a-z]{1,20})(?:'s|’s)?\b/g;
+    var match;
+    while ((match = re.exec(src))) {
+      var name = match[1];
+      if (NAME_STOP[name] || blocked[name.toLowerCase()] || known[name.toLowerCase()]) continue;
+      var possessive = /(?:'s|’s)$/.test(match[0]);
+      if (sentenceStartAt(src, match.index) && !possessive && NAME_STOP[name]) continue;
+      if (seen[name]) continue;
+      seen[name] = true;
+      found.push(name);
+    }
+    return found;
+  }
+
+  function replaceName(text, from, to) {
+    return String(text || '').replace(new RegExp('\\b' + escapeRegExp(from) + '\\b', 'g'), to);
+  }
+
+  function eachCastText(sheet, fn, visibleOnly) {
+    (sheet.questions || []).forEach(function (q) {
+      if (q && q.passage) q.passage = fn(q.passage, q);
+    });
+    if (Array.isArray(sheet.paragraphs)) {
+      sheet.paragraphs = sheet.paragraphs.map(function (p) { return fn(p); });
+    }
+    if (visibleOnly) return;
+    (sheet.sentences || []).forEach(function (item) {
+      if (item && item.sample) item.sample = fn(item.sample, item);
+    });
+  }
+
+  function visibleSheetText(sheet) {
+    var bits = [];
+    (sheet && sheet.questions || []).forEach(function (q) { if (q && q.passage) bits.push(q.passage); });
+    (sheet && sheet.paragraphs || []).forEach(function (p) { bits.push(p); });
+    return bits.join('\n');
+  }
+
+  function personalizeWorksheet(sheet, cast) {
+    if (!sheet || !cast) return sheet;
+    var students = (cast.students || []).slice();
+    var lead = cast.leadTeacher || LEAD_TEACHER;
+    var guests = (cast.guestTeachers || GUEST_TEACHERS).slice();
+    var blocked = blockedNames(sheet);
+    var studentCursor = 0;
+    function nextStudent() {
+      if (!students.length) return '';
+      var name = students[studentCursor % students.length];
+      studentCursor += 1;
+      return name;
+    }
+    var rewritten = 0;
+    eachCastText(sheet, function (text) {
+      var people = likelyPeople(text, blocked, cast);
+      if (!people.length || !students.length) return text;
+      // Keep some invented names so classmates show up only sometimes.
+      if (rewritten % 2 === 1) {
+        rewritten += 1;
+        return text;
+      }
+      rewritten += 1;
+      var next = text;
+      people.forEach(function (person) {
+        var student = nextStudent();
+        if (student) next = replaceName(next, person, student);
+      });
+      return theyPronouns(next);
+    });
+    var hits = countCastHits(sheet, cast);
+    if (students.length && (hits.students.length < Math.min(2, students.length) || hits.studentMentions < Math.min(3, students.length))) {
+      eachCastText(sheet, function (text) {
+        var current = countCastHits(sheet, cast);
+        if (current.students.length >= Math.min(2, students.length) && current.studentMentions >= Math.min(3, students.length)) {
+          return text;
+        }
+        var people = likelyPeople(text, blocked, cast);
+        if (!people.length) {
+          if (/\bMina\b/.test(text) || /\bLeo\b/.test(text)) {
+            var swapped = text;
+            if (/\bMina\b/.test(swapped)) swapped = replaceName(swapped, 'Mina', nextStudent() || 'Mina');
+            if (/\bLeo\b/.test(swapped)) swapped = replaceName(swapped, 'Leo', nextStudent() || 'Leo');
+            return theyPronouns(swapped);
+          }
+          return text;
+        }
+        var updated = text;
+        people.forEach(function (person) {
+          var student = nextStudent();
+          if (student) updated = replaceName(updated, person, student);
+        });
+        return theyPronouns(updated);
+      });
+    }
+    if (!namePattern(lead).test(visibleSheetText(sheet))) {
+      var placedLead = false;
+      eachCastText(sheet, function (text) {
+        if (placedLead) return text;
+        if (/\b[Tt]eacher\b/.test(text)) {
+          placedLead = true;
+          return String(text).replace(/\b[Tt]heir teacher\b/, lead).replace(/\b[Tt]he teacher\b/, lead).replace(/\b[Tt]eacher\b/, lead);
+        }
+        return text;
+      }, true);
+      if (!placedLead) {
+        eachCastText(sheet, function (text) {
+          if (placedLead || !text) return text;
+          placedLead = true;
+          return lead + ' asked the class to read carefully. ' + text;
+        }, true);
+      }
+    }
+    function visibleStudentHits() {
+      var text = visibleSheetText(sheet);
+      var found = [];
+      var mentions = 0;
+      students.forEach(function (name) {
+        var matched = text.match(new RegExp('\\b' + escapeRegExp(name) + '\\b', 'g'));
+        if (matched && matched.length) {
+          found.push(name);
+          mentions += matched.length;
+        }
+      });
+      return { students: found, studentMentions: mentions };
+    }
+    hits = visibleStudentHits();
+    if (students.length && (hits.students.length < Math.min(2, students.length) || hits.studentMentions < Math.min(3, students.length))) {
+      eachCastText(sheet, function (text) {
+        var current = visibleStudentHits();
+        if (current.students.length >= Math.min(2, students.length) && current.studentMentions >= Math.min(3, students.length)) {
+          return text;
+        }
+        var student = nextStudent();
+        if (!student || !text) return text;
+        return student + ' read the clue with the class. ' + text;
+      }, true);
+    }
+    var visibleGuests = guests.filter(function (name) { return namePattern(name).test(visibleSheetText(sheet)); });
+    if (!visibleGuests.length && guests.length) {
+      var guest = guests[Math.floor(Math.random() * guests.length)];
+      var placedGuest = false;
+      eachCastText(sheet, function (text) {
+        if (placedGuest) return text;
+        if (/\b[Tt]eacher\b/.test(text) && text.indexOf(lead) < 0) {
+          placedGuest = true;
+          return String(text).replace(/\b[Tt]heir teacher\b/, guest).replace(/\b[Tt]he teacher\b/, guest).replace(/\b[Tt]eacher\b/, guest);
+        }
+        return text;
+      }, true);
+      if (!placedGuest && sheet.paragraphs && sheet.paragraphs.length) {
+        sheet.paragraphs[0] = guest + ' stopped by the classroom. ' + sheet.paragraphs[0];
+      } else if (!placedGuest && sheet.questions && sheet.questions[0]) {
+        sheet.questions[0].passage = guest + ' read the clue aloud. ' + sheet.questions[0].passage;
+      }
+    }
+    return sheet;
+  }
+
+  function castPromptLines(cast, strong) {
+    var students = (cast && cast.students) || [];
+    var lead = (cast && cast.leadTeacher) || LEAD_TEACHER;
+    var guests = (cast && cast.guestTeachers) || GUEST_TEACHERS;
+    var lines = [
+      'When a person appears, sometimes use these real classroom names. Do not put a person in every item.',
+      'Class teacher: ' + lead + '. Use ' + lead + ' in at least one item.',
+      'Other teachers, only occasionally: ' + guests.join(', ') + '. Use one of them in one or two items, not more.'
+    ];
+    if (students.length) {
+      lines.push('Class students, first names: ' + students.join(', ') + '.');
+      lines.push('Across the worksheet, use several different names from this class list.');
+      lines.push('Do not use students from other classes. Do not invent extra student names.');
+    } else {
+      lines.push('No class roster was given. You may use ordinary first names for students.');
+    }
+    lines.push('Spell every classroom name exactly as given. Match pronouns to the person in a natural way.');
+    if (strong) {
+      lines.push('The last draft left out the classroom names. This time, put the class student names and ' + lead + ' into the passages, story, and sample sentences.');
+    }
+    return lines;
+  }
+
   function generateMock(opts) {
     opts = opts || {};
     var mode = opts.mode === 'story' ? 'story' : (opts.mode === 'set' ? 'set' : 'context');
     var className = String(opts.className || '').trim();
+    var cast = opts.cast || null;
     if (mode === 'set') {
       var parsed = parseWords(opts.words);
       var mix = mulberry32(((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0));
       var setWords = expandSetWords(shuffle(parsed, mix));
       var setRng = mulberry32(hashString('set|' + setWords.join('|').toLowerCase() + '|' + Date.now()));
-      return generateSet(setWords, className, setRng);
+      var setSheet = generateSet(setWords, className, setRng);
+      return cast ? personalizeWorksheet(setSheet, cast) : setSheet;
     }
     var words = pickWords(opts.words, opts.count);
     if (words.length < 4) {
@@ -442,7 +773,7 @@
       : '';
     if (mode === 'story') {
       var story = buildStory(words, rng);
-      return {
+      var storySheet = {
         source: 'mock',
         mode: 'story',
         title: story.title,
@@ -455,8 +786,9 @@
         answers: story.answers,
         rationales: story.rationales
       };
+      return cast ? personalizeWorksheet(storySheet, cast) : storySheet;
     }
-    return {
+    var contextSheet = {
       source: 'mock',
       mode: 'context',
       title: 'Words in Context',
@@ -466,6 +798,7 @@
       notice: notice,
       questions: buildContext(words, rng)
     };
+    return cast ? personalizeWorksheet(contextSheet, cast) : contextSheet;
   }
 
   function blankCount(text) {
@@ -597,6 +930,11 @@
     storyBank: storyBank,
     generateMock: generateMock,
     validateWorksheet: validateWorksheet,
+    buildCast: buildCast,
+    personalizeWorksheet: personalizeWorksheet,
+    countCastHits: countCastHits,
+    castLooksReady: castLooksReady,
+    castPromptLines: castPromptLines,
     hasHangul: hasHangul,
     hashString: hashString,
     mulberry32: mulberry32,
