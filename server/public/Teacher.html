@@ -1458,10 +1458,16 @@
             display: inline-flex;
             align-items: center;
             white-space: nowrap;
+            width: max-content;
+            flex: 0 0 auto;
             will-change: transform;
             animation: class-marquee-scroll linear infinite;
         }
         .class-marquee-track.is-paused { animation-play-state: paused; }
+        .class-marquee-track.is-measuring {
+            animation: none !important;
+            transform: none !important;
+        }
         .class-marquee-chunk {
             display: inline-block;
             padding-right: 4rem;
@@ -1481,8 +1487,8 @@
             text-shadow: 0 0 10px rgba(255, 107, 157, 0.8);
         }
         @keyframes class-marquee-scroll {
-            0% { transform: translateX(0); }
-            100% { transform: translateX(-50%); }
+            from { transform: translateX(var(--marquee-from, 100vw)); }
+            to { transform: translateX(var(--marquee-to, -100%)); }
         }
         @media (prefers-reduced-motion: reduce) {
             .class-marquee-track { animation: none; }
@@ -7458,7 +7464,7 @@
             <textarea class="form-control form-control-sm" id="marqueeTextInput" rows="3" placeholder="e.g. Vocab test in 5 minutes!"></textarea>
             <label class="form-label" for="marqueeSpeedRange">Scroll speed</label>
             <div class="marquee-speed-row">
-                <input type="range" class="form-range" id="marqueeSpeedRange" min="12" max="48" step="2" value="24">
+                <input type="range" class="form-range" id="marqueeSpeedRange" min="12" max="100" step="2" value="24">
                 <span class="marquee-speed-val" id="marqueeSpeedLabel">24</span>
             </div>
             <div class="marquee-preview-led" id="marqueePreviewLed">Preview appears here</div>
@@ -11916,9 +11922,11 @@
         const range = document.getElementById('marqueeSpeedRange');
         const label = document.getElementById('marqueeSpeedLabel');
         const preview = document.getElementById('marqueePreviewLed');
+        const speed = clampMarqueeSpeed(marqueeState.speed);
+        marqueeState.speed = speed;
         if (input) input.value = marqueeState.text || '';
-        if (range) range.value = String(marqueeState.speed || 24);
-        if (label) label.textContent = String(marqueeState.speed || 24);
+        if (range) range.value = String(speed);
+        if (label) label.textContent = String(speed);
         if (preview) {
             preview.textContent = (marqueeState.text || '').trim() || 'Preview appears here';
         }
@@ -11940,20 +11948,48 @@
             return;
         }
         const chunkHtml = formatMarqueeHtml(content) + '<span class="marquee-sep">◆</span>';
-        track.innerHTML =
-            '<span class="class-marquee-chunk">' + chunkHtml + '</span>' +
-            '<span class="class-marquee-chunk" aria-hidden="true">' + chunkHtml + '</span>';
-        updateMarqueeAnimation();
+        track.innerHTML = '<span class="class-marquee-chunk">' + chunkHtml + '</span>';
+        updateMarqueeAnimation(true);
         track.classList.remove('is-paused');
     }
 
-    function updateMarqueeAnimation() {
+    function clampMarqueeSpeed(speed) {
+        const n = Number(speed);
+        if (!Number.isFinite(n)) return 24;
+        return Math.min(100, Math.max(12, Math.round(n)));
+    }
+
+    function updateMarqueeAnimation(restart) {
         const track = document.getElementById('classMarqueeTrack');
-        if (!track || !track.firstElementChild) return;
-        const speed = Math.max(12, Number(marqueeState.speed) || 24);
-        const chunkWidth = track.firstElementChild.offsetWidth || 600;
-        const duration = Math.max(8, Math.min(120, chunkWidth / speed));
-        track.style.animationDuration = duration + 's';
+        const viewport = document.querySelector('.class-marquee-viewport');
+        if (!track || !viewport || !track.firstElementChild) return;
+        const speed = clampMarqueeSpeed(marqueeState.speed);
+        marqueeState.speed = speed;
+        track.classList.add('is-measuring');
+        const vpRect = viewport.getBoundingClientRect();
+        const trackRect = track.getBoundingClientRect();
+        track.classList.remove('is-measuring');
+        if (vpRect.width < 2 || trackRect.width < 2) {
+            const tries = Number(track.dataset.marqueeMeasureTries || 0);
+            if (marqueeState.barOpen && tries < 8) {
+                track.dataset.marqueeMeasureTries = String(tries + 1);
+                requestAnimationFrame(function() { updateMarqueeAnimation(restart); });
+            }
+            return;
+        }
+        track.dataset.marqueeMeasureTries = '0';
+        const from = vpRect.right - trackRect.left;
+        const to = vpRect.left - trackRect.right;
+        const distance = Math.max(1, from - to);
+        const duration = Math.max(2, distance / speed);
+        track.style.setProperty('--marquee-from', from.toFixed(2) + 'px');
+        track.style.setProperty('--marquee-to', to.toFixed(2) + 'px');
+        track.style.animationDuration = duration.toFixed(3) + 's';
+        if (restart) {
+            track.style.animationName = 'none';
+            void track.offsetWidth;
+            track.style.animationName = '';
+        }
     }
 
     function updateMarqueeToolbarBtn() {
@@ -11979,12 +12015,12 @@
         marqueeState.text = text;
         marqueeState.barOpen = true;
         syncMarqueePanelInputs();
-        buildMarqueeTrack(text);
         const bar = document.getElementById('classMarqueeBar');
         if (bar) {
             bar.classList.remove('hidden-section');
             requestAnimationFrame(function() { bar.classList.add('is-open'); });
         }
+        buildMarqueeTrack(text);
         document.body.classList.add('marquee-bar-open');
         updateMarqueeToolbarBtn();
         if (persist !== false && selectedClass) saveMarqueeState(selectedClass.id);
@@ -12019,12 +12055,12 @@
         marqueeState = Object.assign({ text: '', speed: 24, barOpen: false }, loadMarqueeState(classId));
         syncMarqueePanelInputs();
         if (marqueeState.barOpen && marqueeState.text.trim()) {
-            buildMarqueeTrack(marqueeState.text);
             const bar = document.getElementById('classMarqueeBar');
             if (bar) {
                 bar.classList.remove('hidden-section');
                 bar.classList.add('is-open');
             }
+            buildMarqueeTrack(marqueeState.text);
             document.body.classList.add('marquee-bar-open');
             updateMarqueeToolbarBtn();
         } else {
@@ -12057,7 +12093,7 @@
         }
         if (range) {
             range.addEventListener('input', function() {
-                marqueeState.speed = Number(range.value) || 24;
+                marqueeState.speed = clampMarqueeSpeed(range.value);
                 const label = document.getElementById('marqueeSpeedLabel');
                 if (label) label.textContent = String(marqueeState.speed);
                 updateMarqueeAnimation();
@@ -12069,7 +12105,7 @@
         if (toggleBtn) toggleBtn.addEventListener('click', toggleMarqueeBar);
         if (closeBtn) closeBtn.addEventListener('click', function() { hideMarqueeBar(); });
         window.addEventListener('resize', function() {
-            if (marqueeState.barOpen) updateMarqueeAnimation();
+            if (marqueeState.barOpen) updateMarqueeAnimation(true);
             if (sidebarLayout) applySidebarPositions();
         });
         teacherMobileMq.addEventListener('change', function() {
