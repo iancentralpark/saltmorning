@@ -687,7 +687,9 @@
         return '<option value="' + esc(x[key]) + '"' + (String(x[key]) === String(cur) ? ' selected' : '') + '>' + esc(x[name]) + '</option>';
       }).join('');
     };
-    var head = '<div class="row"><h2 class="grow">응시 통계</h2><button class="btn" id="stRefresh">새로고침</button></div>' +
+    var head = '<div class="row"><h2 class="grow">응시 통계</h2>' +
+      '<button class="btn" id="stXlsx">엑셀 받기</button><button class="btn" id="stPdf">PDF 받기</button>' +
+      '<button class="btn" id="stRefresh">새로고침</button></div>' +
       '<div class="filters"><select id="stSet">' + opts(f.sets, 'id', 'name', sel.setId, '모든 시험 세트') + '</select>' +
       '<select id="stClass">' + opts(f.classes, 'classId', 'className', sel.classId, '모든 반') + '</select>' +
       '<span class="small muted">교사 미리보기 응시는 통계에 포함되지 않습니다. 점수는 추정치입니다.</span></div>';
@@ -737,11 +739,53 @@
     document.querySelectorAll('tr[data-st]').forEach(function (r) { r.onclick = function () { openStudentStats(r.getAttribute('data-st')); }; });
   }
 
+  function filenameFromDisposition(header, fallback) {
+    if (!header) return fallback;
+    var utf = /filename\*=UTF-8''([^;]+)/i.exec(header);
+    if (utf) {
+      try { return decodeURIComponent(utf[1].trim()); } catch (e) { /* keep fallback */ }
+    }
+    var plain = /filename="?([^";]+)"?/i.exec(header);
+    return plain ? plain[1].trim() : fallback;
+  }
+
+  function exportStats(format, btn) {
+    var q = ['format=' + encodeURIComponent(format)];
+    if (S.statsFilter.setId) q.push('setId=' + encodeURIComponent(S.statsFilter.setId));
+    if (S.statsFilter.classId) q.push('classId=' + encodeURIComponent(S.statsFilter.classId));
+    return run(btn, function () {
+      return fetch('/api/sat/stats/export?' + q.join('&'), { headers: { Authorization: 'Bearer ' + token() } }).then(function (res) {
+        if (res.status === 401) throw new Error('로그인이 필요합니다. 선생님 포털에서 로그인한 뒤 이 창을 새로고침해 주세요.');
+        var type = res.headers.get('Content-Type') || '';
+        if (!res.ok || type.indexOf('application/json') >= 0) {
+          return res.json().catch(function () { return {}; }).then(function (data) {
+            throw new Error((data && data.error) || '통계를 내보내지 못했습니다.');
+          });
+        }
+        return res.blob().then(function (blob) {
+          var fallback = format === 'pdf' ? 'SAT_응시통계.pdf' : 'SAT_응시통계.xlsx';
+          var name = filenameFromDisposition(res.headers.get('Content-Disposition'), fallback);
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = url;
+          a.download = name;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+          toast(format === 'pdf' ? 'PDF를 받았습니다.' : '엑셀 파일을 받았습니다.');
+        });
+      });
+    });
+  }
+
   function bindStatsFilters() {
     var go = function () { S.statsFilter = { setId: $('stSet').value, classId: $('stClass').value }; renderStats(); };
     $('stSet').onchange = go;
     $('stClass').onchange = go;
     $('stRefresh').onclick = renderStats;
+    if ($('stXlsx')) $('stXlsx').onclick = function () { exportStats('xlsx', $('stXlsx')); };
+    if ($('stPdf')) $('stPdf').onclick = function () { exportStats('pdf', $('stPdf')); };
   }
 
   function trendSvg(sessions) {
