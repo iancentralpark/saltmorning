@@ -2315,6 +2315,74 @@ router.post('/teacher/class/:classId/homework/complete', requireRole('teacher'),
   }
 });
 
+const essayHomework = require('./services/essayHomeworkService');
+
+router.get('/teacher/class/:classId/homework/:homeworkId/essays', requireRole('teacher'), async (req, res) => {
+  try {
+    res.json(await essayHomework.listInbox(req.params.classId, req.params.homeworkId));
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not load essay submissions.' });
+  }
+});
+
+router.get('/teacher/class/:classId/homework/:homeworkId/essays/:studentId', requireRole('teacher'), async (req, res) => {
+  try {
+    res.json(await essayHomework.getTeacherReview(req.params.classId, req.params.homeworkId, req.params.studentId));
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not load essay review.' });
+  }
+});
+
+router.post('/teacher/class/:classId/homework/:homeworkId/essays/:studentId/comments', requireRole('teacher'), async (req, res) => {
+  try {
+    res.json(await essayHomework.addTeacherComment(
+      req.params.classId, req.params.homeworkId, req.params.studentId, req.body || {}
+    ));
+  } catch (e) {
+    res.status(e.statusCode || 400).json({ error: e.message || 'Could not add comment.' });
+  }
+});
+
+router.patch('/teacher/class/:classId/homework/:homeworkId/essays/:studentId/comments/:commentId', requireRole('teacher'), async (req, res) => {
+  try {
+    res.json(await essayHomework.updateTeacherComment(
+      req.params.classId, req.params.homeworkId, req.params.studentId, req.params.commentId, req.body || {}
+    ));
+  } catch (e) {
+    res.status(e.statusCode || 400).json({ error: e.message || 'Could not update comment.' });
+  }
+});
+
+router.post('/teacher/class/:classId/homework/:homeworkId/essays/:studentId/generate', requireRole('teacher'), async (req, res) => {
+  try {
+    res.json(await essayHomework.generateTeacherComments(
+      req.params.classId, req.params.homeworkId, req.params.studentId
+    ));
+  } catch (e) {
+    res.status(e.statusCode || 400).json({ error: e.message || 'Could not draft comments.' });
+  }
+});
+
+router.post('/teacher/class/:classId/homework/:homeworkId/essays/:studentId/send', requireRole('teacher'), async (req, res) => {
+  try {
+    res.json(await essayHomework.sendFeedback(
+      req.params.classId, req.params.homeworkId, req.params.studentId, req.body || {}
+    ));
+  } catch (e) {
+    res.status(e.statusCode || 400).json({ error: e.message || 'Could not send feedback.' });
+  }
+});
+
+router.post('/teacher/class/:classId/homework/:homeworkId/essays/:studentId/close', requireRole('teacher'), async (req, res) => {
+  try {
+    res.json(await essayHomework.closeReview(
+      req.params.classId, req.params.homeworkId, req.params.studentId, (req.body || {}).itemId
+    ));
+  } catch (e) {
+    res.status(e.statusCode || 400).json({ error: e.message || 'Could not close essay.' });
+  }
+});
+
 router.get('/student/dashboard', requireRole('student'), async (req, res) => {
   try {
     const dashboard = await getStudentDashboard(req.session);
@@ -2369,6 +2437,36 @@ router.get('/student/homework', requireRole('student'), async (req, res) => {
     res.json(await getStudentHomeworkStatus(req.session.studentId, req.session.classId));
   } catch (e) {
     res.status(500).json({ error: e.message || 'Could not load homework.' });
+  }
+});
+
+router.get('/student/essays/:homeworkId', requireRole('student'), async (req, res) => {
+  try {
+    res.json(await essayHomework.getStudentWorkspace(
+      req.session.studentId, req.session.classId, req.params.homeworkId
+    ));
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ error: e.message || 'Could not load essay.' });
+  }
+});
+
+router.put('/student/essays/:homeworkId/draft', requireRole('student'), async (req, res) => {
+  try {
+    res.json(await essayHomework.saveStudentDraft(
+      req.session.studentId, req.session.classId, req.params.homeworkId, (req.body || {}).body
+    ));
+  } catch (e) {
+    res.status(e.statusCode || 400).json({ error: e.message || 'Could not save draft.' });
+  }
+});
+
+router.post('/student/essays/:homeworkId/submit', requireRole('student'), async (req, res) => {
+  try {
+    res.json(await essayHomework.submitStudentDraft(
+      req.session.studentId, req.session.classId, req.params.homeworkId
+    ));
+  } catch (e) {
+    res.status(e.statusCode || 400).json({ error: e.message || 'Could not submit essay.' });
   }
 });
 

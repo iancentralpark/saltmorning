@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Essay — Salt Morning</title>
+  <link rel="stylesheet" href="/css/app.css?v=20261130acct1">
+  <link rel="stylesheet" href="/css/essay-homework.css?v=20261229essay1">
+</head>
+<body>
+  <div class="essay-shell">
+    <div class="essay-top">
+      <div>
+        <h1 id="essayTitle">Essay homework</h1>
+        <div class="essay-status" id="essayStatus">Loading…</div>
+      </div>
+      <a class="btn btn-ghost" href="/student">Back to homework</a>
+    </div>
+    <div class="essay-banner hidden" id="essayBanner"></div>
+    <p id="essayPrompt" class="muted"></p>
+    <div class="essay-para-tabs" id="essayParaTabs"></div>
+    <div class="essay-split">
+      <section class="essay-paper">
+        <h2 id="essayLeftTitle">Your draft</h2>
+        <div class="essay-body" id="essayRead"></div>
+        <textarea class="essay-editor hidden" id="essayEditor" placeholder="Write your essay here."></textarea>
+        <div class="essay-toolbar">
+          <span class="muted small" id="essayWordCount">0 words</span>
+          <button type="button" class="btn btn-ghost" id="essaySaveBtn">Save</button>
+          <button type="button" class="btn btn-primary" id="essaySubmitBtn">Submit draft</button>
+        </div>
+        <div class="error" id="essayError"></div>
+      </section>
+      <aside class="essay-side">
+        <h2>Comments</h2>
+        <p class="muted small" id="essayCommentHelp">Your teacher will send comments after you submit.</p>
+        <div id="essayComments"></div>
+      </aside>
+    </div>
+  </div>
+  <script src="/js/app.js?v=20260917session1"></script>
+  <script src="/js/essay-homework.js?v=20261229essay1"></script>
+  <script src="/js/essay-write.js?v=20261229essay2"></script>
+</body>
+</html>

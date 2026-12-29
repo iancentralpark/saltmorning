@@ -354,6 +354,19 @@
           <label class="hw-field">Points
             <input type="number" id="hwPoints" min="0" max="1000" step="1" value="100" placeholder="e.g. 27 — leave blank for none">
           </label>
+          <label class="hw-field">Type
+            <select id="hwComposeType">
+              <option value="">Regular homework</option>
+              <option value="essay">Essay</option>
+            </select>
+          </label>
+          <label class="hw-field hidden" id="hwEssayLevelWrap">Writing level
+            <select id="hwEssayLevel">
+              <option value="elementary_basic">Elementary basic</option>
+              <option value="elementary_upper" selected>Elementary upper</option>
+              <option value="middle_high">Middle-high advanced</option>
+            </select>
+          </label>
           <label class="hw-field hw-field-span">Title
             <input type="text" id="hwComposeTitle" placeholder="Homework title" required maxlength="120">
           </label>
@@ -2967,7 +2980,8 @@
         '<div><strong>' + escapeHtml(hw.title || 'Homework') + '</strong>' +
         (hw.points ? ' <span class="muted small">· ' + escapeHtml(hw.points) + ' pts</span>' : '') +
         '<div class="muted small">Assigned ' + escapeHtml(hw.assignedDate || '') +
-        (hw.dueDate ? ' · Due ' + escapeHtml(hw.dueDate) : '') + '</div></div>' +
+        (hw.dueDate ? ' · Due ' + escapeHtml(hw.dueDate) : '') +
+        (hw.essay ? ' · Essay' : '') + '</div></div>' +
         '<div style="white-space:nowrap">' +
         '<button type="button" class="btn btn-ghost hw-edit" data-id="' + escapeHtml(hw.homeworkId) + '">Edit</button> ' +
         '<button type="button" class="btn btn-ghost hw-delete" data-id="' + escapeHtml(hw.homeworkId) +
@@ -2976,17 +2990,26 @@
         hwAttachmentHtml(hw);
       (hw.items || []).forEach((item) => {
         html += '<div style="margin-top:0.65rem"><div class="muted small">' +
-          item.completedCount + '/' + item.totalCount + ' students done</div>';
+          (hw.essay
+            ? ((item.submittedCount || 0) + '/' + item.totalCount + ' submitted · ' +
+              item.completedCount + '/' + item.totalCount + ' done')
+            : (item.completedCount + '/' + item.totalCount + ' students done')) + '</div>';
         html += '<div class="table-wrap"><table class="grades-table"><thead><tr><th>Student</th><th>Status</th><th></th></tr></thead><tbody>';
         (item.completions || []).forEach((c) => {
           html += '<tr><td>' + escapeHtml(c.name) + '</td><td>' +
-            (c.completed ? '<span class="muted">Done</span>' : '<span>Pending</span>') +
-            '</td><td>' +
             (c.completed
-              ? ''
-              : '<button type="button" class="btn btn-ghost hw-mark" data-item="' +
-                escapeHtml(item.itemId) + '" data-sid="' + escapeHtml(c.studentId) +
-                '">Mark done</button>') +
+              ? '<span class="muted">Done</span>'
+              : '<span>' + escapeHtml(hw.essay ? (c.essayStatus || 'Not started') : 'Pending') + '</span>') +
+            '</td><td>' +
+            (hw.essay
+              ? '<a class="btn btn-ghost" href="/essay/review?classId=' + encodeURIComponent(currentClass.classId) +
+                '&homeworkId=' + encodeURIComponent(hw.homeworkId) +
+                '&studentId=' + encodeURIComponent(c.studentId) + '">Review</a>'
+              : (c.completed
+                ? ''
+                : '<button type="button" class="btn btn-ghost hw-mark" data-item="' +
+                  escapeHtml(item.itemId) + '" data-sid="' + escapeHtml(c.studentId) +
+                  '">Mark done</button>')) +
             '</td></tr>';
         });
         html += '</tbody></table></div></div>';
@@ -3059,6 +3082,9 @@
   function resetHwComposeForm() {
     $('hwComposeTitle').value = '';
     $('hwComposeDesc').value = '';
+    if ($('hwComposeType')) $('hwComposeType').value = '';
+    if ($('hwEssayLevel')) $('hwEssayLevel').value = 'elementary_upper';
+    if ($('hwEssayLevelWrap')) $('hwEssayLevelWrap').classList.add('hidden');
     $('hwComposeLink').value = '';
     $('hwComposeFile').value = '';
     $('hwAssignedDate').value = todayISO();
@@ -3087,6 +3113,16 @@
     }
   }
 
+  if ($('hwComposeType')) {
+    $('hwComposeType').addEventListener('change', () => {
+      const essay = $('hwComposeType').value === 'essay';
+      if ($('hwEssayLevelWrap')) $('hwEssayLevelWrap').classList.toggle('hidden', !essay);
+      if ($('hwComposeDesc')) {
+        $('hwComposeDesc').placeholder = essay ? 'Essay prompt for students' : 'What should students do?';
+      }
+    });
+  }
+
   if ($('hwComposeForm')) {
     $('hwAssignedDate').value = todayISO();
     $('hwComposeForm').addEventListener('submit', async (e) => {
@@ -3106,7 +3142,11 @@
       fd.append('dueDate', $('hwDueDate').value);
       fd.append('linkUrl', $('hwComposeLink').value.trim());
       fd.append('points', $('hwPoints').value);
-      if (typeof SaltGoogleHomework !== 'undefined') {
+      if ($('hwComposeType') && $('hwComposeType').value === 'essay') {
+        fd.append('assignmentType', 'essay');
+        fd.append('writingLevel', $('hwEssayLevel').value);
+        fd.append('prompt', $('hwComposeDesc').value.trim());
+      } else if (typeof SaltGoogleHomework !== 'undefined') {
         const g = SaltGoogleHomework.getFormExtras();
         if (g.googleFormId) fd.append('googleFormId', g.googleFormId);
         if (g.googleDriveFileId) fd.append('googleDriveFileId', g.googleDriveFileId);
