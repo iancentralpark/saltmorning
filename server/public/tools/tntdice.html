@@ -79,6 +79,16 @@
     .team-chip.on { opacity:1; box-shadow:0 4px 0 rgba(0,0,0,.12); }
     .team-chip.red{background:var(--red);} .team-chip.blue{background:var(--blue);}
     .team-chip.green{background:var(--green);} .team-chip.yellow{background:var(--yellow);color:#2d3436;}
+    .team-name-list { display:flex; flex-direction:column; gap:.4rem; margin-top:.55rem; }
+    .team-name-row { display:grid; grid-template-columns:5.5rem 1fr; gap:.5rem; align-items:center; }
+    .team-name-row[hidden] { display:none; }
+    .team-name-swatch {
+      border-radius:999px; padding:.28rem .55rem; font-size:.75rem; font-weight:800; color:#fff; text-align:center;
+    }
+    .team-name-swatch.red{background:var(--red);} .team-name-swatch.blue{background:var(--blue);}
+    .team-name-swatch.green{background:var(--green);} .team-name-swatch.yellow{background:var(--yellow);color:#2d3436;}
+    .round-cap-custom { margin-top:.45rem; }
+    .round-cap-custom[hidden] { display:none; }
     .hint { font-size:.85rem; color:var(--muted); font-weight:700; }
     .source-list, .deck-list, .bank-list { display:flex; flex-direction:column; gap:.45rem; max-height:220px; overflow:auto; }
     .source-row, .deck-row, .bank-row {
@@ -239,6 +249,25 @@
             <button type="button" class="team-chip green" data-team="green">Green</button>
             <button type="button" class="team-chip yellow" data-team="yellow">Yellow</button>
           </div>
+          <div class="team-name-list" id="teamNameList">
+            <div class="team-name-row" data-team="red">
+              <span class="team-name-swatch red">Red</span>
+              <input type="text" class="team-name-input" data-team="red" maxlength="24" value="Team Red" aria-label="Red team name">
+            </div>
+            <div class="team-name-row" data-team="blue">
+              <span class="team-name-swatch blue">Blue</span>
+              <input type="text" class="team-name-input" data-team="blue" maxlength="24" value="Team Blue" aria-label="Blue team name">
+            </div>
+            <div class="team-name-row" data-team="green" hidden>
+              <span class="team-name-swatch green">Green</span>
+              <input type="text" class="team-name-input" data-team="green" maxlength="24" value="Team Green" aria-label="Green team name">
+            </div>
+            <div class="team-name-row" data-team="yellow" hidden>
+              <span class="team-name-swatch yellow">Yellow</span>
+              <input type="text" class="team-name-input" data-team="yellow" maxlength="24" value="Team Yellow" aria-label="Yellow team name">
+            </div>
+          </div>
+          <p class="hint">Type a team name for each color. The color stays the same on the scoreboard.</p>
         </div>
         <div class="grid-2">
           <div class="field">
@@ -257,7 +286,16 @@
               <option value="8">8 rounds</option>
               <option value="10" selected>10 rounds</option>
               <option value="12">12 rounds</option>
+              <option value="16">16 rounds</option>
+              <option value="20">20 rounds</option>
+              <option value="24">24 rounds</option>
+              <option value="30">30 rounds</option>
+              <option value="custom">Custom…</option>
             </select>
+            <div class="round-cap-custom" id="roundCapCustomWrap" hidden>
+              <label for="roundCapCustom">Custom rounds, including 12 or more</label>
+              <input type="number" id="roundCapCustom" min="1" max="99" step="1" value="12" inputmode="numeric">
+            </div>
           </div>
         </div>
         <div class="field">
@@ -466,6 +504,7 @@
     red: { name: 'Team Red' }, blue: { name: 'Team Blue' },
     green: { name: 'Team Green' }, yellow: { name: 'Team Yellow' }
   };
+  var TEAM_NAME_MAX = 24;
 
   var state = {
     teams: ['red', 'blue'],
@@ -763,7 +802,49 @@
       return b.getAttribute('data-team');
     });
   }
-  function syncTeamChips() { state.teams = selectedTeams(); }
+  function defaultTeamName(id) {
+    return (TEAM_META[id] && TEAM_META[id].name) || ('Team ' + id);
+  }
+  function cleanTeamName(id, raw) {
+    var name = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+    if (!name) return defaultTeamName(id);
+    return name.slice(0, TEAM_NAME_MAX);
+  }
+  function readTeamName(id) {
+    var input = document.querySelector('.team-name-input[data-team="' + id + '"]');
+    return cleanTeamName(id, input ? input.value : '');
+  }
+  function teamLabel(id) {
+    if (state.play && state.play.names && state.play.names[id]) return state.play.names[id];
+    return readTeamName(id);
+  }
+  function syncTeamNameRows() {
+    var selected = selectedTeams();
+    document.querySelectorAll('.team-name-row').forEach(function (row) {
+      var id = row.getAttribute('data-team');
+      row.hidden = selected.indexOf(id) === -1;
+    });
+    document.querySelectorAll('.team-chip').forEach(function (btn) {
+      var id = btn.getAttribute('data-team');
+      btn.textContent = readTeamName(id);
+    });
+  }
+  function syncRoundCapCustom() {
+    var custom = $('roundCap').value === 'custom';
+    $('roundCapCustomWrap').hidden = !custom;
+  }
+  function readRoundCap() {
+    if ($('roundCap').value === 'custom') {
+      var n = parseInt($('roundCapCustom').value, 10);
+      if (!Number.isFinite(n) || n < 1) return 0;
+      return Math.min(99, n);
+    }
+    return parseInt($('roundCap').value, 10) || 0;
+  }
+  function syncTeamChips() {
+    state.teams = selectedTeams();
+    syncTeamNameRows();
+  }
 
   function renderSources() {
     var list = $('sourceList');
@@ -921,14 +1002,15 @@
     $('teamBoard').innerHTML = state.play.order.map(function (id) {
       var t = teamObj(id);
       return '<div class="team-card ' + id + (id === currentTeam() ? ' active' : '') + '" data-team="' + id + '">' +
-        '<div class="team-name">' + TEAM_META[id].name + (t.hasShield ? ' 🛡️' : '') + '</div>' +
+        '<div class="team-name">' + escapeHtml(teamLabel(id)) + (t.hasShield ? ' 🛡️' : '') + '</div>' +
         '<div class="team-score">' + t.banked + '</div>' +
         '<div class="team-meta">' + escapeHtml(t.lastLog || '—') + '</div></div>';
     }).join('');
     $('roundLabel').textContent = 'Round ' + state.play.round +
       (state.play.roundCap ? ' / ' + state.play.roundCap : '') + ' · Target ' + state.play.target;
     var banner = $('turnBanner');
-    var label = TEAM_META[currentTeam()].name + "'s Turn!";
+    var turnName = teamLabel(currentTeam());
+    var label = turnName + (/s$/i.test(turnName) ? "' Turn!" : "'s Turn!");
     if (banner.textContent !== label) {
       banner.textContent = label;
       banner.style.color = TEAM_COLOR[currentTeam()] || '';
@@ -1004,10 +1086,10 @@
     playSound(ok ? 'sfx_correct' : 'sfx_wrong', 0.7);
     pulse($('qCard'), ok ? 'is-yes' : 'is-no');
     if (ok) {
-      log(TEAM_META[currentTeam()].name + ' got it!');
+      log(teamLabel(currentTeam()) + ' got it!');
       unlockRoll();
     } else {
-      log(TEAM_META[currentTeam()].name + ' missed — turn passes.');
+      log(teamLabel(currentTeam()) + ' missed — turn passes.');
       teamObj(currentTeam()).lastLog = 'Missed';
       endTurn(false);
     }
@@ -1035,7 +1117,7 @@
     if (face >= 1 && face <= 3) {
       state.play.pot += face;
       setCaption('+' + face + ' into the pot');
-      log(TEAM_META[team].name + ' rolled ' + face + ' → pot +' + face);
+      log(teamLabel(team) + ' rolled ' + face + ' → pot +' + face);
       playSound('sfx_coin', 0.75);
       enterDecision();
       pulse($('potDisplay'), 'is-gain');
@@ -1059,7 +1141,7 @@
       tntTeam.hasShield = false;
       tntTeam.lastLog = 'Shield blocked TNT';
       setCaption('Shield blocked the TNT!');
-      log('🛡️ ' + TEAM_META[team].name + ' blocked the TNT! Score stays ' +
+      log('🛡️ ' + teamLabel(team) + ' blocked the TNT! Score stays ' +
         tntTeam.banked + (state.play.pot ? ' (pot +' + state.play.pot + ')' : ''));
       enterDecision();
       pulse(teamCard(team), 'is-block');
@@ -1073,7 +1155,7 @@
     tntTeam.banked = 0;
     state.play.pot = 0;
     setCaption('TNT! Score is 0', true);
-    log('💣 TNT! ' + TEAM_META[team].name + ' loses everything (' + lostBank + ' banked' +
+    log('💣 TNT! ' + teamLabel(team) + ' loses everything (' + lostBank + ' banked' +
       (lostPot ? ' + ' + lostPot + ' pot' : '') + ')');
     tntTeam.lastLog = 'TNT — score 0';
     renderBoard();
@@ -1106,7 +1188,7 @@
     var box = $('swapChoices');
     box.innerHTML = state.play.order.filter(function (id) { return id !== me; }).map(function (id) {
       return '<button type="button" class="btn btn-primary" data-swap="' + id + '" style="width:100%;">' +
-        TEAM_META[id].name + ' (' + board[id].banked + ' pts)' +
+        escapeHtml(teamLabel(id)) + ' (' + board[id].banked + ' pts)' +
         (board[id].hasShield ? ' 🛡️' : '') + '</button>';
     }).join('');
     box.querySelectorAll('[data-swap]').forEach(function (btn) {
@@ -1121,7 +1203,7 @@
     var b = teamObj(targetId);
     if (b.hasShield) {
       b.hasShield = false;
-      log('🛡️ ' + TEAM_META[targetId].name + ' blocked the Swap!');
+      log('🛡️ ' + teamLabel(targetId) + ' blocked the Swap!');
       a.lastLog = 'Swap blocked';
       b.lastLog = 'Shield used';
       enterDecision();
@@ -1137,9 +1219,9 @@
     a.banked = theirs;
     b.banked = mine;
     state.play.pot = 0;
-    log('🔄 Swapped! ' + TEAM_META[me].name + ' ' + mine +
+    log('🔄 Swapped! ' + teamLabel(me) + ' ' + mine +
       (pot ? ' (' + (mine - pot) + '+' + pot + ')' : '') +
-      ' ↔ ' + TEAM_META[targetId].name + ' ' + theirs);
+      ' ↔ ' + teamLabel(targetId) + ' ' + theirs);
     a.lastLog = 'Now ' + a.banked;
     b.lastLog = 'Now ' + b.banked;
     renderBoard();
@@ -1159,7 +1241,7 @@
     var potEl = $('potDisplay');
     t.banked += gained;
     t.lastLog = 'Banked +' + gained;
-    log('💰 ' + TEAM_META[me].name + ' banked +' + gained + ' (total ' + t.banked + ')');
+    log('💰 ' + teamLabel(me) + ' banked +' + gained + ' (total ' + t.banked + ')');
     state.play.pot = 0;
     setCaption('Banked +' + gained);
     renderBoard();
@@ -1195,14 +1277,14 @@
       }
     });
     if (!winner) return false;
-    showWin(TEAM_META[winner].name + ' wins!', 'Reached ' + teamObj(winner).banked + ' points.', winner);
+    showWin(teamLabel(winner) + ' wins!', 'Reached ' + teamObj(winner).banked + ' points.', winner);
     return true;
   }
   function finishByRounds() {
     var best = state.play.order.slice().sort(function (a, b) {
       return teamObj(b).banked - teamObj(a).banked;
     })[0];
-    showWin(TEAM_META[best].name + ' wins!', 'Highest after ' + state.play.roundCap + ' rounds: ' + teamObj(best).banked, best);
+    showWin(teamLabel(best) + ' wins!', 'Highest after ' + state.play.roundCap + ' rounds: ' + teamObj(best).banked, best);
   }
   function showWin(title, body, teamId) {
     state.play.phase = 'over';
@@ -1223,18 +1305,28 @@
       $('useDeck').checked = false;
       useDeck = false;
     }
+    if ($('roundCap').value === 'custom') {
+      var customRounds = parseInt($('roundCapCustom').value, 10);
+      if (!Number.isFinite(customRounds) || customRounds < 1) {
+        toast('Enter a round cap of 1 or more');
+        return;
+      }
+    }
+    var names = {};
     var board = {};
     state.teams.forEach(function (id) {
+      names[id] = readTeamName(id);
       board[id] = { banked: 0, hasShield: false, lastLog: 'Ready' };
     });
     state.play = {
       order: state.teams.slice(),
       teams: state.teams.slice(),
+      names: names,
       board: board,
       turnIndex: 0,
       pot: 0,
       round: 1,
-      roundCap: parseInt($('roundCap').value, 10) || 0,
+      roundCap: readRoundCap(),
       target: parseInt($('targetScore').value, 10) || 50,
       qIndex: 0,
       canRoll: false,
@@ -1257,6 +1349,14 @@
       syncTeamChips();
     });
   });
+  document.querySelectorAll('.team-name-input').forEach(function (input) {
+    input.addEventListener('input', function () {
+      syncTeamNameRows();
+    });
+  });
+  $('roundCap').addEventListener('change', syncRoundCapCustom);
+  syncTeamNameRows();
+  syncRoundCapCustom();
   $('useDeck').addEventListener('change', updateDeckPill);
   $('teacherPanelToggle').addEventListener('click', function () {
     var panel = $('teacherPanel');
@@ -1294,7 +1394,7 @@
     $('face4Modal').classList.remove('show');
     state.play.pot += 4;
     setCaption('+4 into the pot');
-    log(TEAM_META[currentTeam()].name + ' chose +4');
+    log(teamLabel(currentTeam()) + ' chose +4');
     enterDecision();
     pulse($('potDisplay'), 'is-gain');
     playSound('sfx_coin', 0.8);
@@ -1307,7 +1407,7 @@
     teamObj(id).hasShield = true;
     teamObj(id).lastLog = 'Shield';
     setCaption('Shield up!');
-    log(TEAM_META[id].name + ' gained a Shield');
+    log(teamLabel(id) + ' gained a Shield');
     enterDecision();
     pulse(teamCard(id), 'is-shield');
     popShield(teamCard(id));
