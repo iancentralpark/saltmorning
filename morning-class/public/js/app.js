@@ -271,6 +271,16 @@
             '<textarea class="sf-modal-input" id="' + id + '" rows="' + (f.rows || 4) + '">' +
             escapeHtml(value) + '</textarea>';
         }
+        if (f.type === 'select') {
+          const options = (f.options || []).map((opt) => {
+            const optValue = opt && opt.value != null ? String(opt.value) : String(opt || '');
+            const optLabel = opt && opt.label != null ? String(opt.label) : optValue;
+            return '<option value="' + escapeHtml(optValue) + '"' +
+              (optValue === value ? ' selected' : '') + '>' + escapeHtml(optLabel) + '</option>';
+          }).join('');
+          return '<label class="sf-modal-label" for="' + id + '">' + escapeHtml(f.label || '') + '</label>' +
+            '<select class="sf-modal-input" id="' + id + '">' + options + '</select>';
+        }
         return '<label class="sf-modal-label" for="' + id + '">' + escapeHtml(f.label || '') + '</label>' +
           '<input class="sf-modal-input" id="' + id + '" type="' + (f.type || 'text') + '" value="' +
           escapeHtml(value) + '"' + (f.placeholder ? ' placeholder="' + escapeHtml(f.placeholder) + '"' : '') + '>';

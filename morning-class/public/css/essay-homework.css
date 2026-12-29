@@ -43,6 +43,15 @@
   line-height: 1.65;
   font-size: 1rem;
 }
+.essay-para {
+  margin: 0 0 0.9rem;
+  white-space: pre-wrap;
+}
+.essay-para:last-child { margin-bottom: 0; }
+.essay-para-tabs .btn.active {
+  border-color: var(--brand);
+  color: var(--brand);
+}
 .essay-editor {
   width: 100%;
   min-height: 360px;

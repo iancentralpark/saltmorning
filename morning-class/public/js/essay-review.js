@@ -119,6 +119,7 @@
     location.replace('/teacher');
     return;
   }
+  $('reviewBackLink').href = '/teacher#/class/' + encodeURIComponent(classId) + '/homework';
 
   $('reviewGenerateBtn').addEventListener('click', async function () {
     showError('');

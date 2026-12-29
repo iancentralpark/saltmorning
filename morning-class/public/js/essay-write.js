@@ -21,11 +21,21 @@
   function renderComments() {
     const box = $('essayComments');
     const comments = (workspace && workspace.comments) || [];
+    const stage = workspace && workspace.review ? workspace.review.stage : '';
     if (!comments.length) {
       box.innerHTML = '';
+      if (stage === 'submitted' || stage === 'resubmitted') {
+        $('essayCommentHelp').textContent = 'Your teacher is reviewing this draft.';
+      } else if (stage === 'closed') {
+        $('essayCommentHelp').textContent = 'This essay is done.';
+      } else {
+        $('essayCommentHelp').textContent = 'Your teacher will send comments after you submit.';
+      }
       return;
     }
-    $('essayCommentHelp').textContent = 'Read each comment, then revise your draft.';
+    $('essayCommentHelp').textContent = workspace.canEdit
+      ? 'Read each comment, then revise your draft.'
+      : 'Your teacher sent these comments.';
     box.innerHTML = comments.map(function (c) {
       return '<article class="essay-card ' + escapeHtml(c.category) + (c.commentId === activeId ? ' active' : '') +
         '" data-comment="' + escapeHtml(c.commentId) + '">' +
@@ -55,18 +65,23 @@
     tabs.querySelectorAll('[data-para]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         paraIndex = Number(btn.getAttribute('data-para')) || 0;
-        const marks = document.querySelectorAll('#essayRead p, #essayEditor');
         render();
-        const paper = $('essayRead');
-        if (paper && parts[paraIndex]) {
-          const needle = parts[paraIndex].slice(0, 24);
-          const html = paper.innerHTML;
-          const at = paper.textContent.indexOf(parts[paraIndex].slice(0, 18));
-          if (at >= 0) paper.scrollTop = Math.max(0, at);
-        }
+        focusParagraph(body, paraIndex);
       });
     });
     return parts;
+  }
+
+  function focusParagraph(body, index) {
+    const target = document.getElementById('essay-para-' + index);
+    if (target) target.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const editor = $('essayEditor');
+    if (!workspace || !workspace.canEdit || editor.classList.contains('hidden')) return;
+    const start = SaltEssay.paragraphStart(editor.value || body || '', index);
+    editor.focus();
+    editor.setSelectionRange(start, start);
+    const line = String(editor.value || '').slice(0, start).split('\n').length;
+    editor.scrollTop = Math.max(0, (line - 1) * 24);
   }
 
   function render() {
@@ -143,6 +158,9 @@
 
   $('essayEditor').addEventListener('input', function () {
     $('essayWordCount').textContent = wordCount($('essayEditor').value) + ' words';
+    if (workspace && !(workspace.previousDraft && workspace.canEdit)) {
+      renderParagraphTabs($('essayEditor').value);
+    }
     clearTimeout(saveTimer);
     saveTimer = setTimeout(function () { saveDraft().catch(function (e) { showError(e.message); }); }, 800);
   });

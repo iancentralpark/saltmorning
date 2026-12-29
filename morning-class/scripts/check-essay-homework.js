@@ -109,6 +109,8 @@ async function main() {
   await essay.saveStudentDraft('stu1', 'class_check', 'hw_check', revised);
   workspace = await essay.submitStudentDraft('stu1', 'class_check', 'hw_check');
   assert(workspace.review.stage === 'resubmitted', 'draft 2 should be resubmitted');
+  assert(workspace.comments.length === 1, 'student should still see sent comments after resubmitting');
+  assert(workspace.comments[0].category === 'logic', 'resubmitted view should keep the sent stage 1 comment');
 
   console.log('essay homework check passed');
 }

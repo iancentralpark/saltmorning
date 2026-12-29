@@ -203,12 +203,20 @@ async function getStudentWorkspace(studentId, classId, homeworkId) {
   const submitted = drafts.filter((d) => d.status === 'submitted');
   const latestSubmitted = submitted.slice(-1)[0] || null;
   const commentDraftNo = latestSubmitted ? latestSubmitted.draftNo : currentNo;
-  const commentsVisible = review.stage === 'feedback' || review.stage === 'revising' || review.stage === 'closed';
-  const comments = commentsVisible
-    ? (await store.listComments(homeworkId, studentId, commentDraftNo))
-      .filter((c) => c.status === 'sent')
-      .map((c) => publicComment(c, { teacher: false }))
-    : [];
+  const commentsVisible = ['feedback', 'revising', 'resubmitted', 'closed'].includes(review.stage);
+  let comments = [];
+  if (commentsVisible) {
+    const draftNos = submitted.map((d) => d.draftNo).reverse();
+    if (!draftNos.length) draftNos.push(commentDraftNo);
+    for (const draftNo of draftNos) {
+      const sent = (await store.listComments(homeworkId, studentId, draftNo))
+        .filter((c) => c.status === 'sent');
+      if (sent.length) {
+        comments = sent.map((c) => publicComment(c, { teacher: false }));
+        break;
+      }
+    }
+  }
   const revisionOpen = assignment.revisionRequired !== false;
   const canEdit = revisionOpen && (review.stage === 'writing' || review.stage === 'feedback' || review.stage === 'revising');
   const previousDraft = latestSubmitted && current && latestSubmitted.draftNo !== current.draftNo
@@ -439,11 +447,8 @@ async function sendFeedback(classId, homeworkId, studentId, payload) {
     if (comment.status === 'deleted' || comment.status === 'hidden') continue;
     const inStage1 = STAGE1.includes(comment.category);
     const shouldSend = mode === 'all' || (mode === 'stage1' && inStage1) || (mode === 'stage2' && !inStage1);
-    if (!shouldSend) {
-      if (comment.status === 'draft') await store.saveComment({ ...comment, status: 'approved' });
-      continue;
-    }
-    if (comment.status === 'draft' || comment.status === 'approved' || comment.status === 'sent') {
+    if (!shouldSend) continue;
+    if (comment.status === 'approved' || comment.status === 'sent') {
       await store.saveComment({ ...comment, status: 'sent' });
       sentCount += 1;
     }
