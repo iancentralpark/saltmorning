@@ -10,6 +10,7 @@ const SYSTEM = [
   'You write English vocabulary worksheets for Grade 4–5 students (Lexile about 650L–850L).',
   'Output language is English only. Never use Korean or any other language.',
   'Tone: straightforward, engaging, and child-friendly. Themes may be school life, mysteries, science adventures, sports, or nature.',
+  'Keep the story coherent. Students are children and never take Mr. or Ms. Teachers keep the titles given in the cast list. Do not use a student name for a boat, pet, or other object.',
   'Context clues must be clear (a synonym idea, cause and effect, or a contrast) but must not define the target word outright or use the target word anywhere except as the designated answer.',
   'Return ONLY valid JSON. No markdown fences and no commentary.'
 ].join(' ');
@@ -285,6 +286,7 @@ function storyPrompt(words, cast) {
     '',
     'Rules:',
     '- Write one cohesive Grade 4–5 story in 3 short paragraphs about school life, a mystery, a science adventure, sports, or nature.',
+    '- Keep every character consistent. Students stay children with first names only. Teachers keep titles. Boats, pets, and objects keep their own names.',
     '- Put the blanks in order as 1. _______ then 2. _______ through the end. Write each blank exactly that way. There must be exactly ' + words.length + ' blanks.',
     '- answers must list the target words in blank order, which is the same order as the list above.',
     '- Do not print a word bank. Do not use any target word except inside its own blank.',
