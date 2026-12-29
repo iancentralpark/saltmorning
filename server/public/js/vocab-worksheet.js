@@ -422,6 +422,19 @@
 
   var LEAD_TEACHER = 'Mr. Park';
   var GUEST_TEACHERS = ['Ms. Victoria', 'Ms. Ko', 'Mr. Lee', 'Ms. Eli', 'Ms. Luna', 'Ms. Brooks', 'Mr. Kwon'];
+  var PLACEHOLDER_STUDENTS = ['Mina', 'Leo'];
+  var TITLE_RE = /\b(?:Mr|Ms|Mrs|Miss|Dr)\.?\s+$/i;
+  var PERSON_VERBS = {
+    said: 1, asked: 1, cheered: 1, pulled: 1, handed: 1, squinted: 1, gave: 1, smiled: 1,
+    laughed: 1, whispered: 1, shouted: 1, called: 1, told: 1, found: 1, looked: 1, ran: 1,
+    walked: 1, held: 1, opened: 1, closed: 1, read: 1, wrote: 1, drew: 1, built: 1,
+    helped: 1, watched: 1, waited: 1, started: 1, tried: 1, knew: 1, thought: 1, felt: 1,
+    saw: 1, heard: 1, leaned: 1, lifted: 1, stayed: 1, stood: 1, sat: 1,
+    pointed: 1, nodded: 1, grinned: 1, hurried: 1, climbed: 1, jumped: 1, carried: 1
+  };
+  var OBJECT_VERBS = {
+    bobbed: 1, drifted: 1, sailed: 1, floated: 1, sank: 1, tipped: 1, rocked: 1, glided: 1
+  };
   var NAME_STOP = {
     The: 1, A: 1, An: 1, When: 1, One: 1, Every: 1, In: 1, On: 1, At: 1, After: 1, Before: 1,
     Later: 1, Their: 1, They: 1, She: 1, He: 1, His: 1, Her: 1, This: 1, That: 1, Then: 1,
@@ -433,7 +446,14 @@
     It: 1, Inside: 1, Under: 1, Toys: 1, Rain: 1, Other: 1, Farther: 1, During: 1,
     While: 1, Although: 1, Because: 1, If: 1, As: 1, So: 1, Now: 1, Here: 1, There: 1,
     These: 1, Those: 1, We: 1, You: 1, My: 1, Our: 1, Your: 1, Its: 1, Today: 1,
-    Suddenly: 1, Finally: 1, Soon: 1, Both: 1, Two: 1, Three: 1
+    Suddenly: 1, Finally: 1, Soon: 1, Both: 1, Two: 1, Three: 1, Cut: 1, Star: 1,
+    Thanks: 1, Thank: 1, Please: 1, Look: 1, Come: 1, Stop: 1, Wait: 1, Let: 1,
+    Boat: 1, Pond: 1, Dock: 1, Map: 1, Fog: 1, Wind: 1, Sail: 1, Sails: 1, Rope: 1,
+    String: 1, Mist: 1, Breeze: 1, School: 1, Teacher: 1, Students: 1, Student: 1,
+    Friend: 1, Friends: 1, Everyone: 1, Someone: 1, Outside: 1, Across: 1, Along: 1,
+    Around: 1, Behind: 1, Toward: 1, Towards: 1, Without: 1, Next: 1, Last: 1, First: 1,
+    Morning: 1, Afternoon: 1, Evening: 1, Night: 1, Thick: 1, Strong: 1, Tiny: 1,
+    Little: 1, Gray: 1, Grey: 1, Quick: 1, Real: 1, Full: 1, Straight: 1
   };
 
   function cleanPersonName(value) {
@@ -486,9 +506,16 @@
 
   function sheetText(sheet) {
     var bits = [];
-    (sheet && sheet.questions || []).forEach(function (q) { if (q && q.passage) bits.push(q.passage); });
+    (sheet && sheet.questions || []).forEach(function (q) {
+      if (q && q.passage) bits.push(q.passage);
+      if (q && q.rationale) bits.push(q.rationale);
+    });
     (sheet && sheet.paragraphs || []).forEach(function (p) { bits.push(p); });
-    (sheet && sheet.sentences || []).forEach(function (item) { if (item && item.sample) bits.push(item.sample); });
+    (sheet && sheet.rationales || []).forEach(function (p) { bits.push(p); });
+    (sheet && sheet.sentences || []).forEach(function (item) {
+      if (item && item.sample) bits.push(item.sample);
+      if (item && item.rationale) bits.push(item.rationale);
+    });
     if (sheet && sheet.storyTitle) bits.push(sheet.storyTitle);
     return bits.join('\n');
   }
@@ -561,21 +588,91 @@
     return !before || /[.!?]$/.test(before);
   }
 
-  function likelyPeople(text, blocked, cast) {
-    var src = String(text || '');
-    var personSignal = /\b(He|She|His|Her|Him|he|she|his|her|him)\b/.test(src) || /\b[A-Z][a-z]+(?:'s|’s)\b/.test(src);
-    if (!personSignal) return [];
+  function teacherTokens(cast) {
+    var tokens = {};
+    function add(full) {
+      String(full || '').split(/\s+/).forEach(function (part) {
+        var clean = String(part || '').replace(/\./g, '');
+        if (!clean || /^(Mr|Ms|Mrs|Miss|Dr)$/i.test(clean)) return;
+        tokens[clean.toLowerCase()] = true;
+      });
+    }
+    add((cast && cast.leadTeacher) || LEAD_TEACHER);
+    ((cast && cast.guestTeachers) || GUEST_TEACHERS).forEach(add);
+    return tokens;
+  }
+
+  function knownStudents(cast) {
     var known = {};
-    ((cast && cast.students) || []).forEach(function (name) { known[name.toLowerCase()] = true; });
+    ((cast && cast.students) || []).forEach(function (name) {
+      known[String(name || '').toLowerCase()] = true;
+    });
+    return known;
+  }
+
+  function precededByTitle(src, index) {
+    return TITLE_RE.test(src.slice(Math.max(0, index - 8), index));
+  }
+
+  function precededByNamed(src, index) {
+    return /\bnamed\s+$/i.test(src.slice(Math.max(0, index - 12), index));
+  }
+
+  function precededByPush(src, index) {
+    return /\b(?:pushed|steered)\s+$/i.test(src.slice(Math.max(0, index - 16), index));
+  }
+
+  function verbAfter(src, match) {
+    var after = src.slice(match.index + match[0].length);
+    return ((after.match(/^\s+([A-Za-z]+)/) || [])[1] || '').toLowerCase();
+  }
+
+  function looksLikeObjectUse(src, match) {
+    if (precededByNamed(src, match.index) || precededByPush(src, match.index)) return true;
+    return !!OBJECT_VERBS[verbAfter(src, match)];
+  }
+
+  function looksLikePersonUse(src, match) {
+    if (looksLikeObjectUse(src, match)) return false;
+    if (/(?:'s|’s)$/.test(match[0])) return true;
+    var verb = verbAfter(src, match);
+    if (PERSON_VERBS[verb]) return true;
+    var before = src.slice(Math.max(0, match.index - 28), match.index);
+    if (/\b(?:handed|gave|told|asked|called|helped|watched|saw|heard|found)\s+$/i.test(before)) {
+      return true;
+    }
+    if (sentenceStartAt(src, match.index) && verb && PERSON_VERBS[verb]) return true;
+    return false;
+  }
+
+  function collectObjectNames(sheet) {
+    var objects = {};
+    eachCastText(sheet, function (text) {
+      var src = String(text || '');
+      var re = /\b([A-Z][a-z]{1,20})(?:'s|’s)?\b/g;
+      var match;
+      while ((match = re.exec(src))) {
+        if (looksLikeObjectUse(src, match)) objects[match[1]] = true;
+      }
+      return text;
+    });
+    return objects;
+  }
+
+  function likelyPeople(text, blocked, cast, objects) {
+    var src = String(text || '');
+    var known = knownStudents(cast);
+    var teachers = teacherTokens(cast);
     var found = [];
     var seen = {};
     var re = /\b([A-Z][a-z]{1,20})(?:'s|’s)?\b/g;
     var match;
     while ((match = re.exec(src))) {
       var name = match[1];
-      if (NAME_STOP[name] || blocked[name.toLowerCase()] || known[name.toLowerCase()]) continue;
-      var possessive = /(?:'s|’s)$/.test(match[0]);
-      if (sentenceStartAt(src, match.index) && !possessive && NAME_STOP[name]) continue;
+      if (NAME_STOP[name] || blocked[name.toLowerCase()] || known[name.toLowerCase()] || teachers[name.toLowerCase()]) continue;
+      if (objects && objects[name]) continue;
+      if (precededByTitle(src, match.index) || looksLikeObjectUse(src, match)) continue;
+      if (!looksLikePersonUse(src, match) && PLACEHOLDER_STUDENTS.indexOf(name) < 0) continue;
       if (seen[name]) continue;
       seen[name] = true;
       found.push(name);
@@ -587,16 +684,60 @@
     return String(text || '').replace(new RegExp('\\b' + escapeRegExp(from) + '\\b', 'g'), to);
   }
 
+  function replacePersonName(text, from, to) {
+    var re = new RegExp('\\b' + escapeRegExp(from) + '\\b', 'g');
+    return String(text || '').replace(re, function (matched, offset, src) {
+      var fake = [matched];
+      fake.index = offset;
+      if (precededByTitle(src, offset) || looksLikeObjectUse(src, fake)) return matched;
+      return to;
+    });
+  }
+
+  function stripStudentTitles(text, students) {
+    var next = String(text || '');
+    (students || []).forEach(function (name) {
+      if (!name) return;
+      next = next.replace(new RegExp('\\b(?:Mr|Ms|Mrs|Miss)\\.?\\s+' + escapeRegExp(name) + '\\b', 'g'), name);
+    });
+    return next;
+  }
+
+  function restoreStudentObjects(text, students) {
+    var next = String(text || '');
+    (students || []).forEach(function (name) {
+      if (!name) return;
+      var n = escapeRegExp(name);
+      next = next.replace(new RegExp('\\bnamed\\s+' + n + '\\b', 'g'), 'named Star');
+      next = next.replace(new RegExp('\\bpushed\\s+' + n + '\\s+(away|toward|towards|sideways)\\b', 'g'), 'pushed the boat $1');
+      next = next.replace(new RegExp('\\bsteered\\s+' + n + '\\b', 'g'), 'steered the boat');
+      next = next.replace(new RegExp('\\b' + n + '\\s+(bobbed|drifted|sailed|floated|sank|tipped|rocked|glided)\\b', 'g'), function (all, verb, offset, src) {
+        return (sentenceStartAt(src, offset) ? 'The boat' : 'the boat') + ' ' + verb;
+      });
+    });
+    return next;
+  }
+
+  function repairCastText(text, cast) {
+    var students = (cast && cast.students) || [];
+    return restoreStudentObjects(stripStudentTitles(text, students), students);
+  }
+
   function eachCastText(sheet, fn, visibleOnly) {
     (sheet.questions || []).forEach(function (q) {
       if (q && q.passage) q.passage = fn(q.passage, q);
+      if (!visibleOnly && q && q.rationale) q.rationale = fn(q.rationale, q);
     });
     if (Array.isArray(sheet.paragraphs)) {
       sheet.paragraphs = sheet.paragraphs.map(function (p) { return fn(p); });
     }
     if (visibleOnly) return;
+    if (Array.isArray(sheet.rationales)) {
+      sheet.rationales = sheet.rationales.map(function (p) { return fn(p); });
+    }
     (sheet.sentences || []).forEach(function (item) {
       if (item && item.sample) item.sample = fn(item.sample, item);
+      if (item && item.rationale) item.rationale = fn(item.rationale, item);
     });
   }
 
@@ -613,62 +754,68 @@
     var lead = cast.leadTeacher || LEAD_TEACHER;
     var guests = (cast.guestTeachers || GUEST_TEACHERS).slice();
     var blocked = blockedNames(sheet);
-    var studentCursor = 0;
-    function nextStudent() {
+    var mapping = {};
+    var usedStudents = {};
+    function takeStudent(preferredIndex) {
       if (!students.length) return '';
-      var name = students[studentCursor % students.length];
-      studentCursor += 1;
-      return name;
-    }
-    var rewritten = 0;
-    eachCastText(sheet, function (text) {
-      var people = likelyPeople(text, blocked, cast);
-      if (!people.length || !students.length) return text;
-      // Keep some invented names so classmates show up only sometimes.
-      if (rewritten % 2 === 1) {
-        rewritten += 1;
-        return text;
+      if (preferredIndex != null && students[preferredIndex] && !usedStudents[students[preferredIndex]]) {
+        usedStudents[students[preferredIndex]] = true;
+        return students[preferredIndex];
       }
-      rewritten += 1;
-      var next = text;
-      people.forEach(function (person) {
-        var student = nextStudent();
-        if (student) next = replaceName(next, person, student);
-      });
-      return theyPronouns(next);
-    });
-    var hits = countCastHits(sheet, cast);
-    if (students.length && (hits.students.length < Math.min(2, students.length) || hits.studentMentions < Math.min(3, students.length))) {
-      eachCastText(sheet, function (text) {
-        var current = countCastHits(sheet, cast);
-        if (current.students.length >= Math.min(2, students.length) && current.studentMentions >= Math.min(3, students.length)) {
-          return text;
+      for (var i = 0; i < students.length; i++) {
+        if (!usedStudents[students[i]]) {
+          usedStudents[students[i]] = true;
+          return students[i];
         }
-        var people = likelyPeople(text, blocked, cast);
-        if (!people.length) {
-          if (/\bMina\b/.test(text) || /\bLeo\b/.test(text)) {
-            var swapped = text;
-            if (/\bMina\b/.test(swapped)) swapped = replaceName(swapped, 'Mina', nextStudent() || 'Mina');
-            if (/\bLeo\b/.test(swapped)) swapped = replaceName(swapped, 'Leo', nextStudent() || 'Leo');
-            return theyPronouns(swapped);
-          }
-          return text;
-        }
-        var updated = text;
-        people.forEach(function (person) {
-          var student = nextStudent();
-          if (student) updated = replaceName(updated, person, student);
-        });
-        return theyPronouns(updated);
-      });
+      }
+      return students[Object.keys(mapping).length % students.length];
     }
+    eachCastText(sheet, function (text) {
+      return repairCastText(text, cast);
+    });
+    var objects = collectObjectNames(sheet);
+    students.forEach(function (name) {
+      if (namePattern(name).test(sheetText(sheet)) && !objects[name]) usedStudents[name] = true;
+    });
+    PLACEHOLDER_STUDENTS.forEach(function (placeholder, index) {
+      if (namePattern(placeholder).test(sheetText(sheet)) && students.length) {
+        mapping[placeholder] = takeStudent(index);
+      }
+    });
+    var invented = [];
+    var inventedSeen = {};
+    eachCastText(sheet, function (text) {
+      likelyPeople(text, blocked, cast, objects).forEach(function (person) {
+        if (mapping[person] || inventedSeen[person] || knownStudents(cast)[person.toLowerCase()]) return;
+        inventedSeen[person] = true;
+        invented.push(person);
+      });
+      return text;
+    });
+    invented.forEach(function (person) {
+      if (!students.length) return;
+      mapping[person] = takeStudent();
+    });
+    eachCastText(sheet, function (text) {
+      var next = String(text || '');
+      var changed = false;
+      Object.keys(mapping).forEach(function (from) {
+        if (!mapping[from] || mapping[from] === from) return;
+        if (!namePattern(from).test(next)) return;
+        var replaced = replacePersonName(next, from, mapping[from]);
+        if (replaced !== next) changed = true;
+        next = replaced;
+      });
+      next = repairCastText(next, cast);
+      return changed ? theyPronouns(next) : next;
+    });
     if (!namePattern(lead).test(visibleSheetText(sheet))) {
       var placedLead = false;
       eachCastText(sheet, function (text) {
         if (placedLead) return text;
-        if (/\b[Tt]eacher\b/.test(text)) {
+        if (/\b[Tt]heir teacher\b/.test(text) || /\b[Tt]he teacher\b/.test(text)) {
           placedLead = true;
-          return String(text).replace(/\b[Tt]heir teacher\b/, lead).replace(/\b[Tt]he teacher\b/, lead).replace(/\b[Tt]eacher\b/, lead);
+          return String(text).replace(/\b[Tt]heir teacher\b/, lead).replace(/\b[Tt]he teacher\b/, lead);
         }
         return text;
       }, true);
@@ -680,49 +827,19 @@
         }, true);
       }
     }
-    function visibleStudentHits() {
-      var text = visibleSheetText(sheet);
-      var found = [];
-      var mentions = 0;
-      students.forEach(function (name) {
-        var matched = text.match(new RegExp('\\b' + escapeRegExp(name) + '\\b', 'g'));
-        if (matched && matched.length) {
-          found.push(name);
-          mentions += matched.length;
-        }
-      });
-      return { students: found, studentMentions: mentions };
-    }
-    hits = visibleStudentHits();
-    if (students.length && (hits.students.length < Math.min(2, students.length) || hits.studentMentions < Math.min(3, students.length))) {
-      eachCastText(sheet, function (text) {
-        var current = visibleStudentHits();
-        if (current.students.length >= Math.min(2, students.length) && current.studentMentions >= Math.min(3, students.length)) {
-          return text;
-        }
-        var student = nextStudent();
-        if (!student || !text) return text;
-        return student + ' read the clue with the class. ' + text;
-      }, true);
-    }
     var visibleGuests = guests.filter(function (name) { return namePattern(name).test(visibleSheetText(sheet)); });
     if (!visibleGuests.length && guests.length) {
       var guest = guests[Math.floor(Math.random() * guests.length)];
-      var placedGuest = false;
-      eachCastText(sheet, function (text) {
-        if (placedGuest) return text;
-        if (/\b[Tt]eacher\b/.test(text) && text.indexOf(lead) < 0) {
-          placedGuest = true;
-          return String(text).replace(/\b[Tt]heir teacher\b/, guest).replace(/\b[Tt]he teacher\b/, guest).replace(/\b[Tt]eacher\b/, guest);
-        }
-        return text;
-      }, true);
-      if (!placedGuest && sheet.paragraphs && sheet.paragraphs.length) {
-        sheet.paragraphs[0] = guest + ' stopped by the classroom. ' + sheet.paragraphs[0];
-      } else if (!placedGuest && sheet.questions && sheet.questions[0]) {
+      if (sheet.paragraphs && sheet.paragraphs.length) {
+        sheet.paragraphs[0] = guest + ' visited the class that morning. ' + sheet.paragraphs[0];
+      } else if (sheet.questions && sheet.questions[0] && sheet.questions[0].passage) {
         sheet.questions[0].passage = guest + ' read the clue aloud. ' + sheet.questions[0].passage;
       }
     }
+    eachCastText(sheet, function (text) {
+      var next = repairCastText(text, cast);
+      return students.length ? theyPronouns(next) : next;
+    });
     return sheet;
   }
 
@@ -731,18 +848,23 @@
     var lead = (cast && cast.leadTeacher) || LEAD_TEACHER;
     var guests = (cast && cast.guestTeachers) || GUEST_TEACHERS;
     var lines = [
-      'When a person appears, sometimes use these real classroom names. Do not put a person in every item.',
-      'Class teacher: ' + lead + '. Use ' + lead + ' in at least one item.',
-      'Other teachers, only occasionally: ' + guests.join(', ') + '. Use one of them in one or two items, not more.'
+      'When a person appears, use these real classroom names in a coherent story. Keep each person in the same role from start to finish.',
+      'Class teacher: ' + lead + '. Use ' + lead + ' in at least one item. Always keep the title Mr. with Park.',
+      'Other teachers, only occasionally: ' + guests.join(', ') + '. Use one of them in one or two items, not more. Keep each teacher title exactly as given.',
+      'Students are children. Never write Mr., Ms., Mrs., or Miss before a student name.',
+      'Never use a student name as the name of a boat, pet, toy, or other object.',
+      'Keep object names unchanged. A boat named Star stays Star for the whole story.',
+      'Never replace an ordinary word such as Cut, Thanks, or Star with a person\'s name.'
     ];
     if (students.length) {
       lines.push('Class students, first names: ' + students.join(', ') + '.');
       lines.push('Across the worksheet, use several different names from this class list.');
       lines.push('Do not use students from other classes. Do not invent extra student names.');
+      lines.push('If a student\'s gender is not given, repeat the name or use they/them. Do not guess Mr. or Ms. for a student.');
     } else {
       lines.push('No class roster was given. You may use ordinary first names for students.');
     }
-    lines.push('Spell every classroom name exactly as given. Match pronouns to the person in a natural way.');
+    lines.push('Spell every classroom name exactly as given. For students, use they/them unless a pronoun is already clear. Never guess a student\'s gender from the name.');
     if (strong) {
       lines.push('The last draft left out the classroom names. This time, put the class student names and ' + lead + ' into the passages, story, and sample sentences.');
     }
