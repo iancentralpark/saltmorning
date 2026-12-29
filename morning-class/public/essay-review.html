@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Essay review — Salt Morning</title>
+  <link rel="stylesheet" href="/css/app.css?v=20261130acct1">
+  <link rel="stylesheet" href="/css/essay-homework.css?v=20261229essay2">
+</head>
+<body>
+  <div class="essay-shell">
+    <div class="essay-top">
+      <div>
+        <h1 id="reviewTitle">Essay review</h1>
+        <div class="essay-status" id="reviewStatus">Loading…</div>
+      </div>
+      <a class="btn btn-ghost" id="reviewBackLink" href="/teacher">Back to class</a>
+    </div>
+    <p id="reviewPrompt" class="muted"></p>
+    <div class="essay-toolbar">
+      <button type="button" class="btn btn-ghost" id="reviewGenerateBtn">Draft comments with AI</button>
+      <button type="button" class="btn btn-ghost" id="reviewApproveBtn">Approve remaining</button>
+      <button type="button" class="btn btn-ghost" data-hide-cat="meaning">Hide meaning</button>
+      <button type="button" class="btn btn-ghost" data-hide-cat="logic">Hide topic</button>
+      <button type="button" class="btn btn-ghost" data-hide-cat="naturalness">Hide natural English</button>
+      <button type="button" class="btn btn-ghost" data-hide-cat="grammar">Hide grammar</button>
+    </div>
+    <div class="essay-split">
+      <section class="essay-paper">
+        <h2>Student essay</h2>
+        <div class="essay-body" id="reviewEssay"></div>
+        <div class="essay-toolbar">
+          <button type="button" class="btn btn-ghost" id="reviewAddBtn">Add comment on selection</button>
+        </div>
+      </section>
+      <aside class="essay-side">
+        <h2>Comments</h2>
+        <p class="muted small" id="reviewAiStatus"></p>
+        <div id="reviewComments"></div>
+        <label class="muted small" for="reviewEncourage">Encouragement</label>
+        <input type="text" id="reviewEncourage" maxlength="240" placeholder="One short line for the student">
+        <div class="essay-actions">
+          <button type="button" class="btn btn-primary" id="reviewSendAllBtn">Send all comments</button>
+          <button type="button" class="btn btn-ghost" id="reviewSendStageBtn">Send big picture first</button>
+          <button type="button" class="btn btn-ghost" id="reviewSendStage2Btn">Send remaining comments</button>
+          <button type="button" class="btn btn-ghost" id="reviewCloseBtn">Mark done</button>
+        </div>
+        <div class="error" id="reviewError"></div>
+      </aside>
+    </div>
+  </div>
+  <script src="/js/app.js?v=20260917session1"></script>
+  <script src="/js/essay-homework.js?v=20261229essay2"></script>
+  <script src="/js/essay-review.js?v=20261229essay2"></script>
+</body>
+</html>

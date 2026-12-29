@@ -773,7 +773,7 @@
     const today = hw.today || [];
     const completed = hw.completed || [];
     $('homeworkStatus').textContent = pending.length
-      ? (pending.length + ' pending — your teacher marks completion')
+      ? (pending.length + ' pending')
       : 'All caught up!';
 
     let html = '';
@@ -791,7 +791,9 @@
           '<li><strong>' + escapeHtml(x.title || 'Homework') + '</strong>' +
           '<div class="muted small">Completed' +
           (x.completedAt ? ' · ' + escapeHtml(String(x.completedAt).slice(0, 16).replace('T', ' ')) : '') +
-          '</div></li>'
+          '</div>' +
+          (x.essay ? '<div><a href="' + escapeHtml(x.essayHref || ('/essay/write?homeworkId=' + encodeURIComponent(x.homeworkId))) + '">View essay</a></div>' : '') +
+          '</li>'
         ).join('') + '</ul>';
     }
     $('homeworkList').innerHTML = html || '<p class="muted">No homework right now.</p>';
@@ -817,6 +819,12 @@
     if (x.attachmentPath) {
       links += '<div><a href="' + escapeHtml(x.attachmentPath) + '" target="_blank" rel="noopener">' +
         escapeHtml(x.attachmentName || 'Download file') + '</a></div>';
+    }
+    if (x.essay) {
+      links += '<div class="muted small">' + escapeHtml(x.essayStatus || 'Not started') + '</div>';
+      links += '<div><a class="btn btn-primary" href="' + escapeHtml(x.essayHref || ('/essay/write?homeworkId=' + encodeURIComponent(x.homeworkId))) + '">' +
+        (x.essayStage === 'feedback' || x.essayStage === 'revising' ? 'Revise essay' : (x.essayStage === 'submitted' || x.essayStage === 'resubmitted' ? 'View submission' : 'Write essay')) +
+        '</a></div>';
     }
     return '<li><strong>' + escapeHtml(x.title || 'Homework') + '</strong>' +
       (x.assignedDate || extra ? '<div class="muted small">' +

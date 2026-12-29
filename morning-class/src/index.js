@@ -150,6 +150,16 @@ app.get('/tools/lms-lessons', (req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'tools', 'lms-lessons.html'));
 });
 
+app.get('/essay/write', (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.sendFile(path.join(__dirname, '..', 'public', 'essay-write.html'));
+});
+
+app.get('/essay/review', (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.sendFile(path.join(__dirname, '..', 'public', 'essay-review.html'));
+});
+
 app.get('/tools/essay-markup', (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
   res.sendFile(path.join(__dirname, '..', 'public', 'tools', 'essay-markup.html'));

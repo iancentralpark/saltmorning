@@ -173,6 +173,9 @@ async function postHomework(classId, payload, file) {
   const googleFormId = String(payload.googleFormId || '').trim();
   const googleDriveFileId = String(payload.googleDriveFileId || '').trim();
   const assignmentType = String(payload.assignmentType || '').trim();
+  if (assignmentType.toLowerCase() === 'essay' && !description) {
+    throw new Error('Essay prompt is required.');
+  }
   const itemsIn = Array.isArray(payload.items) && payload.items.length
     ? payload.items
     : [{ title, description, dueDate }];
@@ -217,6 +220,16 @@ async function postHomework(classId, payload, file) {
   await appendRows(ITEMS_SHEET, itemRows);
   invalidateSheetRowsCache(LOG_SHEET);
   invalidateSheetRowsCache(ITEMS_SHEET);
+
+  if (assignmentType.toLowerCase() === 'essay') {
+    const essayHomework = require('./essayHomeworkService');
+    await essayHomework.createAssignmentFromHomework(homeworkId, classId, {
+      description,
+      prompt: payload.prompt || description,
+      writingLevel: payload.writingLevel,
+      revisionRequired: payload.revisionRequired
+    });
+  }
 
   try {
     const { notifyHomeworkPosted } = require('./pushService');
@@ -290,6 +303,10 @@ async function updateHomework(classId, homeworkId, payload) {
     invalidateSheetRowsCache(ITEMS_SHEET);
   }
   invalidateSheetRowsCache(LOG_SHEET);
+  if (String(logs[logRow - 1][14] || '').toLowerCase() === 'essay') {
+    const essayHomework = require('./essayHomeworkService');
+    await essayHomework.updateAssignmentFromHomework(homeworkId, classId, payload);
+  }
   return getClassHomework(classId);
 }
 
@@ -396,7 +413,14 @@ async function getClassHomework(classId) {
   });
   const dates = Object.keys(byDate).sort((a, b) => String(b).localeCompare(String(a)));
 
-  return { homeworks, byDate, dates, students: roster };
+  const payload = { homeworks, byDate, dates, students: roster };
+  try {
+    const essayHomework = require('./essayHomeworkService');
+    return await essayHomework.attachClassHomework(classId, payload);
+  } catch (e) {
+    console.warn('[homework] essay attach failed', e.message);
+    return payload;
+  }
 }
 
 async function getStudentHomeworkStatus(studentId, classId) {
@@ -455,12 +479,19 @@ async function getStudentHomeworkStatus(studentId, classId) {
   }
 
   pending.sort((a, b) => String(b.assignedDate).localeCompare(String(a.assignedDate)));
-  return {
+  const payload = {
     available: true,
     today: todayList,
     pending,
     completed: completed.slice(0, 30)
   };
+  try {
+    const essayHomework = require('./essayHomeworkService');
+    return await essayHomework.attachStudentHomework(studentId, payload);
+  } catch (e) {
+    console.warn('[homework] essay student attach failed', e.message);
+    return payload;
+  }
 }
 
 /** One sheet read for the whole class — avoids N× homework bundle loads in analytics. */
@@ -574,6 +605,12 @@ async function deleteHomework(classId, homeworkId) {
   invalidateSheetRowsCache(LOG_SHEET);
   invalidateSheetRowsCache(ITEMS_SHEET);
   if (attachmentPath) removeHomeworkFile(attachmentPath);
+  try {
+    const essayHomework = require('./essayHomeworkService');
+    await essayHomework.deleteAssignment(homeworkId);
+  } catch (e) {
+    console.warn('[homework] essay delete failed', e.message);
+  }
 
   return getClassHomework(classId);
 }

@@ -931,6 +931,7 @@ window.SaltParent = (function() {
             '<div class="muted small">Assigned ' + escapeHtml(h.assignedDate || '') +
               (h.dueDate ? ' · Due ' + escapeHtml(h.dueDate) : '') + '</div>' +
             '<p>' + escapeHtml(h.description || '') + '</p>' +
+            (h.essay ? '<p class="muted small">' + escapeHtml(h.essayStatus || 'Not started') + '</p>' : '') +
             links +
           '</div>';
         }).join('');
