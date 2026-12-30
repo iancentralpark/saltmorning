@@ -258,7 +258,7 @@
         <button class="class-subnav-item" data-tab="timetable" type="button" data-i18n="nav.timetable">Timetable</button>
         <button class="class-subnav-item" data-tab="grades" type="button" data-i18n="nav.parentGrades">Grades</button>
         <button class="class-subnav-item" data-tab="dollars" type="button" data-i18n="nav.dollars">Dollars</button>
-        <button class="class-subnav-item" data-tab="homework" type="button" data-i18n="nav.homework">Homework</button>
+        <button class="class-subnav-item" data-tab="homework" data-all-portals="1" type="button" data-i18n="nav.homework">Homework</button>
         <button class="class-subnav-item" data-tab="announcements" type="button" data-i18n="nav.parentAnnouncements">Announcements</button>
         <button class="class-subnav-item" data-tab="vocab" data-homeroom-only="1" type="button" data-i18n="nav.vocabShort">Vocab</button>
         <button class="class-subnav-item" data-tab="report" type="button" data-i18n="nav.report">Report</button>
@@ -872,7 +872,7 @@
     const roleLabel = c.roleLabel || (c.roles && c.roles.length ? c.roles.join(' / ') : (c.subjects || []).join(' / '));
     const subjectsJson = JSON.stringify(c.subjects || []);
     const quick = content
-      ? [['content', 'Monitor'], ['debrief', 'Debrief'], ['online', 'Lessons']]
+      ? [['content', 'Monitor'], ['homework', 'Homework'], ['debrief', 'Debrief'], ['online', 'Lessons']]
       : (isHomeroom
         ? [['attendance', 'Attendance'], ['timetable', 'Timetable'], ['grades', 'Grades'], ['debrief', 'Debrief'], ['online', 'Lessons']]
         : [['timetable', 'Timetable'], ['grades', 'Grades'], ['homework', 'Homework'], ['debrief', 'Debrief'], ['online', 'Lessons']]);
@@ -2692,7 +2692,7 @@
   function switchTab(name, opts) {
     opts = opts || {};
     const contentOnly = { content: 1, salty: 1 };
-    const contentAllowed = { content: 1, debrief: 1, online: 1, salty: 1 };
+    const contentAllowed = { content: 1, homework: 1, debrief: 1, online: 1, salty: 1 };
     const homeroomOnly = { attendance: 1, vocab: 1, lesson: 1 };
     if (isContentClass(currentClass)) {
       if (!contentAllowed[name]) name = 'content';
