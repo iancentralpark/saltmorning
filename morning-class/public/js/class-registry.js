@@ -224,7 +224,7 @@
       '<label class="cr-day-chip"><input type="checkbox" class="cr-flag-magic"' +
       (flags.magicAcademy === true ? ' checked' : '') + '> Magic Academy</label>' +
       '</div>' +
-      '<p class="muted small">Oral Debrief and Online Lessons are in both portal modes. Content-only classes hide attendance, timetable, and grades, and add Salty plus the external links below.</p>' +
+      '<p class="muted small">Homework, Oral Debrief, and Online Lessons are in both portal modes. Content-only classes hide attendance, timetable, and grades, and add Salty plus the external links below.</p>' +
       '<label>Homeroom teacher <select class="cr-input-homeroom">' +
       teacherOptionsHtml(formClass.homeroomTeacherId) + '</select></label>' +
       '<p class="muted small">This is the class teacher. Save the class to apply it. Subject teachers are listed below after the class is saved.</p>' +

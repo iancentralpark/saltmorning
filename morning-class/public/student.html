@@ -516,7 +516,7 @@
     const content = isContentPortal();
     document.body.classList.toggle('stu-content-portal', content);
     const hideIds = [
-      'sectionTimetable', 'announcementsShell', 'sectionHomework', 'sectionGrades',
+      'sectionTimetable', 'announcementsShell', 'sectionGrades',
       'sectionReportCard', 'sectionDollars', 'vocabShell', 'sectionLucky', 'sectionLostFound',
       'stuPushCard', 'buddyFloat'
     ];
@@ -534,7 +534,8 @@
       if (content) show($('sectionContentLinks'));
       else hide($('sectionContentLinks'));
     }
-    // Keep Debrief + Lessons + Account always visible.
+    // Keep Homework + Debrief + Lessons + Account always visible.
+    if ($('sectionHomework')) show($('sectionHomework'));
     if ($('sectionDebrief')) show($('sectionDebrief'));
     if ($('sectionLessons')) show($('sectionLessons'));
     if ($('sectionAccount')) show($('sectionAccount'));
@@ -570,6 +571,7 @@
     if (isContentPortal()) {
       const s = dashboard.summary || {};
       $('homeSummary').innerHTML =
+        chip('Homework', s.pendingHomework || 0, 'sectionHomework') +
         chip('Oral Debrief', s.pendingDebrief || 0, 'sectionDebrief') +
         chip('Online Lessons', '→', 'sectionLessons');
       wireHomeChips();
@@ -974,8 +976,8 @@
       loadLessons();
       loadSat();
       renderContentLinks();
+      renderHomework();
       if (!isContentPortal()) {
-        renderHomework();
         renderDollars();
         if (window.SaltTimetable && $('stuTimetableMount')) {
           SaltTimetable.renderReadOnly(
