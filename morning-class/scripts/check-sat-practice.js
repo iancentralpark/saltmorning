@@ -2,7 +2,7 @@
 
 const assert = require('assert');
 const logic = require('../src/services/sat/satExamLogic');
-const { heuristicReport } = require('../src/services/sat/satLearningService');
+const { heuristicReport, resolvePeriod, movementBetween } = require('../src/services/sat/satLearningService');
 
 const exam = logic.normalizeStructure({ scope: 'full' });
 assert.strictEqual(exam.kind, 'exam');
@@ -123,5 +123,50 @@ assert.ok(report.headline.indexOf('Words in Context') >= 0);
 assert.strictEqual(report.recommendedSkills[0].skill, 'Words in Context');
 assert.strictEqual(report.recommendedSkills[0].band, 'easy');
 assert.ok(report.weaknesses[0].howToStudy);
+assert.ok(report.reportCardComment.indexOf('Words in Context') >= 0);
+
+const period = resolvePeriod({ preset: '14d' }, Date.parse('2026-12-21T03:00:00Z'));
+assert.strictEqual(period.toMs - period.fromMs, 14 * 24 * 60 * 60 * 1000);
+assert.strictEqual(period.from, '2026-12-08');
+assert.strictEqual(period.to, '2026-12-21');
+assert.strictEqual(period.compareFromMs, period.fromMs - 14 * 24 * 60 * 60 * 1000);
+assert.throws(() => resolvePeriod({ preset: 'custom', from: '2026-12-21', to: '2026-12-01' }));
+
+const moved = movementBetween(
+  [{ section: 'math', domain: 'Algebra', skill: 'Linear equations', asked: 6, percent: 83 }],
+  [{ section: 'math', domain: 'Algebra', skill: 'Linear equations', asked: 6, percent: 33 }]
+);
+assert.strictEqual(moved.overcome[0].skill, 'Linear equations');
+
+const recovered = heuristicReport({
+  asked: 6,
+  correct: 5,
+  percent: 83,
+  period: { preset: '28d', label: '최근 4주', labelEn: 'the last 4 weeks' },
+  skills: [
+    { section: 'math', domain: 'Algebra', skill: 'Linear equations', asked: 6, correct: 5, percent: 83, missRate: 17, easyWrong: 0 }
+  ],
+  previousSkills: [
+    { section: 'math', domain: 'Algebra', skill: 'Linear equations', asked: 6, correct: 2, percent: 33, missRate: 67, easyWrong: 2 }
+  ],
+  snapshot: { sessions: 2, medianSec: 40, rushedWrong: 0, slowItems: 0 }
+});
+assert.strictEqual(recovered.weaknesses.length, 0);
+assert.ok(recovered.movement.overcome.some((s) => s.skill === 'Linear equations'));
+assert.ok(recovered.reportCardComment.indexOf('no longer a current weakness') >= 0);
+
+const slow = heuristicReport({
+  asked: 8,
+  correct: 3,
+  percent: 38,
+  skills: [{
+    section: 'rw', domain: 'Craft and Structure', skill: 'Words in Context',
+    asked: 8, correct: 3, percent: 38, missRate: 62, easyWrong: 0,
+    slowN: 3, medianSec: 140, rushWrongN: 0, elimHesitateN: 0, markedWrongN: 2, blankN: 0, repeatN: 1
+  }]
+});
+assert.ok(slow.weaknesses[0].diagnosisKo.indexOf('2분') >= 0);
+assert.ok(slow.weaknesses[0].howToPracticeKo.indexOf('70%') >= 0);
+assert.ok(slow.practicePlan.length >= 2);
 
 console.log('ok sat daily practice logic');

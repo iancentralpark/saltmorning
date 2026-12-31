@@ -102,11 +102,15 @@ router.get('/reports', requireRole('student'), async (req, res) => {
 router.post('/reports', requireRole('student'), async (req, res) => {
   try {
     const user = who(req);
+    const b = req.body || {};
     res.json(await satLearn.generateReport(user.studentId, {
-      force: !!((req.body || {}).force),
+      force: !!b.force,
       classId: user.classId || '',
       generatedBy: 'student:' + user.studentId,
-      role: 'student'
+      role: 'student',
+      preset: b.preset,
+      from: b.from,
+      to: b.to
     }));
   } catch (e) { fail(res, e, '리포트를 만들지 못했습니다.'); }
 });
