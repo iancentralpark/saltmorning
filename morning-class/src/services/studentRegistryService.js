@@ -378,7 +378,7 @@ async function saveStudent(payload) {
   for (let i = 1; i < listRows.length; i++) {
     const rowId = String(listRows[i][LIST_COL.studentId] || '');
     if (rowId === studentId) { listRowIndex = i + 1; continue; }
-    if (loginId && String(listRows[i][LIST_COL.loginId]) === loginId && rowId !== studentId) {
+    if (loginId && String(listRows[i][LIST_COL.loginId] || '').trim().toLowerCase() === loginId.toLowerCase() && rowId !== studentId) {
       throw new Error('Login ID already in use.');
     }
   }

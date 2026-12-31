@@ -4,7 +4,7 @@ const {
   TEACHER_LIST_SHEET,
   ADMIN_LIST_SHEET
 } = require('../config');
-const { getSheetRows, updateRange } = require('../sheets');
+const { getSheetRows, setAccountPassword } = require('../sheets');
 const { signToken, verifyToken } = require('../auth/tokenAuth');
 const {
   resolveMustChangePassword,
@@ -18,6 +18,10 @@ const {
 const { parseHomeroomClassIds } = require('./teacherPortalService');
 
 const MIN_PASSWORD_LEN = 4;
+
+function sameLoginId(stored, typed) {
+  return String(stored || '').trim().toLowerCase() === String(typed || '').trim().toLowerCase();
+}
 
 /** Sheet + column map for self-service password changes (0-based cols). */
 const PASSWORD_TARGETS = {
@@ -42,7 +46,7 @@ async function loginStudent(loginId, password) {
 
   const rows = await getSheetRows(STUDENT_LIST_SHEET);
   for (let i = 1; i < rows.length; i++) {
-    if (String(rows[i][4] || '').trim() !== loginId) continue;
+    if (!sameLoginId(rows[i][4], loginId)) continue;
     if (String(rows[i][5] || '').trim() !== password) continue;
     if (String(rows[i][3] || '').trim() !== 'Enrolled') {
       throw new Error('This account is not active.');
@@ -257,7 +261,7 @@ async function loginTeacher(loginId, password) {
 
   const rows = await getSheetRows(TEACHER_LIST_SHEET);
   for (let i = 1; i < rows.length; i++) {
-    if (String(rows[i][2] || '').trim() !== loginId) continue;
+    if (!sameLoginId(rows[i][2], loginId)) continue;
     if (String(rows[i][3] || '').trim() !== password) continue;
     const staffTitle = normalizeTitle(rows[i][5], 'Teacher');
     const teacherId = String(rows[i][0]);
@@ -359,7 +363,7 @@ async function loginAdmin(loginId, password) {
   // avoid extra meta/write traffic that burns Sheets quota.
   const rows = await getSheetRows(ADMIN_LIST_SHEET);
   for (let i = 1; i < rows.length; i++) {
-    if (String(rows[i][2] || '').trim() !== loginId) continue;
+    if (!sameLoginId(rows[i][2], loginId)) continue;
     if (String(rows[i][3] || '').trim() !== password) continue;
     const profile = {
       adminId: String(rows[i][0]),
@@ -482,12 +486,15 @@ async function changePassword(session, currentPassword, newPassword, confirmPass
   const stored = String(rows[rowIndex][target.passwordCol] || '').trim();
   if (stored !== current) throw new Error('Current password is incorrect.');
 
-  const sheetRow = rowIndex + 1; // 1-based including header
-  await updateRange(target.sheet, target.a1Col + sheetRow, [[next]]);
-  const flagRole = normalizeFlagRole(role);
   const resolvedId = (role === 'principal' || role === 'staff')
     ? String(session.teacherId || accountId)
     : accountId;
+  await setAccountPassword(target.sheet, resolvedId, next, {
+    idCol: target.idCol,
+    passwordCol: target.passwordCol,
+    a1Col: target.a1Col
+  });
+  const flagRole = normalizeFlagRole(role);
   let newTv = 0;
   try {
     await setMustChange(flagRole, resolvedId, false);

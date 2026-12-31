@@ -87,6 +87,48 @@ function parseA1(a1) {
   };
 }
 
+/**
+ * Update one stored account password by account id.
+ * Admin_List lives here, and row numbers can move when the tab is rewritten.
+ */
+async function setPasswordByAccountId(sheetName, accountId, idCol, passwordCol, password) {
+  sheetName = String(sheetName || '').trim();
+  accountId = String(accountId || '').trim();
+  password = String(password || '').trim();
+  idCol = Number(idCol);
+  passwordCol = Number(passwordCol);
+  if (!sheetName) throw new Error('sheetName required');
+  if (!accountId) throw new Error('Account id required.');
+  if (!password) throw new Error('Password required.');
+  if (!Number.isInteger(idCol) || !Number.isInteger(passwordCol) || idCol < 0 || passwordCol < 0) {
+    throw new Error('Password column map is invalid.');
+  }
+
+  await withTransaction(async (client) => {
+    const data = await client.query(
+      'SELECT id, cells FROM ' + table('sheet_rows') +
+        ' WHERE sheet_name = $1 ORDER BY sort_order ASC, id ASC FOR UPDATE',
+      [sheetName]
+    );
+    let found = null;
+    for (const row of data.rows) {
+      const cells = Array.isArray(row.cells) ? row.cells.slice() : [];
+      if (String(cells[idCol] || '').trim() !== accountId) continue;
+      found = { id: row.id, cells };
+      break;
+    }
+    if (!found) throw new Error('Account not found.');
+    while (found.cells.length <= passwordCol) found.cells.push('');
+    found.cells[passwordCol] = password;
+    await client.query(
+      'UPDATE ' + table('sheet_rows') +
+        ' SET cells = $2::jsonb, updated_at = now() WHERE id = $1',
+      [found.id, JSON.stringify(found.cells)]
+    );
+  });
+  return true;
+}
+
 async function writeRange(sheetName, a1, values) {
   const parsed = parseA1(a1);
   if (!parsed) throw new Error('Unsupported sheet range: ' + a1);
@@ -155,6 +197,7 @@ module.exports = {
   replaceSheet,
   readSheet,
   writeRange,
+  setPasswordByAccountId,
   appendSheetRows,
   deleteSheetRows,
   listStoredSheetNames,

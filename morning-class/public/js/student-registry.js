@@ -850,12 +850,14 @@
   }
 
   function clearBrowserLoginFill() {
-    if (!activeStudent || activeStudent.studentId) return;
     const login = mountEl.querySelector('.sr-input[data-key="loginId"]');
     const pw = mountEl.querySelector('.sr-input[data-key="password"]');
-    if (login && !login.dataset.userEdited && String(login.value || '').trim().toLowerCase() === 'admin') {
+    const isNew = !activeStudent || !activeStudent.studentId;
+    if (isNew && login && !login.dataset.userEdited && String(login.value || '').trim().toLowerCase() === 'admin') {
       login.value = '';
     }
+    // Existing-student edits must not keep a browser-filled password. Saving that
+    // value silently replaces the student's real password.
     if (pw && !pw.dataset.userEdited && pw.value) pw.value = '';
   }
 
@@ -980,7 +982,10 @@
         loginId: mountEl.querySelector('.sr-input[data-key="loginId"]')
           ? inputVal('loginId')
           : ((activeStudent && activeStudent.loginId) || ''),
-        password: inputVal('password'),
+        password: (function () {
+          const pw = mountEl.querySelector('.sr-input[data-key="password"]');
+          return pw && pw.dataset.userEdited ? inputVal('password') : '';
+        })(),
         profile: {
           dateOfBirth: profileField('dateOfBirth'),
           gender: profileField('gender'),

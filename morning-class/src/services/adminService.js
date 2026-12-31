@@ -106,7 +106,7 @@ async function saveTeacher(payload) {
   let found = -1;
   for (let i = 1; i < data.length; i++) {
     if (String(data[i][0]) === teacherId) { found = i + 1; break; }
-    if (String(data[i][2]) === loginId && String(data[i][0]) !== teacherId) {
+    if (String(data[i][2] || '').trim().toLowerCase() === loginId.toLowerCase() && String(data[i][0]) !== teacherId) {
       throw new Error('Login ID already in use.');
     }
   }

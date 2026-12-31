@@ -87,6 +87,12 @@ function isGoogleFallbackBlocked(options) {
   if (options && options.forceGoogle) return false;
   if (sheetsFallbackEnabled()) return false;
   try {
+    const { isOpsDbEnabled } = require('./db/pool');
+    // Production login must never read the stale Google roster. Those sheet
+    // passwords drift as soon as anyone changes a password in Postgres.
+    if (isOpsDbEnabled()) return true;
+  } catch (_) { /* fall through */ }
+  try {
     const { isOpsSheetsStoreReady, isOpsRosterReady } = require('./db/boot');
     return !!(isOpsSheetsStoreReady() || isOpsRosterReady());
   } catch (_) {
@@ -96,12 +102,21 @@ function isGoogleFallbackBlocked(options) {
 
 function googleFallbackDisabledError(sheetName) {
   return new Error(
-    'Google Sheets fallback disabled (Postgres ops ready). ' +
-      'Set SHEETS_FALLBACK=true to override. Sheet: ' + sheetName
+    'School directory is unavailable right now. Please try again in a moment. Sheet: ' + sheetName
   );
 }
 
+async function waitForOpsStore(options) {
+  if (options && options.forceGoogle) return;
+  try {
+    const { isOpsDbEnabled } = require('./db/pool');
+    if (!isOpsDbEnabled()) return;
+    await require('./db/boot').ensureOpsDbStarted();
+  } catch (_) { /* readiness is checked by the caller */ }
+}
+
 async function ensureSheet(sheetName, headers) {
+  await waitForOpsStore();
   // Roster + generic store sheets are virtualized in Postgres — skip Google create.
   if (shouldUseRosterBridge(sheetName)) return;
   if (await shouldUseSheetsStoreAsync(sheetName)) {
@@ -207,6 +222,7 @@ async function shouldUseSheetsStoreAsync(sheetName, options) {
 }
 
 async function getSheetRows(sheetName, options) {
+  await waitForOpsStore(options);
   if (shouldUseRosterBridge(sheetName, options)) {
     const { readSheet } = require('./db/rosterBridge');
     return readSheet(sheetName);
@@ -264,6 +280,7 @@ function enqueueWrite(fn) {
 }
 
 async function updateRange(sheetName, a1, values) {
+  await waitForOpsStore();
   if (shouldUseRosterBridge(sheetName)) {
     const { writeRange } = require('./db/rosterBridge');
     return writeRange(sheetName, a1, values || []);
@@ -288,6 +305,7 @@ async function updateRange(sheetName, a1, values) {
 }
 
 async function appendRows(sheetName, rows) {
+  await waitForOpsStore();
   if (shouldUseRosterBridge(sheetName)) {
     const { appendSheetRows } = require('./db/rosterBridge');
     return appendSheetRows(sheetName, rows || []);
@@ -314,6 +332,7 @@ async function appendRows(sheetName, rows) {
 
 async function batchUpdateRanges(updates) {
   if (!updates || !updates.length) return;
+  await waitForOpsStore();
   const rosterUpdates = [];
   const storeUpdates = [];
   const sheetUpdates = [];
@@ -351,8 +370,55 @@ async function batchUpdateRanges(updates) {
   });
 }
 
+/**
+ * Set a login password by account id. Row-number writes can land on the
+ * wrong person after the Postgres roster is re-read in id order.
+ */
+async function setAccountPassword(sheetName, accountId, password, options) {
+  options = options || {};
+  await waitForOpsStore();
+  accountId = String(accountId || '').trim();
+  password = String(password || '').trim();
+  if (!accountId) throw new Error('Account id required.');
+  if (!password) throw new Error('Password required.');
+
+  if (shouldUseRosterBridge(sheetName)) {
+    const { setLoginPassword } = require('./db/rosterBridge');
+    return setLoginPassword(sheetName, accountId, password);
+  }
+  if (await shouldUseSheetsStoreAsync(sheetName)) {
+    const { setPasswordByAccountId } = require('./db/sheetStore');
+    return setPasswordByAccountId(
+      sheetName,
+      accountId,
+      options.idCol,
+      options.passwordCol,
+      password
+    );
+  }
+  if (isGoogleFallbackBlocked()) {
+    throw googleFallbackDisabledError(sheetName);
+  }
+
+  const rows = await getSheetRows(sheetName, { skipCache: true });
+  let rowIndex = -1;
+  const idCol = Number(options.idCol);
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][idCol] || '').trim() === accountId) {
+      rowIndex = i;
+      break;
+    }
+  }
+  if (rowIndex < 0) throw new Error('Account not found.');
+  const a1Col = String(options.a1Col || '').trim();
+  if (!a1Col) throw new Error('Password column is required.');
+  await updateRange(sheetName, a1Col + (rowIndex + 1), [[password]]);
+  return true;
+}
+
 /** Delete 1-based sheet rows (highest index first). */
 async function deleteRows(sheetName, rowIndices1Based) {
+  await waitForOpsStore();
   if (shouldUseRosterBridge(sheetName)) {
     const { deleteSheetRows } = require('./db/rosterBridge');
     return deleteSheetRows(sheetName, rowIndices1Based);
@@ -402,6 +468,7 @@ module.exports = {
   getSpreadsheetMeta,
   ensureSheet,
   updateRange,
+  setAccountPassword,
   appendRows,
   batchUpdateRanges,
   deleteRow,

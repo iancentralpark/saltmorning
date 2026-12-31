@@ -10,6 +10,7 @@ const {
   getSheetRows,
   appendRows,
   updateRange,
+  setAccountPassword,
   ensureSheet,
   invalidateSheetRowsCache
 } = require('../sheets');
@@ -199,8 +200,11 @@ async function adminResetPassword(payload) {
   }
   if (rowIndex < 0) throw Object.assign(new Error('Account not found.'), { status: 404 });
 
-  const sheetRow = rowIndex + 1;
-  await updateRange(target.sheet, target.a1Col + sheetRow, [[newPassword]]);
+  await setAccountPassword(target.sheet, accountId, newPassword, {
+    idCol: target.idCol,
+    passwordCol: target.passwordCol,
+    a1Col: target.a1Col
+  });
   const flagRole = normalizeFlagRole(role);
   await setMustChange(flagRole, accountId, forceChange);
   await bumpTokenVersion(flagRole, accountId);

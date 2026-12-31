@@ -403,6 +403,17 @@ router.get('/health', async (req, res) => {
   try {
     await require('./db/boot').ensureOpsDbStarted();
   } catch (_) { /* still report health below */ }
+  try {
+    const pool = require('./db/pool');
+    const boot = require('./db/boot');
+    if (pool.isOpsDbEnabled() && !boot.isOpsRosterReady()) {
+      return res.status(503).json({
+        ok: false,
+        service: 'salt-morning-class',
+        reason: 'Roster store is still starting.'
+      });
+    }
+  } catch (_) { /* still report health below */ }
   let vocab = null;
   let engine = null;
   let opsDb = null;
@@ -621,6 +632,7 @@ router.post('/auth/admin/login', async (req, res) => {
 
 router.post('/auth/login', loginRateLimiter, async (req, res) => {
   try {
+    await require('./db/boot').ensureOpsDbStarted();
     const body = req.body || {};
     const staySignedIn = body.staySignedIn !== false && body.staySignedIn !== 0 &&
       body.staySignedIn !== '0' && body.staySignedIn !== 'false';
