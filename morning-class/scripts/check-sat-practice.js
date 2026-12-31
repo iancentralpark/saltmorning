@@ -45,6 +45,10 @@ assert.ok(mathOnly.modules.m1.minutes >= 8);
 const drill = logic.normalizeStructure({ kind: 'drill', scope: 'rw', untimed: true, modules: { rw1: { count: 6 } } });
 assert.deepStrictEqual(logic.stepsOf(drill), ['rw1']);
 assert.strictEqual(logic.nextOf(drill, 'rw1'), 'done');
+assert.strictEqual(logic.studentPracticeTitle('practice', 'easy', 'full', 'assign'), 'Daily practice · Easy · R&W + Math');
+assert.strictEqual(logic.studentPracticeTitle('practice', 'hard', 'rw', 'report'), 'Skill practice · Hard · Reading & Writing');
+assert.strictEqual(logic.studentPracticeTitle('drill', 'mixed', 'math', 'drill'), 'Wrong-answer drill');
+assert.strictEqual(logic.studentPracticeTitle('exam', 'mixed', 'full', 'manual', 'SAT Practice Test 4'), 'SAT Practice Test 4');
 
 const mixEasy = logic.mixForKey('rw1', 'easy', 'practice');
 assert.strictEqual(mixEasy.easy, 0.5);

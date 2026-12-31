@@ -5,7 +5,7 @@
   var app = document.getElementById('app');
   var esc = window.SatRender.esc;
   var params = new URLSearchParams(location.search);
-  var S = { list: null, tab: 'todo', task: null, noteId: '', sel: '', result: null, busy: false, notice: '' };
+  var S = { list: null, tab: 'todo', task: null, noteId: '', sel: '', result: null, busy: false, notice: '', focusReport: location.hash === '#report' };
 
   var MODULE = { rw1: 'R&W · Module 1', rw2e: 'R&W · Module 2', rw2h: 'R&W · Module 2', m1: 'Math · Module 1', m2e: 'Math · Module 2', m2h: 'Math · Module 2' };
   var DIFF = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
@@ -36,7 +36,7 @@
     setTimeout(function () { t.remove(); }, 3600);
   }
 
-  function brand() { return '<div class="brand"><span class="logo">S</span>Salt Academy · SAT Practice Test</div>'; }
+  function brand() { return '<div class="brand"><span class="logo">S</span>Salt Academy · SAT Review</div>'; }
 
   // ---------------------------------------------------------------- list
 
@@ -80,12 +80,12 @@
       '<div class="screen"><div class="sheet">' + brand() +
       '<h1>Review your mistakes</h1>' +
       '<div class="sub">' + (sum.total ? (sum.open ? sum.open + ' to go · ' + sum.done + ' mastered' : 'Everything reviewed — great work.') : 'No mistakes to review yet. Finish a practice test and they will show up here.') + '</div>' +
+      (open.length ? '<div class="center" style="margin:18px 0 8px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap"><button class="btn big" id="startDrill">Retake missed questions</button>' +
+        '<button class="btn big ghost" id="startNext">' + (open.some(function (n) { return n.status !== 'new'; }) ? 'Continue one-by-one review' : 'Review one by one') + '</button></div>' : '') +
       '<div id="reportBox"></div>' +
       (sum.total ? '<div class="rv-progress" aria-label="Progress"><span style="width:' + pct + '%"></span></div><div class="fine" style="margin-top:0">' + pct + '% mastered</div>' : '') +
       '<div class="rv-how"><div><b>1 · Try again</b>The question comes back without the answer. The choice you picked is crossed out. You get two tries, then the explanation opens.</div>' +
       '<div><b>2 · Prove it on a new question</b>You get a new question of the same kind. Answer it correctly to finish. If you miss it, read the explanation and try a different one.</div></div>' +
-      (open.length ? '<div class="center" style="margin:18px 0 2px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap"><button class="btn big" id="startNext">' + (open.some(function (n) { return n.status !== 'new'; }) ? 'Continue reviewing' : 'Start reviewing') + '</button>' +
-        '<button class="btn big ghost" id="startDrill">Retake missed questions as a set</button></div>' : '') +
       (sum.total ? '<div class="rv-tabs"><button data-tab="todo" class="' + (S.tab === 'todo' ? 'on' : '') + '">To do (' + sum.open + ')</button><button data-tab="done" class="' + (S.tab === 'done' ? 'on' : '') + '">Mastered (' + sum.done + ')</button><button data-tab="all" class="' + (S.tab === 'all' ? 'on' : '') + '">All (' + sum.total + ')</button></div>' : '') +
       (cards || (sum.total ? '<p class="fine">Nothing here.</p>' : '')) +
       '<p class="fine center" style="margin-top:26px"><a href="/student.html">Back to home</a></p></div></div>';
@@ -105,8 +105,9 @@
       var d = await api('/reports');
       var rep = d && d.report;
       if (!rep) {
-        box.innerHTML = '<div class="rv-how" style="margin-top:14px"><div><b>Study report</b>After a few practice sets, generate a short diagnosis of weak skills and a targeted drill.</div></div>' +
+        box.innerHTML = '<div class="rv-report"><b>Study report</b>After a few practice sets, generate a short diagnosis of weak skills and a targeted drill.</div>' +
           '<div class="center" style="margin:8px 0 18px"><button class="btn" id="makeReport">Get a study report</button></div>';
+        if (S.focusReport) { box.scrollIntoView({ behavior: 'smooth', block: 'start' }); S.focusReport = false; }
         document.getElementById('makeReport').onclick = function () {
           var btn = this;
           btn.disabled = true; btn.textContent = 'Working…';
@@ -121,8 +122,9 @@
       var weak = (p.weaknesses || []).slice(0, 3).map(function (w) {
         return '<div><b>' + esc(w.skill) + '</b> ' + esc(w.howToStudy || w.diagnosis || '') + '</div>';
       }).join('');
-      box.innerHTML = '<div class="rv-how" style="margin-top:14px"><div><b>' + esc(p.headline || 'Study report') + '</b>' + (weak || esc(p.nextStep || '')) + '</div></div>' +
-        ((p.recommendedSkills || []).length ? '<div class="center" style="margin:8px 0 18px"><button class="btn big" id="startRec">Practice recommended skills</button></div>' : '');
+      box.innerHTML = '<div class="rv-report"><b>' + esc(p.headline || 'Study report') + '</b>' + (weak || esc(p.nextStep || '')) + '</div>' +
+        ((p.recommendedSkills || []).length ? '<div class="center" style="margin:8px 0 18px"><button class="btn" id="startRec">Practice recommended skills</button></div>' : '');
+      if (S.focusReport) { box.scrollIntoView({ behavior: 'smooth', block: 'start' }); S.focusReport = false; }
       var rec = document.getElementById('startRec');
       if (rec) rec.onclick = function () {
         rec.disabled = true; rec.textContent = 'Starting…';

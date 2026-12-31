@@ -455,6 +455,7 @@ function publicAssignment(row) {
     setName: row.set_name,
     kind: row.set_kind || row.kind || 'exam',
     band: row.set_band || row.band || 'mixed',
+    origin: row.set_origin || row.origin || 'manual',
     targetType: row.target_type,
     classId: row.class_id,
     className: row.class_name,
@@ -464,7 +465,8 @@ function publicAssignment(row) {
     dueAt: row.due_at,
     createdAt: row.created_at,
     started: row.started == null ? undefined : Number(row.started),
-    completed: row.completed == null ? undefined : Number(row.completed)
+    completed: row.completed == null ? undefined : Number(row.completed),
+    avgPercent: row.avg_percent == null ? undefined : Number(row.avg_percent)
   };
 }
 
@@ -522,9 +524,11 @@ async function listAssignments(setId, kind) {
     where += ' AND COALESCE(s.kind, \'exam\') = $' + params.length;
   }
   const r = await query(
-    'SELECT a.*, s.name AS set_name, s.kind AS set_kind, s.band AS set_band,' +
+    'SELECT a.*, s.name AS set_name, s.kind AS set_kind, s.band AS set_band, s.origin AS set_origin,' +
       ' (SELECT count(*) FROM ' + SESS() + ' x WHERE x.assignment_id = a.id) AS started,' +
-      " (SELECT count(*) FROM " + SESS() + " x WHERE x.assignment_id = a.id AND x.step = 'done') AS completed" +
+      " (SELECT count(*) FROM " + SESS() + " x WHERE x.assignment_id = a.id AND x.step = 'done') AS completed," +
+      " (SELECT round(avg((x.result->>'percent')::numeric)) FROM " + SESS() +
+      " x WHERE x.assignment_id = a.id AND x.step = 'done' AND x.result IS NOT NULL AND (x.result->>'percent') IS NOT NULL) AS avg_percent" +
       ' FROM ' + ASSIGN() + ' a JOIN ' + SETS() + ' s ON s.id = a.set_id WHERE ' + where +
       ' ORDER BY a.created_at DESC LIMIT 400',
     params
@@ -541,7 +545,7 @@ async function removeAssignment(id) {
 
 async function assignmentRow(id) {
   const r = await query(
-    'SELECT a.*, s.name AS set_name, s.kind AS set_kind, s.band AS set_band FROM ' + ASSIGN() +
+    'SELECT a.*, s.name AS set_name, s.kind AS set_kind, s.band AS set_band, s.origin AS set_origin FROM ' + ASSIGN() +
       ' a JOIN ' + SETS() + ' s ON s.id = a.set_id WHERE a.id = $1',
     [String(id || '')]
   );
@@ -585,6 +589,52 @@ async function assignmentDetail(id, roster) {
     }, s ? sessionBrief(s) : {});
   });
   return { assignment: publicAssignment(a), students: rows };
+}
+
+async function assignmentGroupDetail(setId, classId) {
+  requireDb();
+  const sid = String(setId || '').trim();
+  const cid = String(classId || '').trim();
+  if (!sid || !cid) throw httpError(400, '세트와 반을 선택해 주세요.');
+  const r = await query(
+    'SELECT a.*, s.name AS set_name, s.kind AS set_kind, s.band AS set_band, s.origin AS set_origin' +
+      ' FROM ' + ASSIGN() + ' a JOIN ' + SETS() + ' s ON s.id = a.set_id' +
+      ' WHERE a.removed_at IS NULL AND a.set_id = $1 AND a.class_id = $2' +
+      ' ORDER BY a.student_name NULLS LAST, a.created_at',
+    [sid, cid]
+  );
+  if (!r.rows.length) throw httpError(404, '부여 내역을 찾을 수 없습니다.');
+  const ids = r.rows.map((row) => row.id);
+  const sess = await query('SELECT * FROM ' + SESS() + ' WHERE assignment_id = ANY($1::text[])', [ids]);
+  const byAssign = new Map(sess.rows.map((s) => [s.assignment_id, s]));
+  const students = r.rows.map((a) => {
+    const s = byAssign.get(a.id);
+    return Object.assign({
+      assignmentId: a.id,
+      studentId: a.student_id,
+      name: a.student_name || a.student_id || a.class_name,
+      status: !s ? 'not_started' : s.step === 'done' ? 'completed' : 'in_progress'
+    }, s ? sessionBrief(s) : {});
+  });
+  const started = students.filter((s) => s.status !== 'not_started').length;
+  const completed = students.filter((s) => s.status === 'completed').length;
+  const percents = students.filter((s) => s.percent != null).map((s) => s.percent);
+  const head = publicAssignment(Object.assign({}, r.rows[0], {
+    started: started,
+    completed: completed,
+    avg_percent: percents.length ? Math.round(percents.reduce((t, n) => t + n, 0) / percents.length) : null
+  }));
+  return { assignment: head, students: students, assignmentIds: ids, studentCount: students.length };
+}
+
+async function removeAssignmentGroup(setId, classId) {
+  requireDb();
+  const r = await query(
+    'UPDATE ' + ASSIGN() + ' SET removed_at = now() WHERE set_id = $1 AND class_id = $2 AND removed_at IS NULL RETURNING id',
+    [String(setId || ''), String(classId || '')]
+  );
+  if (!r.rowCount) throw httpError(404, '부여 내역을 찾을 수 없습니다.');
+  return { ok: true, removed: r.rowCount };
 }
 
 /** How many questions of the set each student has already seen in an earlier test. */
@@ -1056,7 +1106,9 @@ async function getSessionState(sessionId, user) {
   const state = {
     session: {
       id: s.id,
-      setName: set.name,
+      setName: logic.isExamKind(structure.kind)
+        ? set.name
+        : logic.studentPracticeTitle(structure.kind, structure.band, structure.scope, set.origin, set.name),
       studentName: s.student_name,
       isPreview: s.is_preview,
       step: s.step,
@@ -1231,7 +1283,7 @@ async function deleteStudentSessions(studentId, filter) {
 async function myAssignments(user) {
   requireDb();
   const r = await query(
-    'SELECT a.*, s.name AS set_name, s.structure, s.kind AS set_kind, s.band AS set_band,' +
+    'SELECT a.*, s.name AS set_name, s.structure, s.kind AS set_kind, s.band AS set_band, s.origin AS set_origin,' +
       ' x.id AS session_id, x.step, x.step_deadline, x.result, x.completed_at, x.kind AS session_kind' +
       ' FROM ' + ASSIGN() + ' a JOIN ' + SETS() + ' s ON s.id = a.set_id' +
       ' LEFT JOIN ' + SESS() + ' x ON x.assignment_id = a.id AND x.student_id = $2' +
@@ -1259,9 +1311,12 @@ async function myAssignments(user) {
     const kindLabel = kind === 'drill' ? 'Wrong-answer drill' : kind === 'practice' ? 'Daily practice · ' + bandLabel : 'Mock test';
     return {
       id: row.id,
-      setName: row.set_name,
+      setName: logic.isExamKind(kind)
+        ? row.set_name
+        : logic.studentPracticeTitle(kind, structure.band, structure.scope, row.set_origin, row.set_name),
       kind: kind,
       band: structure.band,
+      origin: row.set_origin || 'manual',
       kindLabel: kindLabel,
       untimed: !!structure.untimed,
       scope: structure.scope,
@@ -1280,7 +1335,7 @@ async function myAssignments(user) {
   };
   const cards = r.rows.map(toCard);
   const drills = await query(
-    'SELECT s.name AS set_name, s.structure, s.kind AS set_kind, s.band AS set_band,' +
+    'SELECT s.name AS set_name, s.structure, s.kind AS set_kind, s.band AS set_band, s.origin AS set_origin,' +
       ' x.id AS session_id, x.step, x.result, x.completed_at' +
       ' FROM ' + SESS() + ' x JOIN ' + SETS() + ' s ON s.id = x.set_id' +
       " WHERE x.student_id = $1 AND x.kind = 'drill' AND NOT x.is_preview AND x.step <> 'done' AND x.assignment_id IS NULL",
@@ -1638,6 +1693,8 @@ module.exports = {
   listAssignments,
   removeAssignment,
   assignmentDetail,
+  assignmentGroupDetail,
+  removeAssignmentGroup,
   overlap,
   startAssignment,
   startPreview,

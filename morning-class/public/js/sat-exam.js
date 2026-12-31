@@ -268,13 +268,13 @@
     app.innerHTML = previewBar() +
       '<div class="screen"><div class="sheet center">' +
       '<div class="brand" style="justify-content:center"><span class="logo">S</span>' + brandLine() + '</div>' +
-      '<h1>Resume Test</h1>' +
+      '<h1>' + (isExamKind() ? 'Resume Test' : (kindOf() === 'drill' ? 'Resume drill' : 'Resume practice')) + '</h1>' +
       '<div class="sub">' + esc(d.session.setName) + ' · ' + esc(d.module.title) + '</div>' +
       '<div class="break-clock" id="gateClock">--:--</div>' +
       '<p class="fine" style="margin-top:0">' + (isUntimed() ? 'Untimed practice' : 'Time left in this module') + '</p>' +
       '<div class="note" style="text-align:left;max-width:560px;margin:22px auto">' + (isUntimed() ? 'You can take your time. ' : 'The module timer kept running while you were away. ') +
       'You have answered <b>' + done + ' of ' + qs.length + '</b> questions. Press the button when you are ready to continue.</div>' +
-      '<button class="btn big" id="resumeTestBtn">Resume Test</button>' +
+      '<button class="btn big" id="resumeTestBtn">' + (isExamKind() ? 'Resume Test' : (kindOf() === 'drill' ? 'Resume drill' : 'Resume practice')) + '</button>' +
       '<p class="fine"><a href="' + homeUrl() + '">Leave for now</a></p>' +
       '</div></div>';
     document.getElementById('resumeTestBtn').onclick = function () {
@@ -1409,10 +1409,19 @@
       '<h3 class="sec-title">Your answers</h3><div class="legend" style="justify-content:flex-start"><span><span class="chip ok" style="width:18px;height:18px;font-size:0"></span>Correct</span><span><span class="chip no" style="width:18px;height:18px;font-size:0"></span>Incorrect</span><span><span class="chip skip" style="width:18px;height:18px;font-size:0"></span>Left blank</span></div>' +
       '<div class="qmap">' + maps + '</div>' +
       '<p class="fine">Time spent on questions: about ' + Math.max(1, mins) + ' minute' + (mins > 1 ? 's' : '') + '.</p>' +
-      '<div class="center" style="margin-top:22px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap">' +
-      (d.session.isPreview ? '' : '<a class="btn big" style="display:inline-block;text-decoration:none" href="/sat-review.html">Review your mistakes</a>') +
+      '<div class="center" id="doneActs" style="margin-top:22px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap">' +
+      (d.session.isPreview ? '' : (practice
+        ? '<a class="btn big" id="drillAgain" style="display:inline-block;text-decoration:none" href="/sat-exam.html?drill=1">Retake missed questions</a>' +
+          '<a class="btn big ghost" style="display:inline-block;text-decoration:none" href="/sat-review.html">Review one by one</a>'
+        : '<a class="btn big" style="display:inline-block;text-decoration:none" href="/sat-review.html">Review your mistakes</a>')) +
       '<a class="btn big ghost" style="display:inline-block;text-decoration:none" href="' + homeUrl() + '">Back to home</a></div>' +
       '</div></div>';
+    if (practice && !d.session.isPreview) {
+      api('/review/summary').then(function (rv) {
+        var btn = document.getElementById('drillAgain');
+        if (btn && !(rv && rv.open)) btn.remove();
+      }).catch(function () { /* drill button stays available */ });
+    }
   }
 
   // --------------------------------------------------------------- boot
@@ -1424,9 +1433,14 @@
       var assignment = params.get('assignment');
       sid = params.get('session') || '';
       if (!sid && params.get('drill')) {
-        var drill = await api('/drill/start', { method: 'POST', body: {} });
-        sid = drill.sessionId;
-        history.replaceState(null, '', '/sat-exam.html?session=' + encodeURIComponent(sid));
+        try {
+          var drill = await api('/drill/start', { method: 'POST', body: {} });
+          sid = drill.sessionId;
+          history.replaceState(null, '', '/sat-exam.html?session=' + encodeURIComponent(sid));
+        } catch (drillErr) {
+          errorScreen(drillErr.message || 'No missed questions to retake.');
+          return;
+        }
       }
       if (!sid && assignment) {
         var r = await api('/assignments/' + encodeURIComponent(assignment) + '/start', { method: 'POST' });
