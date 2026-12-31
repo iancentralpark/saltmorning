@@ -147,9 +147,10 @@ function groupSkills(rows) {
   })).sort((a, b) => (a.correctRate - b.correctRate) || (b.attempts - a.attempts));
 }
 
-async function overview(filter) {
+async function overview(filter, opts) {
   requireDb();
   const sc = scope(filter);
+  const studentLimit = opts && opts.studentLimit != null ? Math.max(0, Number(opts.studentLimit) || 0) : 300;
   const sessions = await query(
     'SELECT s.id, s.student_id, s.student_name, s.class_id, s.set_id, s.step, s.result, s.route_rw, s.route_math,' +
       ' s.started_at, s.completed_at, st.name AS set_name, a.class_name' +
@@ -241,7 +242,7 @@ async function overview(filter) {
     review: { total: reviewTotal, done: reviewDone, pct: reviewTotal ? Math.round((reviewDone / reviewTotal) * 100) : null },
     skills: groupSkills(qrows),
     hardest: hardest,
-    students: rows.slice(0, 300).map((r) => {
+    students: rows.slice(0, studentLimit).map((r) => {
       const rv = reviewBySession.get(r.id);
       const tallies = answerTallies(r.result);
       return {

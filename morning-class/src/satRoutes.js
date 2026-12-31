@@ -8,6 +8,7 @@ const satQuestions = require('./services/sat/satQuestionService');
 const satExtract = require('./services/sat/satExtract');
 const satExam = require('./services/sat/satExamService');
 const satStats = require('./services/sat/satStatsService');
+const satStatsExport = require('./services/sat/satStatsExport');
 const satReview = require('./services/sat/satReviewService');
 const satLearn = require('./services/sat/satLearningService');
 const taxonomy = require('./services/sat/satTaxonomy');
@@ -531,6 +532,29 @@ router.get('/stats/overview', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     res.json(await satStats.overview(await statsFilter(req)));
   } catch (e) { fail(res, e, '통계를 불러오지 못했습니다.'); }
+});
+
+function contentDisposition(filename) {
+  const ascii = String(filename || 'sat-stats').replace(/[^\x20-\x7E]+/g, '_').replace(/"/g, '');
+  return 'attachment; filename="' + ascii + '"; filename*=UTF-8\'\'' + encodeURIComponent(filename);
+}
+
+router.get('/stats/export', async (req, res) => {
+  try {
+    const format = String(req.query.format || 'xlsx').toLowerCase();
+    if (format !== 'xlsx' && format !== 'pdf') {
+      throw Object.assign(new Error('엑셀 또는 PDF만 받을 수 있습니다.'), { statusCode: 400 });
+    }
+    const filter = await statsFilter(req);
+    const data = await satStats.overview(filter, { studentLimit: 2000 });
+    const file = format === 'pdf'
+      ? await satStatsExport.buildPdf(data, filter)
+      : await satStatsExport.buildXlsx(data, filter);
+    res.set('Cache-Control', 'no-store');
+    res.set('Content-Type', file.mime);
+    res.set('Content-Disposition', contentDisposition(file.filename));
+    res.send(file.buffer);
+  } catch (e) { fail(res, e, '통계를 내보내지 못했습니다.'); }
 });
 
 router.get('/stats/students/:studentId', async (req, res) => {
