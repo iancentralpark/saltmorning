@@ -543,6 +543,54 @@ const CHAPTERS = [
       { id: 'a2-c08-o3', text: 'Evaluate a simple exponential expression such as a start value times an integer power.' }
     ]
   }),
+  a2({
+    id: 'a2-c09', number: 9, unitId: 'b4', unitTitle: 'Trigonometry',
+    title: 'Right Triangle Trigonometry',
+    checkMode: 'trig_right',
+    description: 'Sine, cosine, and tangent ratios from right-triangle sides (SOH-CAH-TOA) and 30-60-90 / 45-45-90 special right triangles.',
+    prerequisites: ['Pythagorean theorem', 'Simplifying square roots'],
+    objectives: [
+      { id: 'a2-c09-o1', text: 'Find sin, cos, or tan of an acute angle from right-triangle side lengths.' },
+      { id: 'a2-c09-o2', text: 'Find a missing side length in a 30-60-90 or 45-45-90 special right triangle.' },
+      { id: 'a2-c09-o3', text: 'Use a given trig ratio and the Pythagorean theorem to find another trig ratio of an acute angle.' }
+    ]
+  }),
+  a2({
+    id: 'a2-c10', number: 10, unitId: 'b4', unitTitle: 'Trigonometry',
+    title: 'Angles and Radian Measure',
+    checkMode: 'radian',
+    description: 'Convert between degrees and radians as exact multiples of pi, and find coterminal and reference angles.',
+    prerequisites: ['Fractions', 'Angle measure'],
+    objectives: [
+      { id: 'a2-c10-o1', text: 'Convert an angle in degrees to radians as an exact multiple of pi.' },
+      { id: 'a2-c10-o2', text: 'Convert an angle in radians to degrees.' },
+      { id: 'a2-c10-o3', text: 'Find a positive coterminal angle in [0, 360) or the reference angle in degrees.' }
+    ]
+  }),
+  a2({
+    id: 'a2-c11', number: 11, unitId: 'b4', unitTitle: 'Trigonometry',
+    title: 'Unit Circle and Trig Ratios',
+    checkMode: 'trig',
+    description: 'Exact sine, cosine, and tangent of special angles across all four quadrants, and quadrant sign rules.',
+    prerequisites: ['Angles and radian measure', 'Special right triangles'],
+    objectives: [
+      { id: 'a2-c11-o1', text: 'Evaluate exact sin, cos, and tan of 0, 30, 45, 60, and 90 degrees or their radian equivalents.' },
+      { id: 'a2-c11-o2', text: 'Evaluate exact trig ratios for special angles in Quadrants II, III, and IV.' },
+      { id: 'a2-c11-o3', text: 'Use reference angles and quadrant signs to determine exact trigonometric values.' }
+    ]
+  }),
+  a2({
+    id: 'a2-c12', number: 12, unitId: 'b4', unitTitle: 'Trigonometry',
+    title: 'Trig Graphs and Triangle Laws',
+    checkMode: 'wave',
+    description: 'Amplitude, period, and midline of sine and cosine functions, plus exact Law of Sines and Law of Cosines problems using special angles.',
+    prerequisites: ['Unit circle', 'Function transformations'],
+    objectives: [
+      { id: 'a2-c12-o1', text: 'Identify the amplitude and period of y = a*sin(bx) or y = a*cos(bx).' },
+      { id: 'a2-c12-o2', text: 'Identify the midline or vertical shift of y = a*sin(bx) + d or y = a*cos(bx) + d.' },
+      { id: 'a2-c12-o3', text: 'Apply the Law of Sines or Law of Cosines with special angles to find a missing side.' }
+    ]
+  }),
   pc({
     id: 'pc-c01', number: 1, unitId: 'p1', unitTitle: 'Functions',
     title: 'Functions and Transformations',
