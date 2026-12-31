@@ -262,7 +262,10 @@ async function setClassHomeroom(classId, teacherId) {
     if (!id) continue;
     const next = planHomeroomIds(teacherRows[i][4], classId, id === teacherId);
     if (!next.changed) continue;
-    await updateRange(TEACHER_LIST_SHEET, 'E' + (i + 1), [[next.value]]);
+    const row = teacherRows[i].slice();
+    while (row.length < 8) row.push('');
+    row[4] = next.value;
+    await updateRange(TEACHER_LIST_SHEET, `A${i + 1}:H${i + 1}`, [row.slice(0, 8)]);
   }
   invalidateSheetRowsCache(TEACHER_LIST_SHEET);
 

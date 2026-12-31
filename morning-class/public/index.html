@@ -44,7 +44,7 @@
       <form id="unifiedLogin" class="card login-card form-grid" autocomplete="on">
         <h2>Sign in</h2>
         <p class="muted small" style="margin:0">One login for students, parents, teachers, and admin.</p>
-        <input id="loginId" name="username" type="text" placeholder="Login ID" autocomplete="username" required>
+        <input id="loginId" name="username" type="text" placeholder="Login ID" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
         <input id="password" name="password" type="password" placeholder="Password" autocomplete="current-password" required>
         <div class="login-options">
           <label class="login-check">
@@ -106,7 +106,7 @@
     e.preventDefault();
     $('loginError').textContent = '';
     const loginId = $('loginId').value.trim();
-    const password = $('password').value;
+    const password = $('password').value.trim();
     const stay = stayEl.checked;
 
     setAuthPersist(stay);

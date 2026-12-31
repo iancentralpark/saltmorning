@@ -442,6 +442,30 @@ async function deleteClassTeacherRow(row) {
   );
 }
 
+const PASSWORD_TABLES = {
+  [STUDENT_LIST_SHEET]: { tableName: 'students', idCol: 'student_id' },
+  [TEACHER_LIST_SHEET]: { tableName: 'teachers', idCol: 'teacher_id' },
+  [PARENT_LIST_SHEET]: { tableName: 'parents', idCol: 'parent_id' }
+};
+
+/** Update one account password by primary id. Never targets a sheet row number. */
+async function setLoginPassword(sheetName, accountId, password) {
+  const spec = PASSWORD_TABLES[sheetName];
+  if (!spec) throw new Error('Password updates are not supported for ' + sheetName);
+  accountId = String(accountId || '').trim();
+  password = String(password || '').trim();
+  if (!accountId) throw new Error('Account id required.');
+  if (!password) throw new Error('Password required.');
+  const r = await query(
+    'UPDATE ' + table(spec.tableName) +
+      ' SET login_password = $2, updated_at = now()' +
+      ' WHERE ' + spec.idCol + ' = $1',
+    [accountId, password]
+  );
+  if (!r.rowCount) throw new Error('Account not found.');
+  return true;
+}
+
 async function writeRange(sheetName, a1, values) {
   const parsed = parseA1(a1);
   if (!parsed) throw new Error('Unsupported roster range: ' + a1);
@@ -514,5 +538,6 @@ module.exports = {
   writeRange,
   appendSheetRows,
   deleteSheetRows,
+  setLoginPassword,
   HEADERS
 };

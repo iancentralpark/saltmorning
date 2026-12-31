@@ -188,7 +188,7 @@ async function findParentByLogin(loginId) {
   loginId = String(loginId || '').trim();
   const rows = await getSheetRows(PARENT_LIST_SHEET);
   for (let i = 1; i < rows.length; i++) {
-    if (String(rows[i][3] || '').trim() !== loginId) continue;
+    if (String(rows[i][3] || '').trim().toLowerCase() !== loginId.toLowerCase()) continue;
     return {
       parentId: String(rows[i][0] || ''),
       legacyStudentId: String(rows[i][1] || '').trim(),
@@ -264,7 +264,7 @@ async function saveParentAccount(payload) {
   let found = -1;
   for (let i = 1; i < rows.length; i++) {
     if (String(rows[i][0]) === parentId) { found = i + 1; break; }
-    if (String(rows[i][3] || '').trim() === loginId && String(rows[i][0]) !== parentId) {
+    if (String(rows[i][3] || '').trim().toLowerCase() === loginId.toLowerCase() && String(rows[i][0]) !== parentId) {
       throw new Error('Login ID already in use.');
     }
   }

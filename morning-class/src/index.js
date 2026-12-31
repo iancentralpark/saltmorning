@@ -203,7 +203,8 @@ server.listen(PORT, () => {
     } = require('./services/reportCardWorkflowService');
     const { shareReportCardWithParents } = require('./services/reportCardService');
 
-    ensureLeadershipAccounts()
+    ensureOpsDbStarted()
+      .then(() => ensureLeadershipAccounts())
       .then((r) => console.log('Leadership accounts ready:', r.principalId, r.headId))
       .catch((e) => console.warn('Leadership account seed:', e.message));
 

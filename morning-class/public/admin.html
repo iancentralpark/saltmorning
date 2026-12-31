@@ -234,7 +234,7 @@
               <label>Preferred name <input id="teacherPreferredName" placeholder="e.g. Mr. Park (shown to students/parents)"></label>
               <label>Teacher ID <input id="teacherIdDisplay" readonly placeholder="Auto on save"></label>
               <label>Login ID <input id="teacherLoginId" required></label>
-              <label>Password <input id="teacherPassword" type="password" placeholder="Required for new / leave blank to keep"></label>
+              <label>Password <input id="teacherPassword" type="password" placeholder="Required for new / leave blank to keep" autocomplete="new-password" name="salt_teacher_new_password"></label>
               <label>Title
                 <select id="teacherRole">
                   <option value="Teacher">Teacher</option>
@@ -1665,6 +1665,7 @@
   function clearTeacherForm() {
     $('teacherId').value = '';
     $('teacherForm').reset();
+    if ($('teacherPassword')) $('teacherPassword').dataset.userTyped = '';
     $('teacherIdDisplay').value = '';
     if ($('teacherHomeroom')) $('teacherHomeroom').value = '';
     $('teacherError').textContent = '';
@@ -1693,6 +1694,7 @@
     }
     $('teacherLoginId').value = t.loginId || '';
     $('teacherPassword').value = '';
+    $('teacherPassword').dataset.userTyped = '';
     if ($('teacherHomeroom')) {
       $('teacherHomeroom').value = (t.homeroomClassIds && t.homeroomClassIds.length)
         ? t.homeroomClassIds.join(', ')
@@ -1819,6 +1821,10 @@
     });
   }
 
+  $('teacherPassword').addEventListener('input', () => {
+    $('teacherPassword').dataset.userTyped = '1';
+  });
+
   $('teacherForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     $('teacherError').textContent = '';
@@ -1831,7 +1837,7 @@
           name: $('teacherName').value,
           preferredName: $('teacherPreferredName') ? $('teacherPreferredName').value : '',
           loginId: $('teacherLoginId').value,
-          password: $('teacherPassword').value,
+          password: $('teacherPassword').dataset.userTyped ? $('teacherPassword').value : '',
           homeroomClassId: $('teacherHomeroom') ? $('teacherHomeroom').value : '',
           staffRole: $('teacherRole').value,
           staffTitle: $('teacherRole').value,
@@ -1858,6 +1864,7 @@
         $('teacherId').value = teacher.teacherId;
         $('teacherIdDisplay').value = teacher.teacherId;
         $('teacherPassword').value = '';
+        $('teacherPassword').dataset.userTyped = '';
         $('teacherFormTitle').textContent = 'Edit faculty';
         setTeacherPhotoEnabled(true);
         teacherEditorTab = 'classes';
